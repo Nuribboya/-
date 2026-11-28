@@ -22,8 +22,8 @@ export const ADVANCEMENT_GOALS = [
     id: 'minecraft:adventure/kill_a_mob',
     when: 'night', // the last step needs night (mobs / sleeping); the item can be made by day
     title: 'Monster Hunter',
-    text: '발전 과제 "Monster Hunter"(몬스터 사냥꾼): 적대 몹 하나 처치 (밤에 좀비 추천)',
-    target: null,
+    text: '발전 과제 "Monster Hunter"(몬스터 사냥꾼): 칼을 만들고 밤에 적대 몹 하나 처치 (좀비 추천)',
+    target: { item: 'stone_sword', count: 1 }, // never go hunting bare-handed
     finish: { text: '좀비 처치', action: { skill: 'hunt_animal', args: { mob: 'zombie', count: 1 } } },
   },
   {

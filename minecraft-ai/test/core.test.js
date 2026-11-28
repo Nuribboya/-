@@ -1998,7 +1998,9 @@ test('night-only advancements: parked by day (item still made by day), picked up
   const goals = new Goals({ bot, llm: { ask: async () => '{}' }, memory, journal: new Journal(dir), events: { log() {} }, config: { freeGoalMaxSteps: 80 }, advancements: adv });
   const inv = { iron_pickaxe: 1 };
 
-  // day: Monster Hunter (nothing to make, night-only) is parked; the shield one has day work
+  // day: Monster Hunter first needs a sword (day work)...
+  assert.match((await goals.current({ inv, text: '' })).text, /Monster Hunter/);
+  inv.stone_sword = 1; // ...sword made: the kill itself waits for night -> the shield one has day work
   assert.match((await goals.current({ inv, text: '' })).text, /Not Today/);
   // shield made and in the off-hand: only the night step is left -> parked, bed next (made by day)
   bot.inventory.slots[45] = { name: 'shield', count: 1 };
@@ -2010,4 +2012,38 @@ test('night-only advancements: parked by day (item still made by day), picked up
   // night: leave Diamonds for now, go for a night-only one
   bot.time.timeOfDay = 15000;
   assert.match((await goals.current({ inv: { ...inv, white_bed: 1 }, text: '' })).text, /Monster Hunter|Not Today|Sweet Dreams/);
+});
+
+test('death streak: 3 deaths in 5 minutes -> safe mode (no recovery, no night hunting, hide at night)', async () => {
+  const { Agent } = await import('../src/agent.js');
+  const { Journal } = await import('../src/journal.js');
+  const { EventEmitter } = await import('node:events');
+  const { createRequire } = await import('node:module');
+  const { Vec3 } = await import('vec3');
+  const reg = createRequire(import.meta.url)('prismarine-registry')('26.1');
+  const dir = tmp();
+  const bot = Object.assign(new EventEmitter(), {
+    username: 'Bot', registry: reg, entity: { position: new Vec3(0.5, 64, 0.5) }, entities: {}, health: 20, food: 20,
+    time: { timeOfDay: 18000 }, inventory: { items: () => [], slots: {} }, findBlocks: () => [], findBlock: () => null,
+    blockAt: () => null, nearestEntity: () => null, pathfinder: { setGoal() {}, goto: async () => {} }, clearControlStates() {},
+  });
+  let asked = 0;
+  const agent = new Agent({ bot, llm: { budgetLeft: () => true, spentUsd: 0, ask: async () => (asked++, '{"thought":"x","wait":true}') }, skills: new Skills(dir), memory: new Memory(dir), events: { log() {}, update() {} }, journal: new Journal(dir), config: { dataDir: dir, brainsDir: path.join(dir, 'b') } });
+  const ran = [];
+  agent.useSkill = async (name) => (ran.push(name), '성공');
+  agent.lastInv = { iron_pickaxe: 1 };
+  bot.emit('death');
+  bot.emit('death');
+  assert.equal(agent.safeMode, false);
+  agent.lastAction = 'recover_items(1,64,1)';
+  bot.emit('death'); // third, and it happened while recovering
+  assert.equal(agent.safeMode, true);
+  assert.equal(agent.pendingRecovery?.x, 0.5); // older recovery left from death #2...
+  await agent.step(); // ...but safe mode skips it; at night it hides instead
+  assert.deepEqual(ran, ['night_shelter']);
+  agent.lastAction = 'night_shelter()';
+  await agent.step();
+  assert.deepEqual(ran, ['night_shelter', 'wait_for_day']);
+  assert.equal(asked, 0);
+  agent.stop();
 });

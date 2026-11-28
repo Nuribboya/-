@@ -85,11 +85,13 @@ export class Goals {
     const night = hasTime && isNight(this.bot);
     const day = hasTime && !night;
     const entryOf = (id) => ADVANCEMENT_GOALS.find((a) => a.id === id);
-    const waitsForNight = (a) => a?.when === 'night' && day && (!a.target || (owned[a.target.item] ?? 0) >= a.target.count);
+    // In safe mode (died a lot just now) the night-only steps wait too, day or night.
+    const holdNight = day || this.safeMode;
+    const waitsForNight = (a) => a?.when === 'night' && holdNight && (!a.target || (owned[a.target.item] ?? 0) >= a.target.count);
     const parked = new Set(ADVANCEMENT_GOALS.filter(waitsForNight).map((a) => a.id));
     const gaveUp = new Set(m.goalHistory.slice(-3).filter((g) => g.result === '포기').map((g) => g.advId).filter(Boolean));
     const nightAdvPending = () =>
-      night && this.config.advancementGoals !== false && this.advancements
+      night && !this.safeMode && this.config.advancementGoals !== false && this.advancements
         ? ADVANCEMENT_GOALS.find((a) => a.when === 'night' && !this.advancements.isDone(a.id) && !gaveUp.has(a.id))
         : null;
 

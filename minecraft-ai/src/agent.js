@@ -149,6 +149,14 @@ export class Agent {
     });
 
     bot.on('death', () => {
+      const now = Date.now();
+      this.deathTimes = [...(this.deathTimes ?? []).filter((t) => now - t < 5 * 60000), now];
+      const diedRecovering = /^recover_items/.test(this.lastAction ?? '');
+      if (this.deathTimes.length >= 3 && !this.safeMode) {
+        this.events.log(`🛡️ 5분 안에 ${this.deathTimes.length}번 죽음 - 5분간 안전 모드 (싸움·회수·밤 사냥 안 함)`);
+        this.journal.add('danger', { what: 'death_streak', where: this.#where() });
+      }
+      if (this.deathTimes.length >= 3) this.safeUntil = now + 5 * 60000;
       const night = isNight(bot);
       const where = this.#where();
       const y = Math.floor(bot.entity?.position?.y ?? 0);
@@ -158,7 +166,8 @@ export class Agent {
       const weapon = Object.keys(this.lastInv ?? {}).some((n) => /_(sword|axe)$/.test(n));
       const p = bot.entity?.position;
       // Remember where and with what we died, to go back for the items after respawning.
-      if (p && Object.keys(this.lastInv ?? {}).length)
+      // Not again where we just died while recovering (the mobs that killed us are still there).
+      if (p && Object.keys(this.lastInv ?? {}).length && !diedRecovering)
         this.pendingRecovery = { x: p.x, y: p.y, z: p.z, at: Date.now(), cause: '', items: this.lastInv };
       const lastAction = this.lastAction;
       const lastResult = short(this.lastResult, 120);
@@ -357,10 +366,33 @@ export class Agent {
    * Right after dying: go back for the items (no model call). Only once per death, only while
    * the items still exist (~5 min), and not when they are gone anyway (lava, void).
    */
+  get safeMode() {
+    return (this.safeUntil ?? 0) > Date.now();
+  }
+
+  /**
+   * Safe mode at night: no fighting, no wandering - sleep if there is a bed, else dig in and wait
+   * for the morning. Returns true if it took this turn.
+   */
+  async #safeNight() {
+    if (!this.safeMode || !isNight(this.bot)) return false;
+    const inv = inventoryOf(this.bot);
+    const bed = Object.keys(inv).some((n) => n.endsWith('_bed')) || this.bot.findBlock?.({ matching: (b) => b.name.endsWith('_bed'), maxDistance: 16 });
+    const skill = bed ? 'sleep_in_bed' : this.lastAction === 'night_shelter()' ? 'wait_for_day' : 'night_shelter';
+    this.events.update({ thought: `🛡️ 안전 모드 - 밤엔 ${bed ? '침대에서 자기' : '숨어서 아침 기다리기'}` });
+    this.lastAction = `${skill}()`;
+    this.lastResult = await this.useSkill(skill, {});
+    return true;
+  }
+
   async #recoverAfterDeath() {
     const r = this.pendingRecovery;
     if (!r || this.bot.isAlive === false) return false;
     this.pendingRecovery = null;
+    if (this.safeMode) {
+      this.events.log('💼 안전 모드라 아이템 회수는 건너뜀');
+      return false;
+    }
     const age = Date.now() - r.at;
     if (age > 4.5 * 60000) return false;
     if (/lava|burn|fell out of the world|void|withered/i.test(r.cause)) {
@@ -406,6 +438,8 @@ export class Agent {
     const obs = observe(this.bot);
     this.lastInv = obs.inv;
     if (await this.#recoverAfterDeath()) return;
+    this.goals.safeMode = this.safeMode;
+    if (await this.#safeNight()) return;
     if (this.stuck) {
       this.stuck = null;
       this.events.update({ thought: '🧱 끼임 - 빠져나오는 중' });
@@ -451,6 +485,7 @@ export class Agent {
       `최근 일지:\n${recent || '- 없음'}`,
       this.journal.deathSummary() ? `누적: ${this.journal.deathSummary()}` : '',
       patternsText(this.deathAnalysis),
+      this.safeMode ? `🛡️ 안전 모드: 최근 5분에 ${this.deathTimes?.length ?? 3}번 죽었다. 싸움을 피하고 적대 몹에게서 멀어진다. 위험한 곳(밤 지상, 동굴, 물)은 피한다.` : '',
       `교훈:\n${lessons.length ? lessons.map((l) => '- ' + l).join('\n') : '- 아직 없음'}`,
     ].join('\n\n');
 
