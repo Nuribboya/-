@@ -2047,3 +2047,45 @@ test('death streak: 3 deaths in 5 minutes -> safe mode (no recovery, no night hu
   assert.equal(asked, 0);
   agent.stop();
 });
+
+test('reflexes while the model thinks: hit an adjacent mob, eat when hungry, grab nearby items', async () => {
+  const { Agent } = await import('../src/agent.js');
+  const { Journal } = await import('../src/journal.js');
+  const { EventEmitter } = await import('node:events');
+  const { createRequire } = await import('node:module');
+  const { Vec3 } = await import('vec3');
+  const reg = createRequire(import.meta.url)('prismarine-registry')('26.1');
+  const make = (entities, food, items) => {
+    const dir = tmp();
+    const did = [];
+    const bot = Object.assign(new EventEmitter(), {
+      username: 'Bot', registry: reg, entity: { position: new Vec3(0.5, 64, 0.5) }, health: 20, food,
+      time: { timeOfDay: 1000 }, inventory: { items: () => items, slots: {} }, entities: {},
+      findBlocks: () => [], findBlock: () => null, blockAt: () => null,
+      nearestEntity: (f) => entities.filter(f)[0] ?? null,
+      lookAt: async () => did.push('look'), attack: (e) => did.push(`attack ${e.name}`),
+      equip: async (i) => did.push(`equip ${i.name}`), consume: async () => did.push('eat'),
+      pathfinder: { isMoving: () => false, setGoal: (g) => g && did.push(`walk ${g.x}`), goto: async () => {} },
+      clearControlStates() {},
+    });
+    // the model takes ~1s to answer
+    const llm = { budgetLeft: () => true, spentUsd: 0, ask: () => new Promise((r) => setTimeout(() => r('{"thought":"x","wait":true}'), 1000)) };
+    const agent = new Agent({ bot, llm, skills: new Skills(dir), memory: new Memory(dir), events: { log() {}, update() {} }, journal: new Journal(dir), config: { dataDir: dir, brainsDir: path.join(dir, 'b'), autopilot: false } });
+    return { agent, did };
+  };
+  const zombie = { name: 'zombie', height: 1.9, position: new Vec3(2, 64, 0) };
+  const a = make([zombie], 20, [{ name: 'stone_sword', count: 1 }]);
+  await a.agent.step();
+  assert.ok(a.did.includes('equip stone_sword') && a.did.filter((d) => d === 'attack zombie').length >= 2);
+  a.agent.stop();
+
+  const b = make([], 8, [{ name: 'cooked_beef', count: 3 }]);
+  await b.agent.step();
+  assert.ok(b.did.includes('eat'));
+  b.agent.stop();
+
+  const c = make([{ name: 'item', position: new Vec3(4, 64, 1) }], 20, []);
+  await c.agent.step();
+  assert.ok(c.did.includes('walk 4'));
+  c.agent.stop();
+});

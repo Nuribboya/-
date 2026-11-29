@@ -266,6 +266,71 @@ export class Agent {
     return best;
   }
 
+  /**
+   * While the model is thinking (seconds, longer when several bots share one model), keep the
+   * body busy with reflexes instead of standing still: hit a mob that is right next to us, eat
+   * when hungry, pick up items lying close by, or at least look at what is around.
+   */
+  async #thinkWithReflexes(ask) {
+    if (this.config.reflexes === false) return ask();
+    let thinking = true;
+    const answer = ask().finally(() => (thinking = false));
+    const body = (async () => {
+      while (thinking) {
+        try {
+          await withTimeout(this.#reflexOnce(), 4000, 'reflex timeout');
+        } catch {}
+        if (thinking) await sleep(400);
+      }
+    })();
+    try {
+      return await answer;
+    } finally {
+      thinking = false;
+      await body;
+      this.bot.pathfinder?.setGoal?.(null); // the chosen action starts from a standstill
+      this.bot.clearControlStates?.();
+    }
+  }
+
+  async #reflexOnce() {
+    const bot = this.bot;
+    const me = bot.entity?.position;
+    if (!me || !bot.nearestEntity) return;
+    // 1) a hostile right next to us: hit it (with the best weapon at hand)
+    const foe = bot.nearestEntity((e) => HOSTILE.has(e.name) && e.position.distanceTo(me) < 3.5);
+    if (foe) {
+      const weapon = bot.inventory?.items?.().find((i) => /_(sword|axe)$/.test(i.name));
+      if (weapon && bot.heldItem?.name !== weapon.name) await bot.equip(weapon, 'hand').catch(() => {});
+      await bot.lookAt(foe.position.offset(0, (foe.height ?? 1.8) * 0.8, 0), true);
+      bot.attack(foe);
+      if (!this.reflexNote || Date.now() - this.reflexNote > 5000) {
+        this.reflexNote = Date.now();
+        this.events.log(`⚡ 생각하는 동안 반사적으로 ${foe.name} 공격`);
+      }
+      return;
+    }
+    // 2) hungry: eat something
+    if ((bot.food ?? 20) <= 14) {
+      const foods = bot.registry?.foodsByName ?? {};
+      const food = bot.inventory?.items?.().find((i) => foods[i.name] && !/rotten|spider_eye|poisonous|pufferfish/.test(i.name));
+      if (food) {
+        await bot.equip(food, 'hand');
+        await bot.consume();
+        return;
+      }
+    }
+    // 3) items lying close by: walk onto them
+    const drop = bot.nearestEntity((e) => e.name === 'item' && e.position.distanceTo(me) < 6);
+    if (drop && !bot.pathfinder?.isMoving?.()) {
+      bot.pathfinder?.setGoal?.(new pf.goals.GoalNear(drop.position.x, drop.position.y, drop.position.z, 0));
+      return;
+    }
+    // 4) otherwise look at the nearest creature (alive, not frozen)
+    const other = bot.nearestEntity((e) => e !== bot.entity && e.name !== 'item' && e.position.distanceTo(me) < 16);
+    if (other) await bot.lookAt(other.position.offset(0, other.height ?? 1.6, 0), false);
+  }
+
   #where() {
     const p = this.bot.entity?.position;
     return p ? `${p.x.toFixed(0)},${p.y.toFixed(0)},${p.z.toFixed(0)}` : '?';
@@ -490,7 +555,7 @@ export class Agent {
     ].join('\n\n');
 
     this.system ??= `${DECISION_SYSTEM}\n\n${knowledgeText(this.bot.registry)}`;
-    const reply = await this.llm.ask('fast', this.system, user, { maxTokens: 1500, localMaxTokens: 450 });
+    const reply = await this.#thinkWithReflexes(() => this.llm.ask('fast', this.system, user, { maxTokens: 1500, localMaxTokens: 450 }));
     const d = parseJson(reply);
     this.events.update({ thought: d.thought ?? '', goal: goal.text });
     this.events.log(`🧠 ${d.thought ?? ''}`);

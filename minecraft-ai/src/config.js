@@ -31,9 +31,10 @@ export const config = {
   // Autopilot: while the plan is going fine, run its next step without asking the model.
   // The model is still asked after a failure, in danger, without a plan, and every N turns.
   autopilot: env.AUTOPILOT !== 'false',
+  reflexes: env.REFLEXES !== 'false', // act on simple things while the model is thinking
   torches: env.TORCHES !== 'false', // light up dark tunnels/caves every ~8 blocks
-  autopilotMaxStreak: Number(env.AUTOPILOT_MAX_STREAK ?? 5),
-  reflectEvery: Number(env.REFLECT_EVERY ?? 25), // decision steps between self-improvement passes
+  autopilotMaxStreak: Number(env.AUTOPILOT_MAX_STREAK ?? 8),
+  reflectEvery: Number(env.REFLECT_EVERY ?? 40), // decision steps between self-improvement passes
   skillTimeoutMs: Number(env.SKILL_TIMEOUT_MS ?? 120000),
   drownAfterMs: Number(env.DROWN_AFTER_MS ?? 7000), // head under water this long = swim up
   stuckMs: Number(env.STUCK_MS ?? 15000), // walking but not moving this long = stuck
