@@ -2089,3 +2089,62 @@ test('reflexes while the model thinks: hit an adjacent mob, eat when hungry, gra
   assert.ok(c.did.includes('walk 4'));
   c.agent.stop();
 });
+
+test('ollama retries a dropped connection but not an HTTP error', async () => {
+  const { LLM } = await import('../src/llm.js');
+  const realFetch = globalThis.fetch;
+  let calls = 0;
+  globalThis.fetch = async () => {
+    calls++;
+    if (calls === 1) throw new TypeError('fetch failed');
+    return { ok: true, json: async () => ({ message: { content: 'ok' } }) };
+  };
+  try {
+    const llm = new LLM({ fast: { provider: 'ollama', model: 'm' }, smart: { provider: 'ollama', model: 'm' }, ollamaUrl: 'http://x', ollamaCtx: 8192, dailyBudgetUsd: 1 });
+    assert.equal(await llm.ask('smart', 'sys', 'hi'), 'ok');
+    assert.equal(calls, 2);
+    calls = 0;
+    globalThis.fetch = async () => (calls++, { ok: false, status: 404, text: async () => 'model not found' });
+    await assert.rejects(llm.ask('smart', 'sys', 'hi'), /ollama 404/);
+    assert.equal(calls, 1);
+  } finally {
+    globalThis.fetch = realFetch;
+  }
+});
+
+test('find_food eats what it has, else hunts a nearby animal, else explores', async () => {
+  const dir = tmp();
+  new Skills(dir);
+  const code = fs.readFileSync(path.join(dir, 'skills', 'find_food.js'), 'utf8');
+  const fake = (inv, mobs, food = 15) => {
+    const log = [];
+    const api = {
+      has: (n) => (inv[n] ?? 0) > 0,
+      nearbyMobs: () => mobs.map((name) => ({ name })),
+      food: () => food,
+      eat: async () => log.push('eat'),
+      explore: async () => log.push('explore'),
+      attack: async (m) => (log.push(`attack ${m}`), (inv[{ pig: 'porkchop', chicken: 'chicken' }[m] ?? 'beef'] = 1)),
+    };
+    return { api, log };
+  };
+  let f = fake({ bread: 2 }, ['cow']);
+  await runSkill(code, f.api, {}, { aborted: false });
+  assert.deepEqual(f.log, ['eat']);
+  f = fake({}, ['zombie', 'chicken', 'pig']);
+  await runSkill(code, f.api, {}, { aborted: false });
+  assert.deepEqual(f.log, ['attack pig', 'eat']); // pig before chicken, never only cows
+  f = fake({}, []);
+  await assert.rejects(runSkill(code, f.api, {}, { aborted: false }), /no animals nearby/);
+  assert.deepEqual(f.log, ['explore']);
+});
+
+test('Husbandry plan finishes with find_food, not a cow hunt', async () => {
+  const { ADVANCEMENT_GOALS } = await import('../src/advancements.js');
+  const { Goals } = await import('../src/goals.js');
+  const adv = ADVANCEMENT_GOALS.find((a) => a.id === 'minecraft:husbandry/root');
+  assert.equal(adv.target, null);
+  const goals = new Goals({ bot: { inventory: { slots: [] } }, llm: {}, memory: { data: {} }, journal: { add() {} }, events: { log() {} }, config: {} });
+  const p = goals.plan({ target: adv.target, finish: adv.finish }, {});
+  assert.equal(p.steps[0].action.skill, 'find_food');
+});

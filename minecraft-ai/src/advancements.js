@@ -14,9 +14,9 @@ export const ADVANCEMENT_GOALS = [
   {
     id: 'minecraft:husbandry/root',
     title: 'Husbandry',
-    text: '발전 과제 "Husbandry": 음식을 하나 먹기 (구운 고기 추천)',
-    target: { item: 'cooked_beef', count: 1 },
-    finish: { text: '음식 먹기', action: { skill: 'eat_food', args: {} } },
+    text: '발전 과제 "Husbandry": 아무 음식이나 하나 먹기 (find_food: 가진 음식 먹기, 없으면 근처 동물 사냥)',
+    target: null, // any food counts - do not insist on one animal
+    finish: { text: '음식 구해서 먹기', action: { skill: 'find_food', args: {} } },
   },
   {
     id: 'minecraft:adventure/kill_a_mob',

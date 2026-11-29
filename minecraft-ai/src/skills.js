@@ -122,6 +122,28 @@ const SEEDS = {
     args: {},
     code: `await api.eat();\nreturn { food: api.food() };`,
   },
+  find_food: {
+    description: '음식을 구해서 먹는다: 가진 음식이 있으면 먹고, 없으면 근처 동물(소→돼지→양→닭→토끼)을 잡아 고기를 얻고, 없으면 탐험한다',
+    args: {},
+    code: `const FOODS = ['cooked_beef','cooked_porkchop','cooked_mutton','cooked_chicken','cooked_rabbit','bread','baked_potato','apple','carrot','sweet_berries','beef','porkchop','mutton','chicken','rabbit','potato','melon_slice'];
+const haveFood = () => FOODS.some((f) => api.has(f));
+if (!haveFood()) {
+  const near = api.nearbyMobs(32).map((m) => m.name);
+  const mob = ['cow','pig','sheep','chicken','rabbit'].find((m) => near.includes(m));
+  if (!mob) {
+    await api.explore(40);
+    throw new Error('no food and no animals nearby - explored 40 blocks, try find_food again');
+  }
+  await api.attack(mob);
+  if (!haveFood()) throw new Error('killed a ' + mob + ' but got no food - try find_food again');
+}
+if (api.food() >= 20) {
+  await api.explore(30); // hunger is full and you cannot eat at 20 - move around until a bit hungry
+  if (api.food() >= 20) throw new Error('hunger is full (20), cannot eat yet - do other work and eat later');
+}
+await api.eat();
+return { food: api.food() };`,
+  },
   explore_area: {
     description: '새 지형을 찾아 랜덤 방향으로 distance칸 이동한다 (기본 30)',
     args: { distance: 30 },

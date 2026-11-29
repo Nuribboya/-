@@ -90,6 +90,19 @@ export class LLM {
   }
 
   async #ollama(model, system, messages, json, numPredict) {
+    // A dropped connection ("fetch failed": Ollama restarting or busy with other bots) is retried
+    // after 2s and 4s; an HTTP error from Ollama itself is not.
+    for (let attempt = 0; ; attempt++) {
+      try {
+        return await this.#ollamaOnce(model, system, messages, json, numPredict);
+      } catch (e) {
+        if (attempt >= 2 || e.httpError) throw e;
+        await new Promise((r) => setTimeout(r, 2000 * 2 ** attempt));
+      }
+    }
+  }
+
+  async #ollamaOnce(model, system, messages, json, numPredict) {
     const res = await fetch(`${this.config.ollamaUrl}/api/chat`, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
@@ -102,7 +115,7 @@ export class LLM {
         messages: [{ role: 'system', content: system }, ...messages],
       }),
     });
-    if (!res.ok) throw new Error(`ollama ${res.status}: ${await res.text()}`);
+    if (!res.ok) throw Object.assign(new Error(`ollama ${res.status}: ${await res.text()}`), { httpError: true });
     const data = await res.json();
     return data.message?.content ?? '';
   }
