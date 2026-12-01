@@ -1,5 +1,6 @@
 """pokemon_ai 오프라인 테스트: 롬/에뮬레이터/API 없이 합성 메모리와 목(mock)으로 검증한다."""
 
+import json
 import struct
 import threading
 import socket
@@ -390,3 +391,107 @@ def test_agent_episode(tmp_path, monkeypatch):
     third = calls[2]["messages"][4]["content"]
     assert third[1]["is_error"] is True and "unknown tool" in third[1]["content"][0]["text"]
     assert (tmp_path / "log.jsonl").exists()
+
+
+# ---- 경험 학습 계층 -------------------------------------------------------
+from pokemon_ai.learning import LessonBook, Learner, MapMemory, RunLog
+
+
+def test_lessonbook_persist_relevance_replace(tmp_path):
+    book = LessonBook(tmp_path / "lessons.json")
+    a = book.add("Use the east ladder", "Mt. Moon exit", "MtMoon_B1F", "overworld")
+    book.add("Bring Water types", "Brock", "PewterCity_Gym", "battle")
+    book.add("Heal before long routes", "general", "", "overworld")
+    again = LessonBook(tmp_path / "lessons.json")  # 파일에서 다시 읽기
+    picked = again.relevant("MtMoon_B1F", "overworld")
+    assert picked[0]["id"] == a
+    assert all(x["map"] != "PewterCity_Gym" for x in picked)  # 다른 맵의 배틀 교훈은 제외
+    assert {x["lesson"] for x in picked} == {"Use the east ladder", "Heal before long routes"}
+    again.add("Use the WEST ladder", "Mt. Moon exit", "MtMoon_B1F", "overworld", replace_id=a)
+    assert LessonBook(tmp_path / "lessons.json").lessons[0]["lesson"] == "Use the WEST ladder"
+    with pytest.raises(ValueError):
+        again.add("x", "y", "", "overworld", replace_id=99)
+
+
+def test_map_memory_minimap_and_exits(tmp_path):
+    mm = MapMemory(tmp_path / "maps.json")
+    mm.visit("PalletTown", 5, 8)
+    mm.step("RIGHT", ("PalletTown", 5, 8), ("PalletTown", 6, 8))
+    mm.step("RIGHT", ("PalletTown", 6, 8), ("PalletTown", 6, 8))       # 막힘
+    mm.step("UP", ("PalletTown", 6, 8), ("Route1", 10, 30))           # 맵 이동
+    mm.flush()
+    mm2 = MapMemory(tmp_path / "maps.json")
+    desc = mm2.describe("PalletTown", 5, 8)
+    assert "2 tiles explored" in desc
+    assert "from (6,8) going UP -> Route1 (10,30)" in desc
+    row = next(line for line in desc.splitlines() if line.startswith("y=  8"))
+    assert "@E#" in row  # 나(5,8) / 출구가 있는 칸(6,8) / 막힌 칸(7,8)
+    assert mm2.known("Route1") and not mm2.known("ViridianCity")
+    # 나중에 지나가면 막힘 기록이 지워진다
+    mm2.step("RIGHT", ("PalletTown", 6, 8), ("PalletTown", 7, 8))
+    assert "6,8,RIGHT" not in mm2.maps["PalletTown"]["blocked"]
+
+
+def _state(map_name="PalletTown", x=5, y=8, badges=(), hps=(20,), level=5, in_battle=False):
+    party = [fr.Mon(4, "CHARMANDER", "", level, hp, 20, "") for hp in hps]
+    return fr.GameState("RED", 3, 0, map_name, x, y, 0, list(badges), False, party, in_battle)
+
+
+def test_learner_events(tmp_path):
+    ln = Learner(tmp_path, "claude-opus-5-5", stuck_threshold=3)
+    notices, ev = ln.after_action(_state(), "start", 1)
+    assert notices == [] and not ev["checkpoint"]
+    notices, ev = ln.after_action(_state("Route1", 10, 30), "walk", 2)
+    assert ev["checkpoint"] and "First time ever" in notices[0]
+    # 같은 칸에서 3번 진척 없음 -> 막힘 경고
+    for i in range(2):
+        notices, _ = ln.after_action(_state("Route1", 10, 30), f"a{i}", 3 + i)
+        assert not any("STUCK" in n for n in notices)
+    notices, _ = ln.after_action(_state("Route1", 10, 30), "a2", 5)
+    assert any("STUCK ALERT" in n for n in notices)
+    # 배틀 중 행동은 막힘으로 세지 않음
+    for i in range(5):
+        notices, _ = ln.after_action(_state("Route1", 10, 30, in_battle=True), "fight", 6 + i)
+        assert not any("STUCK" in n for n in notices)
+    # 전멸 감지 (한 번만)
+    _, ev = ln.after_action(_state("Route1", 10, 30, hps=(0, 0)), "fight", 20)
+    assert ev["whiteout"]
+    _, ev = ln.after_action(_state("Route1", 10, 30, hps=(0, 0)), "A", 21)
+    assert not ev["whiteout"]
+    # 배지
+    notices, ev = ln.after_action(_state("PewterCity_Gym", 5, 5, badges=["Boulder"]), "A", 30)
+    assert ev["checkpoint"] and any("NEW BADGE: Boulder" in n for n in notices)
+    report = RunLog.report(tmp_path / "runs.json")
+    assert "Boulder@30" in report and "전멸 1" in report and "막힘 경고 1" in report
+
+
+def test_agent_learning_integration(tmp_path, monkeypatch):
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "test")
+    from pokemon_ai.agent import Agent
+    mem, sb1 = build_world()
+    bridge = FakeBridge(mem, sb1)
+    bridge.load_state = lambda slot: None
+    # 이전 판에서 남긴 교훈이 있다고 가정
+    LessonBook(tmp_path / "lessons.json").add("Talk to Mom first", "start of game", "PalletTown", "overworld")
+    agent = Agent(bridge, workdir=tmp_path, episode_turns=1)
+    calls = []
+    script = iter([
+        fake_response(tool("record_lesson", {"situation": "east wall", "lesson": "x=7 is a wall in Pallet", "replace_id": 0}, "t1"),
+                      tool("walk", {"direction": "RIGHT", "steps": 5}, "t2")),
+        fake_response(tool("update_notes", {"notes": "n"}, "t3")),
+    ])
+    agent.client = SimpleNamespace(beta=SimpleNamespace(messages=SimpleNamespace(
+        create=lambda **kw: calls.append(kw) or next(script))))
+    agent.run(max_actions=1)
+
+    first_text = calls[0]["messages"][0]["content"][0]["text"]
+    assert "Talk to Mom first" in first_text  # 지난 교훈이 브리핑에 들어감
+    assert agent.actions == 1  # record_lesson 은 행동 수에 안 셈
+    lessons = json.loads((tmp_path / "lessons.json").read_text())
+    assert lessons[-1]["lesson"] == "x=7 is a wall in Pallet" and lessons[-1]["map"] == "PalletTown"
+    maps = json.loads((tmp_path / "maps.json").read_text())
+    assert "7,8,RIGHT" in maps["PalletTown"]["blocked"]
+    obs = calls[1]["messages"][2]["content"][-1]["content"][1]["text"]
+    assert "Map memory: PalletTown" in obs
+    tool_names = [t["name"] for t in calls[0]["tools"]]
+    assert "record_lesson" in tool_names

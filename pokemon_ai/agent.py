@@ -14,7 +14,9 @@ import anthropic
 from PIL import Image
 
 from .bridge import MGBABridge
-from .firered import FireRedMemory, G_MAIN_IN_BATTLE_BYTE, G_SAVE_BLOCK1_PTR
+from .firered import FireRedMemory, GameState, G_MAIN_IN_BATTLE_BYTE, G_SAVE_BLOCK1_PTR
+from .learning import Learner
+from .maps import map_name
 
 DEFAULT_MODEL = "claude-opus-5-5"
 # 서버 측 거절(refusal) 대체 모델 기능을 지원하는 모델들
@@ -48,6 +50,15 @@ Strategy tips:
 - Story order: Pallet → Viridian (parcel to Oak) → Pewter (Brock) → Mt. Moon → Cerulean (Misty) → Vermilion (Lt. Surge, S.S. Anne for Cut)
   → Rock Tunnel → Lavender → Celadon (Erika, Rocket Hideout) → Pokémon Tower (Silph Scope) → Fuchsia (Koga, Safari Zone for Surf/Strength)
   → Saffron (Silph Co., Sabrina) → Cinnabar (Blaine) → Sevii Islands errand → Viridian (Giovanni) → Victory Road → Indigo Plateau.
+
+Learning from experience:
+- You are given "Lessons learned from past play": lessons you (or earlier runs of you) recorded. Follow them.
+- Call `record_lesson` whenever you learn something reusable: how you got unstuck, why a battle was lost,
+  where a needed item/person/exit is, what did NOT work. Write it so a future you, with no memory of today,
+  can act on it. To correct an existing lesson, pass its #id as replace_id (otherwise 0).
+- A map memory (mini-map of tiles you have walked, blocked spots, and known exits) is provided. It persists
+  across runs. Use it to head toward unexplored areas instead of re-walking the same tiles.
+- "STUCK ALERT" means you have repeated yourself without progress: change your approach.
 
 Before each action, think briefly about what you see and why the action helps. Prefer small, verifiable steps."""
 
@@ -83,6 +94,22 @@ TOOLS = [
         },
     },
     {
+        "name": "record_lesson",
+        "description": "Save a reusable lesson to the long-term lesson book (survives across runs). "
+                       "Tied to the current map and to battle/overworld context automatically.",
+        "strict": True,
+        "input_schema": {
+            "type": "object",
+            "properties": {
+                "situation": {"type": "string", "description": "When does this apply? e.g. 'Mt. Moon B1F, looking for the exit'"},
+                "lesson": {"type": "string", "description": "What to do (or avoid) next time, concretely."},
+                "replace_id": {"type": "integer", "description": "Id of an existing lesson to overwrite, or 0 for a new one."},
+            },
+            "required": ["situation", "lesson", "replace_id"],
+            "additionalProperties": False,
+        },
+    },
+    {
         "name": "update_notes",
         "description": "Replace your long-term notes (they survive context resets). Keep them under ~400 words.",
         "strict": True,
@@ -106,6 +133,9 @@ class Agent:
         save_every: int = 50,
         save_slot: int = 1,
         workdir: str | Path = "pokemon_ai_run",
+        stuck_threshold: int = 40,
+        checkpoint_slot: int = 2,
+        rewind_on_whiteout: bool = False,
     ):
         self.bridge = bridge
         self.mem = FireRedMemory(bridge)
@@ -122,6 +152,10 @@ class Agent:
         self.shot_path = Path(tempfile.gettempdir()) / "pokemon_ai_screen.png"
         self.actions = 0
         self.usage = {"input": 0, "output": 0, "cache_read": 0, "cache_write": 0}
+        self.learn = Learner(self.workdir, model, stuck_threshold=stuck_threshold)
+        self.checkpoint_slot = checkpoint_slot
+        self.rewind_on_whiteout = rewind_on_whiteout
+        self.has_checkpoint = False
 
     # ---- 관찰 -------------------------------------------------------------
     @property
@@ -136,10 +170,15 @@ class Agent:
         img.save(buf, format="PNG")
         return base64.standard_b64encode(buf.getvalue()).decode()
 
-    def observation(self) -> list[dict]:
-        state = self.mem.state()
+    def observation(self, state: GameState | None = None, notices: list[str] | None = None) -> list[dict]:
+        state = state or self.mem.state()
+        text = f"[Game state]\n{state.summary()}"
+        if not state.in_battle:
+            text += "\n\n" + self.learn.maps.describe(state.map_name, state.x, state.y)
+        if notices:
+            text = "\n\n".join(f"*** {n}" for n in notices) + "\n\n" + text
         return [
-            {"type": "text", "text": f"[Game state]\n{state.summary()}"},
+            {"type": "text", "text": text},
             {"type": "image", "source": {"type": "base64", "media_type": "image/png", "data": self.screenshot_b64()}},
         ]
 
@@ -147,6 +186,10 @@ class Agent:
         sb1 = self.bridge.u32(G_SAVE_BLOCK1_PTR)
         x, y, group, num = struct.unpack("<hhbb", self.bridge.read(sb1, 6))
         return group, num, x, y
+
+    @staticmethod
+    def _named(pos: tuple[int, int, int, int]) -> tuple[str, int, int]:
+        return map_name(pos[0], pos[1]), pos[2], pos[3]
 
     def _in_battle(self) -> bool:
         return bool(self.bridge.u8(G_MAIN_IN_BATTLE_BYTE) >> 1 & 1)
@@ -173,6 +216,7 @@ class Agent:
             if after == before:  # 방향만 바뀌었을 수 있으니 한 번 더
                 self.bridge.press(direction, hold=16, wait=2)
                 after = self._position()
+            self.learn.record_step(direction, self._named(before), self._named(after))
             if after == before:
                 reason = "blocked (wall/NPC/ledge, or a dialog is open)"
                 break
@@ -201,6 +245,13 @@ class Agent:
             if args.get("direction") not in DIRECTIONS or not isinstance(args.get("steps"), int):
                 raise ValueError("walk needs direction (UP/DOWN/LEFT/RIGHT) and integer steps")
             return self.do_walk(args["direction"], args["steps"])
+        if name == "record_lesson":
+            if not isinstance(args.get("lesson"), str) or not isinstance(args.get("situation"), str):
+                raise ValueError("record_lesson needs situation and lesson strings")
+            state = self.mem.state()
+            lid = self.learn.lessons.add(args["lesson"], args["situation"], state.map_name,
+                                         self.learn.context(state), int(args.get("replace_id") or 0))
+            return f"Lesson #{lid} saved."
         if name == "update_notes":
             if not isinstance(args.get("notes"), str):
                 raise ValueError("notes must be a string")
@@ -257,7 +308,8 @@ class Agent:
             print(f"\n=== 에피소드 {episode} 시작 (누적 행동 {self.actions}) ===")
             messages: list = [{
                 "role": "user",
-                "content": [{"type": "text", "text": f"[Your notes from earlier]\n{self.notes}"}]
+                "content": [{"type": "text", "text": f"[Your notes from earlier]\n{self.notes}\n\n"
+                                                     f"{self.learn.briefing(self.mem.state())}"}]
                            + self.observation()
                            + [{"type": "text", "text": "Decide your next action."}],
             }]
@@ -296,15 +348,33 @@ class Agent:
                     self.log(event="action", tool=tu.name, input=tu.input, result=out, thought=text[:2000])
                     results.append({"type": "tool_result", "tool_use_id": tu.id,
                                     "content": [{"type": "text", "text": out}], "is_error": is_error})
-                    if tu.name != "update_notes":
+                    if tu.name not in ("update_notes", "record_lesson"):
                         self.actions += 1
                         if self.actions % self.save_every == 0:
                             self.bridge.save_state(self.save_slot)
                             print(f"  [save state] 슬롯 {self.save_slot}에 저장")
-                results[-1]["content"] += self.observation()
+                state = self.mem.state()
+                summary = "; ".join(r["content"][0]["text"][:80] for r in results)
+                notices, events = self.learn.after_action(state, summary, self.actions)
+                if events["checkpoint"]:
+                    self.bridge.save_state(self.checkpoint_slot)
+                    self.has_checkpoint = True
+                    print(f"  [checkpoint] 슬롯 {self.checkpoint_slot}에 저장")
+                if events["whiteout"]:
+                    print("  [whiteout] 전멸 감지")
+                    self.log(event="whiteout", actions=self.actions)
+                    if self.rewind_on_whiteout and self.has_checkpoint:
+                        self.bridge.load_state(self.checkpoint_slot)
+                        state = self.mem.state()
+                        notices.append("The game was REWOUND to the last checkpoint (before the whiteout). "
+                                       "Record a lesson first, then prepare better (heal, train, change team).")
+                        print("  [rewind] 체크포인트로 되돌림")
+                for n in notices:
+                    print(f"  [learn] {n.splitlines()[0]}")
+                results[-1]["content"] += self.observation(state, notices)
                 messages.append({"role": "user", "content": results})
 
-                if self.mem.state().game_clear:
+                if state.game_clear:
                     print("\n*** 전당 등록 완료! 게임 클리어 ***")
                     self.log(event="game_clear", actions=self.actions)
                     self.bridge.save_state(self.save_slot)

@@ -2,12 +2,16 @@
   python -m pokemon_ai check                 # mGBA 연결/롬 확인 + 현재 게임 상태 출력 (API 키 불필요)
   python -m pokemon_ai press A A START       # 버튼 수동 테스트
   python -m pokemon_ai play --max-actions 300
+  python -m pokemon_ai stats                 # 판별 성적 비교 (배지를 몇 번째 행동에 땄는지)
+  python -m pokemon_ai lessons               # 지금까지 쌓인 교훈 보기
 """
 
 from __future__ import annotations
 
 import argparse
+import json
 import sys
+from pathlib import Path
 
 from .bridge import MGBABridge
 from .firered import FireRedMemory
@@ -33,6 +37,10 @@ def main(argv: list[str] | None = None) -> int:
     sub = p.add_subparsers(dest="cmd", required=True)
 
     sub.add_parser("check", help="연결 확인 및 상태 출력")
+    st = sub.add_parser("stats", help="판별 성적 비교")
+    st.add_argument("--workdir", default="pokemon_ai_run")
+    ls = sub.add_parser("lessons", help="쌓인 교훈 보기")
+    ls.add_argument("--workdir", default="pokemon_ai_run")
     pp = sub.add_parser("press", help="버튼 수동 입력")
     pp.add_argument("buttons", nargs="+")
 
@@ -46,8 +54,23 @@ def main(argv: list[str] | None = None) -> int:
     pl.add_argument("--load-slot", type=int, default=None, help="시작 전에 이 슬롯의 세이브스테이트 불러오기")
     pl.add_argument("--workdir", default="pokemon_ai_run", help="노트/로그 저장 폴더")
     pl.add_argument("--force", action="store_true", help="롬 확인 경고를 무시하고 실행")
+    pl.add_argument("--stuck-threshold", type=int, default=40, help="진척 없이 이만큼 행동하면 막힘 경고")
+    pl.add_argument("--checkpoint-slot", type=int, default=2, help="새 맵 첫 방문/배지 획득 때 저장할 슬롯")
+    pl.add_argument("--rewind-on-whiteout", action="store_true", help="전멸하면 마지막 체크포인트로 되돌림")
 
     args = p.parse_args(argv)
+
+    if args.cmd == "stats":
+        from .learning import RunLog
+        print(RunLog.report(Path(args.workdir) / "runs.json"))
+        return 0
+    if args.cmd == "lessons":
+        path = Path(args.workdir) / "lessons.json"
+        items = json.loads(path.read_text(encoding="utf-8")) if path.exists() else []
+        for x in items:
+            print(f"#{x['id']} [{x['map'] or 'general'}/{x['context']}] {x['situation']}\n    -> {x['lesson']}")
+        print(f"총 {len(items)}개")
+        return 0
     bridge = MGBABridge(args.host, args.port)
     if not bridge.ping():
         print("브리지 응답이 없습니다.")
@@ -72,7 +95,9 @@ def main(argv: list[str] | None = None) -> int:
     from .agent import Agent  # anthropic 패키지는 play 에서만 필요
 
     agent = Agent(bridge, model=args.model, effort=args.effort, episode_turns=args.episode_turns,
-                  save_every=args.save_every, save_slot=args.save_slot, workdir=args.workdir)
+                  save_every=args.save_every, save_slot=args.save_slot, workdir=args.workdir,
+                  stuck_threshold=args.stuck_threshold, checkpoint_slot=args.checkpoint_slot,
+                  rewind_on_whiteout=args.rewind_on_whiteout)
     try:
         agent.run(max_actions=args.max_actions)
     except KeyboardInterrupt:
