@@ -477,3 +477,30 @@ void gba_run_frame(GBA *g) {
         if (advance(g, cycles)) return;
     }
 }
+
+/* ---- 상태 저장/불러오기: GBA 구조체를 통째로 (ROM 포인터만 제외) ----------- */
+bool gba_save_state_file(GBA *g, const char *path) {
+    FILE *f = fopen(path, "wb");
+    if (!f) return false;
+    uint8_t *rom = g->rom;
+    g->rom = NULL;
+    bool ok = fwrite(g, 1, sizeof *g, f) == sizeof *g;
+    g->rom = rom;
+    fclose(f);
+    return ok;
+}
+
+bool gba_load_state_file(GBA *g, const char *path) {
+    GBA *tmp = malloc(sizeof *tmp);
+    if (!tmp) return false;
+    FILE *f = fopen(path, "rb");
+    bool ok = f && fread(tmp, 1, sizeof *tmp, f) == sizeof *tmp;
+    if (f) fclose(f);
+    if (ok) {
+        tmp->rom = g->rom;
+        tmp->rom_size = g->rom_size;
+        *g = *tmp;
+    }
+    free(tmp);
+    return ok;
+}

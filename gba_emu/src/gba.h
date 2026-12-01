@@ -132,6 +132,9 @@ void gba_request_irq(GBA *g, uint16_t bits);
 void gba_set_key(GBA *g, int key, bool pressed);
 uint16_t io_get16(GBA *g, uint32_t off);
 void dma_on_event(GBA *g, int timing); /* 1=VBlank, 2=HBlank */
+int gba_save_size(GBA *g);
+bool gba_save_state_file(GBA *g, const char *path);
+bool gba_load_state_file(GBA *g, const char *path);
 
 /* cpu.c */
 void cpu_reset(GBA *g, bool skip_bios);

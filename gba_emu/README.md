@@ -120,6 +120,18 @@ make gbaemu-sdl
 
 **아직 소리가 없습니다.** 방송에서 게임 소리가 필요하면 다음 단계로 소리를 넣어야 합니다.
 
+## AI 연결 (pokemon_ai)
+
+`--ai` 를 주면 게임마다 이 컴퓨터 안에서만 접속되는 포트를 엽니다 (1번 게임 8888, 2번 8889 …).
+명령 규칙은 pokemon_ai 의 mGBA 브리지와 같아서 AI 가 그대로 접속합니다.
+
+```bash
+./gbaemu-sdl firered.gba firered.gba firered.gba firered.gba --stream --ai
+```
+
+한 번에 띄우고 AI 까지 붙이는 방법은 `pokemon_ai/README.md` 의 "여러 판 동시에" 를 보세요.
+AI 가 조작 중이어도 키보드/패드 입력은 함께 들어갑니다. 창 제목에 `AI 3/4 연결` 처럼 연결 수가 표시됩니다.
+
 창 없이 실행해서 스크린샷만 뽑을 수도 있습니다 (자동화·테스트용).
 
 ```bash
@@ -148,6 +160,7 @@ make gbaemu-sdl
 | `src/bios_hle.c` | BIOS 대체 구현 |
 | `src/png.c` | PNG 저장 |
 | `src/main.c` | 명령줄 실행기 |
-| `src/sdl_main.c` | 창 실행기 (여러 게임 동시 실행) |
+| `src/sdl_main.c` | 창 실행기 (여러 게임 동시 실행, 방송 모드) |
+| `src/ai_link.c` | AI 연결 서버 (게임마다 TCP 포트) |
 
 ROM 과 BIOS 파일은 직접 가진 기기/카트리지에서 추출한 것을 사용하세요.

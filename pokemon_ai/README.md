@@ -94,6 +94,44 @@ python -m pokemon_ai lessons    # 쌓인 교훈 보기
 `stats`에서 같은 배지를 더 적은 행동 수로 따면 학습이 효과가 있는 것입니다.
 교훈은 사람이 `lessons.json`을 직접 고쳐서 넣어도 됩니다.
 
+## 직접 만든 에뮬레이터로 여러 판 동시에 (방송용)
+
+mGBA 대신 이 저장소의 `gba_emu` 에뮬레이터를 쓰면, 한 창에 파이어레드를 여러 개 띄우고
+판마다 AI 를 하나씩 붙일 수 있습니다. mGBA 도, Lua 스크립트도 필요 없습니다.
+
+1. 에뮬레이터 빌드 (`gba_emu/README.md` 참고, SDL2 필요):
+
+```bash
+cd gba_emu && make gbaemu-sdl && cd ..
+```
+
+2. 한 줄로 실행 (파이어레드 4판 + AI 4개, 1920×1080 방송 화면):
+
+```bash
+python -m pokemon_ai multi --rom firered.gba --count 4 -- --max-actions 300
+```
+
+- `--` 뒤는 각 AI 의 `play` 옵션입니다 (`--model`, `--effort`, `--max-actions` …).
+- 판마다 기록이 따로 쌓입니다: `pokemon_ai_run/game1`, `game2` … (노트, 교훈, 지도, 성적)
+- 같은 ROM 을 여러 번 띄워도 게임 세이브는 `firered.sav`, `firered_2.sav` … 로 따로 저장됩니다.
+- 에뮬레이터 옵션은 `--emu-args "--stream --bg 00FF00"` 처럼 넘깁니다.
+- AI 가 조작하는 중에도 키보드/패드로 끼어들 수 있습니다 (사람 입력과 AI 입력이 합쳐짐).
+- **비용은 판 수만큼 늘어납니다.** 4판이면 API 호출도 4배입니다.
+
+따로따로 띄우고 싶으면:
+
+```bash
+./gba_emu/gbaemu-sdl firered.gba firered.gba --stream --ai
+```
+
+```bash
+python -m pokemon_ai --port 8888 play --workdir run/game1
+```
+
+```bash
+python -m pokemon_ai --port 8889 play --workdir run/game2
+```
+
 ## 미리 알아둘 점
 
 - **엔딩까지 확실히 간다는 보장은 없습니다.** 비슷한 실험들(AI가 포켓몬을 플레이하는 공개 프로젝트들)을 보면

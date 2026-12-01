@@ -12,6 +12,8 @@
  *                            each : 1번 패드 → 1번 게임, 2번 패드 → 2번 게임 ...
  *     --scale N           창 배율 (방송 모드가 아닐 때)
  *     --bios FILE         실제 BIOS 사용
+ *     --ai                AI 연결 켜기: 1번 게임은 포트 8888, 2번은 8889 ... (pokemon_ai 가 접속)
+ *     --ai-port N         AI 연결 시작 포트 (기본 8888)
  *
  * 키보드 (key_map 표를 고치면 바꿀 수 있다)
  *   방향키 = 십자키   Z = A   X = B   Enter = START   Backspace = SELECT   A = L   S = R
@@ -24,6 +26,7 @@
  * 세이브(.sav)는 바뀌었으면 30초마다, 그리고 종료할 때 자동 저장한다.
  */
 #define _DEFAULT_SOURCE /* realpath */
+#include "ai_link.h"
 #include "gba.h"
 
 #include <SDL.h>
@@ -33,7 +36,6 @@
 #include <stdlib.h>
 #include <string.h>
 
-int gba_save_size(GBA *g); /* bus.c */
 
 static const struct { SDL_Keycode sdl; int gba; } key_map[] = {
     {SDLK_z, KEY_A},          {SDLK_x, KEY_B},
@@ -61,7 +63,7 @@ static const struct { SDL_GameControllerButton btn; int gba; } pad_map[] = {
 
 typedef struct {
     GBA g;
-    char rom_path[1024], real_path[4096], sav_path[1100], state_path[1100], name[16];
+    char rom_path[1024], real_path[4096], base_path[1024], sav_path[1100], state_path[1100], name[16];
     uint8_t saved_copy[0x20000]; /* 마지막으로 파일에 쓴 세이브 (바뀐 경우에만 다시 쓰기 위해) */
     bool paused;
     int frames_to_run;
@@ -70,6 +72,9 @@ typedef struct {
     SDL_sem *go, *done;
     SDL_Texture *tex;
     SDL_Rect rect;               /* 창 안에서 이 게임 화면의 위치 */
+    uint16_t human_keys;         /* 사람(키보드/패드) 입력 */
+    AiLink *ai;                  /* AI 연결 (--ai) */
+    AiInput ai_in;               /* AI 가 지금 누르고 있는 키 */
 } Game;
 
 static Game *games[MAX_GAMES];
@@ -128,7 +133,12 @@ static int run_thread(void *arg) {
     for (;;) {
         SDL_SemWait(gm->go);
         if (gm->quit) break;
-        for (int i = 0; i < gm->frames_to_run; i++) gba_run_frame(&gm->g);
+        for (int i = 0; i < gm->frames_to_run; i++) {
+            /* 사람 입력 + AI 입력을 프레임마다 합쳐서 넣는다 (AI 의 '몇 프레임 누르기'가 정확하도록) */
+            uint16_t keys = gm->human_keys | ai_input_frame(&gm->ai_in);
+            for (int k = 0; k < 10; k++) gba_set_key(&gm->g, k, keys & (1u << k));
+            gba_run_frame(&gm->g);
+        }
         SDL_SemPost(gm->done);
     }
     return 0;
@@ -160,6 +170,7 @@ static Game *open_game(const char *rom, const char *bios, int index) {
         size_t len = strlen(base);
         snprintf(base + len, sizeof base - len, "_%d", dup + 1);
     }
+    snprintf(gm->base_path, sizeof gm->base_path, "%s", base);
     snprintf(gm->sav_path, sizeof gm->sav_path, "%s.sav", base);
     snprintf(gm->state_path, sizeof gm->state_path, "%s.state", base);
 
@@ -190,27 +201,15 @@ static void flush_save(Game *gm, int index) {
     }
 }
 
-/* ---- 상태 저장/불러오기: GBA 구조체를 통째로 (ROM 포인터만 제외) ------------- */
+/* ---- 상태 저장/불러오기 --------------------------------------------------- */
 static void save_state(Game *gm) {
-    GBA *g = &gm->g;
-    uint8_t *rom = g->rom;
-    g->rom = NULL;
-    bool ok = write_file(gm->state_path, g, sizeof *g);
-    g->rom = rom;
+    bool ok = gba_save_state_file(&gm->g, gm->state_path);
     printf(ok ? "상태 저장: %s\n" : "상태 저장 실패: %s\n", gm->state_path);
 }
 
 static void load_state(Game *gm) {
-    static GBA tmp;
-    FILE *f = fopen(gm->state_path, "rb");
-    if (!f) { printf("저장된 상태가 없습니다: %s\n", gm->state_path); return; }
-    size_t n = fread(&tmp, 1, sizeof tmp, f);
-    fclose(f);
-    if (n != sizeof tmp) { printf("상태 파일이 이 버전과 맞지 않습니다: %s\n", gm->state_path); return; }
-    tmp.rom = gm->g.rom;
-    tmp.rom_size = gm->g.rom_size;
-    gm->g = tmp;
-    printf("상태 불러오기: %s\n", gm->state_path);
+    if (gba_load_state_file(&gm->g, gm->state_path)) printf("상태 불러오기: %s\n", gm->state_path);
+    else printf("상태를 불러올 수 없습니다(없거나 버전이 다름): %s\n", gm->state_path);
 }
 
 /* ---- 화면 배치 ------------------------------------------------------------ */
@@ -250,10 +249,14 @@ static void save_window_shot(SDL_Renderer *ren, const char *path) {
 }
 
 static void update_title(SDL_Window *win, int focus, bool broadcast, bool all_paused) {
-    char t[160];
-    snprintf(t, sizeof t, "나만의 GBA - 게임 %d개 | 조작: %d번 %s%s | 동시입력 %s%s", ngames, focus + 1,
+    char t[200];
+    int ai = 0;
+    for (int i = 0; i < ngames; i++) ai += ai_link_connected(games[i]->ai);
+    char ai_txt[32] = "";
+    if (games[0]->ai) snprintf(ai_txt, sizeof ai_txt, " | AI %d/%d 연결", ai, ngames);
+    snprintf(t, sizeof t, "나만의 GBA - 게임 %d개 | 조작: %d번 %s%s | 동시입력 %s%s%s", ngames, focus + 1,
              games[focus]->name, games[focus]->paused ? "(정지)" : "", broadcast ? "켬" : "끔",
-             all_paused ? " | 전체 정지" : "");
+             all_paused ? " | 전체 정지" : "", ai_txt);
     SDL_SetWindowTitle(win, t);
 }
 
@@ -302,7 +305,7 @@ static bool parse_hex_color(const char *s, SDL_Color *c) {
 
 int main(int argc, char **argv) {
     const char *bios = NULL, *exit_shot = NULL;
-    int scale = 0, win_w = 0, win_h = 0, gap = 8;
+    int scale = 0, win_w = 0, win_h = 0, gap = 8, ai_port = 0;
     long max_frames = -1;
     bool stream = false, borderless = false, show_border = true, pad_each = false, integer = false, no_integer = false;
     SDL_Color bg = {24, 24, 24, 255};
@@ -316,6 +319,8 @@ int main(int argc, char **argv) {
         else if (!strcmp(a, "--frames") && more) max_frames = atol(argv[++i]);
         else if (!strcmp(a, "--window-shot") && more) exit_shot = argv[++i]; /* 테스트용: 종료 직전 창 저장 */
         else if (!strcmp(a, "--stream")) stream = true;
+        else if (!strcmp(a, "--ai")) { if (!ai_port) ai_port = 8888; }
+        else if (!strcmp(a, "--ai-port") && more) ai_port = atoi(argv[++i]);
         else if (!strcmp(a, "--borderless")) borderless = true;
         else if (!strcmp(a, "--no-border")) show_border = false;
         else if (!strcmp(a, "--no-integer")) no_integer = true;
@@ -345,6 +350,13 @@ int main(int argc, char **argv) {
         if (gm) games[ngames++] = gm;
     }
     if (!ngames) return 1;
+    if (ai_port) {
+        for (int i = 0; i < ngames; i++) {
+            games[i]->ai = ai_link_open(ai_port + i);
+            if (games[i]->ai) printf("[%d] AI 연결 대기: 127.0.0.1:%d\n", i + 1, ai_port + i);
+            else fprintf(stderr, "[%d] 포트 %d 를 열 수 없습니다 (이미 사용 중?)\n", i + 1, ai_port + i);
+        }
+    }
 
     /* 방송 대비: 다른 창(OBS)을 눌러도 전체 화면이 최소화되지 않게, 패드는 백그라운드에서도 받게 */
     SDL_SetHint(SDL_HINT_VIDEO_MINIMIZE_ON_FOCUS_LOSS, "0");
@@ -451,7 +463,9 @@ int main(int argc, char **argv) {
             bool keys[10] = {false};
             if (broadcast || i == focus) memcpy(keys, shared, sizeof keys);
             if (pad_each && i < MAX_PADS && pads[i]) pad_state(pads[i], keys);
-            for (int k = 0; k < 10; k++) gba_set_key(&games[i]->g, k, keys[k]);
+            uint16_t mask = 0;
+            for (int k = 0; k < 10; k++) if (keys[k]) mask |= (uint16_t)(1u << k);
+            games[i]->human_keys = mask;
         }
 
         /* 모든 게임을 각자 스레드에서 한 프레임(빨리감기면 여러 프레임)씩 진행 */
@@ -461,6 +475,15 @@ int main(int argc, char **argv) {
             SDL_SemPost(games[i]->go);
         }
         for (int i = 0; i < ngames; i++) SDL_SemWait(games[i]->done);
+
+        /* AI 명령 처리 (게임 스레드가 쉬는 지금) */
+        if (ai_port) {
+            int before = 0, after = 0;
+            for (int i = 0; i < ngames; i++) before += ai_link_connected(games[i]->ai);
+            for (int i = 0; i < ngames; i++) ai_link_poll(games[i]->ai, &games[i]->g, &games[i]->ai_in, games[i]->base_path);
+            for (int i = 0; i < ngames; i++) after += ai_link_connected(games[i]->ai);
+            if (before != after) update_title(win, focus, broadcast, all_paused);
+        }
 
         /* 장시간 방송 대비 자동 세이브 (게임 스레드가 쉬는 지금 안전하게) */
         if (SDL_GetTicks() - last_autosave > AUTOSAVE_SECONDS * 1000) {
@@ -505,6 +528,7 @@ int main(int argc, char **argv) {
         SDL_SemPost(gm->go);
         SDL_WaitThread(gm->thread, NULL);
         flush_save(gm, i);
+        ai_link_close(gm->ai);
         SDL_DestroyTexture(gm->tex);
         free(gm->g.rom);
         free(gm);

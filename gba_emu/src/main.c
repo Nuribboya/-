@@ -15,7 +15,6 @@
 #include <stdlib.h>
 #include <string.h>
 
-int gba_save_size(GBA *g); /* bus.c */
 
 static const char *key_names[] = {"A", "B", "SELECT", "START", "RIGHT", "LEFT", "UP", "DOWN", "R", "L"};
 

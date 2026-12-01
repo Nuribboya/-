@@ -44,6 +44,14 @@ def main(argv: list[str] | None = None) -> int:
     pp = sub.add_parser("press", help="버튼 수동 입력")
     pp.add_argument("buttons", nargs="+")
 
+    mu = sub.add_parser("multi", help="직접 만든 에뮬레이터에 여러 판을 띄우고 판마다 AI 하나씩 (방송용)")
+    mu.add_argument("--rom", required=True, help="파이어레드 ROM 경로")
+    mu.add_argument("--count", type=int, default=4, help="동시에 돌릴 판 수 (최대 16)")
+    mu.add_argument("--emu", default=None, help="gbaemu-sdl 실행 파일 경로 (기본: gba_emu/gbaemu-sdl)")
+    mu.add_argument("--workdir", default="pokemon_ai_run", help="판별 기록 폴더의 상위 폴더")
+    mu.add_argument("--emu-args", default="--stream", help="에뮬레이터에 넘길 옵션 (기본: --stream)")
+    mu.add_argument("play_args", nargs=argparse.REMAINDER, help="-- 뒤에 각 AI 의 play 옵션")
+
     pl = sub.add_parser("play", help="AI 플레이 시작")
     pl.add_argument("--model", default="claude-opus-5-5")
     pl.add_argument("--effort", default="medium", choices=["low", "medium", "high", "xhigh", "max"])
@@ -71,6 +79,11 @@ def main(argv: list[str] | None = None) -> int:
             print(f"#{x['id']} [{x['map'] or 'general'}/{x['context']}] {x['situation']}\n    -> {x['lesson']}")
         print(f"총 {len(items)}개")
         return 0
+    if args.cmd == "multi":
+        from .multi import DEFAULT_EMU, run_multi
+        play_args = args.play_args[1:] if args.play_args[:1] == ["--"] else args.play_args
+        count = max(1, min(args.count, 16))
+        return run_multi(args.emu or str(DEFAULT_EMU), args.rom, count, args.port, args.workdir, args.emu_args, play_args)
     bridge = MGBABridge(args.host, args.port)
     if not bridge.ping():
         print("브리지 응답이 없습니다.")
