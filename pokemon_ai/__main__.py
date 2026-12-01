@@ -1,0 +1,86 @@
+"""사용법:
+  python -m pokemon_ai check                 # mGBA 연결/롬 확인 + 현재 게임 상태 출력 (API 키 불필요)
+  python -m pokemon_ai press A A START       # 버튼 수동 테스트
+  python -m pokemon_ai play --max-actions 300
+"""
+
+from __future__ import annotations
+
+import argparse
+import sys
+
+from .bridge import MGBABridge
+from .firered import FireRedMemory
+
+
+def check_rom(bridge: MGBABridge) -> bool:
+    code = bridge.game_code()
+    version = bridge.u8(0x080000BC)  # GBA 롬 헤더의 software version
+    print(f"게임 코드: {code}, 롬 버전: 1.{version}")
+    if "BPRE" not in code:
+        print("경고: 파이어레드 영문판(BPRE)이 아닙니다. 메모리 주소가 맞지 않습니다.")
+        return False
+    if version != 0:
+        print("경고: v1.0 롬이 아닙니다. 이 프로그램의 RAM/ROM 주소는 v1.0 기준이라 값이 틀릴 수 있습니다.")
+        return False
+    return True
+
+
+def main(argv: list[str] | None = None) -> int:
+    p = argparse.ArgumentParser(prog="pokemon_ai", description="Claude로 포켓몬 파이어레드를 플레이")
+    p.add_argument("--host", default="127.0.0.1")
+    p.add_argument("--port", type=int, default=8888)
+    sub = p.add_subparsers(dest="cmd", required=True)
+
+    sub.add_parser("check", help="연결 확인 및 상태 출력")
+    pp = sub.add_parser("press", help="버튼 수동 입력")
+    pp.add_argument("buttons", nargs="+")
+
+    pl = sub.add_parser("play", help="AI 플레이 시작")
+    pl.add_argument("--model", default="claude-opus-5-5")
+    pl.add_argument("--effort", default="medium", choices=["low", "medium", "high", "xhigh", "max"])
+    pl.add_argument("--max-actions", type=int, default=500, help="이 횟수만큼 행동하면 종료 (비용 상한용)")
+    pl.add_argument("--episode-turns", type=int, default=30, help="대화를 리셋하기 전 턴 수")
+    pl.add_argument("--save-every", type=int, default=50, help="N 행동마다 세이브스테이트")
+    pl.add_argument("--save-slot", type=int, default=1)
+    pl.add_argument("--load-slot", type=int, default=None, help="시작 전에 이 슬롯의 세이브스테이트 불러오기")
+    pl.add_argument("--workdir", default="pokemon_ai_run", help="노트/로그 저장 폴더")
+    pl.add_argument("--force", action="store_true", help="롬 확인 경고를 무시하고 실행")
+
+    args = p.parse_args(argv)
+    bridge = MGBABridge(args.host, args.port)
+    if not bridge.ping():
+        print("브리지 응답이 없습니다.")
+        return 1
+
+    if args.cmd == "check":
+        check_rom(bridge)
+        print(FireRedMemory(bridge).state().summary())
+        return 0
+
+    if args.cmd == "press":
+        for b in args.buttons:
+            bridge.press(b.upper())
+        return 0
+
+    if not check_rom(bridge) and not args.force:
+        print("--force 로 강제 실행할 수 있지만 상태 정보가 틀릴 수 있습니다.")
+        return 1
+    if args.load_slot is not None:
+        bridge.load_state(args.load_slot)
+
+    from .agent import Agent  # anthropic 패키지는 play 에서만 필요
+
+    agent = Agent(bridge, model=args.model, effort=args.effort, episode_turns=args.episode_turns,
+                  save_every=args.save_every, save_slot=args.save_slot, workdir=args.workdir)
+    try:
+        agent.run(max_actions=args.max_actions)
+    except KeyboardInterrupt:
+        print("\n중단됨. 세이브스테이트 저장 중...")
+        bridge.save_state(args.save_slot)
+    print(f"토큰 사용량: {agent.usage}")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

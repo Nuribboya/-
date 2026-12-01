@@ -1,0 +1,99 @@
+# 포켓몬스터 파이어레드 AI 플레이어
+
+Claude가 게임 화면(스크린샷)과 RAM에서 읽은 정보(위치, 파티, 배틀 상태, 배지)를 보고
+버튼을 눌러 포켓몬스터 파이어레드를 진행하는 프로그램입니다.
+
+```
+┌──────────── mGBA ────────────┐        TCP 8888        ┌──────── Python ────────┐
+│ 파이어레드 롬                  │ ◀─ PRESS / READ / SHOT ─ │ agent.py  (Claude 루프) │
+│ mgba_bridge.lua (스크립트)     │ ──── OK / 데이터 ──────▶ │ firered.py (RAM 해석)   │
+└──────────────────────────────┘                         └────────────────────────┘
+```
+
+## 준비물
+
+1. **mGBA 0.10 이상** (Lua 스크립팅 지원 버전) — https://mgba.io
+2. **포켓몬스터 파이어레드 영문판 v1.0 롬** (게임코드 `BPRE`). 롬은 직접 가진 카트리지에서 추출해서 쓰세요.
+   한국어 정발판은 없고, v1.1이나 다른 언어판은 RAM 주소가 달라서 동작하지 않습니다.
+3. Python 3.10+, 그리고 `pip install -r pokemon_ai/requirements.txt`
+4. Claude API 키: `export ANTHROPIC_API_KEY=...` (Windows는 `set ANTHROPIC_API_KEY=...`)
+
+## 실행 순서
+
+1. mGBA로 롬을 연다.
+2. mGBA 메뉴 **Tools → Scripting...** → **File → Load script** 에서 `pokemon_ai/mgba_bridge.lua` 선택.
+   스크립팅 창에 `[bridge] listening on 127.0.0.1:8888` 이 뜨면 성공.
+3. 저장소 최상위 폴더에서 연결 확인 (API 키 필요 없음):
+
+```bash
+python -m pokemon_ai check
+```
+
+   게임 코드, 현재 맵/좌표/파티가 출력되면 정상입니다.
+
+4. AI 플레이 시작:
+
+```bash
+python -m pokemon_ai play --max-actions 300
+```
+
+## 옵션
+
+| 옵션 | 기본값 | 설명 |
+|---|---|---|
+| `--model` | `claude-opus-5-5` | 사용할 Claude 모델 |
+| `--effort` | `medium` | 생각 깊이 (`low`~`max`). 높을수록 똑똑하지만 비싸고 느림 |
+| `--max-actions` | 500 | 이 횟수만큼 행동하면 멈춤 (비용 상한) |
+| `--episode-turns` | 30 | 이 턴 수마다 대화를 리셋하고 노트만 이어감 |
+| `--save-every` | 50 | N 행동마다 세이브스테이트 저장 |
+| `--save-slot` / `--load-slot` | 1 / 없음 | 세이브스테이트 슬롯, 시작 시 불러올 슬롯 |
+| `--workdir` | `pokemon_ai_run` | 노트(`notes.md`)와 로그(`log.jsonl`) 저장 위치 |
+
+Ctrl+C로 멈추면 세이브스테이트를 저장하고 끝납니다. 다음에 `--load-slot 1`로 이어서 하면 되고,
+`notes.md`도 남아 있어서 AI가 목표를 이어받습니다.
+
+## AI가 하는 일
+
+- 매 턴 **스크린샷(2배 확대) + RAM 상태 텍스트**를 받습니다.
+  - 맵 이름/좌표, 소지금, 배지, 파티(종족·레벨·HP·상태이상·기술과 PP)
+  - 배틀 중이면 야생/트레이너 구분, 내 포켓몬과 상대 포켓몬의 타입·HP·기술
+- 쓸 수 있는 도구는 세 가지입니다.
+  - `walk(방향, 칸수)` — 좌표 변화를 확인하며 걷고, 막히면 몇 칸 갔는지 알려줌
+  - `press_buttons([...])` — 대화 넘기기, 메뉴, 배틀 조작
+  - `update_notes(텍스트)` — 장기 기억. 대화가 리셋돼도 남음
+- 30턴마다 대화를 새로 시작하고(맥락이 무한히 길어지는 것 방지) 노트만 넘겨줍니다.
+- 전당 등록 플래그(`FLAG_SYS_GAME_CLEAR`)가 켜지면 자동으로 종료합니다.
+
+## 미리 알아둘 점
+
+- **엔딩까지 확실히 간다는 보장은 없습니다.** 비슷한 실험들(AI가 포켓몬을 플레이하는 공개 프로젝트들)을 보면
+  미로 같은 던전(달맞이산, 로켓단 아지트, 실프주식회사), 퍼즐, HM 사용에서 오래 헤매는 일이 많습니다.
+  막히면 직접 몇 걸음 진행시켜 주거나 `notes.md`에 힌트를 적어 주면 도움이 됩니다.
+- **비용**: 행동 1번마다 API 호출 1번입니다. 엔딩까지는 보통 수천~수만 번의 행동이 필요하니
+  처음엔 `--max-actions 100` 정도로 짧게 돌려서 `[usage]` 출력으로 토큰 사용량을 먼저 확인하세요.
+  비용을 줄이려면 `--model claude-sonnet-5-5`나 `--effort low`를 쓸 수 있습니다(대신 덜 똑똑함).
+- 게임 옵션에서 **TEXT SPEED를 FAST**로 바꿔두면 대화 진행이 훨씬 빠릅니다.
+- mGBA의 빨리감기(Fast forward)를 켜 두면 걷기/대기 시간이 줄어듭니다.
+
+## 파일 구성
+
+| 파일 | 역할 |
+|---|---|
+| `mgba_bridge.lua` | mGBA 안에서 도는 TCP 서버. 버튼 입력·메모리 읽기·스크린샷·세이브스테이트 |
+| `bridge.py` | 위 서버에 접속하는 Python 클라이언트 |
+| `firered.py` | 파이어레드 RAM 해석 (파티 데이터 복호화, 배틀 정보, 배지, 소지금) |
+| `maps.py` | 맵 번호 → 맵 이름 표 |
+| `agent.py` | Claude 도구 호출 루프 |
+| `__main__.py` | 명령줄 진입점 (`check` / `press` / `play`) |
+
+RAM 주소와 구조체 오프셋은 pret/pokefirered 디컴파일 프로젝트(symbols 브랜치의 `pokefirered.sym`,
+`include/global.h`, `include/pokemon.h`, `include/main.h`)에서 가져왔습니다.
+
+## 테스트
+
+롬/에뮬레이터/API 없이 돌아가는 테스트입니다 (Lua 스크립트는 `lupa`로 실제 Lua 5.4에서 실행해 검증).
+
+```bash
+pip install pytest lupa
+python -m pytest tests/test_pokemon_ai.py
+```

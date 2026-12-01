@@ -1,0 +1,329 @@
+"""Claude 가 화면(스크린샷)과 RAM 정보를 보고 버튼을 눌러 파이어레드를 진행하는 에이전트 루프."""
+
+from __future__ import annotations
+
+import base64
+import io
+import json
+import struct
+import tempfile
+import time
+from pathlib import Path
+
+import anthropic
+from PIL import Image
+
+from .bridge import MGBABridge
+from .firered import FireRedMemory, G_MAIN_IN_BATTLE_BYTE, G_SAVE_BLOCK1_PTR
+
+DEFAULT_MODEL = "claude-opus-5-5"
+# 서버 측 거절(refusal) 대체 모델 기능을 지원하는 모델들
+FALLBACK_MODELS = {"claude-opus-5-5", "claude-opus-5", "claude-sonnet-5-5", "claude-fable-5-2", "claude-fable-5-1"}
+FALLBACK_BETA = "server-side-fallback-2026-07-01"
+
+BUTTONS = ["A", "B", "START", "SELECT", "UP", "DOWN", "LEFT", "RIGHT", "L", "R", "WAIT"]
+DIRECTIONS = ["UP", "DOWN", "LEFT", "RIGHT"]
+
+SYSTEM_PROMPT = """You are an autonomous agent playing Pokémon FireRed (English, Game Boy Advance) in the mGBA emulator.
+Your long-term goal is to beat the game: collect all 8 Kanto gym badges, defeat the Elite Four and the Champion.
+
+Each turn you receive a screenshot of the current screen plus game state read directly from RAM
+(location, position, party, battle info). The RAM data is reliable; trust it over your reading of the pixels.
+
+How to act:
+- Use `walk` to move in the overworld. Coordinates: x grows to the RIGHT, y grows DOWNWARD.
+  `walk` reports how many tiles you actually moved; if you moved 0, something blocks you (wall, NPC, ledge, closed door, or a dialog is open).
+- Use `press_buttons` for everything else: advancing dialog (A), menus (START, arrows, A/B), battles.
+  "WAIT" waits about half a second without pressing anything.
+- In battle: the main menu is FIGHT / BAG / POKéMON / RUN in a 2x2 grid (FIGHT top-left).
+  The FIGHT submenu lists 4 moves in a 2x2 grid. Use type matchups and the move power/type info provided.
+- Use `update_notes` to keep a concise long-term memory: current objective, where you've been, obstacles,
+  what you tried that failed, team plan. Your conversation is periodically reset; only the notes survive.
+
+Strategy tips:
+- Heal at Pokémon Centers (talk to the nurse) when HP is low. Avoid losing all Pokémon.
+- Train your team to a level comparable to the next gym leader before challenging the gym.
+- Catch a few Pokémon early to cover type weaknesses (e.g. against Brock, use Water/Grass types).
+- If you are stuck in the same place for many turns, change approach: try other exits, talk to NPCs, check notes.
+- Story order: Pallet → Viridian (parcel to Oak) → Pewter (Brock) → Mt. Moon → Cerulean (Misty) → Vermilion (Lt. Surge, S.S. Anne for Cut)
+  → Rock Tunnel → Lavender → Celadon (Erika, Rocket Hideout) → Pokémon Tower (Silph Scope) → Fuchsia (Koga, Safari Zone for Surf/Strength)
+  → Saffron (Silph Co., Sabrina) → Cinnabar (Blaine) → Sevii Islands errand → Viridian (Giovanni) → Victory Road → Indigo Plateau.
+
+Before each action, think briefly about what you see and why the action helps. Prefer small, verifiable steps."""
+
+TOOLS = [
+    {
+        "name": "press_buttons",
+        "description": "Press a sequence of GBA buttons one after another (each tap ~0.1s, then ~0.4s pause). "
+                       "Use for dialogs, menus and battles. Up to 20 buttons per call.",
+        "strict": True,
+        "input_schema": {
+            "type": "object",
+            "properties": {
+                "buttons": {"type": "array", "items": {"type": "string", "enum": BUTTONS},
+                            "description": "Buttons in order, e.g. [\"A\", \"A\", \"DOWN\", \"A\"]."},
+            },
+            "required": ["buttons"],
+            "additionalProperties": False,
+        },
+    },
+    {
+        "name": "walk",
+        "description": "Walk a number of tiles in one direction in the overworld. Stops early when blocked, "
+                       "when the map changes, or when a battle starts. Returns the tiles actually moved.",
+        "strict": True,
+        "input_schema": {
+            "type": "object",
+            "properties": {
+                "direction": {"type": "string", "enum": DIRECTIONS},
+                "steps": {"type": "integer", "description": "Number of tiles, 1-15."},
+            },
+            "required": ["direction", "steps"],
+            "additionalProperties": False,
+        },
+    },
+    {
+        "name": "update_notes",
+        "description": "Replace your long-term notes (they survive context resets). Keep them under ~400 words.",
+        "strict": True,
+        "input_schema": {
+            "type": "object",
+            "properties": {"notes": {"type": "string"}},
+            "required": ["notes"],
+            "additionalProperties": False,
+        },
+    },
+]
+
+
+class Agent:
+    def __init__(
+        self,
+        bridge: MGBABridge,
+        model: str = DEFAULT_MODEL,
+        effort: str = "medium",
+        episode_turns: int = 30,
+        save_every: int = 50,
+        save_slot: int = 1,
+        workdir: str | Path = "pokemon_ai_run",
+    ):
+        self.bridge = bridge
+        self.mem = FireRedMemory(bridge)
+        self.client = anthropic.Anthropic()
+        self.model = model
+        self.effort = effort
+        self.episode_turns = episode_turns
+        self.save_every = save_every
+        self.save_slot = save_slot
+        self.workdir = Path(workdir)
+        self.workdir.mkdir(parents=True, exist_ok=True)
+        self.notes_path = self.workdir / "notes.md"
+        self.log_path = self.workdir / "log.jsonl"
+        self.shot_path = Path(tempfile.gettempdir()) / "pokemon_ai_screen.png"
+        self.actions = 0
+        self.usage = {"input": 0, "output": 0, "cache_read": 0, "cache_write": 0}
+
+    # ---- 관찰 -------------------------------------------------------------
+    @property
+    def notes(self) -> str:
+        return self.notes_path.read_text(encoding="utf-8") if self.notes_path.exists() else "(no notes yet)"
+
+    def screenshot_b64(self) -> str:
+        self.bridge.screenshot(str(self.shot_path.resolve()))
+        img = Image.open(self.shot_path).convert("RGB")
+        img = img.resize((img.width * 2, img.height * 2), Image.NEAREST)  # 240x160 -> 480x320
+        buf = io.BytesIO()
+        img.save(buf, format="PNG")
+        return base64.standard_b64encode(buf.getvalue()).decode()
+
+    def observation(self) -> list[dict]:
+        state = self.mem.state()
+        return [
+            {"type": "text", "text": f"[Game state]\n{state.summary()}"},
+            {"type": "image", "source": {"type": "base64", "media_type": "image/png", "data": self.screenshot_b64()}},
+        ]
+
+    def _position(self) -> tuple[int, int, int, int]:
+        sb1 = self.bridge.u32(G_SAVE_BLOCK1_PTR)
+        x, y, group, num = struct.unpack("<hhbb", self.bridge.read(sb1, 6))
+        return group, num, x, y
+
+    def _in_battle(self) -> bool:
+        return bool(self.bridge.u8(G_MAIN_IN_BATTLE_BYTE) >> 1 & 1)
+
+    # ---- 행동 -------------------------------------------------------------
+    def do_press(self, buttons: list[str]) -> str:
+        buttons = buttons[:20]
+        for b in buttons:
+            if b == "WAIT":
+                self.bridge.wait(30)
+            else:
+                self.bridge.press(b, hold=6, wait=24)
+        return f"Pressed {len(buttons)} button(s): {' '.join(buttons)}"
+
+    def do_walk(self, direction: str, steps: int) -> str:
+        steps = max(1, min(int(steps), 15))
+        moved = 0
+        start = self._position()
+        reason = "done"
+        for _ in range(steps):
+            before = self._position()
+            self.bridge.press(direction, hold=16, wait=2)
+            after = self._position()
+            if after == before:  # 방향만 바뀌었을 수 있으니 한 번 더
+                self.bridge.press(direction, hold=16, wait=2)
+                after = self._position()
+            if after == before:
+                reason = "blocked (wall/NPC/ledge, or a dialog is open)"
+                break
+            moved += 1
+            if after[:2] != before[:2]:
+                reason = "map changed"
+                break
+            if self._in_battle():
+                reason = "battle started"
+                break
+        end = self._position()
+        return (f"walk {direction}: moved {moved}/{steps} tiles, stopped: {reason}. "
+                f"Position ({start[2]},{start[3]}) -> ({end[2]},{end[3]})")
+
+    def do_update_notes(self, notes: str) -> str:
+        self.notes_path.write_text(notes, encoding="utf-8")
+        return "Notes saved."
+
+    def execute(self, name: str, args: dict) -> str:
+        if name == "press_buttons":
+            buttons = args.get("buttons")
+            if not isinstance(buttons, list) or not all(b in BUTTONS for b in buttons):
+                raise ValueError("buttons must be a list of valid button names")
+            return self.do_press(buttons)
+        if name == "walk":
+            if args.get("direction") not in DIRECTIONS or not isinstance(args.get("steps"), int):
+                raise ValueError("walk needs direction (UP/DOWN/LEFT/RIGHT) and integer steps")
+            return self.do_walk(args["direction"], args["steps"])
+        if name == "update_notes":
+            if not isinstance(args.get("notes"), str):
+                raise ValueError("notes must be a string")
+            return self.do_update_notes(args["notes"])
+        raise ValueError(f"unknown tool {name}")
+
+    # ---- Claude 호출 ------------------------------------------------------
+    def call_claude(self, messages: list) -> anthropic.types.beta.BetaMessage:
+        kwargs = dict(
+            model=self.model,
+            max_tokens=16000,
+            system=SYSTEM_PROMPT,
+            tools=TOOLS,
+            messages=messages,
+            cache_control={"type": "ephemeral"},
+            output_config={"effort": self.effort},
+        )
+        if self.model in FALLBACK_MODELS:
+            kwargs.update(betas=[FALLBACK_BETA], fallbacks="default")
+        for attempt in range(6):
+            try:
+                resp = self.client.beta.messages.create(**kwargs)
+                u = resp.usage
+                self.usage["input"] += u.input_tokens
+                self.usage["output"] += u.output_tokens
+                self.usage["cache_read"] += u.cache_read_input_tokens or 0
+                self.usage["cache_write"] += u.cache_creation_input_tokens or 0
+                return resp
+            except anthropic.RateLimitError as e:
+                wait = int(e.response.headers.get("retry-after", "30"))
+                print(f"  [rate limit] {wait}초 대기")
+                time.sleep(wait)
+            except anthropic.APIConnectionError:
+                print("  [network] 10초 후 재시도")
+                time.sleep(10)
+            except anthropic.APIStatusError as e:
+                if e.status_code >= 500:
+                    print(f"  [server {e.status_code}] 20초 후 재시도")
+                    time.sleep(20)
+                else:
+                    raise
+        raise RuntimeError("Claude API 호출이 계속 실패했습니다")
+
+    def log(self, **entry) -> None:
+        entry["t"] = time.strftime("%Y-%m-%d %H:%M:%S")
+        with self.log_path.open("a", encoding="utf-8") as f:
+            f.write(json.dumps(entry, ensure_ascii=False) + "\n")
+
+    # ---- 메인 루프 --------------------------------------------------------
+    def run(self, max_actions: int = 1000) -> None:
+        episode = 0
+        while self.actions < max_actions:
+            episode += 1
+            print(f"\n=== 에피소드 {episode} 시작 (누적 행동 {self.actions}) ===")
+            messages: list = [{
+                "role": "user",
+                "content": [{"type": "text", "text": f"[Your notes from earlier]\n{self.notes}"}]
+                           + self.observation()
+                           + [{"type": "text", "text": "Decide your next action."}],
+            }]
+            refused = False
+            for _ in range(self.episode_turns):
+                if self.actions >= max_actions:
+                    break
+                resp = self.call_claude(messages)
+                messages.append({"role": "assistant", "content": resp.content})
+                text = " ".join(b.text for b in resp.content if b.type == "text").strip()
+                if text:
+                    print(f"[Claude] {text}")
+
+                if resp.stop_reason == "refusal":
+                    print("  [refusal] 요청이 거절되어 에피소드를 새로 시작합니다")
+                    self.log(event="refusal", details=str(resp.stop_details))
+                    refused = True
+                    break
+                if resp.stop_reason == "max_tokens":
+                    messages.append({"role": "user", "content": "Your reply was cut off. Keep reasoning short and call one tool."})
+                    continue
+
+                tool_uses = [b for b in resp.content if b.type == "tool_use"]
+                if not tool_uses:
+                    messages.append({"role": "user", "content": "Call a tool (walk / press_buttons / update_notes) to continue playing."})
+                    continue
+
+                results = []
+                for tu in tool_uses:
+                    try:
+                        out = self.execute(tu.name, tu.input)
+                        is_error = False
+                    except Exception as e:  # 잘못된 입력은 모델에게 에러로 돌려준다
+                        out, is_error = f"Error: {e}", True
+                    print(f"  -> {tu.name}({json.dumps(tu.input, ensure_ascii=False)[:120]}): {out}")
+                    self.log(event="action", tool=tu.name, input=tu.input, result=out, thought=text[:2000])
+                    results.append({"type": "tool_result", "tool_use_id": tu.id,
+                                    "content": [{"type": "text", "text": out}], "is_error": is_error})
+                    if tu.name != "update_notes":
+                        self.actions += 1
+                        if self.actions % self.save_every == 0:
+                            self.bridge.save_state(self.save_slot)
+                            print(f"  [save state] 슬롯 {self.save_slot}에 저장")
+                results[-1]["content"] += self.observation()
+                messages.append({"role": "user", "content": results})
+
+                if self.mem.state().game_clear:
+                    print("\n*** 전당 등록 완료! 게임 클리어 ***")
+                    self.log(event="game_clear", actions=self.actions)
+                    self.bridge.save_state(self.save_slot)
+                    return
+            if not refused:
+                self._refresh_notes(messages)
+            print(f"  [usage] {self.usage}")
+        print(f"\n최대 행동 수({max_actions})에 도달해 종료합니다. 진행 상황은 {self.workdir}/ 에 있습니다.")
+
+    def _refresh_notes(self, messages: list) -> None:
+        """대화를 리셋하기 전에 모델에게 노트를 갱신하게 한다."""
+        messages.append({
+            "role": "user",
+            "content": "Your context is about to be reset. Call update_notes now with everything you need to "
+                       "continue: current objective, progress, location knowledge, obstacles, team plan.",
+        })
+        resp = self.call_claude(messages)
+        for b in resp.content:
+            if b.type == "tool_use" and b.name == "update_notes" and isinstance(b.input.get("notes"), str):
+                self.do_update_notes(b.input["notes"])
+                print("  [notes 갱신]")
+                self.log(event="notes", notes=b.input["notes"])

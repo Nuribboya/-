@@ -1,0 +1,287 @@
+"""포켓몬스터 파이어레드(영문판 v1.0, 게임코드 BPRE) 메모리 해석.
+
+주소와 구조체 오프셋 출처: pret/pokefirered 디컴파일 저장소
+  - symbols 브랜치 pokefirered.sym (전역 변수 주소)
+  - include/global.h (SaveBlock1/2), include/pokemon.h (Pokemon, BattlePokemon),
+    include/main.h (gMain.inBattle), src/pokemon.c (서브구조체 순서표)
+v1.1 롬이나 다른 언어판은 주소가 달라서 이 값으로는 맞지 않는다.
+"""
+
+from __future__ import annotations
+
+import struct
+from dataclasses import dataclass, field
+from typing import Protocol
+
+from .maps import map_name
+
+# ---- 전역 변수 주소 (pokefirered.sym) ------------------------------------
+G_SAVE_BLOCK1_PTR = 0x03005008
+G_SAVE_BLOCK2_PTR = 0x0300500C
+G_MAIN = 0x030030F0
+G_MAIN_IN_BATTLE_BYTE = G_MAIN + 0x439  # bit1 = inBattle
+G_PLAYER_PARTY_COUNT = 0x02024029
+G_PLAYER_PARTY = 0x02024284
+G_ENEMY_PARTY = 0x0202402C
+G_BATTLE_TYPE_FLAGS = 0x02022B4C
+G_BATTLE_MONS = 0x02023BE4
+G_SPECIES_NAMES = 0x08245EE0  # 11바이트씩
+G_MOVE_NAMES = 0x08247094     # 13바이트씩
+G_TYPE_NAMES = 0x0824F1A0     # 7바이트씩
+G_BATTLE_MOVES = 0x08250C04   # 12바이트씩 (effect, power, type, accuracy, pp, ...)
+
+POKEMON_SIZE = 100
+BATTLE_MON_SIZE = 0x58
+
+# SaveBlock1 오프셋
+SB1_POS = 0x0000
+SB1_LOCATION = 0x0004
+SB1_MONEY = 0x0290
+SB1_FLAGS = 0x0EE0
+# SaveBlock2 오프셋
+SB2_NAME = 0x000
+SB2_ENCRYPTION_KEY = 0xF20
+
+FLAG_BADGE01_GET = 0x820
+FLAG_SYS_GAME_CLEAR = 0x82C
+BADGE_NAMES = ["Boulder", "Cascade", "Thunder", "Rainbow", "Soul", "Marsh", "Volcano", "Earth"]
+
+BATTLE_TYPE_DOUBLE = 1 << 0
+BATTLE_TYPE_TRAINER = 1 << 3
+
+# src/pokemon.c GetSubstruct: personality % 24 -> 서브구조체 0~3 이 놓인 슬롯 위치
+SUBSTRUCT_POSITIONS = [
+    (0, 1, 2, 3), (0, 1, 3, 2), (0, 2, 1, 3), (0, 3, 1, 2), (0, 2, 3, 1), (0, 3, 2, 1),
+    (1, 0, 2, 3), (1, 0, 3, 2), (2, 0, 1, 3), (3, 0, 1, 2), (2, 0, 3, 1), (3, 0, 2, 1),
+    (1, 2, 0, 3), (1, 3, 0, 2), (2, 1, 0, 3), (3, 1, 0, 2), (2, 3, 0, 1), (3, 2, 0, 1),
+    (1, 2, 3, 0), (1, 3, 2, 0), (2, 1, 3, 0), (3, 1, 2, 0), (2, 3, 1, 0), (3, 2, 1, 0),
+]
+
+
+# ---- Gen3 문자 인코딩 (영문판) -------------------------------------------
+def _build_charmap() -> dict[int, str]:
+    m = {0x00: " ", 0xFE: "\n", 0xAB: "!", 0xAC: "?", 0xAD: ".", 0xAE: "-", 0xB0: "…",
+         0xB1: '"', 0xB2: '"', 0xB3: "'", 0xB4: "'", 0xB5: "♂", 0xB6: "♀", 0xB8: ",",
+         0xBA: "/", 0xF0: ":", 0x1B: "é", 0x5C: "(", 0x5D: ")", 0x2D: "&", 0x34: "Lv"}
+    for i in range(10):
+        m[0xA1 + i] = str(i)
+    for i in range(26):
+        m[0xBB + i] = chr(ord("A") + i)
+        m[0xD5 + i] = chr(ord("a") + i)
+    return m
+
+
+CHARMAP = _build_charmap()
+
+
+def decode_text(data: bytes) -> str:
+    out = []
+    for b in data:
+        if b == 0xFF:
+            break
+        out.append(CHARMAP.get(b, "?"))
+    return "".join(out).strip()
+
+
+def status_text(status: int) -> str:
+    if status & 0x7:
+        return "SLP"
+    if status & (1 << 3) or status & (1 << 7):
+        return "PSN"
+    if status & (1 << 4):
+        return "BRN"
+    if status & (1 << 5):
+        return "FRZ"
+    if status & (1 << 6):
+        return "PAR"
+    return ""
+
+
+class Reader(Protocol):
+    def read(self, addr: int, length: int) -> bytes: ...
+
+
+@dataclass
+class Move:
+    id: int
+    name: str
+    pp: int
+    power: int = 0
+    type: str = ""
+
+
+@dataclass
+class Mon:
+    species_id: int
+    species: str
+    nickname: str
+    level: int
+    hp: int
+    max_hp: int
+    status: str
+    moves: list[Move] = field(default_factory=list)
+    types: list[str] = field(default_factory=list)
+
+    def line(self) -> str:
+        st = f" [{self.status}]" if self.status else ""
+        mv = ", ".join(f"{m.name}({m.pp}pp" + (f",{m.type},pow{m.power}" if m.type else "") + ")"
+                       for m in self.moves)
+        tp = f" <{'/'.join(self.types)}>" if self.types else ""
+        name = self.species if self.nickname in ("", self.species.upper(), self.species) else f"{self.nickname}({self.species})"
+        return f"{name}{tp} Lv{self.level} HP {self.hp}/{self.max_hp}{st} | {mv}"
+
+
+@dataclass
+class GameState:
+    player_name: str
+    map_group: int
+    map_num: int
+    map_name: str
+    x: int
+    y: int
+    money: int
+    badges: list[str]
+    game_clear: bool
+    party: list[Mon]
+    in_battle: bool
+    battle_kind: str = ""
+    battle_player: Mon | None = None
+    battle_enemy: Mon | None = None
+
+    def summary(self) -> str:
+        lines = [
+            f"Player: {self.player_name} | Money: ${self.money}",
+            f"Location: {self.map_name} (group {self.map_group}, map {self.map_num}) | Position x={self.x}, y={self.y}",
+            f"Badges ({len(self.badges)}/8): {', '.join(self.badges) or 'none'}",
+            "Party:",
+        ]
+        lines += [f"  {i + 1}. {m.line()}" for i, m in enumerate(self.party)] or ["  (empty)"]
+        if self.in_battle:
+            lines.append(f"IN BATTLE ({self.battle_kind})")
+            if self.battle_player:
+                lines.append(f"  Your active: {self.battle_player.line()}")
+            if self.battle_enemy:
+                lines.append(f"  Enemy: {self.battle_enemy.line()}")
+        else:
+            lines.append("Not in battle (overworld or menu).")
+        if self.game_clear:
+            lines.append("GAME CLEARED (Hall of Fame flag set)")
+        return "\n".join(lines)
+
+
+class FireRedMemory:
+    def __init__(self, reader: Reader):
+        self.r = reader
+        self._species_cache: dict[int, str] = {}
+        self._move_cache: dict[int, tuple[str, int, int, int]] = {}
+        self._type_cache: dict[int, str] = {}
+
+    # --- 저수준 ---
+    def u8(self, a: int) -> int:
+        return self.r.read(a, 1)[0]
+
+    def u32(self, a: int) -> int:
+        return struct.unpack("<I", self.r.read(a, 4))[0]
+
+    # --- ROM 테이블 ---
+    def species_name(self, sid: int) -> str:
+        if sid not in self._species_cache:
+            self._species_cache[sid] = decode_text(self.r.read(G_SPECIES_NAMES + 11 * sid, 11)) if 0 < sid < 412 else f"#{sid}"
+        return self._species_cache[sid]
+
+    def type_name(self, tid: int) -> str:
+        if tid not in self._type_cache:
+            self._type_cache[tid] = decode_text(self.r.read(G_TYPE_NAMES + 7 * tid, 7)) if tid < 18 else f"type{tid}"
+        return self._type_cache[tid]
+
+    def move_info(self, mid: int) -> tuple[str, int, int, int]:
+        """(이름, 위력, 타입번호, 최대PP)"""
+        if mid not in self._move_cache:
+            if not 0 < mid < 355:
+                self._move_cache[mid] = (f"move{mid}", 0, 0, 0)
+            else:
+                name = decode_text(self.r.read(G_MOVE_NAMES + 13 * mid, 13))
+                d = self.r.read(G_BATTLE_MOVES + 12 * mid, 12)
+                self._move_cache[mid] = (name, d[1], d[2], d[4])
+        return self._move_cache[mid]
+
+    def _move(self, mid: int, pp: int) -> Move:
+        name, power, tid, _ = self.move_info(mid)
+        return Move(mid, name, pp, power, self.type_name(tid))
+
+    # --- 포켓몬 ---
+    def decode_party_mon(self, raw: bytes) -> Mon | None:
+        personality, ot_id = struct.unpack_from("<II", raw, 0)
+        if personality == 0 and ot_id == 0:
+            return None
+        key = personality ^ ot_id
+        enc = raw[0x20:0x50]
+        dec = b"".join(struct.pack("<I", struct.unpack_from("<I", enc, i)[0] ^ key) for i in range(0, 48, 4))
+        pos = SUBSTRUCT_POSITIONS[personality % 24]
+        growth = dec[pos[0] * 12: pos[0] * 12 + 12]
+        attacks = dec[pos[1] * 12: pos[1] * 12 + 12]
+        species = struct.unpack_from("<H", growth, 0)[0]
+        if species == 0:
+            return None
+        moves_ids = struct.unpack_from("<4H", attacks, 0)
+        pps = attacks[8:12]
+        status, level = struct.unpack_from("<IB", raw, 0x50)
+        hp, max_hp = struct.unpack_from("<HH", raw, 0x56)
+        return Mon(
+            species_id=species,
+            species=self.species_name(species),
+            nickname=decode_text(raw[0x08:0x12]),
+            level=level, hp=hp, max_hp=max_hp, status=status_text(status),
+            moves=[self._move(m, p) for m, p in zip(moves_ids, pps) if m],
+        )
+
+    def decode_battle_mon(self, raw: bytes) -> Mon | None:
+        species = struct.unpack_from("<H", raw, 0x00)[0]
+        if species == 0:
+            return None
+        moves_ids = struct.unpack_from("<4H", raw, 0x0C)
+        pps = raw[0x24:0x28]
+        hp, level, _friend, max_hp = struct.unpack_from("<HBBH", raw, 0x28)
+        status = struct.unpack_from("<I", raw, 0x4C)[0]
+        types = [self.type_name(raw[0x21])]
+        if raw[0x22] != raw[0x21]:
+            types.append(self.type_name(raw[0x22]))
+        return Mon(
+            species_id=species, species=self.species_name(species),
+            nickname=decode_text(raw[0x30:0x3B]), level=level, hp=hp, max_hp=max_hp,
+            status=status_text(status), moves=[self._move(m, p) for m, p in zip(moves_ids, pps) if m],
+            types=types,
+        )
+
+    def flag(self, sb1: int, flag_id: int) -> bool:
+        return bool(self.u8(sb1 + SB1_FLAGS + flag_id // 8) >> (flag_id % 8) & 1)
+
+    # --- 전체 상태 ---
+    def state(self) -> GameState:
+        sb1 = self.u32(G_SAVE_BLOCK1_PTR)
+        sb2 = self.u32(G_SAVE_BLOCK2_PTR)
+        x, y = struct.unpack("<hh", self.r.read(sb1 + SB1_POS, 4))
+        group, num = struct.unpack("<bb", self.r.read(sb1 + SB1_LOCATION, 2))
+        money = self.u32(sb1 + SB1_MONEY) ^ self.u32(sb2 + SB2_ENCRYPTION_KEY)
+        flag_bytes = self.r.read(sb1 + SB1_FLAGS + FLAG_BADGE01_GET // 8, 2)
+        badges = [BADGE_NAMES[i] for i in range(8) if flag_bytes[0] >> i & 1]
+        game_clear = bool(flag_bytes[(FLAG_SYS_GAME_CLEAR - FLAG_BADGE01_GET) // 8] >> (FLAG_SYS_GAME_CLEAR % 8) & 1)
+
+        count = min(self.u8(G_PLAYER_PARTY_COUNT), 6)
+        party_raw = self.r.read(G_PLAYER_PARTY, POKEMON_SIZE * max(count, 1))
+        party = [m for i in range(count)
+                 if (m := self.decode_party_mon(party_raw[i * POKEMON_SIZE:(i + 1) * POKEMON_SIZE]))]
+
+        in_battle = bool(self.u8(G_MAIN_IN_BATTLE_BYTE) >> 1 & 1)
+        st = GameState(
+            player_name=decode_text(self.r.read(sb2 + SB2_NAME, 8)),
+            map_group=group, map_num=num, map_name=map_name(group, num), x=x, y=y,
+            money=money, badges=badges, game_clear=game_clear, party=party, in_battle=in_battle,
+        )
+        if in_battle:
+            flags = self.u32(G_BATTLE_TYPE_FLAGS)
+            st.battle_kind = ("trainer" if flags & BATTLE_TYPE_TRAINER else "wild") + (", double" if flags & BATTLE_TYPE_DOUBLE else "")
+            mons = self.r.read(G_BATTLE_MONS, BATTLE_MON_SIZE * 2)
+            st.battle_player = self.decode_battle_mon(mons[:BATTLE_MON_SIZE])
+            st.battle_enemy = self.decode_battle_mon(mons[BATTLE_MON_SIZE:])
+        return st
