@@ -35,7 +35,6 @@ void hle_install(GBA *g) {
     put32(g->bios + 0x190, 0xE3A02004); /* SWI 후 */
 }
 
-static bool intr_wait_pending = false;
 
 static int16_t sin_lut(uint32_t angle) { /* 각도 0..0xFFFF -> 1.14 고정소수점 */
     return (int16_t)lround(sin((angle & 0xFFFF) * (2.0 * M_PI / 65536.0)) * 16384.0);
@@ -240,16 +239,16 @@ void hle_swi(GBA *g, uint32_t num) {
         uint16_t mask = num == 5 ? IRQ_VBLANK : (uint16_t)r[1];
         uint32_t flag_addr = 0x03007FF8;
         bus_write16(g, 0x04000208, 1); /* IME = 1 */
-        if (!intr_wait_pending && discard)
+        if (!g->intr_wait_pending && discard)
             bus_write16(g, flag_addr, bus_read16(g, flag_addr) & ~mask);
         uint16_t flags = bus_read16(g, flag_addr);
         if (flags & mask) {
             bus_write16(g, flag_addr, flags & ~mask);
-            intr_wait_pending = false;
+            g->intr_wait_pending = false;
             return;
         }
         /* 아직이면 멈춰 있다가 인터럽트 후에 이 SWI 를 다시 실행 */
-        intr_wait_pending = true;
+        g->intr_wait_pending = true;
         c->halted = true;
         c->r[15] = c->cur_pc;
         c->branched = true;

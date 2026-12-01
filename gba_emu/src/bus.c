@@ -11,23 +11,16 @@ void hle_install(GBA *g); /* bios_hle.c */
 
 /* ---- 세이브 메모리 (SRAM / Flash) ---------------------------------------- */
 enum { SAVE_NONE, SAVE_SRAM, SAVE_FLASH64, SAVE_FLASH128 };
-static struct {
-    int type;
-    int state;        /* Flash 명령 시퀀스 단계 */
-    bool id_mode, erase_armed, write_armed, bank_armed;
-    int bank;
-} sv;
-
 static void detect_save_type(GBA *g) {
-    memset(&sv, 0, sizeof sv);
-    sv.type = SAVE_NONE;
+    memset(&g->sv, 0, sizeof g->sv);
+    g->sv.type = SAVE_NONE;
     const char *tags[] = {"FLASH1M_V", "FLASH512_V", "FLASH_V", "SRAM_V", "SRAM_F_V", "EEPROM_V"};
     int types[] = {SAVE_FLASH128, SAVE_FLASH64, SAVE_FLASH64, SAVE_SRAM, SAVE_SRAM, SAVE_NONE};
     for (uint32_t i = 0; i + 12 < g->rom_size; i += 4) {
         for (int t = 0; t < 6; t++) {
             size_t n = strlen(tags[t]);
             if (memcmp(g->rom + i, tags[t], n) == 0) {
-                sv.type = types[t];
+                g->sv.type = types[t];
                 if (t == 5) fprintf(stderr, "[save] EEPROM 세이브는 아직 미구현입니다\n");
                 return;
             }
@@ -36,8 +29,7 @@ static void detect_save_type(GBA *g) {
 }
 
 int gba_save_size(GBA *g) {
-    (void)g;
-    switch (sv.type) {
+    switch (g->sv.type) {
     case SAVE_SRAM: return 0x8000;
     case SAVE_FLASH64: return 0x10000;
     case SAVE_FLASH128: return 0x20000;
@@ -47,54 +39,54 @@ int gba_save_size(GBA *g) {
 
 static uint8_t save_read(GBA *g, uint32_t addr) {
     addr &= 0xFFFF;
-    if (sv.type == SAVE_SRAM) return g->save[addr & 0x7FFF];
-    if (sv.type == SAVE_FLASH64 || sv.type == SAVE_FLASH128) {
-        if (sv.id_mode && addr < 2) {
+    if (g->sv.type == SAVE_SRAM) return g->save[addr & 0x7FFF];
+    if (g->sv.type == SAVE_FLASH64 || g->sv.type == SAVE_FLASH128) {
+        if (g->sv.id_mode && addr < 2) {
             /* 제조사/장치 ID: 128K = Sanyo(0x62,0x13), 64K = Panasonic(0x32,0x1B) */
-            if (sv.type == SAVE_FLASH128) return addr == 0 ? 0x62 : 0x13;
+            if (g->sv.type == SAVE_FLASH128) return addr == 0 ? 0x62 : 0x13;
             return addr == 0 ? 0x32 : 0x1B;
         }
-        return g->save[sv.bank * 0x10000 + addr];
+        return g->save[g->sv.bank * 0x10000 + addr];
     }
     return 0xFF;
 }
 
 static void save_write(GBA *g, uint32_t addr, uint8_t v) {
     addr &= 0xFFFF;
-    if (sv.type == SAVE_SRAM) { g->save[addr & 0x7FFF] = v; return; }
-    if (sv.type != SAVE_FLASH64 && sv.type != SAVE_FLASH128) return;
+    if (g->sv.type == SAVE_SRAM) { g->save[addr & 0x7FFF] = v; return; }
+    if (g->sv.type != SAVE_FLASH64 && g->sv.type != SAVE_FLASH128) return;
 
-    if (sv.write_armed) {
-        g->save[sv.bank * 0x10000 + addr] = v;
-        sv.write_armed = false;
+    if (g->sv.write_armed) {
+        g->save[g->sv.bank * 0x10000 + addr] = v;
+        g->sv.write_armed = false;
         return;
     }
-    if (sv.bank_armed && addr == 0) {
-        sv.bank = (sv.type == SAVE_FLASH128) ? (v & 1) : 0;
-        sv.bank_armed = false;
+    if (g->sv.bank_armed && addr == 0) {
+        g->sv.bank = (g->sv.type == SAVE_FLASH128) ? (v & 1) : 0;
+        g->sv.bank_armed = false;
         return;
     }
-    if (sv.state == 0 && addr == 0x5555 && v == 0xAA) { sv.state = 1; return; }
-    if (sv.state == 1 && addr == 0x2AAA && v == 0x55) { sv.state = 2; return; }
-    if (sv.state == 2) {
-        sv.state = 0;
-        if (sv.erase_armed) {
-            sv.erase_armed = false;
+    if (g->sv.state == 0 && addr == 0x5555 && v == 0xAA) { g->sv.state = 1; return; }
+    if (g->sv.state == 1 && addr == 0x2AAA && v == 0x55) { g->sv.state = 2; return; }
+    if (g->sv.state == 2) {
+        g->sv.state = 0;
+        if (g->sv.erase_armed) {
+            g->sv.erase_armed = false;
             if (addr == 0x5555 && v == 0x10) memset(g->save, 0xFF, sizeof g->save);           /* 전체 지우기 */
-            else if (v == 0x30) memset(g->save + sv.bank * 0x10000 + (addr & 0xF000), 0xFF, 0x1000); /* 섹터 */
+            else if (v == 0x30) memset(g->save + g->sv.bank * 0x10000 + (addr & 0xF000), 0xFF, 0x1000); /* 섹터 */
             return;
         }
         if (addr != 0x5555) return;
         switch (v) {
-        case 0x90: sv.id_mode = true; break;
-        case 0xF0: sv.id_mode = false; break;
-        case 0x80: sv.erase_armed = true; break;
-        case 0xA0: sv.write_armed = true; break;
-        case 0xB0: sv.bank_armed = true; break;
+        case 0x90: g->sv.id_mode = true; break;
+        case 0xF0: g->sv.id_mode = false; break;
+        case 0x80: g->sv.erase_armed = true; break;
+        case 0xA0: g->sv.write_armed = true; break;
+        case 0xB0: g->sv.bank_armed = true; break;
         }
         return;
     }
-    sv.state = 0;
+    g->sv.state = 0;
 }
 
 /* ---- I/O 레지스터 ------------------------------------------------------- */

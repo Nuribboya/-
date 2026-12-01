@@ -70,6 +70,13 @@ typedef struct {
 } DmaChannel;
 
 typedef struct {
+    int type;               /* SAVE_NONE / SAVE_SRAM / SAVE_FLASH64 / SAVE_FLASH128 */
+    int state;              /* Flash 명령 시퀀스 단계 */
+    bool id_mode, erase_armed, write_armed, bank_armed;
+    int bank;
+} SaveChip;
+
+typedef struct {
     uint16_t reload;
     uint16_t counter;
     uint32_t sub;               /* 분주기 누적 */
@@ -90,6 +97,8 @@ struct GBA {
     uint8_t *rom;
     uint32_t rom_size;
     uint8_t save[0x20000];
+    SaveChip sv;
+    bool intr_wait_pending;     /* BIOS IntrWait 대기 중 */
 
     DmaChannel dma[4];
     Timer timer[4];

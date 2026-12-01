@@ -219,7 +219,7 @@ void ppu_render_line(GBA *g, int line) {
         return;
     }
 
-    static uint16_t bgline[4][SCREEN_W];
+    uint16_t bgline[4][SCREEN_W];
     bool bg_on[4] = {false, false, false, false};
     for (int bg = 0; bg < 4; bg++) {
         if (!(dispcnt & (0x100 << bg))) continue;
@@ -229,7 +229,7 @@ void ppu_render_line(GBA *g, int line) {
         if (mode == 0 || (mode == 1 && bg < 2)) render_text_bg(g, bg, line, bgline[bg]);
         else render_affine_bg(g, bg, mode, bgline[bg]);
     }
-    static ObjLine obj;
+    ObjLine obj;
     bool obj_on = dispcnt & 0x1000;
     if (obj_on || (dispcnt & 0x8000)) render_objs(g, line, &obj);
 
