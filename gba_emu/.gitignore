@@ -1,0 +1,6 @@
+gbaemu
+gbaemu-sdl
+tests/roms/
+*.sav
+*.state
+screenshot_*.png
