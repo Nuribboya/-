@@ -495,3 +495,103 @@ def test_agent_learning_integration(tmp_path, monkeypatch):
     assert "Map memory: PalletTown" in obs
     tool_names = [t["name"] for t in calls[0]["tools"]]
     assert "record_lesson" in tool_names
+
+
+# ---- 혼합 모드 (로컬 Ollama + Claude 코치) ---------------------------------
+import http.server
+
+from pokemon_ai.hybrid import HybridAgent, OllamaModel, parse_action, clean_args
+
+
+def test_parse_action_variants():
+    tc = {"message": {"content": "go", "tool_calls": [{"function": {"name": "walk", "arguments": {"direction": "up", "steps": "3"}}}]}}
+    assert parse_action(tc) == ("go", ("walk", {"direction": "up", "steps": "3"}))
+    s = {"message": {"tool_calls": [{"function": {"name": "press_buttons", "arguments": '{"buttons": ["A"]}'}}]}}
+    assert parse_action(s)[1] == ("press_buttons", {"buttons": ["A"]})
+    txt = {"message": {"content": 'I will walk. {"name": "walk", "arguments": {"direction": "LEFT", "steps": 2}}'}}
+    assert parse_action(txt)[1] == ("walk", {"direction": "LEFT", "steps": 2})
+    flat = {"message": {"content": 'Action: {"buttons": ["A", "A"]}'}}
+    assert parse_action(flat)[1] == ("press_buttons", {"buttons": ["A", "A"]})
+    assert parse_action({"message": {"content": "hmm, not sure"}})[1] is None
+    assert clean_args("walk", {"direction": "up", "steps": "99"}) == {"direction": "UP", "steps": 15}
+    assert clean_args("press_buttons", {"buttons": "a, b"}) == {"buttons": ["A", "B"]}
+
+
+class FakeOllama:
+    def __init__(self, replies):
+        self.replies = list(replies)
+        self.requests = []
+        outer = self
+
+        class H(http.server.BaseHTTPRequestHandler):
+            def do_POST(self):
+                body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+                outer.requests.append(body)
+                reply = outer.replies.pop(0) if outer.replies else {"message": {"content": "?"}}
+                data = json.dumps(reply).encode()
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(data)))
+                self.end_headers()
+                self.wfile.write(data)
+
+            def log_message(self, *a):
+                pass
+
+        self.server = http.server.HTTPServer(("127.0.0.1", 0), H)
+        self.url = f"http://127.0.0.1:{self.server.server_address[1]}"
+        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+
+
+def walk_reply(d, n):
+    return {"message": {"content": f"walk {d}", "tool_calls": [{"function": {"name": "walk", "arguments": {"direction": d, "steps": n}}}]}}
+
+
+def test_hybrid_local_then_coach(tmp_path, monkeypatch):
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "test")
+    mem, sb1 = build_world()
+    bridge = FakeBridge(mem, sb1)
+    bridge.load_state = lambda slot: None
+    (tmp_path / "notes.md").write_text("Plan: walk right to the wall.")
+    fake = FakeOllama([walk_reply("RIGHT", 1), {"message": {"content": "?"}}, {"message": {"content": "??"}},
+                       {"message": {"content": "???"}}, walk_reply("RIGHT", 1)])
+    agent = HybridAgent(bridge, OllamaModel("qwen3-vl:8b", fake.url), workdir=tmp_path, coach_turns=2, claude_every=999)
+    calls = []
+    def claude_replies():
+        yield fake_response(tool("walk", {"direction": "RIGHT", "steps": 1}, "c1"))
+        n = 2
+        while True:
+            yield fake_response(tool("update_notes", {"notes": "Plan: go back left."}, f"c{n}"))
+            n += 1
+    script = claude_replies()
+    agent.client = SimpleNamespace(beta=SimpleNamespace(messages=SimpleNamespace(
+        create=lambda **kw: calls.append(kw) or next(script))))
+    agent.run(max_actions=3)
+
+    # 로컬 요청에는 이미지와 도구, 코치 계획이 들어간다
+    req = fake.requests[0]
+    assert req["model"] == "qwen3-vl:8b" and req["messages"][1]["images"]
+    assert {t["function"]["name"] for t in req["tools"]} == {"walk", "press_buttons"}
+    assert "Plan: walk right to the wall." in req["messages"][1]["content"]
+    # 엉뚱한 출력 3번 -> Claude 코치 호출 (이유가 intro 에 들어감)
+    assert agent.local_calls == 5 and agent.claude_calls >= 1
+    intro = calls[0]["messages"][0]["content"][0]["text"]
+    assert "failed to produce a valid action" in intro and "walk" in intro
+    assert agent.notes == "Plan: go back left."
+    assert agent.actions == 3  # 로컬 1 + Claude 1 + 로컬 1
+    logs = [json.loads(l) for l in (tmp_path / "log.jsonl").read_text().splitlines()]
+    assert {l.get("by") for l in logs if l["event"] == "action"} == {"local", "claude"}
+
+
+def test_hybrid_local_only_without_api_key(tmp_path, monkeypatch):
+    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+    monkeypatch.delenv("ANTHROPIC_AUTH_TOKEN", raising=False)
+    mem, sb1 = build_world()
+    bridge = FakeBridge(mem, sb1)
+    fake = FakeOllama([walk_reply("RIGHT", 5), walk_reply("RIGHT", 5)] + [{"message": {"content": "x"}}] * 6
+                      + [walk_reply("LEFT", 1)])
+    agent = HybridAgent(bridge, OllamaModel("qwen3-vl:4b", fake.url), workdir=tmp_path, local_only=True)
+    agent.client = None  # API 키 없음과 같은 상황을 확실히
+    agent.run(max_actions=3)
+    assert agent.claude_calls == 0 and agent.actions == 3
+    assert "blocked" in fake.requests[2]["messages"][1]["content"]  # 이전 행동 결과가 다음 프롬프트에 들어감

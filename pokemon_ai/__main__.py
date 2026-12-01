@@ -65,6 +65,14 @@ def main(argv: list[str] | None = None) -> int:
     pl.add_argument("--stuck-threshold", type=int, default=40, help="진척 없이 이만큼 행동하면 막힘 경고")
     pl.add_argument("--checkpoint-slot", type=int, default=2, help="새 맵 첫 방문/배지 획득 때 저장할 슬롯")
     pl.add_argument("--rewind-on-whiteout", action="store_true", help="전멸하면 마지막 체크포인트로 되돌림")
+    pl.add_argument("--local-model", default=None,
+                    help="로컬 모델(Ollama) 이름. 주면 혼합 모드: 평소엔 로컬, 중요할 때만 Claude 코치 (예: qwen3-vl:8b)")
+    pl.add_argument("--ollama-url", default="http://127.0.0.1:11434")
+    pl.add_argument("--local-only", action="store_true", help="Claude 를 전혀 부르지 않음 (API 요금 0원)")
+    pl.add_argument("--claude-every", type=int, default=100, help="혼합 모드: 로컬 행동 N번마다 Claude 점검")
+    pl.add_argument("--coach-turns", type=int, default=8, help="혼합 모드: 막혔을 때 Claude 가 직접 플레이할 최대 턴")
+    pl.add_argument("--local-think", choices=["auto", "on", "off"], default="auto",
+                    help="로컬 모델의 생각 모드 (thinking 모델에서 off 로 두면 빨라짐)")
 
     args = p.parse_args(argv)
 
@@ -107,10 +115,22 @@ def main(argv: list[str] | None = None) -> int:
 
     from .agent import Agent  # anthropic 패키지는 play 에서만 필요
 
-    agent = Agent(bridge, model=args.model, effort=args.effort, episode_turns=args.episode_turns,
+    common = dict(model=args.model, effort=args.effort, episode_turns=args.episode_turns,
                   save_every=args.save_every, save_slot=args.save_slot, workdir=args.workdir,
                   stuck_threshold=args.stuck_threshold, checkpoint_slot=args.checkpoint_slot,
                   rewind_on_whiteout=args.rewind_on_whiteout)
+    if args.local_only and not args.local_model:
+        print("--local-only 는 --local-model 과 같이 써야 합니다 (예: --local-model qwen3-vl:8b)")
+        return 1
+    if args.local_model:
+        from .hybrid import HybridAgent, OllamaModel
+        think = {"auto": None, "on": True, "off": False}[args.local_think]
+        local = OllamaModel(args.local_model, args.ollama_url, think=think)
+        agent = HybridAgent(bridge, local, claude_every=args.claude_every, coach_turns=args.coach_turns,
+                            local_only=args.local_only, **common)
+        print(f"혼합 모드: 로컬 {args.local_model}" + (" 단독 (Claude 안 씀)" if args.local_only else f" + Claude 코치 {args.model}"))
+    else:
+        agent = Agent(bridge, **common)
     try:
         agent.run(max_actions=args.max_actions)
     except KeyboardInterrupt:

@@ -132,6 +132,48 @@ python -m pokemon_ai --port 8888 play --workdir run/game1
 python -m pokemon_ai --port 8889 play --workdir run/game2
 ```
 
+## 내 그래픽 카드로 비용 줄이기 (로컬 모델 + Claude 코치)
+
+평소 플레이는 내 그래픽 카드에서 도는 공개 비전 모델이 하고, 아래 순간에만 Claude 를 "코치"로 불러
+몇 턴 직접 플레이 → 교훈 기록 → 로컬 모델이 따라갈 계획(노트) 작성을 시킵니다.
+
+| Claude 를 부르는 순간 | 코치 턴 수 |
+|---|---|
+| 막힘 경고 (진척 없이 40번) | `--coach-turns` (기본 8) |
+| 전멸 | 4 |
+| 로컬 모델이 3번 연속 엉뚱한 출력 | 4 |
+| 새 배지 획득 / 처음 가 보는 맵 | 3 |
+| 로컬 행동 `--claude-every` 번마다 점검 (기본 100) | 3 |
+
+1. [Ollama](https://ollama.com) 설치 후 모델 받기. 8GB 그래픽 카드(RTX 5060 8GB 등)는 `qwen3-vl:8b`(약 6.1GB),
+   빠듯하거나 여러 판을 돌리면 `qwen3-vl:4b`(약 3.3GB):
+
+```bash
+ollama pull qwen3-vl:8b
+```
+
+2. 혼합 모드로 실행:
+
+```bash
+python -m pokemon_ai play --local-model qwen3-vl:8b --model claude-haiku-5-5
+```
+
+3. Claude 를 전혀 안 쓰는 완전 무료 모드 (API 키 불필요, 대신 막히면 오래 헤맬 수 있음):
+
+```bash
+python -m pokemon_ai play --local-model qwen3-vl:8b --local-only
+```
+
+여러 판 동시 실행에도 그대로 붙일 수 있습니다:
+
+```bash
+python -m pokemon_ai multi --rom firered.gba --count 2 -- --local-model qwen3-vl:8b --model claude-haiku-5-5
+```
+
+- 로그(`log.jsonl`)의 `by` 값으로 로컬/Claude 중 누가 한 행동인지 구분됩니다. 터미널에는 `[로컬]`, `[Claude]` 로 표시됩니다.
+- 그래픽 카드는 하나라서 여러 판의 로컬 모델 요청은 차례로 처리됩니다. 판 수를 늘리면 판마다 행동이 느려집니다.
+- thinking 버전 모델을 쓰면 `--local-think off` 로 생각을 꺼서 빠르게 할 수 있습니다.
+
 ## 미리 알아둘 점
 
 - **엔딩까지 확실히 간다는 보장은 없습니다.** 비슷한 실험들(AI가 포켓몬을 플레이하는 공개 프로젝트들)을 보면
@@ -152,6 +194,8 @@ python -m pokemon_ai --port 8889 play --workdir run/game2
 | `firered.py` | 파이어레드 RAM 해석 (파티 데이터 복호화, 배틀 정보, 배지, 소지금) |
 | `maps.py` | 맵 번호 → 맵 이름 표 |
 | `agent.py` | Claude 도구 호출 루프 |
+| `hybrid.py` | 로컬 모델(Ollama) + Claude 코치 혼합 모드 |
+| `multi.py` | 직접 만든 에뮬레이터에 여러 판 + 판마다 AI |
 | `learning.py` | 경험 학습 (교훈, 지도 기억, 막힘 감지, 판별 성적) |
 | `__main__.py` | 명령줄 진입점 (`check` / `press` / `play`) |
 

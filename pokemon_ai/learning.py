@@ -269,7 +269,7 @@ class Learner:
     def after_action(self, state: GameState, action: str, actions: int) -> tuple[list[str], dict]:
         """반환: (모델에게 보여줄 알림들, 이벤트 플래그 {"checkpoint": bool, "whiteout": bool})"""
         notices: list[str] = []
-        events = {"checkpoint": False, "whiteout": False}
+        events = {"checkpoint": False, "whiteout": False, "stuck": False, "first_visit": False, "badge": False}
         self.runlog.run["actions"] = actions
 
         first_ever = not self.maps.known(state.map_name)
@@ -278,6 +278,7 @@ class Learner:
         if new_map and self.last_map is not None:
             if self.runlog.milestone(f"map:{state.map_name}", actions) and first_ever:
                 events["checkpoint"] = True
+            events["first_visit"] = first_ever
             lessons = self.lessons.relevant(state.map_name, self.context(state), limit=4)
             notices.append(f"Entered {state.map_name}." + (" First time ever here." if first_ever else "")
                            + (f"\nLessons for this place:\n{LessonBook.format(lessons)}" if lessons else ""))
@@ -290,6 +291,7 @@ class Learner:
                 self.badges_seen.add(b)
                 self.runlog.milestone(f"badge:{b}", actions)
                 events["checkpoint"] = True
+                events["badge"] = True
                 notices.append(f"NEW BADGE: {b}! Consider recording a lesson about what worked for this gym.")
 
         all_fainted = bool(state.party) and all(m.hp == 0 for m in state.party)
@@ -301,6 +303,7 @@ class Learner:
         self.fainted = all_fainted
 
         if self.progress.update(state, new_tile, new_map, action):
+            events["stuck"] = True
             self.runlog.bump("stuck_alerts")
             recent = "\n".join(f"  - {a}" for a in self.progress.recent)
             notices.append(

@@ -139,7 +139,10 @@ class Agent:
     ):
         self.bridge = bridge
         self.mem = FireRedMemory(bridge)
-        self.client = anthropic.Anthropic()
+        try:
+            self.client = anthropic.Anthropic()
+        except Exception:  # API 키 없이 --local-only 로 쓰는 경우
+            self.client = None
         self.model = model
         self.effort = effort
         self.episode_turns = episode_turns
@@ -156,6 +159,7 @@ class Agent:
         self.checkpoint_slot = checkpoint_slot
         self.rewind_on_whiteout = rewind_on_whiteout
         self.has_checkpoint = False
+        self.claude_calls = 0
 
     # ---- 관찰 -------------------------------------------------------------
     @property
@@ -271,6 +275,8 @@ class Agent:
         )
         if self.model in FALLBACK_MODELS:
             kwargs.update(betas=[FALLBACK_BETA], fallbacks="default")
+        if self.client is None:
+            raise RuntimeError("Claude API 키가 없습니다. ANTHROPIC_API_KEY 를 설정하거나 --local-only 로 실행하세요.")
         for attempt in range(6):
             try:
                 resp = self.client.beta.messages.create(**kwargs)
@@ -301,87 +307,102 @@ class Agent:
             f.write(json.dumps(entry, ensure_ascii=False) + "\n")
 
     # ---- 메인 루프 --------------------------------------------------------
+    def after_action(self, summary: str) -> tuple[GameState, list[str], dict]:
+        """행동 뒤 공통 처리: 학습 기록, 체크포인트, 전멸 시 되감기. (상태, 알림, 이벤트) 반환"""
+        state = self.mem.state()
+        notices, events = self.learn.after_action(state, summary, self.actions)
+        if events["checkpoint"]:
+            self.bridge.save_state(self.checkpoint_slot)
+            self.has_checkpoint = True
+            print(f"  [checkpoint] 슬롯 {self.checkpoint_slot}에 저장")
+        if events["whiteout"]:
+            print("  [whiteout] 전멸 감지")
+            self.log(event="whiteout", actions=self.actions)
+            if self.rewind_on_whiteout and self.has_checkpoint:
+                self.bridge.load_state(self.checkpoint_slot)
+                state = self.mem.state()
+                notices.append("The game was REWOUND to the last checkpoint (before the whiteout). "
+                               "Record a lesson first, then prepare better (heal, train, change team).")
+                print("  [rewind] 체크포인트로 되돌림")
+        for n in notices:
+            print(f"  [learn] {n.splitlines()[0]}")
+        return state, notices, events
+
+    def count_action(self) -> None:
+        self.actions += 1
+        if self.actions % self.save_every == 0:
+            self.bridge.save_state(self.save_slot)
+            print(f"  [save state] 슬롯 {self.save_slot}에 저장")
+
+    def claude_episode(self, max_actions: int, max_turns: int, intro: str = "") -> str:
+        """Claude 가 최대 max_turns 턴 플레이. 끝나면 노트를 갱신한다.
+        반환: "clear"(게임 클리어) / "refused" / "done" """
+        messages: list = [{
+            "role": "user",
+            "content": [{"type": "text", "text": f"[Your notes from earlier]\n{self.notes}\n\n"
+                                                 f"{self.learn.briefing(self.mem.state())}"
+                                                 + (f"\n\n{intro}" if intro else "")}]
+                       + self.observation()
+                       + [{"type": "text", "text": "Decide your next action."}],
+        }]
+        for _ in range(max_turns):
+            if self.actions >= max_actions:
+                break
+            resp = self.call_claude(messages)
+            self.claude_calls += 1
+            messages.append({"role": "assistant", "content": resp.content})
+            text = " ".join(b.text for b in resp.content if b.type == "text").strip()
+            if text:
+                print(f"[Claude] {text}")
+
+            if resp.stop_reason == "refusal":
+                print("  [refusal] 요청이 거절되어 에피소드를 새로 시작합니다")
+                self.log(event="refusal", details=str(resp.stop_details))
+                return "refused"
+            if resp.stop_reason == "max_tokens":
+                messages.append({"role": "user", "content": "Your reply was cut off. Keep reasoning short and call one tool."})
+                continue
+
+            tool_uses = [b for b in resp.content if b.type == "tool_use"]
+            if not tool_uses:
+                messages.append({"role": "user", "content": "Call a tool (walk / press_buttons / update_notes) to continue playing."})
+                continue
+
+            results = []
+            for tu in tool_uses:
+                try:
+                    out = self.execute(tu.name, tu.input)
+                    is_error = False
+                except Exception as e:  # 잘못된 입력은 모델에게 에러로 돌려준다
+                    out, is_error = f"Error: {e}", True
+                print(f"  -> {tu.name}({json.dumps(tu.input, ensure_ascii=False)[:120]}): {out}")
+                self.log(event="action", by="claude", tool=tu.name, input=tu.input, result=out, thought=text[:2000])
+                results.append({"type": "tool_result", "tool_use_id": tu.id,
+                                "content": [{"type": "text", "text": out}], "is_error": is_error})
+                if tu.name not in ("update_notes", "record_lesson"):
+                    self.count_action()
+            summary = "; ".join(r["content"][0]["text"][:80] for r in results)
+            state, notices, _ = self.after_action(summary)
+            results[-1]["content"] += self.observation(state, notices)
+            messages.append({"role": "user", "content": results})
+
+            if state.game_clear:
+                print("\n*** 전당 등록 완료! 게임 클리어 ***")
+                self.log(event="game_clear", actions=self.actions)
+                self.bridge.save_state(self.save_slot)
+                return "clear"
+        self._refresh_notes(messages)
+        return "done"
+
     def run(self, max_actions: int = 1000) -> None:
         episode = 0
         while self.actions < max_actions:
             episode += 1
             print(f"\n=== 에피소드 {episode} 시작 (누적 행동 {self.actions}) ===")
-            messages: list = [{
-                "role": "user",
-                "content": [{"type": "text", "text": f"[Your notes from earlier]\n{self.notes}\n\n"
-                                                     f"{self.learn.briefing(self.mem.state())}"}]
-                           + self.observation()
-                           + [{"type": "text", "text": "Decide your next action."}],
-            }]
-            refused = False
-            for _ in range(self.episode_turns):
-                if self.actions >= max_actions:
-                    break
-                resp = self.call_claude(messages)
-                messages.append({"role": "assistant", "content": resp.content})
-                text = " ".join(b.text for b in resp.content if b.type == "text").strip()
-                if text:
-                    print(f"[Claude] {text}")
-
-                if resp.stop_reason == "refusal":
-                    print("  [refusal] 요청이 거절되어 에피소드를 새로 시작합니다")
-                    self.log(event="refusal", details=str(resp.stop_details))
-                    refused = True
-                    break
-                if resp.stop_reason == "max_tokens":
-                    messages.append({"role": "user", "content": "Your reply was cut off. Keep reasoning short and call one tool."})
-                    continue
-
-                tool_uses = [b for b in resp.content if b.type == "tool_use"]
-                if not tool_uses:
-                    messages.append({"role": "user", "content": "Call a tool (walk / press_buttons / update_notes) to continue playing."})
-                    continue
-
-                results = []
-                for tu in tool_uses:
-                    try:
-                        out = self.execute(tu.name, tu.input)
-                        is_error = False
-                    except Exception as e:  # 잘못된 입력은 모델에게 에러로 돌려준다
-                        out, is_error = f"Error: {e}", True
-                    print(f"  -> {tu.name}({json.dumps(tu.input, ensure_ascii=False)[:120]}): {out}")
-                    self.log(event="action", tool=tu.name, input=tu.input, result=out, thought=text[:2000])
-                    results.append({"type": "tool_result", "tool_use_id": tu.id,
-                                    "content": [{"type": "text", "text": out}], "is_error": is_error})
-                    if tu.name not in ("update_notes", "record_lesson"):
-                        self.actions += 1
-                        if self.actions % self.save_every == 0:
-                            self.bridge.save_state(self.save_slot)
-                            print(f"  [save state] 슬롯 {self.save_slot}에 저장")
-                state = self.mem.state()
-                summary = "; ".join(r["content"][0]["text"][:80] for r in results)
-                notices, events = self.learn.after_action(state, summary, self.actions)
-                if events["checkpoint"]:
-                    self.bridge.save_state(self.checkpoint_slot)
-                    self.has_checkpoint = True
-                    print(f"  [checkpoint] 슬롯 {self.checkpoint_slot}에 저장")
-                if events["whiteout"]:
-                    print("  [whiteout] 전멸 감지")
-                    self.log(event="whiteout", actions=self.actions)
-                    if self.rewind_on_whiteout and self.has_checkpoint:
-                        self.bridge.load_state(self.checkpoint_slot)
-                        state = self.mem.state()
-                        notices.append("The game was REWOUND to the last checkpoint (before the whiteout). "
-                                       "Record a lesson first, then prepare better (heal, train, change team).")
-                        print("  [rewind] 체크포인트로 되돌림")
-                for n in notices:
-                    print(f"  [learn] {n.splitlines()[0]}")
-                results[-1]["content"] += self.observation(state, notices)
-                messages.append({"role": "user", "content": results})
-
-                if state.game_clear:
-                    print("\n*** 전당 등록 완료! 게임 클리어 ***")
-                    self.log(event="game_clear", actions=self.actions)
-                    self.bridge.save_state(self.save_slot)
-                    return
-            if not refused:
-                self._refresh_notes(messages)
+            status = self.claude_episode(max_actions, self.episode_turns)
             print(f"  [usage] {self.usage}")
+            if status == "clear":
+                return
         print(f"\n최대 행동 수({max_actions})에 도달해 종료합니다. 진행 상황은 {self.workdir}/ 에 있습니다.")
 
     def _refresh_notes(self, messages: list) -> None:
