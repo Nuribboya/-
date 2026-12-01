@@ -1,25 +1,34 @@
-/* 창이 있는 실행기 (SDL2). 여러 ROM 을 한 창에 바둑판처럼 띄워 동시에 돌린다.
+/* 창이 있는 실행기 (SDL2). 여러 ROM 을 한 창에 바둑판처럼 띄워 동시에 돌린다. 방송(OBS) 용 옵션 포함.
  *
- *   gbaemu-sdl 게임1.gba [게임2.gba ...] [폴더] [--bios FILE] [--scale N]
- *     - 폴더를 주면 그 안의 .gba 파일을 모두 불러온다 (최대 16개)
- *     - 같은 ROM 을 여러 번 넣어도 되고, 각자 따로 세이브된다
+ *   gbaemu-sdl 게임1.gba [게임2.gba ...] [폴더] [옵션]
+ *     --stream            방송 모드: 1920x1080, 정수 배율, 커서 자동 숨김 (아래 옵션으로 덮어쓸 수 있음)
+ *     --size WxH          창 크기 (예: 1280x720)
+ *     --borderless        테두리 없는 창 (OBS 창 캡처용)
+ *     --bg RRGGBB         배경색 (예: 00FF00 = 크로마키용 초록)
+ *     --gap N             화면 사이 간격 픽셀 (기본 8)
+ *     --no-integer        방송 모드에서도 화면을 꽉 채우게 확대 (정수 배율이 아니라 픽셀이 약간 고르지 않을 수 있음)
+ *     --no-border         선택 표시(노란 테두리) 끄기   (실행 중 F4 로도 전환)
+ *     --pad-mode focus|each  focus: 모든 패드가 선택한 게임 조작 (기본)
+ *                            each : 1번 패드 → 1번 게임, 2번 패드 → 2번 게임 ...
+ *     --scale N           창 배율 (방송 모드가 아닐 때)
+ *     --bios FILE         실제 BIOS 사용
  *
- * 조작 (아래 key_map 표를 고치면 원하는 대로 바꿀 수 있다)
+ * 키보드 (key_map 표를 고치면 바꿀 수 있다)
  *   방향키 = 십자키   Z = A   X = B   Enter = START   Backspace = SELECT   A = L   S = R
- *   마우스 클릭 / 숫자키 1~9 = 조작할 게임 선택 (노란 테두리)
- *   F2 = 동시 입력 켜기/끄기 (모든 게임에 같은 키 입력)
+ *   마우스 클릭 / 숫자키 1~9 = 조작할 게임 선택    F2 = 동시 입력    F4 = 선택 테두리 표시
  *   Tab(누르고 있기) = 전체 빨리감기   P = 선택한 게임 일시정지   F3 = 전체 일시정지
- *   F5 / F8 = 선택한 게임 상태 저장 / 불러오기   F12 = 선택한 게임 스크린샷   F10 = 창 전체 스크린샷
- *   F11 = 전체 화면   Esc = 종료 (게임 세이브 .sav 는 자동 저장)
- *
- * 게임마다 스레드를 하나씩 써서 CPU 코어를 나눠 쓴다.
+ *   F5 / F8 = 상태 저장 / 불러오기   F12 = 선택 게임 스크린샷   F10 = 창 전체 스크린샷
+ *   F11 = 전체 화면   Esc = 종료
+ * 게임패드: 십자키/왼쪽 스틱, A/B, L/R 숄더, START, BACK(=SELECT). pad_map 표에서 바꿀 수 있다.
+ *   창이 포커스를 잃어도(OBS 를 만지는 중에도) 패드 입력은 계속 들어간다. 키보드는 창이 포커스일 때만.
+ * 세이브(.sav)는 바뀌었으면 30초마다, 그리고 종료할 때 자동 저장한다.
  */
 #define _DEFAULT_SOURCE /* realpath */
 #include "gba.h"
 
 #include <SDL.h>
-#include <limits.h>
 #include <dirent.h>
+#include <limits.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -34,20 +43,33 @@ static const struct { SDL_Keycode sdl; int gba; } key_map[] = {
     {SDLK_a, KEY_L},          {SDLK_s, KEY_R},
 };
 
+static const struct { SDL_GameControllerButton btn; int gba; } pad_map[] = {
+    {SDL_CONTROLLER_BUTTON_A, KEY_A},           {SDL_CONTROLLER_BUTTON_B, KEY_B},
+    {SDL_CONTROLLER_BUTTON_START, KEY_START},   {SDL_CONTROLLER_BUTTON_BACK, KEY_SELECT},
+    {SDL_CONTROLLER_BUTTON_DPAD_RIGHT, KEY_RIGHT}, {SDL_CONTROLLER_BUTTON_DPAD_LEFT, KEY_LEFT},
+    {SDL_CONTROLLER_BUTTON_DPAD_UP, KEY_UP},    {SDL_CONTROLLER_BUTTON_DPAD_DOWN, KEY_DOWN},
+    {SDL_CONTROLLER_BUTTON_LEFTSHOULDER, KEY_L}, {SDL_CONTROLLER_BUTTON_RIGHTSHOULDER, KEY_R},
+};
+#define STICK_DEADZONE 16000
+
 #define MAX_GAMES 16
+#define MAX_PADS 16
 #define FAST_FORWARD_FRAMES 4 /* 빨리감기 배속 */
 #define FRAME_RATE 59.7275    /* GBA 실제 주사율 */
-#define GAP 4                 /* 화면 사이 간격(테두리 자리) */
+#define AUTOSAVE_SECONDS 30
+#define CURSOR_HIDE_MS 2000
 
 typedef struct {
     GBA g;
     char rom_path[1024], real_path[4096], sav_path[1100], state_path[1100], name[16];
+    uint8_t saved_copy[0x20000]; /* 마지막으로 파일에 쓴 세이브 (바뀐 경우에만 다시 쓰기 위해) */
     bool paused;
     int frames_to_run;
     bool quit;
     SDL_Thread *thread;
     SDL_sem *go, *done;
     SDL_Texture *tex;
+    SDL_Rect rect;               /* 창 안에서 이 게임 화면의 위치 */
 } Game;
 
 static Game *games[MAX_GAMES];
@@ -141,14 +163,14 @@ static Game *open_game(const char *rom, const char *bios, int index) {
     snprintf(gm->sav_path, sizeof gm->sav_path, "%s.sav", base);
     snprintf(gm->state_path, sizeof gm->state_path, "%s.state", base);
 
-    /* ROM 헤더의 게임 제목 (0xA0, 12글자) */
-    for (int i = 0; i < 12 && 0xA0 + i < (int)gm->g.rom_size; i++) {
+    for (int i = 0; i < 12 && 0xA0 + i < (int)gm->g.rom_size; i++) { /* ROM 헤더의 게임 제목 */
         char ch = (char)gm->g.rom[0xA0 + i];
         gm->name[i] = (ch >= 32 && ch < 127) ? ch : 0;
     }
 
     FILE *f = fopen(gm->sav_path, "rb");
     if (f) { size_t n = fread(gm->g.save, 1, sizeof gm->g.save, f); fclose(f); printf("[%d] 세이브 불러옴: %s (%zu바이트)\n", index + 1, gm->sav_path, n); }
+    memcpy(gm->saved_copy, gm->g.save, sizeof gm->saved_copy);
     gba_reset(&gm->g);
 
     gm->go = SDL_CreateSemaphore(0);
@@ -156,6 +178,16 @@ static Game *open_game(const char *rom, const char *bios, int index) {
     gm->thread = SDL_CreateThread(run_thread, "gba", gm);
     printf("[%d] %s  (%s)\n", index + 1, gm->name[0] ? gm->name : "?", rom);
     return gm;
+}
+
+/* 세이브가 바뀌었으면 파일에 쓴다 (게임 스레드가 멈춰 있을 때만 호출) */
+static void flush_save(Game *gm, int index) {
+    int n = gba_save_size(&gm->g);
+    if (!n || !memcmp(gm->saved_copy, gm->g.save, (size_t)n)) return;
+    if (write_file(gm->sav_path, gm->g.save, (size_t)n)) {
+        memcpy(gm->saved_copy, gm->g.save, (size_t)n);
+        printf("[%d] 세이브 저장: %s\n", index + 1, gm->sav_path);
+    }
 }
 
 /* ---- 상태 저장/불러오기: GBA 구조체를 통째로 (ROM 포인터만 제외) ------------- */
@@ -182,9 +214,31 @@ static void load_state(Game *gm) {
 }
 
 /* ---- 화면 배치 ------------------------------------------------------------ */
-static int cols, rows, logical_w, logical_h;
+/* 출력 크기(w,h)에 게임 화면들을 가장 크게 들어가도록 배치. integer 면 정수 배율만(픽셀이 선명) */
+static void layout(int w, int h, int gap, bool integer) {
+    double best = -1;
+    int best_c = 1;
+    for (int c = 1; c <= ngames; c++) {
+        int r = (ngames + c - 1) / c;
+        double s = (double)(w - gap * (c + 1)) / (SCREEN_W * c);
+        double sy = (double)(h - gap * (r + 1)) / (SCREEN_H * r);
+        if (sy < s) s = sy;
+        if (integer && s >= 1) s = (int)s;
+        if (s > best + 1e-9) { best = s; best_c = c; }
+    }
+    if (best <= 0) best = 0.1;
+    int c = best_c, r = (ngames + c - 1) / c;
+    int cw = (int)(SCREEN_W * best), ch = (int)(SCREEN_H * best);
+    int total_w = c * cw + (c - 1) * gap, total_h = r * ch + (r - 1) * gap;
+    int x0 = (w - total_w) / 2, y0 = (h - total_h) / 2;
+    for (int i = 0; i < ngames; i++) {
+        int row = i / c, col = i % c;
+        int in_row = (row == r - 1) ? ngames - row * c : c; /* 마지막 줄은 가운데 정렬 */
+        int xr = x0 + (c - in_row) * (cw + gap) / 2;
+        games[i]->rect = (SDL_Rect){xr + col * (cw + gap), y0 + row * (ch + gap), cw, ch};
+    }
+}
 
-/* 창 전체(모든 게임 화면)를 PNG 로 저장 */
 static void save_window_shot(SDL_Renderer *ren, const char *path) {
     int w, h;
     SDL_GetRendererOutputSize(ren, &w, &h);
@@ -195,19 +249,6 @@ static void save_window_shot(SDL_Renderer *ren, const char *path) {
     free(px);
 }
 
-static void layout(void) {
-    cols = 1;
-    while (cols * cols < ngames) cols++;
-    rows = (ngames + cols - 1) / cols;
-    logical_w = cols * (SCREEN_W + GAP) + GAP;
-    logical_h = rows * (SCREEN_H + GAP) + GAP;
-}
-
-static SDL_Rect cell_rect(int i) {
-    SDL_Rect r = {GAP + (i % cols) * (SCREEN_W + GAP), GAP + (i / cols) * (SCREEN_H + GAP), SCREEN_W, SCREEN_H};
-    return r;
-}
-
 static void update_title(SDL_Window *win, int focus, bool broadcast, bool all_paused) {
     char t[160];
     snprintf(t, sizeof t, "나만의 GBA - 게임 %d개 | 조작: %d번 %s%s | 동시입력 %s%s", ngames, focus + 1,
@@ -216,23 +257,87 @@ static void update_title(SDL_Window *win, int focus, bool broadcast, bool all_pa
     SDL_SetWindowTitle(win, t);
 }
 
+/* ---- 게임패드 ------------------------------------------------------------- */
+static SDL_GameController *pads[MAX_PADS];
+
+static void pad_added(int device) {
+    SDL_JoystickID id = SDL_JoystickGetDeviceInstanceID(device);
+    for (int i = 0; i < MAX_PADS; i++) /* 이미 열린 패드면 무시 */
+        if (pads[i] && SDL_JoystickInstanceID(SDL_GameControllerGetJoystick(pads[i])) == id) return;
+    for (int i = 0; i < MAX_PADS; i++) {
+        if (pads[i]) continue;
+        pads[i] = SDL_GameControllerOpen(device);
+        if (pads[i]) printf("게임패드 %d 연결: %s\n", i + 1, SDL_GameControllerName(pads[i]));
+        return;
+    }
+}
+
+static void pad_removed(SDL_JoystickID id) {
+    for (int i = 0; i < MAX_PADS; i++) {
+        if (pads[i] && SDL_JoystickInstanceID(SDL_GameControllerGetJoystick(pads[i])) == id) {
+            printf("게임패드 %d 연결 끊김\n", i + 1);
+            SDL_GameControllerClose(pads[i]);
+            pads[i] = NULL;
+        }
+    }
+}
+
+static void pad_state(SDL_GameController *p, bool keys[10]) {
+    for (size_t i = 0; i < sizeof pad_map / sizeof pad_map[0]; i++)
+        if (SDL_GameControllerGetButton(p, pad_map[i].btn)) keys[pad_map[i].gba] = true;
+    int x = SDL_GameControllerGetAxis(p, SDL_CONTROLLER_AXIS_LEFTX), y = SDL_GameControllerGetAxis(p, SDL_CONTROLLER_AXIS_LEFTY);
+    if (x > STICK_DEADZONE) keys[KEY_RIGHT] = true;
+    if (x < -STICK_DEADZONE) keys[KEY_LEFT] = true;
+    if (y > STICK_DEADZONE) keys[KEY_DOWN] = true;
+    if (y < -STICK_DEADZONE) keys[KEY_UP] = true;
+}
+
+static bool parse_hex_color(const char *s, SDL_Color *c) {
+    if (s[0] == '#') s++;
+    unsigned v;
+    if (strlen(s) != 6 || sscanf(s, "%x", &v) != 1) return false;
+    *c = (SDL_Color){(uint8_t)(v >> 16), (uint8_t)(v >> 8), (uint8_t)v, 255};
+    return true;
+}
+
 int main(int argc, char **argv) {
-    const char *bios = NULL;
-    int scale = 0;
+    const char *bios = NULL, *exit_shot = NULL;
+    int scale = 0, win_w = 0, win_h = 0, gap = 8;
     long max_frames = -1;
-    const char *exit_shot = NULL;
+    bool stream = false, borderless = false, show_border = true, pad_each = false, integer = false, no_integer = false;
+    SDL_Color bg = {24, 24, 24, 255};
     char *roms[MAX_GAMES];
     int nroms = 0;
     for (int i = 1; i < argc; i++) {
-        if (!strcmp(argv[i], "--bios") && i + 1 < argc) bios = argv[++i];
-        else if (!strcmp(argv[i], "--scale") && i + 1 < argc) scale = atoi(argv[++i]);
-        else if (!strcmp(argv[i], "--frames") && i + 1 < argc) max_frames = atol(argv[++i]);
-        else if (!strcmp(argv[i], "--window-shot") && i + 1 < argc) exit_shot = argv[++i]; /* 종료 직전 창 전체 저장 (테스트용) */
-        else if (argv[i][0] != '-') collect_roms(argv[i], roms, &nroms);
+        const char *a = argv[i];
+        bool more = i + 1 < argc;
+        if (!strcmp(a, "--bios") && more) bios = argv[++i];
+        else if (!strcmp(a, "--scale") && more) scale = atoi(argv[++i]);
+        else if (!strcmp(a, "--frames") && more) max_frames = atol(argv[++i]);
+        else if (!strcmp(a, "--window-shot") && more) exit_shot = argv[++i]; /* 테스트용: 종료 직전 창 저장 */
+        else if (!strcmp(a, "--stream")) stream = true;
+        else if (!strcmp(a, "--borderless")) borderless = true;
+        else if (!strcmp(a, "--no-border")) show_border = false;
+        else if (!strcmp(a, "--no-integer")) no_integer = true;
+        else if (!strcmp(a, "--gap") && more) gap = atoi(argv[++i]);
+        else if (!strcmp(a, "--size") && more) {
+            if (sscanf(argv[++i], "%dx%d", &win_w, &win_h) != 2) { fprintf(stderr, "--size 는 1920x1080 형식\n"); return 2; }
+        } else if (!strcmp(a, "--bg") && more) {
+            if (!parse_hex_color(argv[++i], &bg)) { fprintf(stderr, "--bg 는 RRGGBB 형식 (예: 00FF00)\n"); return 2; }
+        } else if (!strcmp(a, "--pad-mode") && more) {
+            pad_each = !strcmp(argv[++i], "each");
+        } else if (a[0] != '-') collect_roms(a, roms, &nroms);
+        else { fprintf(stderr, "알 수 없는 옵션: %s\n", a); return 2; }
     }
     if (!nroms) {
-        fprintf(stderr, "사용법: gbaemu-sdl 게임1.gba [게임2.gba ...] [폴더] [--bios FILE] [--scale N]\n");
+        fprintf(stderr, "사용법: gbaemu-sdl 게임1.gba [게임2.gba ...] [폴더] [--stream] [--size WxH] [--borderless]\n"
+                        "                  [--bg RRGGBB] [--gap N] [--no-border] [--pad-mode focus|each] [--scale N] [--bios FILE]\n");
         return 2;
+    }
+    if (gap < 0) gap = 0;
+    if (stream) {
+        integer = !no_integer;
+        if (!win_w) { win_w = 1920; win_h = 1080; }
     }
 
     for (int i = 0; i < nroms; i++) {
@@ -240,38 +345,62 @@ int main(int argc, char **argv) {
         if (gm) games[ngames++] = gm;
     }
     if (!ngames) return 1;
-    layout();
 
-    if (SDL_Init(SDL_INIT_VIDEO) != 0) { fprintf(stderr, "SDL 초기화 실패: %s\n", SDL_GetError()); return 1; }
-    if (scale < 1) { /* 기본: 대략 1600x900 안에 들어가는 가장 큰 배율 (최대 3배) */
-        scale = 3;
-        while (scale > 1 && (logical_w * scale > 1600 || logical_h * scale > 900)) scale--;
+    /* 방송 대비: 다른 창(OBS)을 눌러도 전체 화면이 최소화되지 않게, 패드는 백그라운드에서도 받게 */
+    SDL_SetHint(SDL_HINT_VIDEO_MINIMIZE_ON_FOCUS_LOSS, "0");
+    SDL_SetHint(SDL_HINT_JOYSTICK_ALLOW_BACKGROUND_EVENTS, "1");
+    SDL_SetHint(SDL_HINT_RENDER_SCALE_QUALITY, "0"); /* 픽셀 그대로(뭉개짐 없이) 확대 */
+    if (SDL_Init(SDL_INIT_VIDEO | SDL_INIT_GAMECONTROLLER) != 0) {
+        fprintf(stderr, "SDL 초기화 실패: %s\n", SDL_GetError());
+        return 1;
     }
-    SDL_Window *win = SDL_CreateWindow("나만의 GBA", SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED,
-                                       logical_w * scale, logical_h * scale, SDL_WINDOW_RESIZABLE);
-    SDL_Renderer *ren = win ? SDL_CreateRenderer(win, -1, 0) : NULL;
+
+    if (!win_w) { /* 창 크기 자동: 배율 지정 또는 대략 1600x900 안 */
+        int c = 1;
+        while (c * c < ngames) c++;
+        int r = (ngames + c - 1) / c;
+        int lw = c * (SCREEN_W + gap) + gap, lh = r * (SCREEN_H + gap) + gap;
+        if (scale < 1) {
+            scale = 3;
+            while (scale > 1 && (lw * scale > 1600 || lh * scale > 900)) scale--;
+        }
+        win_w = lw * scale;
+        win_h = lh * scale;
+    }
+    Uint32 flags = SDL_WINDOW_RESIZABLE | (borderless ? SDL_WINDOW_BORDERLESS : 0);
+    SDL_Window *win = SDL_CreateWindow("나만의 GBA", SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED, win_w, win_h, flags);
+    SDL_Renderer *ren = win ? SDL_CreateRenderer(win, -1, SDL_RENDERER_ACCELERATED) : NULL;
+    if (!ren && win) ren = SDL_CreateRenderer(win, -1, 0);
     if (!ren) { fprintf(stderr, "창 생성 실패: %s\n", SDL_GetError()); return 1; }
-    SDL_RenderSetLogicalSize(ren, logical_w, logical_h);
     for (int i = 0; i < ngames; i++)
         games[i]->tex = SDL_CreateTexture(ren, SDL_PIXELFORMAT_RGB888, SDL_TEXTUREACCESS_STREAMING, SCREEN_W, SCREEN_H);
+    for (int i = 0; i < SDL_NumJoysticks(); i++)
+        if (SDL_IsGameController(i)) pad_added(i);
 
     bool running = true, fast = false, broadcast = false, all_paused = false, fullscreen = false;
     bool held[10] = {false};
     int focus = 0, shot_no = 0;
     uint64_t freq = SDL_GetPerformanceFrequency(), next = SDL_GetPerformanceCounter();
     uint64_t frame_ticks = (uint64_t)(freq / FRAME_RATE);
+    uint32_t last_autosave = SDL_GetTicks(), last_mouse = SDL_GetTicks();
     update_title(win, focus, broadcast, all_paused);
 
     while (running) {
+        int out_w, out_h, win_cw, win_ch;
+        SDL_GetRendererOutputSize(ren, &out_w, &out_h);
+        SDL_GetWindowSize(win, &win_cw, &win_ch);
+        layout(out_w, out_h, gap, integer);
+
         SDL_Event e;
         while (SDL_PollEvent(&e)) {
             if (e.type == SDL_QUIT) running = false;
-            if (e.type == SDL_MOUSEBUTTONDOWN) { /* 클릭한 화면으로 조작 대상 변경 */
-                for (int i = 0; i < ngames; i++) {
-                    SDL_Rect r = cell_rect(i);
-                    SDL_Point p = {e.button.x, e.button.y};
-                    if (SDL_PointInRect(&p, &r)) { focus = i; update_title(win, focus, broadcast, all_paused); }
-                }
+            if (e.type == SDL_CONTROLLERDEVICEADDED) pad_added(e.cdevice.which);
+            if (e.type == SDL_CONTROLLERDEVICEREMOVED) pad_removed(e.cdevice.which);
+            if (e.type == SDL_MOUSEMOTION) { last_mouse = SDL_GetTicks(); SDL_ShowCursor(SDL_ENABLE); }
+            if (e.type == SDL_MOUSEBUTTONDOWN) { /* 클릭한 화면으로 조작 대상 변경 (HiDPI 좌표 보정) */
+                SDL_Point p = {e.button.x * out_w / (win_cw ? win_cw : 1), e.button.y * out_h / (win_ch ? win_ch : 1)};
+                for (int i = 0; i < ngames; i++)
+                    if (SDL_PointInRect(&p, &games[i]->rect)) { focus = i; update_title(win, focus, broadcast, all_paused); }
             }
             if (e.type != SDL_KEYDOWN && e.type != SDL_KEYUP) continue;
             bool down = e.type == SDL_KEYDOWN;
@@ -286,6 +415,7 @@ int main(int argc, char **argv) {
             case SDLK_ESCAPE: running = false; break;
             case SDLK_F2: broadcast = !broadcast; break;
             case SDLK_F3: all_paused = !all_paused; break;
+            case SDLK_F4: show_border = !show_border; break;
             case SDLK_p: fg->paused = !fg->paused; break;
             case SDLK_F5: save_state(fg); break;
             case SDLK_F8: load_state(fg); break;
@@ -309,11 +439,20 @@ int main(int argc, char **argv) {
             }
             update_title(win, focus, broadcast, all_paused);
         }
+        if (stream && SDL_GetTicks() - last_mouse > CURSOR_HIDE_MS) SDL_ShowCursor(SDL_DISABLE);
 
-        /* 키 입력 나눠주기: 선택한 게임만, 또는 동시 입력이면 전부 */
-        for (int i = 0; i < ngames; i++)
-            for (int k = 0; k < 10; k++)
-                gba_set_key(&games[i]->g, k, held[k] && (broadcast || i == focus));
+        /* 입력 나눠주기: 키보드 + 패드. focus 모드면 선택한 게임(동시입력이면 전부), each 모드면 패드 i → 게임 i */
+        bool shared[10];
+        memcpy(shared, held, sizeof shared);
+        if (!pad_each)
+            for (int p = 0; p < MAX_PADS; p++)
+                if (pads[p]) pad_state(pads[p], shared);
+        for (int i = 0; i < ngames; i++) {
+            bool keys[10] = {false};
+            if (broadcast || i == focus) memcpy(keys, shared, sizeof keys);
+            if (pad_each && i < MAX_PADS && pads[i]) pad_state(pads[i], keys);
+            for (int k = 0; k < 10; k++) gba_set_key(&games[i]->g, k, keys[k]);
+        }
 
         /* 모든 게임을 각자 스레드에서 한 프레임(빨리감기면 여러 프레임)씩 진행 */
         int n = fast ? FAST_FORWARD_FRAMES : 1;
@@ -323,12 +462,19 @@ int main(int argc, char **argv) {
         }
         for (int i = 0; i < ngames; i++) SDL_SemWait(games[i]->done);
 
-        SDL_SetRenderDrawColor(ren, 24, 24, 24, 255);
+        /* 장시간 방송 대비 자동 세이브 (게임 스레드가 쉬는 지금 안전하게) */
+        if (SDL_GetTicks() - last_autosave > AUTOSAVE_SECONDS * 1000) {
+            for (int i = 0; i < ngames; i++) flush_save(games[i], i);
+            last_autosave = SDL_GetTicks();
+        }
+
+        SDL_SetRenderDrawColor(ren, bg.r, bg.g, bg.b, 255);
         SDL_RenderClear(ren);
         for (int i = 0; i < ngames; i++) {
-            SDL_Rect r = cell_rect(i);
-            if (i == focus) { /* 선택한 게임은 노란 테두리 */
-                SDL_Rect b = {r.x - 2, r.y - 2, r.w + 4, r.h + 4};
+            SDL_Rect r = games[i]->rect;
+            if (show_border && i == focus && ngames > 1) { /* 선택한 게임은 노란 테두리 */
+                int t = gap >= 6 ? 3 : (gap > 0 ? gap / 2 : 0);
+                SDL_Rect b = {r.x - t, r.y - t, r.w + 2 * t, r.h + 2 * t};
                 SDL_SetRenderDrawColor(ren, 255, 210, 0, 255);
                 SDL_RenderFillRect(ren, &b);
             }
@@ -358,12 +504,13 @@ int main(int argc, char **argv) {
         gm->quit = true;
         SDL_SemPost(gm->go);
         SDL_WaitThread(gm->thread, NULL);
-        if (gba_save_size(&gm->g) && write_file(gm->sav_path, gm->g.save, (size_t)gba_save_size(&gm->g)))
-            printf("[%d] 세이브 저장: %s\n", i + 1, gm->sav_path);
+        flush_save(gm, i);
         SDL_DestroyTexture(gm->tex);
         free(gm->g.rom);
         free(gm);
     }
+    for (int i = 0; i < MAX_PADS; i++)
+        if (pads[i]) SDL_GameControllerClose(pads[i]);
     SDL_DestroyRenderer(ren);
     SDL_DestroyWindow(win);
     SDL_Quit();
