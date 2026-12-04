@@ -571,7 +571,7 @@ def test_hybrid_local_then_coach(tmp_path, monkeypatch):
     # 로컬 요청에는 이미지와 도구, 코치 계획이 들어간다
     req = fake.requests[0]
     assert req["model"] == "qwen3-vl:8b" and req["messages"][1]["images"]
-    assert {t["function"]["name"] for t in req["tools"]} == {"walk", "press_buttons"}
+    assert req["format"]["required"] == ["thought", "tool", "direction", "steps", "buttons"] and "tools" not in req
     assert req["options"]["num_ctx"] == 4096  # 8GB 그래픽 카드 기준 기본값
     assert "Plan: walk right to the wall." in req["messages"][1]["content"]
     # 엉뚱한 출력 3번 -> Claude 코치 호출 (이유가 intro 에 들어감)
@@ -654,3 +654,20 @@ def test_journal_claude_reflection(tmp_path, monkeypatch):
 def test_parse_reflection():
     ko, en = jn.parse_reflection("intro\n## SUMMARY_KO\n요약입니다.\n## ADVICE_EN\n1. Heal first\n* Avoid Mt Moon B2F\n\n")
     assert ko == "요약입니다." and en == ["Heal first", "Avoid Mt Moon B2F"]
+
+
+def test_parse_action_json_format_and_plain_english():
+    j = {"message": {"content": json.dumps({"thought": "Go downstairs to meet Mom.", "tool": "walk",
+                                            "direction": "RIGHT", "steps": 3, "buttons": []})}}
+    assert parse_action(j) == ("Go downstairs to meet Mom.", ("walk", {"direction": "RIGHT", "steps": 3}))
+    j2 = {"message": {"content": json.dumps({"thought": "Read the sign.", "tool": "press_buttons",
+                                             "direction": "NONE", "steps": 0, "buttons": ["A"]})}}
+    assert parse_action(j2) == ("Read the sign.", ("press_buttons", {"buttons": ["A"]}))
+    bad = {"message": {"content": json.dumps({"thought": "hmm", "tool": "walk", "direction": "NONE", "steps": 0, "buttons": []})}}
+    assert parse_action(bad) == ("hmm", None)
+    # 실제로 나왔던 답: 도구 호출 없이 글만
+    plain = {"message": {"content": "Press A to interact with the computer in the Player's House to see if it offers a way."}}
+    assert parse_action(plain)[1] == ("press_buttons", {"buttons": ["A"]})
+    assert parse_action({"message": {"content": "I'll walk down 3 tiles to reach the stairs."}})[1] == \
+        ("walk", {"direction": "DOWN", "steps": 3})
+    assert parse_action({"message": {"content": "Pressing START, then A."}})[1] == ("press_buttons", {"buttons": ["START", "A"]})

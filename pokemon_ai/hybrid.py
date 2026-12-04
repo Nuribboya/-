@@ -20,30 +20,38 @@ from collections import deque
 from .agent import Agent, BUTTONS, DIRECTIONS
 from .journal import previous_advice
 
-LOCAL_SYSTEM = """You are playing Pokémon FireRed (English, Game Boy Advance). Each turn you get a screenshot
-and game state read from RAM. Call exactly ONE tool per turn.
+LOCAL_SYSTEM = """You are playing Pokemon FireRed (English, Game Boy Advance). Each turn you get a screenshot
+and game state read from RAM. Choose exactly ONE action and answer ONLY with JSON in this form:
+{"thought": "<one short sentence IN ENGLISH for stream viewers>", "tool": "walk" or "press_buttons",
+ "direction": "UP"/"DOWN"/"LEFT"/"RIGHT" (for walk, otherwise "NONE"), "steps": 1-15 (for walk, otherwise 0),
+ "buttons": ["A", ...] (for press_buttons, otherwise [])}
 
-- walk(direction, steps): move in the overworld. x grows to the RIGHT, y grows DOWNWARD. Moving 0 tiles means blocked.
-- press_buttons(buttons): A = talk / confirm / advance text, B = cancel, START = menu, arrows move menu cursors.
-  In battle, the menu is FIGHT (top-left) / BAG / POKéMON / RUN. Press A on FIGHT, then pick a move.
+- walk: move in the overworld. x grows to the RIGHT, y grows DOWNWARD. Moving 0 tiles means blocked.
+- press_buttons: A = talk / confirm / advance text, B = cancel, START = menu, arrows move menu cursors.
+  In battle, the menu is FIGHT (top-left) / BAG / POKEMON / RUN. Press A on FIGHT, then pick a move.
 Follow the COACH PLAN. If a dialog box is open, press A to advance it. Do not repeat an action that just failed;
-try a different direction instead. Before the tool call, write ONE short sentence IN ENGLISH saying what you
-are doing and why (stream viewers read it)."""
+try a different direction instead. To leave a building, walk onto the exit/door or the stairs."""
 
-LOCAL_TOOLS = [
-    {"type": "function", "function": {
-        "name": "walk",
-        "description": "Walk 1-15 tiles in one direction in the overworld.",
-        "parameters": {"type": "object", "properties": {
-            "direction": {"type": "string", "enum": DIRECTIONS},
-            "steps": {"type": "integer"}}, "required": ["direction", "steps"]}}},
-    {"type": "function", "function": {
-        "name": "press_buttons",
-        "description": "Press GBA buttons in order (max 10). WAIT pauses half a second.",
-        "parameters": {"type": "object", "properties": {
-            "buttons": {"type": "array", "items": {"type": "string", "enum": BUTTONS}}},
-            "required": ["buttons"]}}},
-]
+# Ollama 의 format(JSON 스키마)으로 답을 강제한다: 작은 모델도 항상 실행 가능한 형태로 답한다
+ACTION_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "thought": {"type": "string"},
+        "tool": {"type": "string", "enum": ["walk", "press_buttons"]},
+        "direction": {"type": "string", "enum": DIRECTIONS + ["NONE"]},
+        "steps": {"type": "integer"},
+        "buttons": {"type": "array", "items": {"type": "string", "enum": BUTTONS}},
+    },
+    "required": ["thought", "tool", "direction", "steps", "buttons"],
+}
+
+# 노트가 없을 때(처음 시작) 쓰는 기본 계획. 무료 모드에선 코치가 없어서 이게 첫 목표가 된다
+DEFAULT_PLAN = """Opening plan for Pokemon FireRed (follow in order, cross off what is done):
+1. In your bedroom (PalletTown_PlayersHouse_2F) the stairs are in the top-right corner. Walk onto them to go down.
+2. On the first floor, walk to the door at the bottom of the room to go outside.
+3. In Pallet Town, walk NORTH to the top edge of town toward Route 1. Professor Oak will stop you; press A through his talk.
+4. In Oak's lab, choose a starter Poke Ball on the table (Squirtle is easiest for the first gym), then press A through the rival battle.
+5. Go north through Route 1 to Viridian City, visit the Poke Mart, and bring Oak's Parcel back to Oak in Pallet Town."""
 
 COACH_INTRO = """[You are the COACH this time]
 A small local model running on the player's GPU plays most of the game by following your notes.
@@ -78,7 +86,7 @@ class OllamaModel:
         body = {
             "model": self.model,
             "messages": [{"role": "system", "content": system}, user],
-            "tools": LOCAL_TOOLS,
+            "format": ACTION_SCHEMA,
             "stream": False,
             "options": {"temperature": 0.3, "num_ctx": self.num_ctx},
         }
@@ -96,10 +104,45 @@ class OllamaModel:
                                   f"`ollama pull {self.model}` 을 했는지 확인하세요.") from e
 
 
+_NL_WALK = re.compile(r"\b(?:walk|move|go|head|step)\w*\s+(up|down|left|right)\w*(?:\D{0,12}?(\d+))?", re.I)
+_NL_PRESS = re.compile(r"\bpress\w*\s+((?:(?:A|B|START|SELECT|UP|DOWN|LEFT|RIGHT|L|R)\b(?:\s*(?:,|and|then))*\s*)+)", re.I)
+
+
+def _from_obj(obj: dict) -> tuple[str, dict] | None:
+    tool = obj.get("tool") or obj.get("name")
+    args = obj.get("arguments") or obj.get("parameters") or obj.get("args")
+    if tool in ("walk", "press_buttons") and isinstance(args, dict):
+        return tool, args
+    if tool == "walk" and str(obj.get("direction", "NONE")).upper() in DIRECTIONS:
+        return "walk", {"direction": obj["direction"], "steps": obj.get("steps", 1) or 1}
+    if tool == "press_buttons" and obj.get("buttons"):
+        return "press_buttons", {"buttons": obj["buttons"]}
+    if tool is None and "direction" in obj and str(obj["direction"]).upper() in DIRECTIONS:
+        return "walk", {"direction": obj["direction"], "steps": obj.get("steps", 1) or 1}
+    if tool is None and obj.get("buttons"):
+        return "press_buttons", {"buttons": obj["buttons"]}
+    return None
+
+
 def parse_action(resp: dict) -> tuple[str, tuple[str, dict] | None]:
-    """Ollama 응답에서 (설명 텍스트, (도구 이름, 인자)) 추출. 도구 호출이 없으면 본문의 JSON 도 시도한다."""
+    """Ollama 응답에서 (시청자용 한 문장, (행동 이름, 인자)) 추출.
+    순서: JSON 답(format 강제) -> 도구 호출 -> 글 속 JSON -> 글 속 영어 표현("press A", "walk down 3")."""
     msg = resp.get("message") or {}
     text = (msg.get("content") or "").strip()
+
+    # 1) format 으로 강제한 JSON 답
+    try:
+        obj = json.loads(text)
+    except json.JSONDecodeError:
+        obj = None
+    if isinstance(obj, dict):
+        thought = str(obj.get("thought", "")).strip()
+        act = _from_obj(obj)
+        if act:
+            return thought, act
+        text = thought or text
+
+    # 2) 도구 호출
     for call in msg.get("tool_calls") or []:
         fn = call.get("function") or {}
         name, args = fn.get("name"), fn.get("arguments")
@@ -110,25 +153,28 @@ def parse_action(resp: dict) -> tuple[str, tuple[str, dict] | None]:
                 continue
         if name in ("walk", "press_buttons") and isinstance(args, dict):
             return text, (name, args)
-    # 작은 모델은 도구 호출 대신 JSON 을 글로 쓰는 경우가 있다
-    candidates = re.findall(r"\{[^{}]*\}", text)  # 평평한 {...}
+
+    # 3) 글 속에 섞인 JSON
+    candidates = re.findall(r"\{[^{}]*\}", text)
     if "{" in text and "}" in text:
-        candidates.insert(0, text[text.index("{"): text.rindex("}") + 1])  # 중첩된 전체 {...}
+        candidates.insert(0, text[text.index("{"): text.rindex("}") + 1])
     for c in candidates:
         try:
-            obj = json.loads(c)
+            o = json.loads(c)
         except json.JSONDecodeError:
             continue
-        if not isinstance(obj, dict):
-            continue
-        name = obj.get("name") or obj.get("tool")
-        args = obj.get("arguments") or obj.get("parameters") or obj.get("args")
-        if name in ("walk", "press_buttons") and isinstance(args, dict):
-            return text, (name, args)
-        if "direction" in obj:
-            return text, ("walk", {"direction": obj["direction"], "steps": obj.get("steps", 1)})
-        if "buttons" in obj:
-            return text, ("press_buttons", {"buttons": obj["buttons"]})
+        if isinstance(o, dict) and (act := _from_obj(o)):
+            return text, act
+
+    # 4) 글로만 답한 경우: "Press A to ...", "walk down 3 tiles"
+    m = _NL_PRESS.search(text)
+    if m:
+        buttons = re.findall(r"START|SELECT|UP|DOWN|LEFT|RIGHT|\bA\b|\bB\b|\bL\b|\bR\b", m.group(1), re.I)
+        if buttons:
+            return text, ("press_buttons", {"buttons": [b.upper() for b in buttons]})
+    m = _NL_WALK.search(text)
+    if m:
+        return text, ("walk", {"direction": m.group(1).upper(), "steps": int(m.group(2) or 1)})
     return text, None
 
 
@@ -186,8 +232,12 @@ class HybridAgent(Agent):
 
     def run(self, max_actions: int = 1000) -> None:
         reason, turns = None, self.coach_turns
-        if not self.local_only and not self.notes_path.exists():
-            reason, turns = "start of the run: there is no plan yet. Look around and write the first plan.", 4
+        first_time = not self.notes_path.exists()
+        if first_time:
+            self.do_update_notes(DEFAULT_PLAN)  # 처음: 기본 계획으로 시작 (무료 모드에선 이게 첫 목표)
+        if first_time and not self.local_only:
+            reason, turns = ("start of the run: your notes hold a default opening plan. Look at the screen, "
+                             "then correct and refine the plan for the small model."), 4
         since_claude, fails = 0, 0
         notices: list[str] = []
 
