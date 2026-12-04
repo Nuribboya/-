@@ -23,6 +23,7 @@
  *   F9 = 선택한 게임을 처음부터 (리셋)
  * 이어하기: 종료할 때와 1분마다 게임마다 지금 상태를 "게임이름.resume.state" 에 자동 저장하고,
  *   다음에 같은 ROM 을 열면 그 장면부터 이어서 시작한다. 처음부터 하려면 --fresh 또는 F9.
+ *   ROM 없이 실행하면 지난번에 띄워 둔 게임 목록(exe 옆 gbaemu_session.txt)을 다시 연다. 빈 창은 --empty.
  *   F11 = 전체 화면   Esc = 종료
  * 게임패드: 십자키/왼쪽 스틱, A/B, L/R 숄더, START, BACK(=SELECT). pad_map 표에서 바꿀 수 있다.
  *   창이 포커스를 잃어도(OBS 를 만지는 중에도) 패드 입력은 계속 들어간다. 키보드는 창이 포커스일 때만.
@@ -88,6 +89,42 @@ typedef struct {
 static Game *games[MAX_GAMES];
 static int ngames = 0;
 static bool g_fresh = false; /* --fresh: 이어하기 상태를 무시하고 처음부터 */
+static volatile bool g_quit_requested = false; /* 콘솔 창 닫기 등 외부 종료 요청 */
+static volatile bool g_shutdown_done = false;
+
+/* 절대 경로 (UTF-8). 실패하면 받은 그대로 */
+static void full_path(const char *in, char *out, size_t n) {
+#ifdef _WIN32
+    wchar_t win[4096], wout[4096];
+    if (MultiByteToWideChar(CP_UTF8, 0, in, -1, win, 4096) && GetFullPathNameW(win, 4096, wout, NULL) &&
+        WideCharToMultiByte(CP_UTF8, 0, wout, -1, out, (int)n, NULL, NULL))
+        return;
+#else
+    char tmp[PATH_MAX];
+    if (realpath(in, tmp)) { snprintf(out, n, "%s", tmp); return; }
+#endif
+    snprintf(out, n, "%s", in);
+}
+
+#ifdef _WIN32
+/* 검은 콘솔 창의 X 를 눌러도 바로 죽지 않고 저장을 마친 뒤 끝나게 한다 (윈도우는 약 5초를 준다) */
+static BOOL WINAPI console_close(DWORD type) {
+    if (type == CTRL_CLOSE_EVENT || type == CTRL_C_EVENT || type == CTRL_BREAK_EVENT ||
+        type == CTRL_LOGOFF_EVENT || type == CTRL_SHUTDOWN_EVENT) {
+        g_quit_requested = true;
+        for (int i = 0; i < 45 && !g_shutdown_done; i++) Sleep(100);
+        return TRUE;
+    }
+    return FALSE;
+}
+#endif
+
+/* 띄워 둔 게임 목록: exe 옆 gbaemu_session.txt (한 줄에 ROM 경로 하나) */
+static void session_path(char *out, size_t n) {
+    char *base = SDL_GetBasePath();
+    snprintf(out, n, "%sgbaemu_session.txt", base ? base : "");
+    if (base) SDL_free(base);
+}
 
 /* 이어하기 상태 저장 (게임 스레드가 쉬고 있을 때만 호출) */
 static void save_resume(Game *gm) {
@@ -190,12 +227,7 @@ static Game *open_game(const char *rom, const char *bios, int index) {
     if (!gba_load_rom(&gm->g, rom)) { fprintf(stderr, "ROM 을 열 수 없습니다: %s\n", rom); free(gm); return NULL; }
     if (bios && !gba_load_bios(&gm->g, bios)) fprintf(stderr, "BIOS 를 열 수 없어서 내장 BIOS 를 씁니다: %s\n", bios);
     snprintf(gm->rom_path, sizeof gm->rom_path, "%s", rom);
-#ifdef _WIN32
-    if (!_fullpath(gm->real_path, rom, sizeof gm->real_path))
-#else
-    if (!realpath(rom, gm->real_path))
-#endif
-        snprintf(gm->real_path, sizeof gm->real_path, "%s", rom);
+    full_path(rom, gm->real_path, sizeof gm->real_path);
 
     /* 세이브 파일 이름: 같은 ROM 이 앞에 이미 있으면 _2, _3 ... 을 붙인다 */
     int dup = 0;
@@ -259,6 +291,33 @@ static void add_game(const char *rom) {
         else fprintf(stderr, "[%d] 포트 %d 를 열 수 없습니다 (이미 사용 중?)\n", ngames + 1, g_ai_port + ngames);
     }
     games[ngames++] = gm;
+}
+
+static void save_session(void) {
+    char path[4200];
+    session_path(path, sizeof path);
+    FILE *f = gba_fopen(path, "wb");
+    if (!f) return;
+    for (int i = 0; i < ngames; i++) fprintf(f, "%s\n", games[i]->real_path);
+    fclose(f);
+}
+
+static int load_session(char **out) {
+    char path[4200], line[4200];
+    session_path(path, sizeof path);
+    FILE *f = gba_fopen(path, "rb");
+    if (!f) return 0;
+    int n = 0;
+    while (n < MAX_GAMES && fgets(line, sizeof line, f)) {
+        line[strcspn(line, "\r\n")] = 0;
+        if (!line[0]) continue;
+        FILE *t = gba_fopen(line, "rb"); /* 옮겼거나 지운 ROM 은 건너뛴다 */
+        if (!t) { printf("지난번 ROM 을 찾을 수 없어 건너뜁니다: %s\n", line); continue; }
+        fclose(t);
+        out[n++] = copy_str(line);
+    }
+    fclose(f);
+    return n;
 }
 
 /* ---- 상태 저장/불러오기 --------------------------------------------------- */
@@ -374,6 +433,7 @@ int main(int argc, char **argv) {
     const char *bios = NULL, *exit_shot = NULL;
     int scale = 0, win_w = 0, win_h = 0, gap = 8, ai_port = 0;
     long max_frames = -1;
+    bool start_empty = false;
     bool stream = false, borderless = false, show_border = true, pad_each = false, integer = false, no_integer = false;
     SDL_Color bg = {24, 24, 24, 255};
     char *roms[MAX_GAMES];
@@ -387,6 +447,7 @@ int main(int argc, char **argv) {
         else if (!strcmp(a, "--window-shot") && more) exit_shot = argv[++i]; /* 테스트용: 종료 직전 창 저장 */
         else if (!strcmp(a, "--stream")) stream = true;
         else if (!strcmp(a, "--fresh")) g_fresh = true;
+        else if (!strcmp(a, "--empty")) start_empty = true;
         else if (!strcmp(a, "--ai")) { if (!ai_port) ai_port = 8888; }
         else if (!strcmp(a, "--ai-port") && more) ai_port = atoi(argv[++i]);
         else if (!strcmp(a, "--borderless")) borderless = true;
@@ -402,6 +463,10 @@ int main(int argc, char **argv) {
         } else if (a[0] != '-') collect_roms(a, roms, &nroms);
         else { fprintf(stderr, "알 수 없는 옵션: %s\n", a); return 2; }
     }
+    if (!nroms && !start_empty && !g_fresh) {
+        nroms = load_session(roms);
+        if (nroms) printf("지난번에 띄워 둔 게임 %d개를 다시 엽니다. (빈 창으로 시작하려면 --empty)\n", nroms);
+    }
     if (!nroms) {
         printf("ROM 을 지정하지 않았습니다. 창에 .gba 파일(또는 폴더)을 끌어다 놓으면 게임이 추가됩니다.\n"
                "명령줄 사용법: gbaemu-sdl 게임1.gba [게임2.gba ...] [폴더] [--stream] [--size WxH] [--borderless]\n"
@@ -416,7 +481,9 @@ int main(int argc, char **argv) {
     g_bios = bios;
     g_ai_port = ai_port;
     for (int i = 0; i < nroms; i++) add_game(roms[i]);
-    if (nroms && !ngames) return 1;
+#ifdef _WIN32
+    SetConsoleCtrlHandler(console_close, TRUE);
+#endif
 
     /* 방송 대비: 다른 창(OBS)을 눌러도 전체 화면이 최소화되지 않게, 패드는 백그라운드에서도 받게 */
     SDL_SetHint(SDL_HINT_VIDEO_MINIMIZE_ON_FOCUS_LOSS, "0");
@@ -461,6 +528,7 @@ int main(int argc, char **argv) {
     update_title(win, focus, broadcast, all_paused);
 
     while (running) {
+        if (g_quit_requested) running = false;
         int out_w, out_h, win_cw, win_ch;
         SDL_GetRendererOutputSize(ren, &out_w, &out_h);
         SDL_GetWindowSize(win, &win_cw, &win_ch);
@@ -474,6 +542,7 @@ int main(int argc, char **argv) {
                 int nd = 0;
                 collect_roms(e.drop.file, dropped, &nd);
                 for (int i = 0; i < nd; i++) { add_game(dropped[i]); free(dropped[i]); }
+                save_session();
                 SDL_free(e.drop.file);
                 update_title(win, focus, broadcast, all_paused);
             }
@@ -563,6 +632,7 @@ int main(int argc, char **argv) {
         /* 장시간 방송 대비 자동 세이브 (게임 스레드가 쉬는 지금 안전하게) */
         if (SDL_GetTicks() - last_resume > RESUME_SECONDS * 1000) {
             for (int i = 0; i < ngames; i++) save_resume(games[i]);
+            save_session();
             last_resume = SDL_GetTicks();
         }
         if (SDL_GetTicks() - last_autosave > AUTOSAVE_SECONDS * 1000) {
@@ -601,6 +671,7 @@ int main(int argc, char **argv) {
         else next = now;
     }
 
+    save_session();
     for (int i = 0; i < ngames; i++) {
         Game *gm = games[i];
         gm->quit = true;
@@ -616,6 +687,7 @@ int main(int argc, char **argv) {
     }
     for (int i = 0; i < MAX_PADS; i++)
         if (pads[i]) SDL_GameControllerClose(pads[i]);
+    g_shutdown_done = true;
     SDL_DestroyRenderer(ren);
     SDL_DestroyWindow(win);
     SDL_Quit();
