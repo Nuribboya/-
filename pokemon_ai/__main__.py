@@ -73,6 +73,8 @@ def main(argv: list[str] | None = None) -> int:
     pl.add_argument("--local-only", action="store_true", help="Claude 를 전혀 부르지 않음 (API 요금 0원)")
     pl.add_argument("--claude-every", type=int, default=100, help="혼합 모드: 로컬 행동 N번마다 Claude 점검")
     pl.add_argument("--coach-turns", type=int, default=8, help="혼합 모드: 막혔을 때 Claude 가 직접 플레이할 최대 턴")
+    pl.add_argument("--local-ctx", type=int, default=4096,
+                    help="로컬 모델 문맥 크기. 그래픽 메모리가 모자라면(ollama ps 에 CPU 가 섞이면) 줄이세요")
     pl.add_argument("--local-think", choices=["auto", "on", "off"], default="auto",
                     help="로컬 모델의 생각 모드 (thinking 모델에서 off 로 두면 빨라짐)")
 
@@ -131,7 +133,7 @@ def main(argv: list[str] | None = None) -> int:
     if args.local_model:
         from .hybrid import HybridAgent, OllamaModel
         think = {"auto": None, "on": True, "off": False}[args.local_think]
-        local = OllamaModel(args.local_model, args.ollama_url, think=think)
+        local = OllamaModel(args.local_model, args.ollama_url, think=think, num_ctx=args.local_ctx)
         agent = HybridAgent(bridge, local, claude_every=args.claude_every, coach_turns=args.coach_turns,
                             local_only=args.local_only, **common)
         print(f"혼합 모드: 로컬 {args.local_model}" + (" 단독 (Claude 안 씀)" if args.local_only else f" + Claude 코치 {args.model}"))

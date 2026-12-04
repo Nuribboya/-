@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import json
 import re
+import time
 import urllib.error
 import urllib.request
 from collections import deque
@@ -62,11 +63,13 @@ class LocalModelError(RuntimeError):
 class OllamaModel:
     """Ollama 의 /api/chat 호출 (이미지 + 도구 호출). 표준 라이브러리만 사용."""
 
-    def __init__(self, model: str, url: str = "http://127.0.0.1:11434", timeout: float = 180, think: bool | None = None):
+    def __init__(self, model: str, url: str = "http://127.0.0.1:11434", timeout: float = 300, think: bool | None = None,
+                 num_ctx: int = 4096):
         self.model = model
         self.url = url.rstrip("/")
         self.timeout = timeout
         self.think = think
+        self.num_ctx = num_ctx  # 문맥 크기: 작을수록 그래픽 메모리를 덜 씀 (한 턴 프롬프트는 보통 2~3천 토큰)
 
     def chat(self, system: str, user_text: str, image_b64: str | None) -> dict:
         user = {"role": "user", "content": user_text}
@@ -77,7 +80,7 @@ class OllamaModel:
             "messages": [{"role": "system", "content": system}, user],
             "tools": LOCAL_TOOLS,
             "stream": False,
-            "options": {"temperature": 0.3, "num_ctx": 8192},
+            "options": {"temperature": 0.3, "num_ctx": self.num_ctx},
         }
         if self.think is not None:
             body["think"] = self.think
@@ -201,7 +204,9 @@ class HybridAgent(Agent):
             self.caption("who", f"Local {self.local.model}")
             self.caption("think")
             try:
+                t0 = time.time()
                 resp = self.local.chat(LOCAL_SYSTEM, user_text, image)
+                print(f"  [로컬] 응답 {time.time() - t0:.1f}초")
             except Exception as e:
                 print(f"  [로컬 오류] {e}")
                 raise

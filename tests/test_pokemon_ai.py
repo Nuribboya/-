@@ -572,6 +572,7 @@ def test_hybrid_local_then_coach(tmp_path, monkeypatch):
     req = fake.requests[0]
     assert req["model"] == "qwen3-vl:8b" and req["messages"][1]["images"]
     assert {t["function"]["name"] for t in req["tools"]} == {"walk", "press_buttons"}
+    assert req["options"]["num_ctx"] == 4096  # 8GB 그래픽 카드 기준 기본값
     assert "Plan: walk right to the wall." in req["messages"][1]["content"]
     # 엉뚱한 출력 3번 -> Claude 코치 호출 (이유가 intro 에 들어감)
     assert agent.local_calls == 5 and agent.claude_calls >= 1
