@@ -20,6 +20,9 @@
  *   마우스 클릭 / 숫자키 1~9 = 조작할 게임 선택    F2 = 동시 입력    F4 = 선택 테두리 표시
  *   Tab(누르고 있기) = 전체 빨리감기   P = 선택한 게임 일시정지   F3 = 전체 일시정지
  *   F5 / F8 = 상태 저장 / 불러오기   F12 = 선택 게임 스크린샷   F10 = 창 전체 스크린샷
+ *   F9 = 선택한 게임을 처음부터 (리셋)
+ * 이어하기: 종료할 때와 1분마다 게임마다 지금 상태를 "게임이름.resume.state" 에 자동 저장하고,
+ *   다음에 같은 ROM 을 열면 그 장면부터 이어서 시작한다. 처음부터 하려면 --fresh 또는 F9.
  *   F11 = 전체 화면   Esc = 종료
  * 게임패드: 십자키/왼쪽 스틱, A/B, L/R 숄더, START, BACK(=SELECT). pad_map 표에서 바꿀 수 있다.
  *   창이 포커스를 잃어도(OBS 를 만지는 중에도) 패드 입력은 계속 들어간다. 키보드는 창이 포커스일 때만.
@@ -63,11 +66,12 @@ static const struct { SDL_GameControllerButton btn; int gba; } pad_map[] = {
 #define FAST_FORWARD_FRAMES 4 /* 빨리감기 배속 */
 #define FRAME_RATE 59.7275    /* GBA 실제 주사율 */
 #define AUTOSAVE_SECONDS 30
+#define RESUME_SECONDS 60     /* 이어하기 상태 자동 저장 간격 */
 #define CURSOR_HIDE_MS 2000
 
 typedef struct {
     GBA g;
-    char rom_path[1024], real_path[4096], base_path[1024], sav_path[1100], state_path[1100], name[16];
+    char rom_path[1024], real_path[4096], base_path[1024], sav_path[1100], state_path[1100], resume_path[1100], name[16];
     uint8_t saved_copy[0x20000]; /* 마지막으로 파일에 쓴 세이브 (바뀐 경우에만 다시 쓰기 위해) */
     bool paused;
     int frames_to_run;
@@ -83,6 +87,13 @@ typedef struct {
 
 static Game *games[MAX_GAMES];
 static int ngames = 0;
+static bool g_fresh = false; /* --fresh: 이어하기 상태를 무시하고 처음부터 */
+
+/* 이어하기 상태 저장 (게임 스레드가 쉬고 있을 때만 호출) */
+static void save_resume(Game *gm) {
+    if (!gba_save_state_file(&gm->g, gm->resume_path))
+        fprintf(stderr, "이어하기 상태 저장 실패: %s\n", gm->resume_path);
+}
 
 /* ---- 파일 도우미 ---------------------------------------------------------- */
 static bool write_file(const char *path, const void *data, size_t n) {
@@ -201,6 +212,7 @@ static Game *open_game(const char *rom, const char *bios, int index) {
     snprintf(gm->base_path, sizeof gm->base_path, "%s", base);
     snprintf(gm->sav_path, sizeof gm->sav_path, "%s.sav", base);
     snprintf(gm->state_path, sizeof gm->state_path, "%s.state", base);
+    snprintf(gm->resume_path, sizeof gm->resume_path, "%s.resume.state", base);
 
     for (int i = 0; i < 12 && 0xA0 + i < (int)gm->g.rom_size; i++) { /* ROM 헤더의 게임 제목 */
         char ch = (char)gm->g.rom[0xA0 + i];
@@ -211,6 +223,8 @@ static Game *open_game(const char *rom, const char *bios, int index) {
     if (f) { size_t n = fread(gm->g.save, 1, sizeof gm->g.save, f); fclose(f); printf("[%d] 세이브 불러옴: %s (%zu바이트)\n", index + 1, gm->sav_path, n); }
     memcpy(gm->saved_copy, gm->g.save, sizeof gm->saved_copy);
     gba_reset(&gm->g);
+    if (!g_fresh && gba_load_state_file(&gm->g, gm->resume_path))
+        printf("[%d] 이어하기: 지난번 종료한 장면부터 시작합니다 (%s)\n", index + 1, gm->resume_path);
 
     gm->go = SDL_CreateSemaphore(0);
     gm->done = SDL_CreateSemaphore(0);
@@ -372,6 +386,7 @@ int main(int argc, char **argv) {
         else if (!strcmp(a, "--frames") && more) max_frames = atol(argv[++i]);
         else if (!strcmp(a, "--window-shot") && more) exit_shot = argv[++i]; /* 테스트용: 종료 직전 창 저장 */
         else if (!strcmp(a, "--stream")) stream = true;
+        else if (!strcmp(a, "--fresh")) g_fresh = true;
         else if (!strcmp(a, "--ai")) { if (!ai_port) ai_port = 8888; }
         else if (!strcmp(a, "--ai-port") && more) ai_port = atoi(argv[++i]);
         else if (!strcmp(a, "--borderless")) borderless = true;
@@ -442,7 +457,7 @@ int main(int argc, char **argv) {
     int focus = 0, shot_no = 0;
     uint64_t freq = SDL_GetPerformanceFrequency(), next = SDL_GetPerformanceCounter();
     uint64_t frame_ticks = (uint64_t)(freq / FRAME_RATE);
-    uint32_t last_autosave = SDL_GetTicks(), last_mouse = SDL_GetTicks();
+    uint32_t last_autosave = SDL_GetTicks(), last_mouse = SDL_GetTicks(), last_resume = SDL_GetTicks();
     update_title(win, focus, broadcast, all_paused);
 
     while (running) {
@@ -487,6 +502,9 @@ int main(int argc, char **argv) {
             case SDLK_p: if (fg) fg->paused = !fg->paused; break;
             case SDLK_F5: if (fg) save_state(fg); break;
             case SDLK_F8: if (fg) load_state(fg); break;
+            case SDLK_F9: /* 처음부터: 게임 세이브(.sav)는 남기고 전원을 껐다 켠 것처럼 */
+                if (fg) { gba_reset(&fg->g); fg->ai_in = (AiInput){0}; printf("%s 리셋 (처음부터)\n", fg->name); }
+                break;
             case SDLK_F11:
                 fullscreen = !fullscreen;
                 SDL_SetWindowFullscreen(win, fullscreen ? SDL_WINDOW_FULLSCREEN_DESKTOP : 0);
@@ -543,6 +561,10 @@ int main(int argc, char **argv) {
         }
 
         /* 장시간 방송 대비 자동 세이브 (게임 스레드가 쉬는 지금 안전하게) */
+        if (SDL_GetTicks() - last_resume > RESUME_SECONDS * 1000) {
+            for (int i = 0; i < ngames; i++) save_resume(games[i]);
+            last_resume = SDL_GetTicks();
+        }
         if (SDL_GetTicks() - last_autosave > AUTOSAVE_SECONDS * 1000) {
             for (int i = 0; i < ngames; i++) flush_save(games[i], i);
             last_autosave = SDL_GetTicks();
@@ -585,6 +607,8 @@ int main(int argc, char **argv) {
         SDL_SemPost(gm->go);
         SDL_WaitThread(gm->thread, NULL);
         flush_save(gm, i);
+        save_resume(gm);
+        printf("[%d] 이어하기 저장: %s\n", i + 1, gm->resume_path);
         ai_link_close(gm->ai);
         SDL_DestroyTexture(gm->tex);
         free(gm->g.rom);

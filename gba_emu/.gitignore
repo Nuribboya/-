@@ -5,3 +5,4 @@ tests/roms/
 *.state
 screenshot_*.png
 gbaemu.exe
+*.resume.state
