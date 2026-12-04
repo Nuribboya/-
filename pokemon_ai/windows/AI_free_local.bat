@@ -4,7 +4,8 @@ rem === Settings: change these numbers/names if you want ===
 rem COUNT = how many games (1 = game 1 only, 4 = games 1-4)
 set COUNT=1
 set MAX_ACTIONS=1000
-set LOCAL_MODEL=qwen3-vl:8b
+set LOCAL_MODEL=qwen3-vl:4b
+rem 8GB GPU: use qwen3-vl:4b (8b needs about 9.4GB when running). 12GB+ GPU: qwen3-vl:8b
 rem Free mode: only the local model on your GPU (Ollama). No API key needed.
 rem Find the folder that contains the pokemon_ai folder (works next to it, inside it, or in pokemon_ai\windows)
 set "BASE="

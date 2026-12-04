@@ -3,8 +3,9 @@ setlocal enabledelayedexpansion
 rem === Settings: change these numbers/names if you want ===
 set COUNT=1
 set MAX_ACTIONS=1000
-set LOCAL_MODEL=qwen3-vl:8b
+set LOCAL_MODEL=qwen3-vl:4b
 set COACH_MODEL=claude-haiku-5-5
+rem 8GB GPU: use qwen3-vl:4b (8b needs about 9.4GB when running). 12GB+ GPU: qwen3-vl:8b
 rem Recommended: local model plays, Claude (Haiku) coaches when stuck. Needs ANTHROPIC_API_KEY.
 rem Find the folder that contains the pokemon_ai folder (works next to it, inside it, or in pokemon_ai\windows)
 set "BASE="
