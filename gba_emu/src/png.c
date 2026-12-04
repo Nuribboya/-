@@ -69,7 +69,7 @@ bool png_write_rgb(const char *path, const uint32_t *pixels, int w, int h) {
     }
     put32(q, (b << 16) | a);
 
-    FILE *f = fopen(path, "wb");
+    FILE *f = gba_fopen(path, "wb");
     if (!f) { free(raw); free(z); return false; }
     static const uint8_t sig[8] = {0x89, 'P', 'N', 'G', '\r', '\n', 0x1A, '\n'};
     fwrite(sig, 1, 8, f);

@@ -67,7 +67,7 @@ int main(int argc, char **argv) {
     if (!gba_load_rom(&g, rom)) { fprintf(stderr, "ROM 을 열 수 없습니다: %s\n", rom); return 1; }
     if (bios && !gba_load_bios(&g, bios)) { fprintf(stderr, "BIOS 를 열 수 없습니다(16KB 여야 함): %s\n", bios); return 1; }
     if (save) {
-        FILE *f = fopen(save, "rb");
+        FILE *f = gba_fopen(save, "rb");
         if (f) { size_t n = fread(g.save, 1, sizeof g.save, f); (void)n; fclose(f); }
     }
     gba_reset(&g);
@@ -84,7 +84,7 @@ int main(int argc, char **argv) {
         return 1;
     }
     if (save && gba_save_size(&g)) {
-        FILE *f = fopen(save, "wb");
+        FILE *f = gba_fopen(save, "wb");
         if (f) { fwrite(g.save, 1, (size_t)gba_save_size(&g), f); fclose(f); }
     }
     if (regs) {

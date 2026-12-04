@@ -30,7 +30,11 @@
 #include "gba.h"
 
 #include <SDL.h>
+#ifdef _WIN32
+#include <windows.h>
+#else
 #include <dirent.h>
+#endif
 #include <limits.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -82,7 +86,7 @@ static int ngames = 0;
 
 /* ---- 파일 도우미 ---------------------------------------------------------- */
 static bool write_file(const char *path, const void *data, size_t n) {
-    FILE *f = fopen(path, "wb");
+    FILE *f = gba_fopen(path, "wb");
     if (!f) return false;
     bool ok = fwrite(data, 1, n, f) == n;
     fclose(f);
@@ -105,13 +109,36 @@ static int cmp_str(const void *a, const void *b) { return strcmp(*(char *const *
 
 /* 경로가 폴더면 안의 .gba 를 이름순으로, 파일이면 그대로 목록에 추가 */
 static void collect_roms(const char *path, char **out, int *n) {
+    char *found[256];
+    int nf = 0;
+#ifdef _WIN32
+    wchar_t wpath[4096], pattern[4200];
+    MultiByteToWideChar(CP_UTF8, 0, path, -1, wpath, 4096);
+    DWORD attr = GetFileAttributesW(wpath);
+    if (attr == INVALID_FILE_ATTRIBUTES || !(attr & FILE_ATTRIBUTE_DIRECTORY)) {
+        if (*n < MAX_GAMES) out[(*n)++] = copy_str(path);
+        return;
+    }
+    _snwprintf(pattern, 4200, L"%ls\\*", wpath);
+    WIN32_FIND_DATAW fd;
+    HANDLE h = FindFirstFileW(pattern, &fd);
+    if (h != INVALID_HANDLE_VALUE) {
+        do {
+            char name[1024];
+            WideCharToMultiByte(CP_UTF8, 0, fd.cFileName, -1, name, sizeof name, NULL, NULL);
+            if (!has_gba_ext(name) || nf >= 256) continue;
+            size_t len = strlen(path) + strlen(name) + 2;
+            found[nf] = malloc(len);
+            snprintf(found[nf++], len, "%s\\%s", path, name);
+        } while (FindNextFileW(h, &fd));
+        FindClose(h);
+    }
+#else
     DIR *d = opendir(path);
     if (!d) {
         if (*n < MAX_GAMES) out[(*n)++] = copy_str(path);
         return;
     }
-    char *found[256];
-    int nf = 0;
     struct dirent *e;
     while ((e = readdir(d)) && nf < 256) {
         if (!has_gba_ext(e->d_name)) continue;
@@ -120,6 +147,7 @@ static void collect_roms(const char *path, char **out, int *n) {
         snprintf(found[nf++], len, "%s/%s", path, e->d_name);
     }
     closedir(d);
+#endif
     qsort(found, (size_t)nf, sizeof found[0], cmp_str);
     for (int i = 0; i < nf; i++) {
         if (*n < MAX_GAMES) out[(*n)++] = found[i];
@@ -165,7 +193,7 @@ static Game *open_game(const char *rom, const char *bios, int index) {
     char base[1024];
     snprintf(base, sizeof base, "%s", rom);
     char *dot = strrchr(base, '.');
-    if (dot && !strchr(dot, '/')) *dot = 0;
+    if (dot && !strchr(dot, '/') && !strchr(dot, '\\')) *dot = 0;
     if (dup) {
         size_t len = strlen(base);
         snprintf(base + len, sizeof base - len, "_%d", dup + 1);
@@ -179,7 +207,7 @@ static Game *open_game(const char *rom, const char *bios, int index) {
         gm->name[i] = (ch >= 32 && ch < 127) ? ch : 0;
     }
 
-    FILE *f = fopen(gm->sav_path, "rb");
+    FILE *f = gba_fopen(gm->sav_path, "rb");
     if (f) { size_t n = fread(gm->g.save, 1, sizeof gm->g.save, f); fclose(f); printf("[%d] 세이브 불러옴: %s (%zu바이트)\n", index + 1, gm->sav_path, n); }
     memcpy(gm->saved_copy, gm->g.save, sizeof gm->saved_copy);
     gba_reset(&gm->g);
@@ -199,6 +227,24 @@ static void flush_save(Game *gm, int index) {
         memcpy(gm->saved_copy, gm->g.save, (size_t)n);
         printf("[%d] 세이브 저장: %s\n", index + 1, gm->sav_path);
     }
+}
+
+/* ---- 게임 추가: 시작 인자 또는 창에 끌어다 놓은 파일 ------------------------- */
+static SDL_Renderer *g_ren;
+static int g_ai_port;
+static const char *g_bios;
+
+static void add_game(const char *rom) {
+    if (ngames >= MAX_GAMES) { printf("게임은 최대 %d개까지입니다\n", MAX_GAMES); return; }
+    Game *gm = open_game(rom, g_bios, ngames);
+    if (!gm) return;
+    if (g_ren) gm->tex = SDL_CreateTexture(g_ren, SDL_PIXELFORMAT_RGB888, SDL_TEXTUREACCESS_STREAMING, SCREEN_W, SCREEN_H);
+    if (g_ai_port) {
+        gm->ai = ai_link_open(g_ai_port + ngames);
+        if (gm->ai) printf("[%d] AI 연결 대기: 127.0.0.1:%d\n", ngames + 1, g_ai_port + ngames);
+        else fprintf(stderr, "[%d] 포트 %d 를 열 수 없습니다 (이미 사용 중?)\n", ngames + 1, g_ai_port + ngames);
+    }
+    games[ngames++] = gm;
 }
 
 /* ---- 상태 저장/불러오기 --------------------------------------------------- */
@@ -250,6 +296,10 @@ static void save_window_shot(SDL_Renderer *ren, const char *path) {
 
 static void update_title(SDL_Window *win, int focus, bool broadcast, bool all_paused) {
     char t[200];
+    if (ngames == 0) {
+        SDL_SetWindowTitle(win, "나만의 GBA - 여기에 .gba 파일(또는 폴더)을 끌어다 놓으세요");
+        return;
+    }
     int ai = 0;
     for (int i = 0; i < ngames; i++) ai += ai_link_connected(games[i]->ai);
     char ai_txt[32] = "";
@@ -304,6 +354,9 @@ static bool parse_hex_color(const char *s, SDL_Color *c) {
 }
 
 int main(int argc, char **argv) {
+#ifdef _WIN32
+    SetConsoleOutputCP(CP_UTF8); /* SDL2main 이 argv 는 이미 UTF-8 로 넘겨준다 */
+#endif
     const char *bios = NULL, *exit_shot = NULL;
     int scale = 0, win_w = 0, win_h = 0, gap = 8, ai_port = 0;
     long max_frames = -1;
@@ -335,9 +388,9 @@ int main(int argc, char **argv) {
         else { fprintf(stderr, "알 수 없는 옵션: %s\n", a); return 2; }
     }
     if (!nroms) {
-        fprintf(stderr, "사용법: gbaemu-sdl 게임1.gba [게임2.gba ...] [폴더] [--stream] [--size WxH] [--borderless]\n"
-                        "                  [--bg RRGGBB] [--gap N] [--no-border] [--pad-mode focus|each] [--scale N] [--bios FILE]\n");
-        return 2;
+        printf("ROM 을 지정하지 않았습니다. 창에 .gba 파일(또는 폴더)을 끌어다 놓으면 게임이 추가됩니다.\n"
+               "명령줄 사용법: gbaemu-sdl 게임1.gba [게임2.gba ...] [폴더] [--stream] [--size WxH] [--borderless]\n"
+               "             [--bg RRGGBB] [--gap N] [--no-border] [--pad-mode focus|each] [--scale N] [--bios FILE] [--ai]\n");
     }
     if (gap < 0) gap = 0;
     if (stream) {
@@ -345,18 +398,10 @@ int main(int argc, char **argv) {
         if (!win_w) { win_w = 1920; win_h = 1080; }
     }
 
-    for (int i = 0; i < nroms; i++) {
-        Game *gm = open_game(roms[i], bios, ngames);
-        if (gm) games[ngames++] = gm;
-    }
-    if (!ngames) return 1;
-    if (ai_port) {
-        for (int i = 0; i < ngames; i++) {
-            games[i]->ai = ai_link_open(ai_port + i);
-            if (games[i]->ai) printf("[%d] AI 연결 대기: 127.0.0.1:%d\n", i + 1, ai_port + i);
-            else fprintf(stderr, "[%d] 포트 %d 를 열 수 없습니다 (이미 사용 중?)\n", i + 1, ai_port + i);
-        }
-    }
+    g_bios = bios;
+    g_ai_port = ai_port;
+    for (int i = 0; i < nroms; i++) add_game(roms[i]);
+    if (nroms && !ngames) return 1;
 
     /* 방송 대비: 다른 창(OBS)을 눌러도 전체 화면이 최소화되지 않게, 패드는 백그라운드에서도 받게 */
     SDL_SetHint(SDL_HINT_VIDEO_MINIMIZE_ON_FOCUS_LOSS, "0");
@@ -368,9 +413,10 @@ int main(int argc, char **argv) {
     }
 
     if (!win_w) { /* 창 크기 자동: 배율 지정 또는 대략 1600x900 안 */
+        int shown = ngames ? ngames : 1;
         int c = 1;
-        while (c * c < ngames) c++;
-        int r = (ngames + c - 1) / c;
+        while (c * c < shown) c++;
+        int r = (shown + c - 1) / c;
         int lw = c * (SCREEN_W + gap) + gap, lh = r * (SCREEN_H + gap) + gap;
         if (scale < 1) {
             scale = 3;
@@ -384,6 +430,8 @@ int main(int argc, char **argv) {
     SDL_Renderer *ren = win ? SDL_CreateRenderer(win, -1, SDL_RENDERER_ACCELERATED) : NULL;
     if (!ren && win) ren = SDL_CreateRenderer(win, -1, 0);
     if (!ren) { fprintf(stderr, "창 생성 실패: %s\n", SDL_GetError()); return 1; }
+    g_ren = ren;
+    SDL_EventState(SDL_DROPFILE, SDL_ENABLE);
     for (int i = 0; i < ngames; i++)
         games[i]->tex = SDL_CreateTexture(ren, SDL_PIXELFORMAT_RGB888, SDL_TEXTUREACCESS_STREAMING, SCREEN_W, SCREEN_H);
     for (int i = 0; i < SDL_NumJoysticks(); i++)
@@ -406,6 +454,14 @@ int main(int argc, char **argv) {
         SDL_Event e;
         while (SDL_PollEvent(&e)) {
             if (e.type == SDL_QUIT) running = false;
+            if (e.type == SDL_DROPFILE) { /* 창에 끌어다 놓은 ROM/폴더 추가 */
+                char *dropped[MAX_GAMES];
+                int nd = 0;
+                collect_roms(e.drop.file, dropped, &nd);
+                for (int i = 0; i < nd; i++) { add_game(dropped[i]); free(dropped[i]); }
+                SDL_free(e.drop.file);
+                update_title(win, focus, broadcast, all_paused);
+            }
             if (e.type == SDL_CONTROLLERDEVICEADDED) pad_added(e.cdevice.which);
             if (e.type == SDL_CONTROLLERDEVICEREMOVED) pad_removed(e.cdevice.which);
             if (e.type == SDL_MOUSEMOTION) { last_mouse = SDL_GetTicks(); SDL_ShowCursor(SDL_ENABLE); }
@@ -421,16 +477,16 @@ int main(int argc, char **argv) {
                 if (key_map[i].sdl == k) held[key_map[i].gba] = down;
             if (k == SDLK_TAB) fast = down;
             if (!down || e.key.repeat) continue;
-            Game *fg = games[focus];
+            Game *fg = ngames ? games[focus] : NULL;
             if (k >= SDLK_1 && k <= SDLK_9 && k - SDLK_1 < ngames) focus = k - SDLK_1;
             switch (k) {
             case SDLK_ESCAPE: running = false; break;
             case SDLK_F2: broadcast = !broadcast; break;
             case SDLK_F3: all_paused = !all_paused; break;
             case SDLK_F4: show_border = !show_border; break;
-            case SDLK_p: fg->paused = !fg->paused; break;
-            case SDLK_F5: save_state(fg); break;
-            case SDLK_F8: load_state(fg); break;
+            case SDLK_p: if (fg) fg->paused = !fg->paused; break;
+            case SDLK_F5: if (fg) save_state(fg); break;
+            case SDLK_F8: if (fg) load_state(fg); break;
             case SDLK_F11:
                 fullscreen = !fullscreen;
                 SDL_SetWindowFullscreen(win, fullscreen ? SDL_WINDOW_FULLSCREEN_DESKTOP : 0);
@@ -442,6 +498,7 @@ int main(int argc, char **argv) {
                 break;
             }
             case SDLK_F12: {
+                if (!fg) break;
                 char path[64];
                 snprintf(path, sizeof path, "screenshot_%d_%03d.png", focus + 1, shot_no++);
                 if (png_write_rgb(path, fg->g.framebuffer, SCREEN_W, SCREEN_H)) printf("스크린샷: %s\n", path);
@@ -509,7 +566,7 @@ int main(int argc, char **argv) {
                 SDL_RenderFillRect(ren, &r);
             }
         }
-        if (max_frames >= 0 && (long)games[0]->g.frame >= max_frames) {
+        if (max_frames >= 0 && ngames && (long)games[0]->g.frame >= max_frames) {
             running = false;
             if (exit_shot) save_window_shot(ren, exit_shot);
         }

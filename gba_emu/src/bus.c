@@ -7,6 +7,10 @@
 #include <stdlib.h>
 #include <string.h>
 
+#ifdef _WIN32
+#include <windows.h>
+#endif
+
 void hle_install(GBA *g); /* bios_hle.c */
 
 /* ---- 세이브 메모리 (SRAM / Flash) ---------------------------------------- */
@@ -365,6 +369,19 @@ void bus_write32(GBA *g, uint32_t addr, uint32_t v) {
     bus_write16(g, addr + 2, (uint16_t)(v >> 16));
 }
 
+/* ---- 파일 열기 (윈도우 한글 경로 대응) ------------------------------------ */
+FILE *gba_fopen(const char *path, const char *mode) {
+#ifdef _WIN32
+    wchar_t wpath[4096], wmode[16];
+    if (MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, path, -1, wpath, 4096) &&
+        MultiByteToWideChar(CP_UTF8, 0, mode, -1, wmode, 16))
+        return _wfopen(wpath, wmode);
+    return fopen(path, mode); /* UTF-8 이 아니면 시스템 코드페이지로 */
+#else
+    return fopen(path, mode);
+#endif
+}
+
 /* ---- 초기화 / 로드 ------------------------------------------------------- */
 void gba_init(GBA *g) {
     memset(g, 0, sizeof *g);
@@ -373,7 +390,7 @@ void gba_init(GBA *g) {
 }
 
 static uint8_t *read_file(const char *path, size_t *size) {
-    FILE *f = fopen(path, "rb");
+    FILE *f = gba_fopen(path, "rb");
     if (!f) return NULL;
     fseek(f, 0, SEEK_END);
     long n = ftell(f);
@@ -480,7 +497,7 @@ void gba_run_frame(GBA *g) {
 
 /* ---- 상태 저장/불러오기: GBA 구조체를 통째로 (ROM 포인터만 제외) ----------- */
 bool gba_save_state_file(GBA *g, const char *path) {
-    FILE *f = fopen(path, "wb");
+    FILE *f = gba_fopen(path, "wb");
     if (!f) return false;
     uint8_t *rom = g->rom;
     g->rom = NULL;
@@ -493,7 +510,7 @@ bool gba_save_state_file(GBA *g, const char *path) {
 bool gba_load_state_file(GBA *g, const char *path) {
     GBA *tmp = malloc(sizeof *tmp);
     if (!tmp) return false;
-    FILE *f = fopen(path, "rb");
+    FILE *f = gba_fopen(path, "rb");
     bool ok = f && fread(tmp, 1, sizeof *tmp, f) == sizeof *tmp;
     if (f) fclose(f);
     if (ok) {

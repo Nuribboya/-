@@ -4,3 +4,4 @@ tests/roms/
 *.sav
 *.state
 screenshot_*.png
+gbaemu.exe

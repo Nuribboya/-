@@ -12,6 +12,7 @@
 
 #include <stdbool.h>
 #include <stddef.h>
+#include <stdio.h>
 #include <stdint.h>
 
 #define SCREEN_W 240
@@ -117,6 +118,7 @@ struct GBA {
 };
 
 /* bus.c */
+FILE *gba_fopen(const char *path_utf8, const char *mode); /* 윈도우에서도 한글 경로(UTF-8)가 열리는 fopen */
 void gba_init(GBA *g);
 bool gba_load_rom(GBA *g, const char *path);
 bool gba_load_bios(GBA *g, const char *path);

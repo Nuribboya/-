@@ -18,7 +18,17 @@ from pathlib import Path
 from .bridge import MGBABridge
 
 REPO = Path(__file__).resolve().parent.parent
-DEFAULT_EMU = REPO / "gba_emu" / ("gbaemu-sdl.exe" if sys.platform == "win32" else "gbaemu-sdl")
+
+
+def _default_emu() -> Path:
+    names = ["gbaemu.exe", "gbaemu-sdl.exe"] if sys.platform == "win32" else ["gbaemu-sdl"]
+    for n in names:
+        if (REPO / "gba_emu" / n).exists():
+            return REPO / "gba_emu" / n
+    return REPO / "gba_emu" / names[0]
+
+
+DEFAULT_EMU = _default_emu()
 
 
 def _pipe(prefix: str, stream) -> None:
