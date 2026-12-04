@@ -71,13 +71,15 @@ class LocalModelError(RuntimeError):
 class OllamaModel:
     """Ollama 의 /api/chat 호출 (이미지 + 도구 호출). 표준 라이브러리만 사용."""
 
-    def __init__(self, model: str, url: str = "http://127.0.0.1:11434", timeout: float = 300, think: bool | None = None,
-                 num_ctx: int = 4096):
+    def __init__(self, model: str, url: str = "http://127.0.0.1:11434", timeout: float = 300, think: bool | None = False,
+                 num_ctx: int = 4096, num_predict: int = 300):
         self.model = model
         self.url = url.rstrip("/")
         self.timeout = timeout
         self.think = think
         self.num_ctx = num_ctx  # 문맥 크기: 작을수록 그래픽 메모리를 덜 씀 (한 턴 프롬프트는 보통 2~3천 토큰)
+        # 답(JSON 한 줄)의 최대 길이. thinking 모델이 생각만 길게 하다 문맥을 다 쓰는 것도 막는다
+        self.num_predict = num_predict
 
     def chat(self, system: str, user_text: str, image_b64: str | None) -> dict:
         user = {"role": "user", "content": user_text}
@@ -88,7 +90,7 @@ class OllamaModel:
             "messages": [{"role": "system", "content": system}, user],
             "format": ACTION_SCHEMA,
             "stream": False,
-            "options": {"temperature": 0.3, "num_ctx": self.num_ctx},
+            "options": {"temperature": 0.3, "num_ctx": self.num_ctx, "num_predict": self.num_predict},
         }
         if self.think is not None:
             body["think"] = self.think
@@ -98,7 +100,13 @@ class OllamaModel:
             with urllib.request.urlopen(req, timeout=self.timeout) as r:
                 return json.loads(r.read().decode())
         except urllib.error.HTTPError as e:
-            raise LocalModelError(f"Ollama 오류 {e.code}: {e.read().decode(errors='replace')[:300]}") from e
+            detail = e.read().decode(errors="replace")[:300]
+            if self.think is not None and "think" in detail.lower():
+                # 생각 모드를 지원하지 않는 모델: think 설정 없이 다시
+                print(f"  [로컬] 이 모델은 생각 모드 설정을 지원하지 않아 기본값으로 다시 요청합니다 ({detail[:80]})")
+                self.think = None
+                return self.chat(system, user_text, image_b64)
+            raise LocalModelError(f"Ollama 오류 {e.code}: {detail}") from e
         except (urllib.error.URLError, TimeoutError, OSError) as e:
             raise LocalModelError(f"Ollama({self.url})에 연결할 수 없습니다: {e}. `ollama serve` 가 켜져 있는지, "
                                   f"`ollama pull {self.model}` 을 했는지 확인하세요.") from e
@@ -266,6 +274,11 @@ class HybridAgent(Agent):
                 print(f"[로컬] {text[:200]}")
                 self.caption("say", text)
             if action is None:
+                msg = resp.get("message") or {}
+                if not (msg.get("content") or "").strip():
+                    thinking = msg.get("thinking") or ""
+                    print(f"  [로컬] 빈 답 (종료 이유: {resp.get('done_reason', '?')}, 생각 {len(thinking)}자"
+                          f"{', 생각만 하다 끝남 -> --local-think off 확인' if thinking else ''})")
                 fails += 1
                 print(f"  [로컬] 올바른 행동을 내지 못함 ({fails}회 연속)")
                 if fails >= 3:

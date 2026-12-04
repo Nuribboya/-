@@ -573,6 +573,7 @@ def test_hybrid_local_then_coach(tmp_path, monkeypatch):
     assert req["model"] == "qwen3-vl:8b" and req["messages"][1]["images"]
     assert req["format"]["required"] == ["thought", "tool", "direction", "steps", "buttons"] and "tools" not in req
     assert req["options"]["num_ctx"] == 4096  # 8GB 그래픽 카드 기준 기본값
+    assert req["think"] is False and req["options"]["num_predict"] == 300  # 생각 모드 끔, 답 길이 제한
     assert "Plan: walk right to the wall." in req["messages"][1]["content"]
     # 엉뚱한 출력 3번 -> Claude 코치 호출 (이유가 intro 에 들어감)
     assert agent.local_calls == 5 and agent.claude_calls >= 1
@@ -671,3 +672,32 @@ def test_parse_action_json_format_and_plain_english():
     assert parse_action({"message": {"content": "I'll walk down 3 tiles to reach the stairs."}})[1] == \
         ("walk", {"direction": "DOWN", "steps": 3})
     assert parse_action({"message": {"content": "Pressing START, then A."}})[1] == ("press_buttons", {"buttons": ["START", "A"]})
+
+
+def test_ollama_think_fallback_when_unsupported():
+    """think 설정을 거부하는 모델이면 think 없이 다시 요청한다."""
+    seen = []
+
+    class H(http.server.BaseHTTPRequestHandler):
+        def do_POST(self):
+            body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+            seen.append(body)
+            if "think" in body:
+                data, code = b'{"error":"\\"m\\" does not support thinking"}', 400
+            else:
+                data, code = json.dumps({"message": {"content": '{"thought":"ok","tool":"press_buttons","direction":"NONE","steps":0,"buttons":["A"]}'}}).encode(), 200
+            self.send_response(code)
+            self.send_header("Content-Length", str(len(data)))
+            self.end_headers()
+            self.wfile.write(data)
+
+        def log_message(self, *a):
+            pass
+
+    srv = http.server.HTTPServer(("127.0.0.1", 0), H)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    m = OllamaModel("m", f"http://127.0.0.1:{srv.server_address[1]}")
+    resp = m.chat("sys", "hi", None)
+    assert parse_action(resp)[1] == ("press_buttons", {"buttons": ["A"]})
+    assert "think" in seen[0] and "think" not in seen[1] and m.think is None
+    srv.shutdown()

@@ -132,7 +132,7 @@ def main(argv: list[str] | None = None) -> int:
         return 1
     if args.local_model:
         from .hybrid import HybridAgent, OllamaModel
-        think = {"auto": None, "on": True, "off": False}[args.local_think]
+        think = {"auto": False, "on": True, "off": False}[args.local_think]  # auto: 끄기를 시도하고, 지원 안 하면 기본값
         local = OllamaModel(args.local_model, args.ollama_url, think=think, num_ctx=args.local_ctx)
         agent = HybridAgent(bridge, local, claude_every=args.claude_every, coach_turns=args.coach_turns,
                             local_only=args.local_only, **common)
