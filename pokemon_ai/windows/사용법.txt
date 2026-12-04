@@ -15,6 +15,7 @@ AI_free_local.bat  완전 무료: 내 그래픽 카드의 로컬 모델만 사�
 AI_hybrid.bat      추천: 로컬 모델이 플레이, 막히면 Claude(Haiku)가 코치 (Ollama + API 키 필요)
 AI_claude.bat      Claude(Haiku)만 사용 (API 키 필요, 행동마다 요금)
 AI_stats.bat       게임별 성적(배지, 전멸, 막힘 횟수) 보기
+AI_journal.bat     게임별 플레이 일지(JOURNAL.md)를 메모장으로 열기
 
 [몇 판을 AI 로 돌릴지]
 .bat 파일을 메모장으로 열어서 "set COUNT=1" 의 숫자를 바꾸세요.
@@ -30,6 +31,15 @@ https://ollama.com 에서 윈도우용을 설치한 뒤, 명령 프롬프트에�
 https://platform.claude.com 에서 크레딧 충전 후 키를 만들고, 명령 프롬프트에서 한 번만:
   setx ANTHROPIC_API_KEY "여기에_키"
 그 다음 열려 있던 명령 프롬프트/탐색기를 닫았다 다시 열어야 적용됩니다.
+
+[플레이 일지]
+AI 가 끝날 때마다(최대 행동 도달, 창 닫기, Ctrl+C) 그 판의 보고서를 씁니다.
+  pokemon_ai_run\game1\journal\run_001_날짜.md  : 판 하나의 보고서 (어디까지 갔는지, 어디서 막히고 전멸했는지,
+                                                   새로 배운 교훈, 한국어 요약, 다음 판 조언)
+  pokemon_ai_run\game1\JOURNAL.md               : 판마다 요약이 쌓이는 누적 일지
+  pokemon_ai_run\game1\next_run_advice.md       : 다음 판 시작 때 AI 에게 자동으로 보여 주는 조언 (영문)
+Claude 가 연결돼 있으면 Claude 가 보고서를 읽고 한국어 요약 + 영어 조언을 씁니다 (호출 1번).
+로컬 전용 모드에서는 기록만으로 조언을 자동으로 만듭니다. next_run_advice.md 를 직접 고쳐서 힌트를 줘도 됩니다.
 
 [기록]
 AI 의 메모, 교훈, 지도, 성적은 pokemon_ai 폴더 옆의 pokemon_ai_run\game1, game2 ... 에 쌓입니다.

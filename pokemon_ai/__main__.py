@@ -39,6 +39,8 @@ def main(argv: list[str] | None = None) -> int:
     sub.add_parser("check", help="연결 확인 및 상태 출력")
     st = sub.add_parser("stats", help="판별 성적 비교")
     st.add_argument("--workdir", default="pokemon_ai_run")
+    jn = sub.add_parser("journal", help="누적 플레이 일지(JOURNAL.md) 보기")
+    jn.add_argument("--workdir", default="pokemon_ai_run")
     ls = sub.add_parser("lessons", help="쌓인 교훈 보기")
     ls.add_argument("--workdir", default="pokemon_ai_run")
     pp = sub.add_parser("press", help="버튼 수동 입력")
@@ -79,6 +81,10 @@ def main(argv: list[str] | None = None) -> int:
     if args.cmd == "stats":
         from .learning import RunLog
         print(RunLog.report(Path(args.workdir) / "runs.json"))
+        return 0
+    if args.cmd == "journal":
+        jp = Path(args.workdir) / "JOURNAL.md"
+        print(jp.read_text(encoding="utf-8") if jp.exists() else "아직 일지가 없습니다 (판이 한 번 끝나면 생깁니다).")
         return 0
     if args.cmd == "lessons":
         path = Path(args.workdir) / "lessons.json"
@@ -135,7 +141,17 @@ def main(argv: list[str] | None = None) -> int:
         agent.run(max_actions=args.max_actions)
     except KeyboardInterrupt:
         print("\n중단됨. 세이브스테이트 저장 중...")
-        bridge.save_state(args.save_slot)
+        try:
+            bridge.save_state(args.save_slot)
+        except Exception:
+            pass
+    finally:
+        try:
+            agent.finish_run()  # 판 보고서 + 다음 판 조언
+        except KeyboardInterrupt:
+            pass
+        except Exception as e:
+            print(f"[일지] 작성 실패: {e}")
     print(f"토큰 사용량: {agent.usage}")
     return 0
 

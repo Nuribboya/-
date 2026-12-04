@@ -595,3 +595,61 @@ def test_hybrid_local_only_without_api_key(tmp_path, monkeypatch):
     agent.run(max_actions=3)
     assert agent.claude_calls == 0 and agent.actions == 3
     assert "blocked" in fake.requests[2]["messages"][1]["content"]  # 이전 행동 결과가 다음 프롬프트에 들어감
+
+
+# ---- 플레이 일지 (판 보고서 -> 다음 판 반영) --------------------------------
+from pokemon_ai import journal as jn
+
+
+def test_journal_local_run_and_next_run_briefing(tmp_path, monkeypatch):
+    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+    mem, sb1 = build_world()
+    bridge = FakeBridge(mem, sb1)
+    # 오른쪽으로 걷다가 벽(x=7)에 막혀 같은 행동만 반복 -> 막힘 경고
+    fake = FakeOllama([walk_reply("RIGHT", 5)] * 10)
+    agent = HybridAgent(bridge, OllamaModel("qwen3-vl:8b", fake.url), workdir=tmp_path, local_only=True, stuck_threshold=3)
+    agent.client = None
+    agent.learn.lessons.add("x=7 is a wall", "east side of Pallet", "PalletTown", "overworld")
+    agent.run(max_actions=6)
+    agent.finish_run()
+
+    reports = list((tmp_path / "journal").glob("run_001_*.md"))
+    assert len(reports) == 1
+    text = reports[0].read_text(encoding="utf-8")
+    assert "# 1번째 판 보고서" in text and "PalletTown" in text
+    assert "**막힘**" in text and "x=7 is a wall" in text
+    advice = (tmp_path / "next_run_advice.md").read_text(encoding="utf-8")
+    assert "stuck in PalletTown" in advice
+    assert "1번째 판" in (tmp_path / "JOURNAL.md").read_text(encoding="utf-8")
+
+    # 다음 판: 시작 브리핑과 로컬 프롬프트에 지난 판 조언이 들어간다
+    agent2 = HybridAgent(bridge, OllamaModel("qwen3-vl:8b", fake.url), workdir=tmp_path, local_only=True)
+    assert "[Advice from your previous run]" in agent2.learn.briefing(mem_state := fr.FireRedMemory(mem).state())
+    assert "stuck in PalletTown" in agent2._local_prompt([])[0]
+    assert agent2.learn.runlog.run["id"] == 2
+
+
+def test_journal_claude_reflection(tmp_path, monkeypatch):
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "test")
+    from pokemon_ai.agent import Agent
+    mem, sb1 = build_world()
+    bridge = FakeBridge(mem, sb1)
+    agent = Agent(bridge, workdir=tmp_path, episode_turns=1)
+    replies = iter([
+        fake_response(tool("walk", {"direction": "RIGHT", "steps": 1}, "a1")),
+        fake_response(tool("update_notes", {"notes": "n"}, "a2")),
+        fake_response(text("### SUMMARY_KO\n집을 나와 동쪽 벽까지 갔다.\n\n### ADVICE_EN\n- Go north to Route 1.\n- Talk to Mom first."),
+                      stop="end_turn"),
+    ])
+    agent.client = SimpleNamespace(beta=SimpleNamespace(messages=SimpleNamespace(create=lambda **kw: next(replies))))
+    agent.run(max_actions=1)
+    agent.finish_run()
+    report = next((tmp_path / "journal").glob("run_*.md")).read_text(encoding="utf-8")
+    assert "## 요약" in report and "집을 나와 동쪽 벽까지 갔다." in report
+    assert "- Go north to Route 1." in report
+    assert (tmp_path / "next_run_advice.md").read_text(encoding="utf-8").count("- ") == 2
+
+
+def test_parse_reflection():
+    ko, en = jn.parse_reflection("intro\n## SUMMARY_KO\n요약입니다.\n## ADVICE_EN\n1. Heal first\n* Avoid Mt Moon B2F\n\n")
+    assert ko == "요약입니다." and en == ["Heal first", "Avoid Mt Moon B2F"]

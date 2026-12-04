@@ -17,6 +17,7 @@ import urllib.request
 from collections import deque
 
 from .agent import Agent, BUTTONS, DIRECTIONS
+from .journal import previous_advice
 
 LOCAL_SYSTEM = """You are playing Pokémon FireRed (English, Game Boy Advance). Each turn you get a screenshot
 and game state read from RAM. Call exactly ONE tool per turn.
@@ -160,6 +161,7 @@ class HybridAgent(Agent):
         from .learning import LessonBook
         parts = [
             f"[COACH PLAN]\n{self.notes}",
+            f"[Advice from previous run]\n{previous_advice(self.workdir, 500) or '(none)'}",
             f"[Lessons]\n{LessonBook.format(lessons)}",
             "[Your recent actions]\n" + ("\n".join(f"- {r}" for r in self.recent) or "(none)"),
         ]
@@ -233,7 +235,7 @@ class HybridAgent(Agent):
                 self.count_action()
             since_claude += 1
 
-            state, notices, events = self.after_action(out[:80])
+            state, notices, events = self.after_action(self.action_summary(name, args, out))
             if state.game_clear:
                 print("\n*** 전당 등록 완료! 게임 클리어 ***")
                 self.log(event="game_clear", actions=self.actions)

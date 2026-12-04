@@ -174,6 +174,19 @@ python -m pokemon_ai multi --rom firered.gba --count 2 -- --local-model qwen3-vl
 - 그래픽 카드는 하나라서 여러 판의 로컬 모델 요청은 차례로 처리됩니다. 판 수를 늘리면 판마다 행동이 느려집니다.
 - thinking 버전 모델을 쓰면 `--local-think off` 로 생각을 꺼서 빠르게 할 수 있습니다.
 
+## 플레이 일지 (판 보고서 → 다음 판 반영)
+
+AI 가 끝날 때마다(최대 행동 도달, 창 닫기, Ctrl+C) `--workdir` 아래에 문서를 남깁니다.
+
+| 파일 | 내용 |
+|---|---|
+| `journal/run_001_날짜.md` | 판 하나의 보고서: 진행 기록(처음 간 맵/배지를 몇 번째 행동에), 오래 머문 곳, 막힘(어디서 무엇을 반복했는지)/전멸, 새 교훈, 한국어 요약, 다음 판 조언 |
+| `JOURNAL.md` | 판마다 요약이 쌓이는 누적 일지 |
+| `next_run_advice.md` | 다음 판 시작 브리핑에 자동으로 들어가는 조언(영문). 직접 고쳐서 힌트를 줘도 됨 |
+
+Claude 를 쓸 수 있으면 판 끝에 Claude 가 보고서를 읽고 한국어 요약과 영어 조언을 씁니다(호출 1번).
+`--local-only` 에서는 기록만으로 조언을 자동 생성합니다. 보기: `python -m pokemon_ai journal --workdir <폴더>`
+
 ## 미리 알아둘 점
 
 - **엔딩까지 확실히 간다는 보장은 없습니다.** 비슷한 실험들(AI가 포켓몬을 플레이하는 공개 프로젝트들)을 보면
@@ -195,6 +208,7 @@ python -m pokemon_ai multi --rom firered.gba --count 2 -- --local-model qwen3-vl
 | `maps.py` | 맵 번호 → 맵 이름 표 |
 | `agent.py` | Claude 도구 호출 루프 |
 | `hybrid.py` | 로컬 모델(Ollama) + Claude 코치 혼합 모드 |
+| `journal.py` | 판 보고서, 누적 일지, 다음 판 조언 |
 | `multi.py` | 직접 만든 에뮬레이터에 여러 판 + 판마다 AI |
 | `learning.py` | 경험 학습 (교훈, 지도 기억, 막힘 감지, 판별 성적) |
 | `__main__.py` | 명령줄 진입점 (`check` / `press` / `play`) |

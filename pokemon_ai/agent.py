@@ -5,6 +5,7 @@ from __future__ import annotations
 import base64
 import io
 import json
+import re
 import struct
 import tempfile
 import time
@@ -15,6 +16,7 @@ from PIL import Image
 
 from .bridge import MGBABridge
 from .firered import FireRedMemory, GameState, G_MAIN_IN_BATTLE_BYTE, G_SAVE_BLOCK1_PTR
+from . import journal
 from .learning import Learner
 from .maps import map_name
 
@@ -223,6 +225,16 @@ class Agent:
             return "updated the plan"
         return name
 
+    @staticmethod
+    def short_result(out: str) -> str:
+        m = re.search(r"moved (\d+/\d+)", out)
+        if m:
+            return f"moved {m.group(1)}" + (" (blocked)" if "blocked" in out else "")
+        return out.split(":")[0][:40]
+
+    def action_summary(self, name: str, args: dict, out: str) -> str:
+        return f"{self.describe(name, args)} -> {self.short_result(out)}"
+
     # ---- 행동 -------------------------------------------------------------
     def do_press(self, buttons: list[str]) -> str:
         buttons = buttons[:20]
@@ -328,6 +340,7 @@ class Agent:
 
     def log(self, **entry) -> None:
         entry["t"] = time.strftime("%Y-%m-%d %H:%M:%S")
+        entry["run"] = self.learn.runlog.run["id"]
         with self.log_path.open("a", encoding="utf-8") as f:
             f.write(json.dumps(entry, ensure_ascii=False) + "\n")
 
@@ -336,13 +349,19 @@ class Agent:
         """행동 뒤 공통 처리: 학습 기록, 체크포인트, 전멸 시 되감기. (상태, 알림, 이벤트) 반환"""
         state = self.mem.state()
         notices, events = self.learn.after_action(state, summary, self.actions)
+        party = [f"{m.species} Lv{m.level}" for m in state.party]
+        self.log(event="state", actions=self.actions, map=state.map_name, x=state.x, y=state.y,
+                 badges=len(state.badges), party=party, in_battle=state.in_battle)
+        if events.get("stuck"):
+            self.log(event="stuck", actions=self.actions, map=state.map_name, x=state.x, y=state.y,
+                     recent=list(self.learn.progress.recent))
         if events["checkpoint"]:
             self.bridge.save_state(self.checkpoint_slot)
             self.has_checkpoint = True
             print(f"  [checkpoint] 슬롯 {self.checkpoint_slot}에 저장")
         if events["whiteout"]:
             print("  [whiteout] 전멸 감지")
-            self.log(event="whiteout", actions=self.actions)
+            self.log(event="whiteout", actions=self.actions, map=state.map_name, party=party)
             if self.rewind_on_whiteout and self.has_checkpoint:
                 self.bridge.load_state(self.checkpoint_slot)
                 state = self.mem.state()
@@ -396,7 +415,7 @@ class Agent:
                 messages.append({"role": "user", "content": "Call a tool (walk / press_buttons / update_notes) to continue playing."})
                 continue
 
-            results = []
+            results, summaries = [], []
             for tu in tool_uses:
                 try:
                     out = self.execute(tu.name, tu.input)
@@ -408,10 +427,10 @@ class Agent:
                 self.log(event="action", by="claude", tool=tu.name, input=tu.input, result=out, thought=text[:2000])
                 results.append({"type": "tool_result", "tool_use_id": tu.id,
                                 "content": [{"type": "text", "text": out}], "is_error": is_error})
+                summaries.append(self.action_summary(tu.name, tu.input if isinstance(tu.input, dict) else {}, out))
                 if tu.name not in ("update_notes", "record_lesson"):
                     self.count_action()
-            summary = "; ".join(r["content"][0]["text"][:80] for r in results)
-            state, notices, _ = self.after_action(summary)
+            state, notices, _ = self.after_action("; ".join(summaries))
             results[-1]["content"] += self.observation(state, notices)
             messages.append({"role": "user", "content": results})
 
@@ -433,6 +452,30 @@ class Agent:
             if status == "clear":
                 return
         print(f"\n최대 행동 수({max_actions})에 도달해 종료합니다. 진행 상황은 {self.workdir}/ 에 있습니다.")
+
+    # ---- 판이 끝날 때: 일지 쓰기 ------------------------------------------
+    def finish_run(self) -> None:
+        """이번 판 보고서를 journal/ 에 쓰고, 다음 판에 보여 줄 조언을 남긴다."""
+        run = self.learn.runlog.run
+        run["actions"] = self.actions
+        self.learn.runlog.save()
+        entries = journal.load_entries(self.workdir, run["id"])
+        if not entries:
+            return
+        facts = journal.collect_facts(self.workdir, run, entries)
+        summary_ko, advice = "", []
+        if self.client is not None and not getattr(self, "local_only", False) and self.actions > 0:
+            try:
+                draft = journal.render_report(facts, "", [])
+                resp = self.call_claude([{"role": "user", "content": journal.REFLECT_PROMPT + draft}])
+                text = "\n".join(b.text for b in resp.content if b.type == "text")
+                summary_ko, advice = journal.parse_reflection(text)
+            except Exception as e:  # 회고 실패해도 기록은 남긴다
+                print(f"  [일지] Claude 회고 실패, 기록만으로 작성합니다: {e}")
+        if not advice:
+            advice = journal.auto_advice(facts)
+        path = journal.write_journal(self.workdir, facts, summary_ko, advice)
+        print(f"\n[일지] 이번 판 보고서: {path}\n[일지] 누적 일지: {self.workdir / 'JOURNAL.md'}")
 
     def _refresh_notes(self, messages: list) -> None:
         """대화를 리셋하기 전에 모델에게 노트를 갱신하게 한다."""

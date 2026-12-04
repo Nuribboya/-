@@ -246,6 +246,7 @@ class Learner:
     """에이전트가 쓰는 창구. 행동마다 after_action 을 부르면 알림 문구를 돌려준다."""
 
     def __init__(self, workdir: Path, model: str, stuck_threshold: int = 40):
+        self.workdir = workdir
         self.lessons = LessonBook(workdir / "lessons.json")
         self.maps = MapMemory(workdir / "maps.json")
         self.progress = ProgressTracker(threshold=stuck_threshold)
@@ -260,7 +261,10 @@ class Learner:
 
     def briefing(self, state: GameState) -> str:
         lessons = self.lessons.relevant(state.map_name, self.context(state))
-        return (f"[Lessons learned from past play]\n{LessonBook.format(lessons)}\n\n"
+        from .journal import previous_advice
+        advice = previous_advice(self.workdir)
+        head = f"[Advice from your previous run]\n{advice}\n\n" if advice else ""
+        return (head + f"[Lessons learned from past play]\n{LessonBook.format(lessons)}\n\n"
                 f"{self.maps.describe(state.map_name, state.x, state.y)}")
 
     def record_step(self, direction: str, before: tuple, after: tuple) -> None:
