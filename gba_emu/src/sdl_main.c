@@ -21,6 +21,8 @@
  *   Tab(누르고 있기) = 전체 빨리감기   P = 선택한 게임 일시정지   F3 = 전체 일시정지
  *   F5 / F8 = 상태 저장 / 불러오기   F12 = 선택 게임 스크린샷   F10 = 창 전체 스크린샷
  *   F9 = 선택한 게임을 처음부터 (리셋)
+ *   F6 = AI 자막 줄 보이기/숨기기 (--ai 일 때 게임 아래에 AI 의 생각을 영문으로 표시, --no-captions 로 끄고 시작)
+ *   - / + (=) = 배속 내리기/올리기 (1~8배, --speed N 으로 시작 배속 지정)
  * 이어하기: 종료할 때와 1분마다 게임마다 지금 상태를 "게임이름.resume.state" 에 자동 저장하고,
  *   다음에 같은 ROM 을 열면 그 장면부터 이어서 시작한다. 처음부터 하려면 --fresh 또는 F9.
  *   ROM 없이 실행하면 지난번에 띄워 둔 게임 목록(exe 옆 gbaemu_session.txt)을 다시 연다. 빈 창은 --empty.
@@ -31,6 +33,7 @@
  */
 #define _DEFAULT_SOURCE /* realpath */
 #include "ai_link.h"
+#include "font7x13.h"
 #include "gba.h"
 
 #include <SDL.h>
@@ -69,6 +72,8 @@ static const struct { SDL_GameControllerButton btn; int gba; } pad_map[] = {
 #define AUTOSAVE_SECONDS 30
 #define RESUME_SECONDS 60     /* 이어하기 상태 자동 저장 간격 */
 #define CURSOR_HIDE_MS 2000
+#define CAPTION_BAND 44       /* 자막 줄 높이 (GBA 화면 픽셀 단위, 게임 화면 160 기준) */
+#define MAX_SPEED 8
 
 typedef struct {
     GBA g;
@@ -80,6 +85,11 @@ typedef struct {
     SDL_Thread *thread;
     SDL_sem *go, *done;
     SDL_Texture *tex;
+    AiCaption cap;               /* AI 자막 */
+    SDL_Texture *band_tex;       /* 자막 그림 (바뀔 때만 다시 그림) */
+    SDL_Rect band_rect;
+    int band_w, band_h;
+    uint32_t band_key;           /* 마지막으로 그린 상태 */
     SDL_Rect rect;               /* 창 안에서 이 게임 화면의 위치 */
     uint16_t human_keys;         /* 사람(키보드/패드) 입력 */
     AiLink *ai;                  /* AI 연결 (--ai) */
@@ -333,28 +343,119 @@ static void load_state(Game *gm) {
 
 /* ---- 화면 배치 ------------------------------------------------------------ */
 /* 출력 크기(w,h)에 게임 화면들을 가장 크게 들어가도록 배치. integer 면 정수 배율만(픽셀이 선명) */
-static void layout(int w, int h, int gap, bool integer) {
+static void layout(int w, int h, int gap, bool integer, int band) {
     double best = -1;
     int best_c = 1;
     for (int c = 1; c <= ngames; c++) {
         int r = (ngames + c - 1) / c;
         double s = (double)(w - gap * (c + 1)) / (SCREEN_W * c);
-        double sy = (double)(h - gap * (r + 1)) / (SCREEN_H * r);
+        double sy = (double)(h - gap * (r + 1)) / ((SCREEN_H + band) * r);
         if (sy < s) s = sy;
         if (integer && s >= 1) s = (int)s;
         if (s > best + 1e-9) { best = s; best_c = c; }
     }
     if (best <= 0) best = 0.1;
     int c = best_c, r = (ngames + c - 1) / c;
-    int cw = (int)(SCREEN_W * best), ch = (int)(SCREEN_H * best);
+    int cw = (int)(SCREEN_W * best), gh = (int)(SCREEN_H * best), bh = (int)(band * best), ch = gh + bh;
     int total_w = c * cw + (c - 1) * gap, total_h = r * ch + (r - 1) * gap;
     int x0 = (w - total_w) / 2, y0 = (h - total_h) / 2;
     for (int i = 0; i < ngames; i++) {
         int row = i / c, col = i % c;
         int in_row = (row == r - 1) ? ngames - row * c : c; /* 마지막 줄은 가운데 정렬 */
         int xr = x0 + (c - in_row) * (cw + gap) / 2;
-        games[i]->rect = (SDL_Rect){xr + col * (cw + gap), y0 + row * (ch + gap), cw, ch};
+        games[i]->rect = (SDL_Rect){xr + col * (cw + gap), y0 + row * (ch + gap), cw, gh};
+        games[i]->band_rect = (SDL_Rect){games[i]->rect.x, games[i]->rect.y + gh, cw, bh};
     }
+}
+
+/* ---- AI 자막 줄 ------------------------------------------------------------ */
+static void put_text(uint32_t *px, int w, int h, int x, int y, int fs, const char *t, uint32_t color) {
+    for (; *t; t++, x += FONT_W * fs) {
+        unsigned char c = (unsigned char)*t;
+        if (c < 32 || c > 126) c = '?';
+        const uint8_t *rows = font7x13[c - 32];
+        for (int ry = 0; ry < FONT_H; ry++)
+            for (int rx = 0; rx < FONT_W; rx++) {
+                if (!(rows[ry] & (0x80 >> rx))) continue;
+                for (int dy = 0; dy < fs; dy++)
+                    for (int dx = 0; dx < fs; dx++) {
+                        int X = x + rx * fs + dx, Y = y + ry * fs + dy;
+                        if (X >= 0 && Y >= 0 && X < w && Y < h) px[Y * w + X] = color;
+                    }
+            }
+    }
+}
+
+/* 단어 단위로 줄바꿈. 줄이 모자라면 마지막 줄 끝을 ... 로 */
+static int wrap_text(const char *t, int cols, char lines[][160], int max_lines) {
+    int n = 0;
+    if (cols > 159) cols = 159;
+    while (*t && n < max_lines) {
+        while (*t == ' ') t++;
+        int len = (int)strlen(t);
+        if (len <= cols) { snprintf(lines[n++], 160, "%s", t); break; }
+        int cut = cols;
+        while (cut > 0 && t[cut] != ' ') cut--;
+        if (cut == 0) cut = cols;
+        if (n == max_lines - 1) {
+            snprintf(lines[n], 160, "%.*s...", cols > 3 ? cols - 3 : cols, t);
+            return n + 1;
+        }
+        snprintf(lines[n++], 160, "%.*s", cut, t);
+        t += cut;
+    }
+    return n;
+}
+
+static void draw_band(SDL_Renderer *ren, Game *gm, int index, bool connected) {
+    int w = gm->band_rect.w, h = gm->band_rect.h;
+    if (w < 8 || h < 8) return;
+    uint32_t phase = gm->cap.thinking ? (SDL_GetTicks() / 400) % 4 : 0;
+    uint32_t key = gm->cap.version * 16 + phase * 2 + (connected ? 1 : 0);
+    if (!gm->band_tex || gm->band_w != w || gm->band_h != h) {
+        if (gm->band_tex) SDL_DestroyTexture(gm->band_tex);
+        gm->band_tex = SDL_CreateTexture(ren, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_STREAMING, w, h);
+        gm->band_w = w;
+        gm->band_h = h;
+        gm->band_key = key + 1; /* 강제로 다시 그림 */
+    }
+    if (gm->band_key != key && gm->band_tex) {
+        gm->band_key = key;
+        uint32_t *px = malloc((size_t)w * h * 4);
+        if (!px) return;
+        for (int i = 0; i < w * h; i++) px[i] = 0xFF14141C;
+        int fs = w / 360 > 1 ? w / 360 : 1;
+        int lh = FONT_H * fs + fs, cols = (w - 8 * fs) / (FONT_W * fs);
+        int nlines = h / lh;
+        int x = 4 * fs, y = (h - nlines * lh) / 2 + fs;
+        char head[160];
+        if (!connected) {
+            snprintf(head, sizeof head, "#%d  AI not connected", index + 1);
+            put_text(px, w, h, x, y, fs, head, 0xFF8A8A8A);
+        } else {
+            snprintf(head, sizeof head, "#%d  %s", index + 1, gm->cap.who[0] ? gm->cap.who : "AI");
+            put_text(px, w, h, x, y, fs, head, 0xFF66DDFF);
+            if (gm->cap.thinking) {
+                static const char *dots[] = {"Thinking", "Thinking.", "Thinking..", "Thinking..."};
+                int hx = x + ((int)strlen(head) + 2) * FONT_W * fs;
+                put_text(px, w, h, hx, y, fs, dots[phase], 0xFFFFD24A);
+            }
+            int body = nlines - 2;
+            if (body > 0 && gm->cap.thought[0]) {
+                char lines[8][160];
+                int n = wrap_text(gm->cap.thought, cols, lines, body > 8 ? 8 : body);
+                for (int i = 0; i < n; i++) put_text(px, w, h, x, y + (i + 1) * lh, fs, lines[i], 0xFFEEEEEE);
+            }
+            if (nlines >= 2 && gm->cap.action[0]) {
+                char act[160];
+                snprintf(act, sizeof act, "> %.*s", cols > 2 ? cols - 2 : cols, gm->cap.action);
+                put_text(px, w, h, x, y + (nlines - 1) * lh, fs, act, 0xFF7CFC9A);
+            }
+        }
+        SDL_UpdateTexture(gm->band_tex, NULL, px, w * 4);
+        free(px);
+    }
+    if (gm->band_tex) SDL_RenderCopy(ren, gm->band_tex, NULL, &gm->band_rect);
 }
 
 static void save_window_shot(SDL_Renderer *ren, const char *path) {
@@ -367,6 +468,8 @@ static void save_window_shot(SDL_Renderer *ren, const char *path) {
     free(px);
 }
 
+static int g_speed = 1;
+
 static void update_title(SDL_Window *win, int focus, bool broadcast, bool all_paused) {
     char t[200];
     if (ngames == 0) {
@@ -377,7 +480,7 @@ static void update_title(SDL_Window *win, int focus, bool broadcast, bool all_pa
     for (int i = 0; i < ngames; i++) ai += ai_link_connected(games[i]->ai);
     char ai_txt[32] = "";
     if (games[0]->ai) snprintf(ai_txt, sizeof ai_txt, " | AI %d/%d 연결", ai, ngames);
-    snprintf(t, sizeof t, "나만의 GBA - 게임 %d개 | 조작: %d번 %s%s | 동시입력 %s%s%s", ngames, focus + 1,
+    snprintf(t, sizeof t, "나만의 GBA - 게임 %d개 | %d배속 | 조작: %d번 %s%s | 동시입력 %s%s%s", ngames, g_speed, focus + 1,
              games[focus]->name, games[focus]->paused ? "(정지)" : "", broadcast ? "켬" : "끔",
              all_paused ? " | 전체 정지" : "", ai_txt);
     SDL_SetWindowTitle(win, t);
@@ -433,7 +536,7 @@ int main(int argc, char **argv) {
     const char *bios = NULL, *exit_shot = NULL;
     int scale = 0, win_w = 0, win_h = 0, gap = 8, ai_port = 0;
     long max_frames = -1;
-    bool start_empty = false;
+    bool start_empty = false, show_captions = true;
     bool stream = false, borderless = false, show_border = true, pad_each = false, integer = false, no_integer = false;
     SDL_Color bg = {24, 24, 24, 255};
     char *roms[MAX_GAMES];
@@ -448,6 +551,12 @@ int main(int argc, char **argv) {
         else if (!strcmp(a, "--stream")) stream = true;
         else if (!strcmp(a, "--fresh")) g_fresh = true;
         else if (!strcmp(a, "--empty")) start_empty = true;
+        else if (!strcmp(a, "--no-captions")) show_captions = false;
+        else if (!strcmp(a, "--speed") && more) {
+            g_speed = atoi(argv[++i]);
+            if (g_speed < 1) g_speed = 1;
+            if (g_speed > MAX_SPEED) g_speed = MAX_SPEED;
+        }
         else if (!strcmp(a, "--ai")) { if (!ai_port) ai_port = 8888; }
         else if (!strcmp(a, "--ai-port") && more) ai_port = atoi(argv[++i]);
         else if (!strcmp(a, "--borderless")) borderless = true;
@@ -532,7 +641,8 @@ int main(int argc, char **argv) {
         int out_w, out_h, win_cw, win_ch;
         SDL_GetRendererOutputSize(ren, &out_w, &out_h);
         SDL_GetWindowSize(win, &win_cw, &win_ch);
-        layout(out_w, out_h, gap, integer);
+        bool captions = ai_port && show_captions;
+        layout(out_w, out_h, gap, integer, captions ? CAPTION_BAND : 0);
 
         SDL_Event e;
         while (SDL_PollEvent(&e)) {
@@ -568,6 +678,15 @@ int main(int argc, char **argv) {
             case SDLK_F2: broadcast = !broadcast; break;
             case SDLK_F3: all_paused = !all_paused; break;
             case SDLK_F4: show_border = !show_border; break;
+            case SDLK_F6: show_captions = !show_captions; break;
+            case SDLK_EQUALS: case SDLK_PLUS: case SDLK_KP_PLUS:
+                if (g_speed < MAX_SPEED) g_speed++;
+                printf("배속: %d배\n", g_speed);
+                break;
+            case SDLK_MINUS: case SDLK_KP_MINUS:
+                if (g_speed > 1) g_speed--;
+                printf("배속: %d배\n", g_speed);
+                break;
             case SDLK_p: if (fg) fg->paused = !fg->paused; break;
             case SDLK_F5: if (fg) save_state(fg); break;
             case SDLK_F8: if (fg) load_state(fg); break;
@@ -613,7 +732,7 @@ int main(int argc, char **argv) {
         }
 
         /* 모든 게임을 각자 스레드에서 한 프레임(빨리감기면 여러 프레임)씩 진행 */
-        int n = fast ? FAST_FORWARD_FRAMES : 1;
+        int n = g_speed * (fast ? FAST_FORWARD_FRAMES : 1);
         for (int i = 0; i < ngames; i++) {
             games[i]->frames_to_run = (all_paused || games[i]->paused) ? 0 : n;
             SDL_SemPost(games[i]->go);
@@ -624,7 +743,7 @@ int main(int argc, char **argv) {
         if (ai_port) {
             int before = 0, after = 0;
             for (int i = 0; i < ngames; i++) before += ai_link_connected(games[i]->ai);
-            for (int i = 0; i < ngames; i++) ai_link_poll(games[i]->ai, &games[i]->g, &games[i]->ai_in, games[i]->base_path);
+            for (int i = 0; i < ngames; i++) ai_link_poll(games[i]->ai, &games[i]->g, &games[i]->ai_in, &games[i]->cap, games[i]->base_path);
             for (int i = 0; i < ngames; i++) after += ai_link_connected(games[i]->ai);
             if (before != after) update_title(win, focus, broadcast, all_paused);
         }
@@ -646,12 +765,14 @@ int main(int argc, char **argv) {
             SDL_Rect r = games[i]->rect;
             if (show_border && i == focus && ngames > 1) { /* 선택한 게임은 노란 테두리 */
                 int t = gap >= 6 ? 3 : (gap > 0 ? gap / 2 : 0);
-                SDL_Rect b = {r.x - t, r.y - t, r.w + 2 * t, r.h + 2 * t};
+                int bh = captions ? games[i]->band_rect.h : 0;
+                SDL_Rect b = {r.x - t, r.y - t, r.w + 2 * t, r.h + bh + 2 * t};
                 SDL_SetRenderDrawColor(ren, 255, 210, 0, 255);
                 SDL_RenderFillRect(ren, &b);
             }
             SDL_UpdateTexture(games[i]->tex, NULL, games[i]->g.framebuffer, SCREEN_W * 4);
             SDL_RenderCopy(ren, games[i]->tex, NULL, &r);
+            if (captions) draw_band(ren, games[i], i, ai_link_connected(games[i]->ai));
             if (all_paused || games[i]->paused) { /* 정지한 화면은 어둡게 */
                 SDL_SetRenderDrawBlendMode(ren, SDL_BLENDMODE_BLEND);
                 SDL_SetRenderDrawColor(ren, 0, 0, 0, 120);
@@ -682,6 +803,7 @@ int main(int argc, char **argv) {
         printf("[%d] 이어하기 저장: %s\n", i + 1, gm->resume_path);
         ai_link_close(gm->ai);
         SDL_DestroyTexture(gm->tex);
+        if (gm->band_tex) SDL_DestroyTexture(gm->band_tex);
         free(gm->g.rom);
         free(gm);
     }

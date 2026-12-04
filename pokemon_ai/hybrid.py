@@ -25,7 +25,8 @@ and game state read from RAM. Call exactly ONE tool per turn.
 - press_buttons(buttons): A = talk / confirm / advance text, B = cancel, START = menu, arrows move menu cursors.
   In battle, the menu is FIGHT (top-left) / BAG / POKéMON / RUN. Press A on FIGHT, then pick a move.
 Follow the COACH PLAN. If a dialog box is open, press A to advance it. Do not repeat an action that just failed;
-try a different direction instead. Keep any text reply to one short sentence."""
+try a different direction instead. Before the tool call, write ONE short sentence IN ENGLISH saying what you
+are doing and why (stream viewers read it)."""
 
 LOCAL_TOOLS = [
     {"type": "function", "function": {
@@ -172,6 +173,7 @@ class HybridAgent(Agent):
 
     def _coach(self, max_actions: int, reason: str, turns: int) -> str:
         print(f"\n=== Claude 코치 호출: {reason} (최대 {turns}턴) ===")
+        self.caption_label = f"Claude coach ({self.model.replace('claude-', '')})"
         recent = "\n".join(f"- {r}" for r in self.recent) or "(none yet)"
         status = self.claude_episode(max_actions, turns, intro=COACH_INTRO.format(reason=reason, recent=recent))
         print(f"  [usage] Claude 호출 {self.claude_calls}회, 로컬 호출 {self.local_calls}회, 토큰 {self.usage}")
@@ -194,6 +196,8 @@ class HybridAgent(Agent):
 
             # ---- 로컬 모델 한 턴 ----
             user_text, image = self._local_prompt(notices)
+            self.caption("who", f"Local {self.local.model}")
+            self.caption("think")
             try:
                 resp = self.local.chat(LOCAL_SYSTEM, user_text, image)
             except Exception as e:
@@ -203,6 +207,7 @@ class HybridAgent(Agent):
             text, action = parse_action(resp)
             if text:
                 print(f"[로컬] {text[:200]}")
+                self.caption("say", text)
             if action is None:
                 fails += 1
                 print(f"  [로컬] 올바른 행동을 내지 못함 ({fails}회 연속)")
@@ -221,6 +226,7 @@ class HybridAgent(Agent):
                     reason, turns = f"the local model keeps making invalid actions (last: {name} {args})", 4
                     fails = 0
             print(f"  -> [로컬] {name}({json.dumps(args, ensure_ascii=False)}): {out}")
+            self.caption("act", self.describe(name, args))
             self.log(event="action", by="local", tool=name, input=args, result=out, thought=text[:500])
             self.recent.append(f"{name} {json.dumps(args)} -> {out[:100]}")
             if not out.startswith("Error"):

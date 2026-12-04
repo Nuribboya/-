@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import re
 import socket
 import struct
+import unicodedata
 
 VALID_KEYS = ("A", "B", "SELECT", "START", "RIGHT", "LEFT", "UP", "DOWN", "R", "L")
 
@@ -12,10 +14,20 @@ class BridgeError(RuntimeError):
     pass
 
 
+def ascii_text(text: str) -> str:
+    """방송 자막용: 영문 ASCII 한 줄로 정리 (악센트는 떼고, 그 외 비ASCII 는 버림)."""
+    text = text.replace("\u2019", "'").replace("\u2018", "'").replace("\u201c", '"').replace("\u201d", '"')
+    text = text.replace("\u2014", "-").replace("\u2013", "-").replace("\u2026", "...").replace("\u00e9", "e")
+    text = unicodedata.normalize("NFKD", text).encode("ascii", "ignore").decode()
+    text = re.sub(r"[*_`#]+", "", text)  # 마크다운 기호
+    return re.sub(r"\s+", " ", text).strip()
+
+
 class MGBABridge:
     def __init__(self, host: str = "127.0.0.1", port: int = 8888, timeout: float = 30.0):
         self.sock = socket.create_connection((host, port), timeout=timeout)
         self._buf = b""
+        self.captions = True  # 자막 명령을 지원하는 에뮬레이터인지 (mGBA 브리지는 미지원)
 
     def close(self) -> None:
         self.sock.close()
@@ -54,6 +66,29 @@ class MGBABridge:
 
     def wait(self, frames: int) -> None:
         self._cmd(f"WAIT {frames}")
+
+    # --- 방송 자막 (직접 만든 에뮬레이터 gba_emu 에서만 표시) ---
+    def _caption(self, line: str) -> None:
+        if not self.captions:
+            return
+        try:
+            self._cmd(line)
+        except BridgeError:
+            self.captions = False
+
+    def who(self, name: str) -> None:
+        self._caption(f"WHO {ascii_text(name)[:40]}")
+
+    def think(self) -> None:
+        self._caption("THINK")
+
+    def say(self, text: str) -> None:
+        t = ascii_text(text)
+        if t:
+            self._caption(f"SAY {t[:390]}")
+
+    def act(self, text: str) -> None:
+        self._caption(f"ACT {ascii_text(text)[:90]}")
 
     def save_state(self, slot: int = 1) -> None:
         self._cmd(f"SAVE {slot}")

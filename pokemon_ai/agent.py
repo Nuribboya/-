@@ -60,7 +60,9 @@ Learning from experience:
   across runs. Use it to head toward unexplored areas instead of re-walking the same tiles.
 - "STUCK ALERT" means you have repeated yourself without progress: change your approach.
 
-Before each action, think briefly about what you see and why the action helps. Prefer small, verifiable steps."""
+Before each action, write one or two short sentences IN ENGLISH about what you see and why the action helps.
+That text is shown live to stream viewers under the game screen, so keep it plain, friendly and concise
+(no markdown). Prefer small, verifiable steps."""
 
 TOOLS = [
     {
@@ -160,6 +162,7 @@ class Agent:
         self.rewind_on_whiteout = rewind_on_whiteout
         self.has_checkpoint = False
         self.claude_calls = 0
+        self.caption_label = f"Claude {model.replace('claude-', '')}"
 
     # ---- 관찰 -------------------------------------------------------------
     @property
@@ -197,6 +200,28 @@ class Agent:
 
     def _in_battle(self) -> bool:
         return bool(self.bridge.u8(G_MAIN_IN_BATTLE_BYTE) >> 1 & 1)
+
+    # ---- 방송 자막 ----------------------------------------------------------
+    def caption(self, kind: str, *args) -> None:
+        """에뮬레이터 화면 아래 자막에 표시 (who / think / say / act). 지원하지 않으면 조용히 무시."""
+        fn = getattr(self.bridge, kind, None)
+        if callable(fn):
+            try:
+                fn(*args)
+            except Exception:
+                pass
+
+    @staticmethod
+    def describe(name: str, args: dict) -> str:
+        if name == "walk":
+            return f"walk {args.get('direction', '?')} x{args.get('steps', '?')}"
+        if name == "press_buttons":
+            return "press " + " ".join(str(b) for b in args.get("buttons", []))
+        if name == "record_lesson":
+            return "lesson saved: " + str(args.get("lesson", ""))[:60]
+        if name == "update_notes":
+            return "updated the plan"
+        return name
 
     # ---- 행동 -------------------------------------------------------------
     def do_press(self, buttons: list[str]) -> str:
@@ -348,12 +373,15 @@ class Agent:
         for _ in range(max_turns):
             if self.actions >= max_actions:
                 break
+            self.caption("who", self.caption_label)
+            self.caption("think")
             resp = self.call_claude(messages)
             self.claude_calls += 1
             messages.append({"role": "assistant", "content": resp.content})
             text = " ".join(b.text for b in resp.content if b.type == "text").strip()
             if text:
                 print(f"[Claude] {text}")
+                self.caption("say", text)
 
             if resp.stop_reason == "refusal":
                 print("  [refusal] 요청이 거절되어 에피소드를 새로 시작합니다")
@@ -376,6 +404,7 @@ class Agent:
                 except Exception as e:  # 잘못된 입력은 모델에게 에러로 돌려준다
                     out, is_error = f"Error: {e}", True
                 print(f"  -> {tu.name}({json.dumps(tu.input, ensure_ascii=False)[:120]}): {out}")
+                self.caption("act", self.describe(tu.name, tu.input if isinstance(tu.input, dict) else {}))
                 self.log(event="action", by="claude", tool=tu.name, input=tu.input, result=out, thought=text[:2000])
                 results.append({"type": "tool_result", "tool_use_id": tu.id,
                                 "content": [{"type": "text", "text": out}], "is_error": is_error})

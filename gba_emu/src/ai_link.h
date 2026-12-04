@@ -8,6 +8,11 @@
  *   PRESS <키+키> <누름> <대기>   -> OK            (프레임 단위, 끝난 뒤 응답)
  *   WAIT <프레임>                 -> OK
  *   SAVE <슬롯> / LOAD <슬롯>     -> OK
+ * 방송 자막용 (화면 아래 자막 줄에 표시, ASCII 영문):
+ *   WHO <이름>                    -> OK   누가 조작 중인지 (예: "Claude coach", "Local qwen3-vl:8b")
+ *   THINK                         -> OK   "Thinking..." 표시
+ *   SAY <생각>                    -> OK   AI 의 생각 한두 문장
+ *   ACT <행동>                    -> OK   방금 한 행동 (예: "walk UP x3")
  */
 #ifndef AI_LINK_H
 #define AI_LINK_H
@@ -22,6 +27,15 @@ typedef struct {
     bool finished;     /* 방금 끝남 -> 메인 스레드가 OK 응답 */
 } AiInput;
 
+/* 화면 자막 (메인 스레드에서만 읽고 쓴다) */
+typedef struct {
+    char who[48];
+    char thought[400];
+    char action[96];
+    bool thinking;
+    uint32_t version;  /* 바뀔 때마다 증가 -> 자막 그림을 다시 만든다 */
+} AiCaption;
+
 typedef struct AiLink AiLink;
 
 AiLink *ai_link_open(int port);
@@ -29,7 +43,7 @@ void ai_link_close(AiLink *l);
 bool ai_link_connected(AiLink *l);
 
 /* 메인 스레드에서, 게임 스레드가 쉬고 있을 때 호출: 접속 받기, 명령 처리, 끝난 PRESS 에 응답 */
-void ai_link_poll(AiLink *l, GBA *g, AiInput *in, const char *state_base);
+void ai_link_poll(AiLink *l, GBA *g, AiInput *in, AiCaption *cap, const char *state_base);
 
 /* 게임 스레드에서 프레임마다: 이번 프레임에 AI 가 누를 키 마스크를 돌려주고 카운터를 진행 */
 uint16_t ai_input_frame(AiInput *in);

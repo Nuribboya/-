@@ -107,7 +107,23 @@ static bool parse_keys(const char *spec, uint16_t *mask) {
     return *mask != 0;
 }
 
-static void handle(AiLink *l, GBA *g, AiInput *in, const char *state_base, char *line) {
+/* 자막에는 출력 가능한 ASCII 만 (글꼴이 영문 전용) */
+static void set_caption_text(char *dst, size_t n, const char *src) {
+    size_t j = 0;
+    bool space = false;
+    for (const unsigned char *p = (const unsigned char *)src; *p && j + 1 < n; p++) {
+        unsigned char ch = *p;
+        if (ch < 32 || ch > 126) ch = (ch >= 0x80) ? 0 : ' ';
+        if (!ch) continue;
+        if (ch == ' ') { if (space || j == 0) continue; space = true; }
+        else space = false;
+        dst[j++] = (char)ch;
+    }
+    while (j && dst[j - 1] == ' ') j--;
+    dst[j] = 0;
+}
+
+static void handle(AiLink *l, GBA *g, AiInput *in, AiCaption *cap, const char *state_base, char *line) {
     char cmd[16] = {0}, a1[1024] = {0};
     char *rest = line;
     while (*rest == ' ') rest++;
@@ -118,6 +134,17 @@ static void handle(AiLink *l, GBA *g, AiInput *in, const char *state_base, char 
     for (char *p = cmd; *p; p++) if (*p >= 'a' && *p <= 'z') *p -= 32;
 
     if (!strcmp(cmd, "PING")) { reply(l, "PONG"); return; }
+    if (!strcmp(cmd, "WHO") || !strcmp(cmd, "THINK") || !strcmp(cmd, "SAY") || !strcmp(cmd, "ACT")) {
+        if (cap) {
+            if (cmd[0] == 'W') set_caption_text(cap->who, sizeof cap->who, rest);
+            else if (cmd[0] == 'T') cap->thinking = true;
+            else if (cmd[0] == 'S') { set_caption_text(cap->thought, sizeof cap->thought, rest); cap->thinking = false; }
+            else { set_caption_text(cap->action, sizeof cap->action, rest); cap->thinking = false; }
+            cap->version++;
+        }
+        reply(l, "OK");
+        return;
+    }
     if (!strcmp(cmd, "CODE")) {
         char out[16] = "OK AGB-";
         for (int i = 0; i < 4; i++) out[7 + i] = (0xAC + i < (int)g->rom_size) ? (char)g->rom[0xAC + i] : '?';
@@ -173,7 +200,7 @@ static void handle(AiLink *l, GBA *g, AiInput *in, const char *state_base, char 
     reply(l, "ERR unknown command");
 }
 
-void ai_link_poll(AiLink *l, GBA *g, AiInput *in, const char *state_base) {
+void ai_link_poll(AiLink *l, GBA *g, AiInput *in, AiCaption *cap, const char *state_base) {
     if (!l) return;
     if (l->client == BAD_SOCK) {
         sock_t c = accept(l->server, NULL, NULL);
@@ -203,7 +230,7 @@ void ai_link_poll(AiLink *l, GBA *g, AiInput *in, const char *state_base) {
         if (!nl) break;
         *nl = 0;
         if (nl > l->buf && nl[-1] == '\r') nl[-1] = 0;
-        handle(l, g, in, state_base, l->buf);
+        handle(l, g, in, cap, state_base, l->buf);
         size_t used = (size_t)(nl - l->buf) + 1;
         memmove(l->buf, l->buf + used, l->len - used);
         l->len -= used;
