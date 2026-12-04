@@ -1,0 +1,35 @@
+포켓몬 AI 실행 파일 (윈도우)
+
+[놓는 곳]
+이 .bat 파일들을 pokemon_ai 폴더 "안"에 넣으세요. (pokemon_ai 폴더 옆에 두어도 됩니다)
+
+[순서]
+1. 에뮬레이터 폴더의 stream_mode_ai.bat 을 더블클릭해서 에뮬레이터를 AI 연결 모드로 켭니다.
+   창 제목에 "AI 0/N 연결" 이 보이면 준비된 것입니다.
+2. 아래 중 하나를 더블클릭합니다. AI 하나당 검은 창이 하나씩 열리고, 그 창에 AI 의 생각과 행동이 나옵니다.
+   그 창을 닫으면 그 AI 만 멈춥니다. (진행 상황은 저장됩니다)
+
+[파일]
+AI_check.bat       롬 버전과 1번 게임 상태 확인 (무료)
+AI_free_local.bat  완전 무료: 내 그래픽 카드의 로컬 모델만 사용 (Ollama 필요)
+AI_hybrid.bat      추천: 로컬 모델이 플레이, 막히면 Claude(Haiku)가 코치 (Ollama + API 키 필요)
+AI_claude.bat      Claude(Haiku)만 사용 (API 키 필요, 행동마다 요금)
+AI_stats.bat       게임별 성적(배지, 전멸, 막힘 횟수) 보기
+
+[몇 판을 AI 로 돌릴지]
+.bat 파일을 메모장으로 열어서 "set COUNT=1" 의 숫자를 바꾸세요.
+1 이면 1번 게임만, 4 면 1~4번 게임에 AI 가 하나씩 붙습니다.
+그래픽 카드가 하나라서 로컬 모델은 판이 많을수록 느려집니다. 처음엔 1로 시작하세요.
+"set MAX_ACTIONS=1000" 은 AI 하나가 이만큼 행동하면 멈추는 상한입니다 (요금 안전장치).
+
+[Ollama 준비 (로컬 모델)]
+https://ollama.com 에서 윈도우용을 설치한 뒤, 명령 프롬프트에서 한 번만:
+  ollama pull qwen3-vl:8b
+
+[API 키 준비 (hybrid / claude)]
+https://platform.claude.com 에서 크레딧 충전 후 키를 만들고, 명령 프롬프트에서 한 번만:
+  setx ANTHROPIC_API_KEY "여기에_키"
+그 다음 열려 있던 명령 프롬프트/탐색기를 닫았다 다시 열어야 적용됩니다.
+
+[기록]
+AI 의 메모, 교훈, 지도, 성적은 pokemon_ai 폴더 옆의 pokemon_ai_run\game1, game2 ... 에 쌓입니다.

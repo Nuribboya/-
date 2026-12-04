@@ -1,0 +1,15 @@
+@echo off
+rem Checks the ROM version and the game state of game 1 (port 8888). Free.
+rem Find the folder that contains the pokemon_ai folder (works next to it, inside it, or in pokemon_ai\windows)
+set "BASE="
+if exist "%~dp0pokemon_ai\__main__.py" set "BASE=%~dp0"
+if not defined BASE if exist "%~dp0..\pokemon_ai\__main__.py" set "BASE=%~dp0.."
+if not defined BASE if exist "%~dp0..\..\pokemon_ai\__main__.py" set "BASE=%~dp0..\.."
+if not defined BASE (
+  echo Cannot find the pokemon_ai folder. Put this file inside the pokemon_ai folder.
+  pause
+  exit /b 1
+)
+cd /d "%BASE%"
+py -m pokemon_ai check
+pause

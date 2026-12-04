@@ -1,0 +1,18 @@
+@echo off
+rem Shows results per game (badges, whiteouts, stuck alerts) and saved lessons.
+rem Find the folder that contains the pokemon_ai folder (works next to it, inside it, or in pokemon_ai\windows)
+set "BASE="
+if exist "%~dp0pokemon_ai\__main__.py" set "BASE=%~dp0"
+if not defined BASE if exist "%~dp0..\pokemon_ai\__main__.py" set "BASE=%~dp0.."
+if not defined BASE if exist "%~dp0..\..\pokemon_ai\__main__.py" set "BASE=%~dp0..\.."
+if not defined BASE (
+  echo Cannot find the pokemon_ai folder. Put this file inside the pokemon_ai folder.
+  pause
+  exit /b 1
+)
+cd /d "%BASE%"
+for /D %%d in (pokemon_ai_run\game*) do (
+  echo ===== %%d =====
+  py -m pokemon_ai stats --workdir %%d
+)
+pause
