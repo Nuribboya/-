@@ -94,6 +94,17 @@ python -m pokemon_ai lessons    # 쌓인 교훈 보기
 `stats`에서 같은 배지를 더 적은 행동 수로 따면 학습이 효과가 있는 것입니다.
 교훈은 사람이 `lessons.json`을 직접 고쳐서 넣어도 됩니다.
 
+## 한 번에 시작 (윈도우: START_ALL.bat)
+
+`pokemon_ai\windows\START_ALL.bat` 하나를 더블클릭하면 Ollama 확인 → 에뮬레이터 실행(방송 모드 + AI 연결,
+지난 게임 이어서) → 떠 있는 게임마다 AI 창 열기까지 한 번에 합니다. 에뮬레이터가 이미 켜져 있으면 AI 만 붙입니다.
+에뮬레이터 위치는 처음에 바탕 화면/다운로드 등에서 찾아 `pokemon_ai_run/autostart.json` 에 기억합니다.
+설정(MODE=free/hybrid/claude, COUNT, 배속)은 bat 파일 맨 위에서 바꿉니다. 명령줄로는:
+
+```bash
+python -m pokemon_ai autostart --mode free
+```
+
 ## 직접 만든 에뮬레이터로 여러 판 동시에 (방송용)
 
 mGBA 대신 이 저장소의 `gba_emu` 에뮬레이터를 쓰면, 한 창에 파이어레드를 여러 개 띄우고
@@ -210,6 +221,7 @@ Claude 를 쓸 수 있으면 판 끝에 Claude 가 보고서를 읽고 한국어
 | `agent.py` | Claude 도구 호출 루프 |
 | `hybrid.py` | 로컬 모델(Ollama) + Claude 코치 혼합 모드 |
 | `journal.py` | 판 보고서, 누적 일지, 다음 판 조언 |
+| `autostart.py` | 한 번에 시작 (Ollama, 에뮬레이터, 게임마다 AI) |
 | `multi.py` | 직접 만든 에뮬레이터에 여러 판 + 판마다 AI |
 | `learning.py` | 경험 학습 (교훈, 지도 기억, 막힘 감지, 판별 성적) |
 | `__main__.py` | 명령줄 진입점 (`check` / `press` / `play`) |

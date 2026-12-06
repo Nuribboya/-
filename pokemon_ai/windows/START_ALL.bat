@@ -1,0 +1,29 @@
+@echo off
+rem ONE CLICK START: starts Ollama (if needed), the emulator (stream mode + AI ports, last games resume)
+rem and one AI window per game. If the emulator is already running, only the AIs are started.
+rem === Settings ===
+rem MODE: free (local model only, no cost) / hybrid (local + Claude coach) / claude (Claude only)
+set MODE=free
+rem COUNT: 0 = every game in the emulator, or a number (1 = game 1 only)
+set COUNT=0
+set MAX_ACTIONS=1000
+set LOCAL_MODEL=qwen3-vl:4b
+set LOCAL_CTX=4096
+rem EMU_ARGS: emulator options (add --speed 2 for 2x speed)
+set EMU_ARGS=--stream --ai
+
+rem Find the folder that contains the pokemon_ai folder (works next to it, inside it, or in pokemon_ai\windows)
+set "BASE="
+rem 1) this file is in pokemon_ai\windows  2) inside pokemon_ai  3) next to pokemon_ai
+if exist "%~dp0..\__main__.py" if exist "%~dp0..\hybrid.py" set "BASE=%~dp0..\.."
+if not defined BASE if exist "%~dp0__main__.py" if exist "%~dp0hybrid.py" set "BASE=%~dp0.."
+if not defined BASE if exist "%~dp0pokemon_ai\__main__.py" set "BASE=%~dp0"
+if not defined BASE (
+  echo Cannot find the pokemon_ai folder. Put this file inside the pokemon_ai folder.
+  pause
+  exit /b 1
+)
+cd /d "%BASE%"
+py -m pokemon_ai autostart --mode %MODE% --count %COUNT% --max-actions %MAX_ACTIONS% --local-model %LOCAL_MODEL% --local-ctx %LOCAL_CTX% --emu-args "%EMU_ARGS%"
+if errorlevel 1 pause
+timeout /t 5 >nul

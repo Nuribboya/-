@@ -1,0 +1,192 @@
+"""한 번에 시작: Ollama 확인 -> 에뮬레이터(방송 모드 + AI 연결) 실행 -> 떠 있는 게임 수만큼 AI 창 열기.
+
+  python -m pokemon_ai autostart --mode free      (윈도우에선 windows\\START_ALL.bat 더블클릭)
+
+- 에뮬레이터가 이미 켜져 있으면 다시 켜지 않고 AI 만 붙인다.
+- 에뮬레이터(gbaemu.exe) 위치는 처음에 바탕 화면/다운로드 등에서 찾아서 pokemon_ai_run/autostart.json 에 기억한다.
+- 게임 수는 에뮬레이터의 AI 포트(8888, 8889, ...)가 몇 개 열려 있는지로 센다.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import shlex
+import socket
+import subprocess
+import sys
+import time
+import urllib.request
+from pathlib import Path
+
+BASE = Path(__file__).resolve().parent.parent  # pokemon_ai 폴더가 들어 있는 폴더
+CONFIG = BASE / "pokemon_ai_run" / "autostart.json"
+EMU_NAMES = ["gbaemu.exe", "gbaemu-sdl.exe"] if sys.platform == "win32" else ["gbaemu-sdl", "gbaemu"]
+
+
+# ---- 에뮬레이터 찾기 ---------------------------------------------------------
+def _walk(root: Path, depth: int):
+    try:
+        entries = list(os.scandir(root))
+    except OSError:
+        return
+    for e in entries:
+        if e.is_file() and e.name in EMU_NAMES:
+            yield Path(e.path)
+    if depth > 0:
+        for e in entries:
+            if e.is_dir(follow_symlinks=False) and not e.name.startswith((".", "$")) and e.name not in (
+                    "node_modules", "AppData", "pokemon_ai_run", "__pycache__"):
+                yield from _walk(Path(e.path), depth - 1)
+
+
+def find_emulator(extra_roots: list[Path] | None = None) -> Path | None:
+    home = Path.home()
+    roots = (extra_roots or []) + [BASE, BASE / "gba_emu", home / "OneDrive" / "Desktop", home / "Desktop",
+                                   home / "Downloads", home / "OneDrive", Path("C:/GBA")]
+    seen = set()
+    for r in roots:
+        if r in seen or not r.exists():
+            continue
+        seen.add(r)
+        for hit in _walk(r, 3):
+            return hit
+    return None
+
+
+def load_config() -> dict:
+    try:
+        return json.loads(CONFIG.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return {}
+
+
+def save_config(cfg: dict) -> None:
+    CONFIG.parent.mkdir(parents=True, exist_ok=True)
+    CONFIG.write_text(json.dumps(cfg, ensure_ascii=False, indent=1), encoding="utf-8")
+
+
+# ---- 포트/Ollama ------------------------------------------------------------
+def port_open(port: int, timeout: float = 0.5) -> bool:
+    try:
+        with socket.create_connection(("127.0.0.1", port), timeout=timeout):
+            return True
+    except OSError:
+        return False
+
+
+def count_games(base_port: int, limit: int = 16) -> int:
+    n = 0
+    while n < limit and port_open(base_port + n):
+        n += 1
+    return n
+
+
+def wait_port(port: int, seconds: float) -> bool:
+    end = time.time() + seconds
+    while time.time() < end:
+        if port_open(port):
+            return True
+        time.sleep(0.5)
+    return False
+
+
+def ollama_up(url: str) -> bool:
+    try:
+        with urllib.request.urlopen(url.rstrip("/") + "/api/tags", timeout=2):
+            return True
+    except Exception:
+        return False
+
+
+def ensure_ollama(url: str) -> bool:
+    if ollama_up(url):
+        return True
+    print("Ollama 가 꺼져 있어서 켭니다...")
+    try:
+        flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+        subprocess.Popen(["ollama", "serve"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, creationflags=flags)
+    except OSError:
+        print("ollama 명령을 찾을 수 없습니다. https://ollama.com 에서 설치했는지 확인하세요.")
+        return False
+    for _ in range(20):
+        time.sleep(0.5)
+        if ollama_up(url):
+            return True
+    print("Ollama 가 응답하지 않습니다. 시작 메뉴에서 Ollama 를 직접 실행해 보세요.")
+    return False
+
+
+# ---- 모드별 AI 옵션 -----------------------------------------------------------
+def mode_args(mode: str, local_model: str, local_ctx: int, coach_model: str) -> list[str]:
+    if mode == "free":
+        return ["--local-model", local_model, "--local-ctx", str(local_ctx), "--local-only"]
+    if mode == "hybrid":
+        return ["--local-model", local_model, "--local-ctx", str(local_ctx), "--model", coach_model]
+    if mode == "claude":
+        return ["--model", coach_model]
+    raise ValueError(f"알 수 없는 모드: {mode}")
+
+
+def agent_command(port: int, game: int, workdir_root: str, max_actions: int, extra: list[str]) -> list[str]:
+    return [sys.executable, "-m", "pokemon_ai", "--port", str(port), "play",
+            "--workdir", str(Path(workdir_root) / f"game{game}"), "--max-actions", str(max_actions)] + extra
+
+
+def open_agent_window(cmd: list[str], title: str) -> subprocess.Popen:
+    if sys.platform == "win32":
+        # 새 콘솔 창: 오류가 나도 창이 남도록 cmd /k
+        line = subprocess.list2cmdline(cmd)
+        return subprocess.Popen(f'cmd /k "title {title} && {line}"', cwd=BASE,
+                                creationflags=subprocess.CREATE_NEW_CONSOLE)
+    return subprocess.Popen(cmd, cwd=BASE)
+
+
+def run_autostart(mode: str = "free", count: int = 0, base_port: int = 8888, emu: str | None = None,
+                  emu_args: str = "--stream --ai", local_model: str = "qwen3-vl:4b", local_ctx: int = 4096,
+                  coach_model: str = "claude-haiku-5-5", max_actions: int = 1000, workdir_root: str = "pokemon_ai_run",
+                  ollama_url: str = "http://127.0.0.1:11434", extra: list[str] | None = None) -> int:
+    extra = extra or []
+    if mode in ("hybrid", "claude") and not os.environ.get("ANTHROPIC_API_KEY"):
+        print(f"{mode} 모드는 Claude API 키가 필요합니다. setx ANTHROPIC_API_KEY \"키\" 후 창을 다시 여세요.\n"
+              "키 없이 하려면 무료 모드(free)를 쓰세요.")
+        return 1
+    if mode in ("free", "hybrid") and not ensure_ollama(ollama_url):
+        return 1
+
+    # 1) 에뮬레이터
+    if port_open(base_port):
+        print("에뮬레이터가 이미 AI 연결 모드로 켜져 있습니다.")
+    else:
+        cfg = load_config()
+        path = Path(emu) if emu else Path(cfg["emulator"]) if cfg.get("emulator") else None
+        if not path or not path.exists():
+            print("에뮬레이터(gbaemu.exe)를 찾는 중...")
+            path = find_emulator()
+        if not path:
+            print("에뮬레이터를 찾지 못했습니다. --emu 로 gbaemu.exe 경로를 알려 주세요.")
+            return 1
+        path = path.resolve()  # 에뮬레이터 폴더에서 실행하므로 절대 경로로
+        cfg["emulator"] = str(path)
+        save_config(cfg)
+        print(f"에뮬레이터 실행: {path}")
+        flags = getattr(subprocess, "CREATE_NEW_CONSOLE", 0)
+        subprocess.Popen([str(path)] + shlex.split(emu_args, posix=sys.platform != "win32"),
+                         cwd=str(path.parent), creationflags=flags)
+        if not wait_port(base_port, 30):
+            print("에뮬레이터가 AI 포트를 열지 않았습니다. 게임이 하나도 없으면(빈 창) ROM 을 끌어다 놓은 뒤 다시 실행하세요.")
+            return 1
+        time.sleep(1.0)  # 나머지 게임 포트도 열릴 시간
+
+    # 2) 게임 수
+    n = count or count_games(base_port)
+    print(f"게임 {n}개에 AI 를 붙입니다 (모드: {mode}).")
+
+    # 3) 게임마다 AI 창
+    margs = mode_args(mode, local_model, local_ctx, coach_model) + extra
+    for i in range(n):
+        cmd = agent_command(base_port + i, i + 1, workdir_root, max_actions, margs)
+        open_agent_window(cmd, f"AI {i + 1}")
+        time.sleep(0.5)
+    print("시작했습니다. AI 창을 닫으면 그 AI 만 멈춥니다 (진행과 일지는 저장됨).")
+    return 0

@@ -701,3 +701,49 @@ def test_ollama_think_fallback_when_unsupported():
     assert parse_action(resp)[1] == ("press_buttons", {"buttons": ["A"]})
     assert "think" in seen[0] and "think" not in seen[1] and m.think is None
     srv.shutdown()
+
+
+# ---- 한 번에 시작 (autostart) -------------------------------------------------
+from pokemon_ai import autostart as au
+
+
+def test_autostart_counts_games_and_opens_agents(tmp_path, monkeypatch):
+    # 연속된 포트 3개를 찾아서 '켜져 있는 에뮬레이터' 를 흉내낸다
+    for base in range(18888, 19800, 7):
+        try:
+            socks = []
+            for i in range(3):
+                s = socket.socket()
+                s.bind(("127.0.0.1", base + i))
+                s.listen(5)
+                socks.append(s)
+            break
+        except OSError:
+            for s in socks:
+                s.close()
+    assert au.count_games(base) == 3
+    opened = []
+    monkeypatch.setattr(au, "open_agent_window", lambda cmd, title: opened.append((title, cmd)))
+    monkeypatch.setattr(au, "ensure_ollama", lambda url: True)
+    assert au.run_autostart(mode="free", base_port=base, workdir_root=str(tmp_path)) == 0
+    assert [t for t, _ in opened] == ["AI 1", "AI 2", "AI 3"]
+    cmd = opened[2][1]
+    assert cmd[cmd.index("--port") + 1] == str(base + 2) and "--local-only" in cmd
+    assert cmd[cmd.index("--workdir") + 1].endswith("game3")
+    for s in socks:
+        s.close()
+
+
+def test_autostart_modes_and_key_check(monkeypatch):
+    assert au.mode_args("hybrid", "m", 4096, "claude-haiku-5-5") == ["--local-model", "m", "--local-ctx", "4096", "--model", "claude-haiku-5-5"]
+    assert au.mode_args("claude", "m", 4096, "c") == ["--model", "c"]
+    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+    assert au.run_autostart(mode="hybrid", base_port=1) == 1  # 키 없으면 시작 안 함
+
+
+def test_autostart_finds_emulator(tmp_path):
+    d = tmp_path / "Desktop" / "GBA_Emulator"
+    d.mkdir(parents=True)
+    exe = d / au.EMU_NAMES[0]
+    exe.write_bytes(b"x")
+    assert au.find_emulator([tmp_path / "Desktop"]) == exe

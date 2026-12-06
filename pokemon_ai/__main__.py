@@ -46,6 +46,18 @@ def main(argv: list[str] | None = None) -> int:
     pp = sub.add_parser("press", help="버튼 수동 입력")
     pp.add_argument("buttons", nargs="+")
 
+    au = sub.add_parser("autostart", help="한 번에 시작: Ollama -> 에뮬레이터 -> 게임마다 AI 창")
+    au.add_argument("--mode", choices=["free", "hybrid", "claude"], default="free",
+                    help="free: 로컬 모델만(무료), hybrid: 로컬 + Claude 코치, claude: Claude 만")
+    au.add_argument("--count", type=int, default=0, help="AI 를 붙일 게임 수 (0 = 떠 있는 게임 전부)")
+    au.add_argument("--emu", default=None, help="gbaemu.exe 경로 (처음 한 번만, 이후 기억)")
+    au.add_argument("--emu-args", default="--stream --ai")
+    au.add_argument("--local-model", default="qwen3-vl:4b")
+    au.add_argument("--local-ctx", type=int, default=4096)
+    au.add_argument("--coach-model", default="claude-haiku-5-5")
+    au.add_argument("--max-actions", type=int, default=1000)
+    au.add_argument("--workdir", default="pokemon_ai_run")
+    au.add_argument("play_args", nargs=argparse.REMAINDER, help="-- 뒤에 각 AI 의 play 옵션 추가")
     mu = sub.add_parser("multi", help="직접 만든 에뮬레이터에 여러 판을 띄우고 판마다 AI 하나씩 (방송용)")
     mu.add_argument("--rom", required=True, help="파이어레드 ROM 경로")
     mu.add_argument("--count", type=int, default=4, help="동시에 돌릴 판 수 (최대 16)")
@@ -95,6 +107,13 @@ def main(argv: list[str] | None = None) -> int:
             print(f"#{x['id']} [{x['map'] or 'general'}/{x['context']}] {x['situation']}\n    -> {x['lesson']}")
         print(f"총 {len(items)}개")
         return 0
+    if args.cmd == "autostart":
+        from .autostart import run_autostart
+        extra = args.play_args[1:] if args.play_args[:1] == ["--"] else args.play_args
+        return run_autostart(mode=args.mode, count=args.count, base_port=args.port, emu=args.emu,
+                             emu_args=args.emu_args, local_model=args.local_model, local_ctx=args.local_ctx,
+                             coach_model=args.coach_model, max_actions=args.max_actions,
+                             workdir_root=args.workdir, extra=extra)
     if args.cmd == "multi":
         from .multi import DEFAULT_EMU, run_multi
         play_args = args.play_args[1:] if args.play_args[:1] == ["--"] else args.play_args
