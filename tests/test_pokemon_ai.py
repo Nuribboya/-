@@ -913,3 +913,128 @@ def test_intro_detected_before_the_game_world(tmp_path):
     mem.write(0x02027000, enc_text("A", 8))
     st2 = fr.FireRedMemory(mem).state()
     assert not st2.in_intro and st2.map_name == "PalletTown_PlayersHouse_2F"
+
+
+# ---- 여러 판이 교훈/지도를 나눠 쓰기 ---------------------------------------------
+def _add_many_lessons(shared, who, n):
+    book = LessonBook(Path(shared) / "lessons.json", who=who, shared=True)
+    for i in range(n):
+        book.add(f"{who} tip {i}", f"situation {i}", "Route1", "overworld")
+
+
+def test_shared_lessons_and_maps_between_ais(tmp_path):
+    shared = tmp_path / "shared"
+    a = Learner(tmp_path / "game1", "m", shared_dir=shared, who="game1")
+    b = Learner(tmp_path / "game2", "m", shared_dir=shared, who="game2")
+    # 1번이 Route1 에 먼저 가서 길을 기록하고 교훈을 남긴다
+    a.after_action(_state("PalletTown", 10, 1), "walk", 1)
+    a.after_action(_state("Route1", 10, 30), "walk UP", 2)
+    a.record_step("RIGHT", ("Route1", 10, 30), ("Route1", 10, 30))  # 막힌 벽
+    a.maps.flush()
+    a.lessons.add("Talk to the shop clerk in Viridian first", "Oak's parcel", "Route1", "overworld")
+    # 2번은 Route1 이 처음이지만, 1번이 이미 가봤으므로 'First time ever' 가 아니고, 교훈과 출처를 본다
+    b.after_action(_state("PalletTown", 10, 1), "walk", 1)
+    notices, ev = b.after_action(_state("Route1", 10, 30), "walk UP", 2)
+    assert not ev["first_visit"] and "First time ever" not in notices[0]
+    assert "Talk to the shop clerk" in notices[0] and "learned by AI #1" in notices[0]
+    assert b.tips_used and b.tips_used[0]["by"] == "game1"
+    assert "10,30,RIGHT" in b.maps.maps["Route1"]["blocked"]
+    assert "#" in b.briefing(_state("Route1", 9, 30)) and "shared by all AIs" in b.briefing(_state("Route1", 9, 30))
+    # 자기 교훈에는 출처를 안 붙인다
+    assert "learned by" not in LessonBook.format(a.lessons.relevant("Route1", "overworld"), "game1")
+    # 2번이 벽을 지나가면(막힘 해제) 1번 지도에도 반영된다
+    b.record_step("RIGHT", ("Route1", 10, 30), ("Route1", 11, 30))
+    b.maps.flush()
+    a.maps.refresh()
+    assert "10,30,RIGHT" not in a.maps.maps["Route1"]["blocked"] and (11, 30) in a.maps.maps["Route1"]["visited"]
+    # 각자 판 기록은 따로
+    assert (tmp_path / "game1" / "runs.json").exists() and (tmp_path / "game2" / "runs.json").exists()
+    assert not (tmp_path / "game1" / "lessons.json").exists()
+
+
+def test_shared_lessons_survive_parallel_writers(tmp_path):
+    import multiprocessing as mp
+    shared = tmp_path / "shared"
+    shared.mkdir()
+    ctx = mp.get_context("spawn")  # 윈도우와 같은 방식으로 새 프로세스를 띄운다
+    procs = [ctx.Process(target=_add_many_lessons, args=(str(shared), f"game{i}", 15)) for i in range(1, 5)]
+    for p in procs:
+        p.start()
+    for p in procs:
+        p.join(30)
+    lessons = json.loads((shared / "lessons.json").read_text(encoding="utf-8"))
+    assert len(lessons) == 60 and len({x["id"] for x in lessons}) == 60  # 하나도 안 사라지고 번호도 안 겹침
+    assert {x["by"] for x in lessons} == {"game1", "game2", "game3", "game4"}
+    assert not list(shared.glob("*.lock")) and not list(shared.glob("*.tmp"))
+
+
+def test_auto_lessons_unstuck_whiteout_badge(tmp_path):
+    ln = Learner(tmp_path / "game3", "m", stuck_threshold=3, shared_dir=tmp_path / "shared", who="game3")
+    ln.after_action(_state("ViridianForest", 5, 5), "start", 1)
+    for i in range(3):
+        ln.after_action(_state("ViridianForest", 5, 5), "walk UP x1 -> blocked", 2 + i)
+    assert ln.stuck_at == ("ViridianForest", 5, 5)
+    ln.after_action(_state("ViridianForest", 4, 5), "walk LEFT x1 -> moved", 6)  # 풀림
+    assert ln.new_lessons and ln.new_lessons[0]["kind"] == "unstuck"
+    assert "walk LEFT x1" in ln.new_lessons[0]["lesson"]
+    # 같은 자리에서 또 막혔다 풀리면 새로 쌓지 않고 바꾼다
+    for i in range(3):
+        ln.after_action(_state("ViridianForest", 5, 5), "walk UP x1 -> blocked", 7 + i)
+    ln.after_action(_state("ViridianForest", 5, 4), "walk DOWN x1 -> moved", 10)
+    ln.after_action(_state("ViridianForest", 5, 5), "walk UP", 11)  # 이미 가본 칸
+    for i in range(3):
+        ln.after_action(_state("ViridianForest", 5, 5), "walk UP x1 -> blocked", 12 + i)
+    ln.after_action(_state("ViridianForest", 6, 5), "walk RIGHT x1 -> moved", 15)
+    lessons = json.loads((tmp_path / "shared" / "lessons.json").read_text(encoding="utf-8"))
+    unstuck = [x for x in lessons if x.get("auto") == "unstuck"]
+    assert len(unstuck) == 2  # (5,5) 에서 3번 / 4번 동안 막힌 기록 두 개, 같은 상황은 하나로
+    # 전멸
+    st = _state("ViridianForest", 6, 5, hps=(0,), in_battle=True)
+    st.battle_enemy = fr.Mon(13, "WEEDLE", "", 9, 20, 20, "")
+    ln.after_action(st, "fight", 20)
+    assert ln.new_lessons[0]["kind"] == "whiteout" and "WEEDLE Lv9" in ln.new_lessons[0]["situation"]
+    assert "CHARMANDER Lv5" in ln.new_lessons[0]["lesson"]
+    # 배지
+    ln.after_action(_state("PewterCity_Gym", 5, 5, badges=["Boulder"], level=14), "A", 30)
+    assert ln.new_lessons[0]["kind"] == "badge" and "CHARMANDER Lv14" in ln.new_lessons[0]["lesson"]
+    # 다른 AI 가 같은 숲에 오면 이 교훈들을 받는다
+    other = Learner(tmp_path / "game1", "m", shared_dir=tmp_path / "shared", who="game1")
+    picked = other.lessons.relevant("ViridianForest", "overworld")
+    assert any(x.get("auto") == "unstuck" and x["by"] == "game3" for x in picked)
+
+
+def test_shared_mode_imports_old_per_game_history(tmp_path):
+    g = tmp_path / "game2"
+    g.mkdir()
+    LessonBook(g / "lessons.json").add("Old tip", "old situation", "PalletTown", "overworld")
+    mm = MapMemory(g / "maps.json")
+    mm.visit("PalletTown", 3, 3)
+    mm.step("UP", ("PalletTown", 3, 3), ("PalletTown", 3, 3))
+    mm.flush()
+    Learner(g, "m", shared_dir=tmp_path / "shared", who="game2")
+    Learner(g, "m", shared_dir=tmp_path / "shared", who="game2")  # 두 번 켜도 한 번만 옮긴다
+    lessons = json.loads((tmp_path / "shared" / "lessons.json").read_text(encoding="utf-8"))
+    assert [x["lesson"] for x in lessons] == ["Old tip"] and lessons[0]["by"] == "game2"
+    pallet = json.loads((tmp_path / "shared" / "maps.json").read_text(encoding="utf-8"))["PalletTown"]
+    assert [3, 3] in pallet["visited"] and "3,3,UP" in pallet["blocked"]
+
+
+def test_agent_shares_only_for_parallel_game_folders(tmp_path, monkeypatch):
+    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+    mem, sb1 = build_world()
+    bridge = FakeBridge(mem, sb1)
+    said = []
+    bridge.say = lambda t: said.append(t)
+    one = HybridAgent(bridge, OllamaModel("m", "http://127.0.0.1:1"), workdir=tmp_path / "game1", local_only=True)
+    assert one.learn.shared_dir == tmp_path / "shared" and one.learn.who == "game1"
+    solo = HybridAgent(bridge, OllamaModel("m", "http://127.0.0.1:1"), workdir=tmp_path / "solo", local_only=True)
+    assert solo.learn.shared_dir is None
+    off = HybridAgent(bridge, OllamaModel("m", "http://127.0.0.1:1"), workdir=tmp_path / "game2", local_only=True, share=False)
+    assert off.learn.shared_dir is None
+    # 다른 AI 의 교훈이 있는 맵에 들어가면 자막에 출처가 나온다
+    LessonBook(tmp_path / "shared" / "lessons.json", who="game4", shared=True).add(
+        "Go around the tree on the left", "blocked path", "PalletTown", "overworld")
+    one.learn.last_map = "PalletTown_PlayersHouse_1F"
+    one.after_action("walk DOWN")
+    assert any("Using a tip from AI #4" in t for t in said)
+    assert "learned by AI #4" in one._local_prompt([])[0]

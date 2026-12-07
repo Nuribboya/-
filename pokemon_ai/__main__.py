@@ -88,6 +88,8 @@ def main(argv: list[str] | None = None) -> int:
     pl.add_argument("--stuck-threshold", type=int, default=40, help="진척 없이 이만큼 행동하면 막힘 경고")
     pl.add_argument("--checkpoint-slot", type=int, default=2, help="새 맵 첫 방문/배지 획득 때 저장할 슬롯")
     pl.add_argument("--rewind-on-whiteout", action="store_true", help="전멸하면 마지막 체크포인트로 되돌림")
+    pl.add_argument("--no-share", action="store_true",
+                    help="여러 판을 같이 돌릴 때 교훈/지도를 나눠 쓰지 않고 각자 따로 배움")
     pl.add_argument("--local-model", default=None,
                     help="로컬 모델(Ollama) 이름. 주면 혼합 모드: 평소엔 로컬, 중요할 때만 Claude 코치 (예: qwen3-vl:8b)")
     pl.add_argument("--ollama-url", default="http://127.0.0.1:11434")
@@ -129,11 +131,15 @@ def main(argv: list[str] | None = None) -> int:
         print(jp.read_text(encoding="utf-8") if jp.exists() else "아직 일지가 없습니다 (판이 한 번 끝나면 생깁니다).")
         return 0
     if args.cmd == "lessons":
+        from .learning import ai_label
         path = Path(args.workdir) / "lessons.json"
+        if not path.exists() and (Path(args.workdir) / "shared" / "lessons.json").exists():
+            path = Path(args.workdir) / "shared" / "lessons.json"  # 여러 판이 같이 쓰는 교훈
         items = json.loads(path.read_text(encoding="utf-8")) if path.exists() else []
         for x in items:
-            print(f"#{x['id']} [{x['map'] or 'general'}/{x['context']}] {x['situation']}\n    -> {x['lesson']}")
-        print(f"총 {len(items)}개")
+            by = f" ({ai_label(x['by'])}{', 자동' if x.get('auto') else ''})" if x.get("by") else ""
+            print(f"#{x['id']} [{x['map'] or 'general'}/{x['context']}]{by} {x['situation']}\n    -> {x['lesson']}")
+        print(f"총 {len(items)}개 ({path})")
         return 0
     if args.cmd == "autostart":
         from .autostart import run_autostart
@@ -173,7 +179,7 @@ def main(argv: list[str] | None = None) -> int:
     common = dict(model=args.model, effort=args.effort, episode_turns=args.episode_turns,
                   save_every=args.save_every, save_slot=args.save_slot, workdir=args.workdir,
                   stuck_threshold=args.stuck_threshold, checkpoint_slot=args.checkpoint_slot,
-                  rewind_on_whiteout=args.rewind_on_whiteout)
+                  rewind_on_whiteout=args.rewind_on_whiteout, share=not args.no_share)
     if args.local_only and not args.local_model:
         print("--local-only 는 --local-model 과 같이 써야 합니다 (예: --local-model qwen3-vl:8b)")
         return 1

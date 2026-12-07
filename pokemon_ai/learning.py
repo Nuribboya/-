@@ -9,12 +9,19 @@
                  판끼리 비교해서 실제로 나아지는지 확인하는 용도.
 
 lessons.json / maps.json 은 판이 바뀌어도 계속 쌓인다. 이것이 '학습'되는 부분이다.
+
+여러 판을 같이 돌리면(game1, game2 ...) 교훈과 지도는 <상위폴더>/shared/ 에 모아서 서로 나눠 쓴다.
+한 AI 가 알아낸 길·교훈을 나머지도 바로 본다. 파일 잠금(.lock)으로 동시에 써도 깨지지 않게 한다.
+로컬 모델은 record_lesson 을 잘 못 쓰므로, 막힘이 풀렸을 때 / 전멸 / 배지 획득 때 교훈을 자동으로 남긴다.
 """
 
 from __future__ import annotations
 
 import json
+import os
+import re
 import time
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -31,42 +38,145 @@ def _load(path: Path, default):
 
 
 def _save(path: Path, data) -> None:
-    tmp = path.with_suffix(".tmp")
+    tmp = path.with_suffix(f".{os.getpid()}.tmp")  # 프로세스마다 다른 임시 파일
     tmp.write_text(json.dumps(data, ensure_ascii=False, indent=1), encoding="utf-8")
-    tmp.replace(path)
+    for attempt in range(20):  # 윈도우: 다른 프로세스가 읽는 중이면 잠깐 실패할 수 있다
+        try:
+            tmp.replace(path)
+            return
+        except PermissionError:
+            if attempt == 19:
+                raise
+            time.sleep(0.05)
+
+
+def _mtime(path: Path) -> tuple:
+    """파일이 바뀌었는지 보는 표시 (시간이 같아도 크기가 다르면 바뀐 것)"""
+    try:
+        st = path.stat()
+        return (st.st_mtime_ns, st.st_size)
+    except OSError:
+        return (0, 0)
+
+
+@contextmanager
+def file_lock(path: Path, timeout: float = 5.0):
+    """여러 AI 프로세스가 같은 파일을 고칠 때 쓰는 간단한 잠금. 10초 넘은 잠금은 버려진 것으로 본다."""
+    lock = path.with_name(path.name + ".lock")
+    fd = None
+    end = time.time() + timeout
+    while fd is None:
+        try:
+            fd = os.open(lock, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+        except FileExistsError:
+            try:
+                if time.time() - lock.stat().st_mtime > 10:
+                    lock.unlink()
+                    continue
+            except OSError:
+                continue
+            if time.time() > end:
+                break  # 잠금을 못 얻어도 멈추지는 않는다
+            time.sleep(0.02)
+    try:
+        yield
+    finally:
+        if fd is not None:
+            os.close(fd)
+            try:
+                lock.unlink()
+            except OSError:
+                pass
+
+
+def ai_label(who: str) -> str:
+    """'game2' -> 'AI #2'"""
+    m = re.fullmatch(r"game(\d+)", who or "")
+    return f"AI #{m.group(1)}" if m else (who or "?")
 
 
 # ---------------------------------------------------------------------------
 class LessonBook:
     MAX_LESSONS = 300
 
-    def __init__(self, path: Path):
+    def __init__(self, path: Path, who: str = "", shared: bool = False):
         self.path = path
-        self.lessons: list[dict] = _load(path, [])
+        self.who = who          # 이 교훈책을 쓰는 AI (game1 ...). 교훈마다 누가 남겼는지 기록
+        self.shared = shared    # 여러 AI 가 같이 쓰는 파일이면 True
+        self._mtime: tuple = (0, 0)
+        self.lessons: list[dict] = []
+        self.refresh(force=True)
 
-    def add(self, lesson: str, situation: str, map_name: str, context: str, replace_id: int = 0) -> int:
+    def refresh(self, force: bool = False) -> None:
+        """다른 AI 가 파일을 고쳤으면 다시 읽는다."""
+        mt = _mtime(self.path)
+        if not force and mt == self._mtime:
+            return
+        if self.shared:
+            with file_lock(self.path):
+                self.lessons = _load(self.path, [])
+        else:
+            self.lessons = _load(self.path, [])
+        self._mtime = mt
+
+    def _write(self) -> None:
+        _save(self.path, self.lessons)
+        self._mtime = _mtime(self.path)
+
+    def add(self, lesson: str, situation: str, map_name: str, context: str, replace_id: int = 0,
+            auto: str = "") -> int:
         lesson, situation = lesson.strip(), situation.strip()
         if not lesson:
             raise ValueError("lesson is empty")
+        if self.shared:
+            with file_lock(self.path):
+                self.lessons = _load(self.path, [])  # 잠근 상태에서 최신 내용 위에 더한다
+                return self._add(lesson, situation, map_name, context, replace_id, auto)
+        return self._add(lesson, situation, map_name, context, replace_id, auto)
+
+    def add_auto(self, kind: str, lesson: str, situation: str, map_name: str, context: str) -> int:
+        """자동 교훈: 같은 장소·같은 상황의 자동 교훈이 있으면 새 내용으로 바꾼다 (쌓여서 넘치지 않게)."""
+        if self.shared:
+            with file_lock(self.path):
+                self.lessons = _load(self.path, [])
+                rid = self._find_auto(kind, situation, map_name)
+                return self._add(lesson, situation, map_name, context, rid, kind)
+        return self._add(lesson, situation, map_name, context, self._find_auto(kind, situation, map_name), kind)
+
+    def _find_auto(self, kind: str, situation: str, map_name: str) -> int:
+        for x in self.lessons:
+            if x.get("auto") == kind and x["map"] == map_name and x["situation"] == situation:
+                return x["id"]
+        return 0
+
+    def _add(self, lesson: str, situation: str, map_name: str, context: str, replace_id: int, auto: str) -> int:
         now = time.strftime("%Y-%m-%d %H:%M:%S")
         if replace_id:
             for item in self.lessons:
                 if item["id"] == replace_id:
                     item.update(lesson=lesson, situation=situation, updated=now)
-                    _save(self.path, self.lessons)
+                    if self.who:
+                        item["by"] = self.who
+                    self._write()
                     return replace_id
             raise ValueError(f"no lesson with id {replace_id}")
         new_id = max((x["id"] for x in self.lessons), default=0) + 1
-        self.lessons.append({"id": new_id, "map": map_name, "context": context, "situation": situation,
-                             "lesson": lesson, "created": now, "updated": now, "shown": 0})
+        item = {"id": new_id, "map": map_name, "context": context, "situation": situation,
+                "lesson": lesson, "created": now, "updated": now, "shown": 0}
+        if self.who:
+            item["by"] = self.who
+        if auto:
+            item["auto"] = auto
+        self.lessons.append(item)
         if len(self.lessons) > self.MAX_LESSONS:  # 가장 오래되고 덜 쓰인 것부터 정리
             self.lessons.sort(key=lambda x: (x["shown"], x["updated"]))
             self.lessons = self.lessons[len(self.lessons) - self.MAX_LESSONS:]
             self.lessons.sort(key=lambda x: x["id"])
-        _save(self.path, self.lessons)
+        self._write()
         return new_id
 
     def relevant(self, map_name: str, context: str, limit: int = 6) -> list[dict]:
+        self.refresh()
         def score(item):
             s = 0
             if item["map"] == map_name:
@@ -81,29 +191,67 @@ class LessonBook:
         if picked:
             for x in picked:
                 x["shown"] += 1
-            _save(self.path, self.lessons)
+            if not self.shared:  # 같이 쓰는 파일은 볼 때마다 쓰지 않는다 (다음에 교훈을 더할 때 같이 저장)
+                self._write()
         return picked
 
+    def from_others(self, items: list[dict]) -> list[dict]:
+        return [x for x in items if x.get("by") and x.get("by") != self.who]
+
     @staticmethod
-    def format(items: list[dict]) -> str:
+    def format(items: list[dict], me: str = "") -> str:
         if not items:
             return "(no relevant lessons yet)"
-        return "\n".join(f"- #{x['id']} [{x['map'] or 'general'}/{x['context']}] {x['situation']} -> {x['lesson']}"
-                         for x in items)
+
+        def src(x):
+            by = x.get("by")
+            return f" (learned by {ai_label(by)})" if by and by != me else ""
+        return "\n".join(f"- #{x['id']} [{x['map'] or 'general'}/{x['context']}] {x['situation']} -> {x['lesson']}{src(x)}"
+                          for x in items)
 
 
 # ---------------------------------------------------------------------------
 class MapMemory:
     """맵 이름 -> {"visited": [[x,y],...], "blocked": {"x,y,DIR": n}, "exits": {"x,y,DIR": "Map (x,y)"}}"""
 
-    def __init__(self, path: Path):
+    def __init__(self, path: Path, shared: bool = False):
         self.path = path
-        raw = _load(path, {})
+        self.shared = shared
         self.maps: dict[str, dict] = {}
-        for name, m in raw.items():
-            self.maps[name] = {"visited": {tuple(p) for p in m.get("visited", [])},
-                               "blocked": dict(m.get("blocked", {})), "exits": dict(m.get("exits", {}))}
+        self._cleared: set[tuple[str, str]] = set()  # 이번에 '막힘'에서 지운 칸 (합칠 때 되살아나지 않게)
+        self._added: set[tuple[str, str]] = set()    # 아직 파일에 안 쓴 새 '막힘' 기록
         self._dirty = False
+        self._mtime: tuple = (0, 0)
+        self.merge(_load(path, {}))
+        self._mtime = _mtime(path)
+
+    def merge(self, raw: dict, authoritative: bool = False) -> None:
+        """파일(또는 다른 AI)의 지도 기록을 내 기억에 합친다.
+        authoritative: 같이 쓰는 파일에서 읽은 경우. 파일에서 사라진 '막힘'(다른 AI 가 지나간 벽)은 나도 지운다."""
+        if authoritative:
+            for name, mine in self.maps.items():
+                disk = raw.get(name, {}).get("blocked", {})
+                for k in [k for k in mine["blocked"] if k not in disk and (name, k) not in self._added]:
+                    del mine["blocked"][k]
+        for name, m in raw.items():
+            mine = self._m(name)
+            mine["visited"].update(tuple(p) for p in m.get("visited", []))
+            for k, n in m.get("blocked", {}).items():
+                if (name, k) not in self._cleared:
+                    mine["blocked"][k] = max(mine["blocked"].get(k, 0), n)
+            for k, v in m.get("exits", {}).items():
+                mine["exits"].setdefault(k, v)
+
+    def refresh(self) -> None:
+        """같이 쓰는 지도를 다른 AI 가 고쳤으면 합쳐 온다."""
+        if not self.shared:
+            return
+        mt = _mtime(self.path)
+        if mt == self._mtime:
+            return
+        with file_lock(self.path):
+            self.merge(_load(self.path, {}), authoritative=True)
+        self._mtime = mt
 
     def _m(self, name: str) -> dict:
         return self.maps.setdefault(name, {"visited": set(), "blocked": {}, "exits": {}})
@@ -127,8 +275,12 @@ class MapMemory:
         m = self._m(name)
         if after == before:
             m["blocked"][key] = m["blocked"].get(key, 0) + 1
+            self._cleared.discard((name, key))
+            self._added.add((name, key))
         else:
-            m["blocked"].pop(key, None)
+            self._added.discard((name, key))
+            if m["blocked"].pop(key, None) is not None:
+                self._cleared.add((name, key))
             if after[0] != name:
                 m["exits"][key] = f"{after[0]} ({after[1]},{after[2]})"
                 self.visit(after[0], after[1], after[2])
@@ -139,9 +291,20 @@ class MapMemory:
     def flush(self) -> None:
         if not self._dirty:
             return
+        if self.shared:
+            with file_lock(self.path):
+                self.merge(_load(self.path, {}), authoritative=True)  # 다른 AI 가 그동안 쓴 것까지 합쳐서 저장
+                self._write()
+        else:
+            self._write()
+        self._cleared.clear()
+        self._added.clear()
+        self._dirty = False
+
+    def _write(self) -> None:
         _save(self.path, {n: {"visited": sorted(m["visited"]), "blocked": m["blocked"], "exits": m["exits"]}
                           for n, m in self.maps.items()})
-        self._dirty = False
+        self._mtime = _mtime(self.path)
 
     def describe(self, name: str, px: int, py: int, rx: int = 7, ry: int = 5) -> str:
         m = self.maps.get(name)
@@ -245,15 +408,48 @@ class RunLog:
 class Learner:
     """에이전트가 쓰는 창구. 행동마다 after_action 을 부르면 알림 문구를 돌려준다."""
 
-    def __init__(self, workdir: Path, model: str, stuck_threshold: int = 40):
+    def __init__(self, workdir: Path, model: str, stuck_threshold: int = 40, shared_dir: Path | None = None,
+                 who: str = "", auto_lessons: bool = True):
         self.workdir = workdir
-        self.lessons = LessonBook(workdir / "lessons.json")
-        self.maps = MapMemory(workdir / "maps.json")
+        self.who = who
+        self.shared_dir = shared_dir
+        home = workdir
+        if shared_dir is not None:
+            shared_dir.mkdir(parents=True, exist_ok=True)
+            home = shared_dir
+        self.lessons = LessonBook(home / "lessons.json", who=who, shared=shared_dir is not None)
+        self.maps = MapMemory(home / "maps.json", shared=shared_dir is not None)
+        if shared_dir is not None:
+            self._import_own_history()
         self.progress = ProgressTracker(threshold=stuck_threshold)
         self.runlog = RunLog(workdir / "runs.json", model)
+        self.auto_lessons = auto_lessons
         self.last_map: str | None = None
         self.fainted = False
         self.badges_seen: set[str] | None = None
+        self.stuck_at: tuple[str, int, int] | None = None
+        self.new_lessons: list[dict] = []   # 이번 행동에서 자동으로 남긴 교훈 (자막용)
+        self.tips_used: list[dict] = []     # 이번 행동에서 다른 AI 에게 받은 교훈 (자막용)
+
+    def _import_own_history(self) -> None:
+        """공유를 켜기 전에 이 AI 가 혼자 쌓은 교훈/지도를 공유 폴더로 한 번 옮겨 담는다."""
+        marker = self.workdir / ".shared_imported"
+        if marker.exists():
+            return
+        old_lessons = _load(self.workdir / "lessons.json", [])
+        for x in old_lessons:
+            try:
+                self.lessons.add(x["lesson"], x.get("situation", ""), x.get("map", ""), x.get("context", "overworld"))
+            except (KeyError, ValueError):
+                pass
+        old_maps = _load(self.workdir / "maps.json", {})
+        if old_maps:
+            self.maps.merge(old_maps)
+            self.maps._added |= {(n, k) for n, m in old_maps.items() for k in m.get("blocked", {})}
+            self.maps._dirty = True
+            self.maps.flush()
+        self.workdir.mkdir(parents=True, exist_ok=True)
+        marker.write_text(time.strftime("%Y-%m-%d %H:%M:%S"), encoding="utf-8")
 
     @staticmethod
     def context(state: GameState) -> str:
@@ -264,11 +460,13 @@ class Learner:
             from .journal import previous_advice
             advice = previous_advice(self.workdir)
             return (f"[Advice from your previous run]\n{advice}\n\n" if advice else "") + state.summary()
+        self.maps.refresh()
         lessons = self.lessons.relevant(state.map_name, self.context(state))
         from .journal import previous_advice
         advice = previous_advice(self.workdir)
         head = f"[Advice from your previous run]\n{advice}\n\n" if advice else ""
-        return (head + f"[Lessons learned from past play]\n{LessonBook.format(lessons)}\n\n"
+        shared = " (shared by all AIs playing in parallel)" if self.shared_dir is not None else ""
+        return (head + f"[Lessons learned from past play{shared}]\n{LessonBook.format(lessons, self.who)}\n\n"
                 f"{self.maps.describe(state.map_name, state.x, state.y)}")
 
     def record_step(self, direction: str, before: tuple, after: tuple) -> None:
@@ -278,11 +476,13 @@ class Learner:
         """반환: (모델에게 보여줄 알림들, 이벤트 플래그 {"checkpoint": bool, "whiteout": bool})"""
         notices: list[str] = []
         events = {"checkpoint": False, "whiteout": False, "stuck": False, "first_visit": False, "badge": False}
+        self.new_lessons, self.tips_used = [], []
         self.runlog.run["actions"] = actions
         if getattr(state, "in_intro", False):  # 오프닝/메뉴: 지도 기억, 마일스톤, 막힘 경고에서 제외
             self.progress.recent = (self.progress.recent + [action])[-12:]
             return notices, events
 
+        self.maps.refresh()
         first_ever = not self.maps.known(state.map_name)
         new_tile = self.maps.visit(state.map_name, state.x, state.y)
         new_map = state.map_name != self.last_map
@@ -291,8 +491,9 @@ class Learner:
                 events["checkpoint"] = True
             events["first_visit"] = first_ever
             lessons = self.lessons.relevant(state.map_name, self.context(state), limit=4)
+            self.tips_used = self.lessons.from_others(lessons)
             notices.append(f"Entered {state.map_name}." + (" First time ever here." if first_ever else "")
-                           + (f"\nLessons for this place:\n{LessonBook.format(lessons)}" if lessons else ""))
+                           + (f"\nLessons for this place:\n{LessonBook.format(lessons, self.who)}" if lessons else ""))
         self.last_map = state.map_name
 
         if self.badges_seen is None:
@@ -304,6 +505,9 @@ class Learner:
                 events["checkpoint"] = True
                 events["badge"] = True
                 notices.append(f"NEW BADGE: {b}! Consider recording a lesson about what worked for this gym.")
+                self._auto("badge", f"won the {b} at {state.map_name}",
+                           f"It worked with this party: {self._party(state)}. Aim for similar levels before this gym.",
+                           state.map_name, "battle")
 
         all_fainted = bool(state.party) and all(m.hp == 0 for m in state.party)
         if all_fainted and not self.fainted:
@@ -311,10 +515,24 @@ class Learner:
             self.runlog.bump("whiteouts")
             notices.append("WHITEOUT: all your Pokémon fainted. Reflect on why (levels, type matchups, not healing) "
                            "and call record_lesson so it doesn't happen again.")
+            foe = state.battle_enemy
+            self._auto("whiteout", "all Pokémon fainted here" + (f" (against {foe.species} Lv{foe.level})" if foe else ""),
+                       f"The party was {self._party(state)}. Heal at a Pokémon Center and train to higher levels "
+                       "before coming back; use moves the enemy is weak to.", state.map_name, "battle")
         self.fainted = all_fainted
 
+        was_stuck = self.progress.since_progress >= self.progress.threshold
+        stuck_for = self.progress.since_progress
+        if was_stuck and self.stuck_at and (new_tile or new_map) and not state.in_battle:
+            m, sx, sy = self.stuck_at
+            what = "; ".join(a[:70] for a in (self.progress.recent + [action])[-3:])
+            self._auto("unstuck", f"stuck near ({sx},{sy}) for {stuck_for} actions",
+                       f"What finally made progress: {what}"
+                       + (f" (it led to {state.map_name})" if state.map_name != m else ""), m, "overworld")
+            self.stuck_at = None
         if self.progress.update(state, new_tile, new_map, action):
             events["stuck"] = True
+            self.stuck_at = (state.map_name, state.x, state.y)
             self.runlog.bump("stuck_alerts")
             recent = "\n".join(f"  - {a}" for a in self.progress.recent)
             notices.append(
@@ -324,3 +542,17 @@ class Learner:
                 "consider talking to NPCs or checking the menu. Record a lesson about what did NOT work.")
         self.maps.flush()
         return notices, events
+
+    @staticmethod
+    def _party(state: GameState) -> str:
+        return ", ".join(f"{m.species} Lv{m.level}" for m in state.party) or "(empty)"
+
+    def _auto(self, kind: str, situation: str, lesson: str, map_name: str, context: str) -> None:
+        """막힘이 풀렸을 때 / 전멸 / 배지 때 자동으로 교훈을 남긴다 (로컬 모델은 record_lesson 을 거의 안 쓴다)."""
+        if not self.auto_lessons:
+            return
+        try:
+            lid = self.lessons.add_auto(kind, lesson, situation, map_name, context)
+        except (OSError, ValueError):
+            return
+        self.new_lessons.append({"id": lid, "kind": kind, "situation": situation, "lesson": lesson, "map": map_name})

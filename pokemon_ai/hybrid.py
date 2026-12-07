@@ -245,7 +245,7 @@ class HybridAgent(Agent):
         parts = [
             f"[COACH PLAN]\n{self.notes}",
             f"[Advice from previous run]\n{previous_advice(self.workdir, 500) or '(none)'}",
-            f"[Lessons]\n{LessonBook.format(lessons)}",
+            f"[Lessons]\n{LessonBook.format(lessons, self.learn.who)}",
             "[Your recent actions]\n" + ("\n".join(f"- {r}" for r in self.recent) or "(none)"),
         ]
         if notices:

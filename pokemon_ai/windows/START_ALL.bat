@@ -14,6 +14,8 @@ rem EMU_ARGS: emulator options (add --speed 2 for 2x speed)
 set EMU_ARGS=--stream --ai
 rem EMU: full path to gbaemu.exe (leave empty = find it automatically)
 set "EMU="
+rem SHARE: on = all AIs share lessons and maps (pokemon_ai_run\shared) / off = each AI learns alone
+set SHARE=on
 
 rem Find the folder that contains the pokemon_ai folder (works next to it, inside it, or in pokemon_ai\windows)
 set "BASE="
@@ -29,6 +31,8 @@ if not defined BASE (
 cd /d "%BASE%"
 set "EMU_OPT="
 if defined EMU set EMU_OPT=--emu "%EMU%"
-py -m pokemon_ai autostart --mode %MODE% --count %COUNT% --max-actions %MAX_ACTIONS% --local-model %LOCAL_MODEL% --local-ctx %LOCAL_CTX% --emu-args "%EMU_ARGS%" %EMU_OPT%
+set "SHARE_OPT="
+if /i "%SHARE%"=="off" set "SHARE_OPT=-- --no-share"
+py -m pokemon_ai autostart --mode %MODE% --count %COUNT% --max-actions %MAX_ACTIONS% --local-model %LOCAL_MODEL% --local-ctx %LOCAL_CTX% --emu-args "%EMU_ARGS%" %EMU_OPT% %SHARE_OPT%
 if errorlevel 1 pause
 timeout /t 5 >nul

@@ -142,6 +142,7 @@ class Agent:
         stuck_threshold: int = 40,
         checkpoint_slot: int = 2,
         rewind_on_whiteout: bool = False,
+        share: bool = True,
     ):
         self.bridge = bridge
         self.mem = FireRedMemory(bridge)
@@ -162,7 +163,11 @@ class Agent:
         self.shot_path = Path(tempfile.gettempdir()) / f"pokemon_ai_screen_{os.getpid()}.png"
         self.actions = 0
         self.usage = {"input": 0, "output": 0, "cache_read": 0, "cache_write": 0}
-        self.learn = Learner(self.workdir, model, stuck_threshold=stuck_threshold)
+        # 여러 판(game1, game2 ...)을 같이 돌리면 교훈/지도를 <상위폴더>/shared 에 모아 서로 나눠 쓴다
+        parallel = re.fullmatch(r"game\d+", self.workdir.name) is not None
+        self.learn = Learner(self.workdir, model, stuck_threshold=stuck_threshold,
+                             shared_dir=self.workdir.parent / "shared" if share and parallel else None,
+                             who=self.workdir.name if parallel else "")
         self.checkpoint_slot = checkpoint_slot
         self.rewind_on_whiteout = rewind_on_whiteout
         self.has_checkpoint = False
@@ -401,7 +406,20 @@ class Agent:
                 print("  [rewind] 체크포인트로 되돌림")
         for n in notices:
             print(f"  [learn] {n.splitlines()[0]}")
+        self.share_captions()
         return state, notices, events
+
+    def share_captions(self) -> None:
+        """다른 AI 에게 배운 교훈을 쓰거나, 모두에게 교훈을 남기면 방송 자막에 띄운다."""
+        from .learning import ai_label
+        for x in self.learn.new_lessons:
+            print(f"  [교훈 저장] {x['situation']} -> {x['lesson']}")
+            self.log(event="auto_lesson", **x)
+            if self.learn.shared_dir is not None:
+                self.caption("say", f"New lesson shared with all AIs: {x['situation']} -> {x['lesson']}")
+        for x in self.learn.tips_used[:1]:
+            print(f"  [공유 교훈] {ai_label(x.get('by', ''))} 의 교훈 사용: {x['lesson']}")
+            self.caption("say", f"Using a tip from {ai_label(x.get('by', ''))}: {x['lesson']}")
 
     def count_action(self) -> None:
         self.actions += 1
