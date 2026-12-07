@@ -154,7 +154,9 @@ static bool write_file(const char *path, const void *data, size_t n) {
 
 static bool has_gba_ext(const char *name) {
     size_t n = strlen(name);
-    return n > 4 && (!strcmp(name + n - 4, ".gba") || !strcmp(name + n - 4, ".GBA"));
+    if (n <= 4) return false;
+    const char *e = name + n - 4;
+    return e[0] == '.' && (e[1] | 32) == 'g' && (e[2] | 32) == 'b' && (e[3] | 32) == 'a'; /* .gba (대소문자 무관) */
 }
 
 static char *copy_str(const char *s) {
@@ -292,6 +294,10 @@ static int g_ai_port;
 static const char *g_bios;
 
 static void add_game(const char *rom) {
+    if (!has_gba_ext(rom)) { /* 같이 끌어다 놓은 .sav / .state 같은 파일은 무시 */
+        printf("ROM(.gba) 파일이 아니라서 건너뜁니다: %s\n", rom);
+        return;
+    }
     if (ngames >= MAX_GAMES) { printf("게임은 최대 %d개까지입니다\n", MAX_GAMES); return; }
     Game *gm = open_game(rom, g_bios, ngames);
     if (!gm) return;
