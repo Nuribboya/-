@@ -37,8 +37,8 @@ STREAMLABS.bat     Streamlabs 후원 자동 반영 창 (START_ALL 이 토큰이 
 
 [Ollama 준비 (로컬 모델)]
 https://ollama.com 에서 윈도우용을 설치한 뒤, 명령 프롬프트에서 한 번만:
-  ollama pull qwen3-vl:4b
-그래픽 카드 메모리가 8GB 면 4b 를 쓰세요. 8b 는 다운로드는 6GB 지만 실행하면 약 9.4GB 를 써서
+  ollama pull qwen3-vl:4b-instruct
+그래픽 카드 메모리가 8GB 면 4b-instruct 를 쓰세요. (그냥 "4b" 는 답하기 전에 길게 생각하는 thinking 버전이라 느리고 답이 비기 쉽습니다) 8b 는 다운로드는 6GB 지만 실행하면 약 9.4GB 를 써서
 일부가 CPU 로 넘어가 매우 느려집니다 (ollama ps 의 PROCESSOR 가 100% GPU 인지 확인). 12GB 이상이면 8b.
 
 [API 키 준비 (hybrid / claude)]

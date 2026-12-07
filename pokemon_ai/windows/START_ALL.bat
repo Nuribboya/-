@@ -7,7 +7,8 @@ set MODE=free
 rem COUNT: 0 = every game in the emulator, or a number (1 = game 1 only)
 set COUNT=0
 set MAX_ACTIONS=1000
-set LOCAL_MODEL=qwen3-vl:4b
+rem LOCAL_MODEL: run "ollama pull qwen3-vl:4b-instruct" once
+set LOCAL_MODEL=qwen3-vl:4b-instruct
 set LOCAL_CTX=4096
 rem EMU_ARGS: emulator options (add --speed 2 for 2x speed)
 set EMU_ARGS=--stream --ai

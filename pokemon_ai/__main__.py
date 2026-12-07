@@ -61,7 +61,7 @@ def main(argv: list[str] | None = None) -> int:
     au.add_argument("--count", type=int, default=0, help="AI 를 붙일 게임 수 (0 = 떠 있는 게임 전부)")
     au.add_argument("--emu", default=None, help="gbaemu.exe 경로 (처음 한 번만, 이후 기억)")
     au.add_argument("--emu-args", default="--stream --ai")
-    au.add_argument("--local-model", default="qwen3-vl:4b")
+    au.add_argument("--local-model", default="qwen3-vl:4b-instruct")
     au.add_argument("--local-ctx", type=int, default=4096)
     au.add_argument("--coach-model", default="claude-haiku-5-5")
     au.add_argument("--max-actions", type=int, default=1000)

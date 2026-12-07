@@ -162,7 +162,7 @@ def open_agent_window(cmd: list[str], title: str) -> subprocess.Popen:
 
 
 def run_autostart(mode: str = "free", count: int = 0, base_port: int = 8888, emu: str | None = None,
-                  emu_args: str = "--stream --ai", local_model: str = "qwen3-vl:4b", local_ctx: int = 4096,
+                  emu_args: str = "--stream --ai", local_model: str = "qwen3-vl:4b-instruct", local_ctx: int = 4096,
                   coach_model: str = "claude-haiku-5-5", max_actions: int = 1000, workdir_root: str = "pokemon_ai_run",
                   ollama_url: str = "http://127.0.0.1:11434", extra: list[str] | None = None) -> int:
     extra = extra or []

@@ -3,11 +3,12 @@ setlocal enabledelayedexpansion
 rem === Settings: change these numbers/names if you want ===
 set COUNT=1
 set MAX_ACTIONS=1000
-set LOCAL_MODEL=qwen3-vl:4b
+rem LOCAL_MODEL: run "ollama pull qwen3-vl:4b-instruct" once
+set LOCAL_MODEL=qwen3-vl:4b-instruct
 rem LOCAL_CTX: lower it (e.g. 3072) if "ollama ps" still shows CPU in PROCESSOR
 set LOCAL_CTX=4096
 set COACH_MODEL=claude-haiku-5-5
-rem 8GB GPU: use qwen3-vl:4b (8b needs about 9.4GB when running). 12GB+ GPU: qwen3-vl:8b
+rem 8GB GPU: qwen3-vl:4b-instruct (the plain 4b tag is the slow thinking version). 12GB+ GPU: qwen3-vl:8b-instruct
 rem Recommended: local model plays, Claude (Haiku) coaches when stuck. Needs ANTHROPIC_API_KEY.
 rem Find the folder that contains the pokemon_ai folder (works next to it, inside it, or in pokemon_ai\windows)
 set "BASE="

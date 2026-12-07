@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import base64
 import io
+import os
 import json
 import re
 import struct
@@ -157,7 +158,8 @@ class Agent:
         self.workdir.mkdir(parents=True, exist_ok=True)
         self.notes_path = self.workdir / "notes.md"
         self.log_path = self.workdir / "log.jsonl"
-        self.shot_path = Path(tempfile.gettempdir()) / "pokemon_ai_screen.png"
+        # AI 마다 다른 파일 (여러 판을 동시에 돌리면 같은 파일을 서로 덮어써서 깨진 그림을 읽었다)
+        self.shot_path = Path(tempfile.gettempdir()) / f"pokemon_ai_screen_{os.getpid()}.png"
         self.actions = 0
         self.usage = {"input": 0, "output": 0, "cache_read": 0, "cache_write": 0}
         self.learn = Learner(self.workdir, model, stuck_threshold=stuck_threshold)
@@ -177,8 +179,15 @@ class Agent:
         return self.notes_path.read_text(encoding="utf-8") if self.notes_path.exists() else "(no notes yet)"
 
     def screenshot_b64(self) -> str:
-        self.bridge.screenshot(str(self.shot_path.resolve()))
-        img = Image.open(self.shot_path).convert("RGB")
+        for attempt in range(3):  # 혹시 덜 써진 파일을 읽으면 다시 찍는다
+            self.bridge.screenshot(str(self.shot_path.resolve()))
+            try:
+                img = Image.open(self.shot_path).convert("RGB")
+                break
+            except (OSError, ValueError):
+                if attempt == 2:
+                    raise
+                time.sleep(0.2)
         img = img.resize((img.width * 2, img.height * 2), Image.NEAREST)  # 240x160 -> 480x320
         buf = io.BytesIO()
         img.save(buf, format="PNG")

@@ -880,3 +880,14 @@ def test_autostart_prefers_emulator_with_session(tmp_path):
     (old / "gbaemu_session.txt").write_text("C:/roms/firered.gba\n")
     os.utime(new / au.EMU_NAMES[0], None)  # 새 쪽이 더 최근이어도
     assert au.find_emulator([tmp_path / "Desktop"]) == old / au.EMU_NAMES[0]
+
+
+def test_parse_action_truncated_json_keeps_caption_clean():
+    cut = {"message": {"content": '{"thought": "Starting the game by pressing START to enter the main menu", "tool": "press_buttons", "direction": "NONE", "steps": 0, "buttons": ["START"'}}
+    thought, act = parse_action(cut)
+    assert thought == "Starting the game by pressing START to enter the main menu"
+    assert act == ("press_buttons", {"buttons": ["START"]})
+    cut2 = {"message": {"content": '{"thought": "Walk down to the stairs", "tool": "walk", "direction": "DOWN", "ste'}}
+    assert parse_action(cut2) == ("Walk down to the stairs", ("walk", {"direction": "DOWN", "steps": 1}))
+    cut3 = {"message": {"content": '{"thought": "I should press A to talk'}}
+    assert parse_action(cut3) == ("I should press A to talk", ("press_buttons", {"buttons": ["A"]}))

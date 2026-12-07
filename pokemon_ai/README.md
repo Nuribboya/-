@@ -156,12 +156,12 @@ python -m pokemon_ai --port 8889 play --workdir run/game2
 | 새 배지 획득 / 처음 가 보는 맵 | 3 |
 | 로컬 행동 `--claude-every` 번마다 점검 (기본 100) | 3 |
 
-1. [Ollama](https://ollama.com) 설치 후 모델 받기. **8GB 그래픽 카드(RTX 5060 8GB 등)는 `qwen3-vl:4b`** 를 쓰세요.
+1. [Ollama](https://ollama.com) 설치 후 모델 받기. **8GB 그래픽 카드(RTX 5060 8GB 등)는 `qwen3-vl:4b-instruct`** 를 쓰세요. 그냥 `qwen3-vl:4b` 는 thinking 버전이라 생각만 길게 하다 답이 비기 쉽습니다.
    `qwen3-vl:8b` 는 다운로드가 6.1GB 지만 실행하면 약 9.4GB(문맥 8192 기준)를 써서, 8GB 카드에서는
    일부가 CPU 로 넘어가 매우 느려집니다(`ollama ps` 의 PROCESSOR 가 `100% GPU` 인지 확인). 12GB 이상이면 8b.
 
 ```bash
-ollama pull qwen3-vl:4b
+ollama pull qwen3-vl:4b-instruct
 ```
 
 2. 혼합 모드로 실행:

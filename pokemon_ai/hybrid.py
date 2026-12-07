@@ -149,6 +149,32 @@ def parse_action(resp: dict) -> tuple[str, tuple[str, dict] | None]:
         if act:
             return thought, act
         text = thought or text
+    elif text.startswith("{"):
+        # 잘린 JSON: 자막에는 생각 문장만 남기고, 행동은 아래 단계에서 찾는다
+        m = re.search(r'"thought"\s*:\s*"((?:[^"\\]|\\.)*)', text)
+        raw = text
+        if m:
+            text = m.group(1).strip()
+        for c in (raw + "}", raw + '"}', raw + '"]}'):  # 끝만 잘린 경우 닫아서 다시 시도
+            try:
+                o = json.loads(c)
+            except json.JSONDecodeError:
+                continue
+            if isinstance(o, dict) and (act := _from_obj(o)):
+                return text, act
+        mt = re.search(r'"tool"\s*:\s*"(walk|press_buttons)"', raw)
+        md = re.search(r'"direction"\s*:\s*"(UP|DOWN|LEFT|RIGHT)"', raw)
+        ms = re.search(r'"steps"\s*:\s*(\d+)', raw)
+        mb = re.search(r'"buttons"\s*:\s*\[([^\]]*)', raw)
+        if mt and mt.group(1) == "walk" and md:
+            return text, ("walk", {"direction": md.group(1), "steps": int(ms.group(1)) if ms else 1})
+        if mt and mt.group(1) == "press_buttons" and mb:
+            buttons = re.findall(r'"([A-Z]+)"', mb.group(1))
+            if buttons:
+                return text, ("press_buttons", {"buttons": buttons})
+        if _NL_PRESS.search(text) or _NL_WALK.search(text):
+            raw_text = text  # 생각 문장 속 영어 표현으로 찾기
+            text = raw_text
 
     # 2) 도구 호출
     for call in msg.get("tool_calls") or []:
