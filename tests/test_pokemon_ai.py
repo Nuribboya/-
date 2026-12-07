@@ -1038,3 +1038,47 @@ def test_agent_shares_only_for_parallel_game_folders(tmp_path, monkeypatch):
     one.after_action("walk DOWN")
     assert any("Using a tip from AI #4" in t for t in said)
     assert "learned by AI #4" in one._local_prompt([])[0]
+
+
+# ---- 판마다 다른 성격 / 이미 해 본 것 알려 주기 / 쉬운 위치 설명 --------------------------
+def test_personas_temperature_and_tried_here_notes(tmp_path, monkeypatch):
+    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+    from pokemon_ai.personas import pick
+    assert [pick("auto", f"game{i}").key for i in range(1, 6)] == ["explorer", "speedrunner", "careful", "wildcard", "explorer"]
+    assert pick("auto", "pokemon_ai_run") is None and pick("none", "game1") is None
+    assert pick("careful", "solo").title == "Careful"
+
+    mem, sb1 = build_world()
+    bridge = FakeBridge(mem, sb1)
+    said = []
+    bridge.who = lambda t: said.append(t)
+    # 2번(Speedrunner)이 오른쪽으로 가다 벽(x=7)에 막힌다
+    fake2 = FakeOllama([walk_reply("RIGHT", 5)])
+    two = HybridAgent(bridge, OllamaModel("m", fake2.url), workdir=tmp_path / "game2", local_only=True)
+    two.client = None
+    two.run(max_actions=1)
+    assert fake2.requests[0]["options"]["temperature"] == 0.2
+    assert "[Your play style: Speedrunner]" in fake2.requests[0]["messages"][1]["content"]
+    assert said and said[0].startswith("Speedrunner | Local m")
+    # 1번(Explorer)은 같은 칸에서 '이미 막힌 방향'을 글로 받는다
+    one = HybridAgent(bridge, OllamaModel("m", "http://127.0.0.1:1"), workdir=tmp_path / "game1", local_only=True)
+    assert one.local.temperature == 0.7
+    prompt = one._local_prompt([])[0]
+    assert "[Already tried from this exact tile]" in prompt
+    assert "walking RIGHT from here is BLOCKED (found by AI #2)" in prompt
+    assert "[Your play style: Explorer]" in prompt
+    # 직접 준 무작위성이 우선
+    three = HybridAgent(bridge, OllamaModel("m", "http://127.0.0.1:1"), workdir=tmp_path / "game3", local_only=True, local_temp=0.5)
+    assert three.local.temperature == 0.5
+    # 혼자 돌리는 판은 성격 없이 기존과 같다
+    solo = HybridAgent(bridge, OllamaModel("m", "http://127.0.0.1:1"), workdir=tmp_path / "solo", local_only=True)
+    assert solo.persona is None and solo.local.temperature == 0.3 and "play style" not in solo._local_prompt([])[0]
+
+
+def test_friendly_location_in_summary():
+    assert fr.friendly_location("PalletTown_PlayersHouse_2F").startswith("your bedroom: upstairs (2F)")
+    assert fr.friendly_location("ViridianCity_PokemonCenter_1F") == "Pokemon Center, ground floor (1F), in Viridian City"
+    assert fr.friendly_location("MtMoon_B1F") == "basement level 1 (B1F), in Mt Moon"
+    assert fr.friendly_location("Route1") == "Route 1"
+    st = _state("PalletTown_PlayersHouse_2F", 6, 6)
+    assert "Location: your bedroom: upstairs (2F)" in st.summary() and "[map PalletTown_PlayersHouse_2F]" in st.summary()

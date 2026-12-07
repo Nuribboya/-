@@ -143,6 +143,7 @@ class Agent:
         checkpoint_slot: int = 2,
         rewind_on_whiteout: bool = False,
         share: bool = True,
+        persona: str = "auto",
     ):
         self.bridge = bridge
         self.mem = FireRedMemory(bridge)
@@ -172,6 +173,9 @@ class Agent:
         self.rewind_on_whiteout = rewind_on_whiteout
         self.has_checkpoint = False
         self.claude_calls = 0
+        # 판마다 다른 플레이 성격 (game1=Explorer, game2=Speedrunner ...). 4판이 똑같이 움직이지 않게
+        from .personas import pick
+        self.persona = pick(persona, self.workdir.name)
         self.caption_label = f"Claude {model.replace('claude-', '')}"
         # 방송 비용 계기판: 이 AI 가 쓴 API 비용을 날짜별로 기록 (pokemon_ai_run/costs/)
         self.ledger = Ledger(self.workdir.parent, self.workdir.name)
@@ -202,7 +206,8 @@ class Agent:
         state = state or self.mem.state()
         text = f"[Game state]\n{state.summary()}"
         if not state.in_battle and not state.in_intro:
-            text += "\n\n" + self.learn.maps.describe(state.map_name, state.x, state.y)
+            tried = self.learn.tile_notes(state)
+            text += ("\n\n" + tried if tried else "") + "\n\n" + self.learn.maps.describe(state.map_name, state.x, state.y)
         if notices:
             text = "\n\n".join(f"*** {n}" for n in notices) + "\n\n" + text
         return [
@@ -221,6 +226,14 @@ class Agent:
 
     def _in_battle(self) -> bool:
         return bool(self.bridge.u8(G_MAIN_IN_BATTLE_BYTE) >> 1 & 1)
+
+    def style_block(self) -> str:
+        if not self.persona:
+            return ""
+        return f"[Your play style: {self.persona.title}]\n{self.persona.style}\n\n"
+
+    def who_label(self, base: str) -> str:
+        return f"{self.persona.title} | {base}" if self.persona else base
 
     # ---- 방송 자막 ----------------------------------------------------------
     def caption(self, kind: str, *args) -> None:
@@ -432,7 +445,7 @@ class Agent:
         반환: "clear"(게임 클리어) / "refused" / "done" """
         messages: list = [{
             "role": "user",
-            "content": [{"type": "text", "text": f"[Your notes from earlier]\n{self.notes}\n\n"
+            "content": [{"type": "text", "text": f"{self.style_block()}[Your notes from earlier]\n{self.notes}\n\n"
                                                  f"{self.learn.briefing(self.mem.state())}"
                                                  + (f"\n\n{intro}" if intro else "")}]
                        + self.observation()
@@ -441,7 +454,7 @@ class Agent:
         for _ in range(max_turns):
             if self.actions >= max_actions:
                 break
-            self.caption("who", self.caption_label)
+            self.caption("who", self.who_label(self.caption_label))
             self.caption("think")
             resp = self.call_claude(messages)
             self.claude_calls += 1

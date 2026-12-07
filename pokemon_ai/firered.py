@@ -9,6 +9,8 @@ v1.1 롬이나 다른 언어판은 주소가 달라서 이 값으로는 맞지 �
 
 from __future__ import annotations
 
+import re
+
 import struct
 from dataclasses import dataclass, field
 from typing import Protocol
@@ -138,6 +140,43 @@ INTRO_HINT = ("You are NOT walking around yet: this is the title screen, the ope
               "The opening ends when you stand in your bedroom.")
 
 
+_PLACE_WORDS = {
+    "PlayersHouse": "your house", "RivalsHouse": "your rival's house", "ProfessorOaksLab": "Professor Oak's lab",
+    "PokemonCenter": "Pokemon Center", "Mart": "Poke Mart", "Gym": "Gym",
+}
+
+
+def _words(part: str) -> str:
+    if part in _PLACE_WORDS:
+        return _PLACE_WORDS[part]
+    return re.sub(r"(?<=[a-z])(?=[A-Z0-9])|(?<=[0-9])(?=[A-Z])", " ", part)
+
+
+def friendly_location(name: str) -> str:
+    """'PalletTown_PlayersHouse_2F' -> 'your bedroom: upstairs (2F) of your house, in Pallet Town'.
+    작은 모델이 내부 맵 이름을 잘못 읽어서 (2층인데 1층이라고 함) 쉬운 영어로 풀어 준다."""
+    if name == "PalletTown_PlayersHouse_2F":
+        return "your bedroom: upstairs (2F) of your house, in Pallet Town. Take the stairs DOWN to reach 1F"
+    if name == "PalletTown_PlayersHouse_1F":
+        return "the ground floor (1F) of your house, in Pallet Town. Mom is here; the exit door is at the bottom"
+    parts = name.split("_")
+    floor = ""
+    rest = []
+    for part in parts[1:]:
+        m = re.fullmatch(r"(B?)(\d+)F", part)
+        if m:
+            n = int(m.group(2))
+            floor = (f"basement level {n} ({part})" if m.group(1) else
+                     "ground floor (1F)" if n == 1 else "upstairs (2F)" if n == 2 else f"floor {n} ({part})")
+        else:
+            rest.append(_words(part))
+    place = _words(parts[0])
+    if not rest and not floor:
+        return place
+    inside = ", ".join(x for x in [" ".join(rest), floor] if x)
+    return f"{inside}, in {place}"
+
+
 @dataclass
 class GameState:
     player_name: str
@@ -161,7 +200,7 @@ class GameState:
             return "Location: not in the game world yet (title screen, opening talk or menus).\n" + INTRO_HINT
         lines = [
             f"Player: {self.player_name} | Money: ${self.money}",
-            f"Location: {self.map_name} (group {self.map_group}, map {self.map_num}) | Position x={self.x}, y={self.y}",
+            f"Location: {friendly_location(self.map_name)} [map {self.map_name}] | Position x={self.x}, y={self.y}",
             f"Badges ({len(self.badges)}/8): {', '.join(self.badges) or 'none'}",
             "Party:",
         ]

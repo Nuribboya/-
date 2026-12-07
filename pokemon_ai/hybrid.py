@@ -81,6 +81,8 @@ class OllamaModel:
         # 답(JSON 한 줄)의 최대 길이. thinking 모델이 생각만 길게 하다 문맥을 다 쓰는 것도 막는다
         self.num_predict = num_predict
 
+    temperature = 0.3  # 판마다 다르게 (성격별) 바뀐다
+
     def chat(self, system: str, user_text: str, image_b64: str | None) -> dict:
         user = {"role": "user", "content": user_text}
         if image_b64:
@@ -90,7 +92,7 @@ class OllamaModel:
             "messages": [{"role": "system", "content": system}, user],
             "format": ACTION_SCHEMA,
             "stream": False,
-            "options": {"temperature": 0.3, "num_ctx": self.num_ctx, "num_predict": self.num_predict},
+            "options": {"temperature": self.temperature, "num_ctx": self.num_ctx, "num_predict": self.num_predict},
         }
         if self.think is not None:
             body["think"] = self.think
@@ -229,9 +231,14 @@ def clean_args(name: str, args: dict) -> dict:
 
 class HybridAgent(Agent):
     def __init__(self, bridge, local: OllamaModel, claude_every: int = 100, coach_turns: int = 8,
-                 local_only: bool = False, **kwargs):
+                 local_only: bool = False, local_temp: float | None = None, **kwargs):
         super().__init__(bridge, **kwargs)
         self.local = local
+        # 무작위성: 직접 준 값 > 성격별 값 > 기본 0.3. 같은 화면에서도 판마다 선택이 갈리게
+        if local_temp is not None:
+            local.temperature = local_temp
+        elif self.persona:
+            local.temperature = self.persona.temperature
         self.claude_every = claude_every
         self.coach_turns = coach_turns
         self.local_only = local_only
@@ -243,6 +250,7 @@ class HybridAgent(Agent):
         lessons = self.learn.lessons.relevant(state.map_name, self.learn.context(state), limit=3)
         from .learning import LessonBook
         parts = [
+            self.style_block().strip(),
             f"[COACH PLAN]\n{self.notes}",
             f"[Advice from previous run]\n{previous_advice(self.workdir, 500) or '(none)'}",
             f"[Lessons]\n{LessonBook.format(lessons, self.learn.who)}",
@@ -252,9 +260,12 @@ class HybridAgent(Agent):
             parts.append("\n".join(f"*** {n}" for n in notices))
         parts.append(f"[Game state]\n{state.summary()}")
         if not state.in_battle and not state.in_intro:
+            tried = self.learn.tile_notes(state)
+            if tried:
+                parts.append(tried)
             parts.append(self.learn.maps.describe(state.map_name, state.x, state.y, rx=5, ry=4))
         parts.append("Call exactly one tool now.")
-        return "\n\n".join(parts), self.screenshot_b64()
+        return "\n\n".join(x for x in parts if x), self.screenshot_b64()
 
     def _coach(self, max_actions: int, reason: str, turns: int) -> str:
         print(f"\n=== Claude 코치 호출: {reason} (최대 {turns}턴) ===")
@@ -285,7 +296,7 @@ class HybridAgent(Agent):
 
             # ---- 로컬 모델 한 턴 ----
             user_text, image = self._local_prompt(notices)
-            self.caption("who", f"Local {self.local.model}")
+            self.caption("who", self.who_label(f"Local {self.local.model}"))
             self.caption("think")
             try:
                 t0 = time.time()

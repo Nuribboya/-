@@ -88,6 +88,10 @@ def main(argv: list[str] | None = None) -> int:
     pl.add_argument("--stuck-threshold", type=int, default=40, help="진척 없이 이만큼 행동하면 막힘 경고")
     pl.add_argument("--checkpoint-slot", type=int, default=2, help="새 맵 첫 방문/배지 획득 때 저장할 슬롯")
     pl.add_argument("--rewind-on-whiteout", action="store_true", help="전멸하면 마지막 체크포인트로 되돌림")
+    pl.add_argument("--persona", default="auto", choices=["auto", "none", "explorer", "speedrunner", "careful", "wildcard"],
+                    help="플레이 성격. auto: game1=explorer, game2=speedrunner, game3=careful, game4=wildcard")
+    pl.add_argument("--local-temp", type=float, default=None,
+                    help="로컬 모델 무작위성 (기본: 성격별 0.2~0.9, 성격 없으면 0.3)")
     pl.add_argument("--no-share", action="store_true",
                     help="여러 판을 같이 돌릴 때 교훈/지도를 나눠 쓰지 않고 각자 따로 배움")
     pl.add_argument("--local-model", default=None,
@@ -179,7 +183,7 @@ def main(argv: list[str] | None = None) -> int:
     common = dict(model=args.model, effort=args.effort, episode_turns=args.episode_turns,
                   save_every=args.save_every, save_slot=args.save_slot, workdir=args.workdir,
                   stuck_threshold=args.stuck_threshold, checkpoint_slot=args.checkpoint_slot,
-                  rewind_on_whiteout=args.rewind_on_whiteout, share=not args.no_share)
+                  rewind_on_whiteout=args.rewind_on_whiteout, share=not args.no_share, persona=args.persona)
     if args.local_only and not args.local_model:
         print("--local-only 는 --local-model 과 같이 써야 합니다 (예: --local-model qwen3-vl:8b)")
         return 1
@@ -188,7 +192,7 @@ def main(argv: list[str] | None = None) -> int:
         think = {"auto": False, "on": True, "off": False}[args.local_think]  # auto: 끄기를 시도하고, 지원 안 하면 기본값
         local = OllamaModel(args.local_model, args.ollama_url, think=think, num_ctx=args.local_ctx)
         agent = HybridAgent(bridge, local, claude_every=args.claude_every, coach_turns=args.coach_turns,
-                            local_only=args.local_only, **common)
+                            local_only=args.local_only, local_temp=args.local_temp, **common)
         print(f"혼합 모드: 로컬 {args.local_model}" + (" 단독 (Claude 안 씀)" if args.local_only else f" + Claude 코치 {args.model}"))
     else:
         agent = Agent(bridge, **common)

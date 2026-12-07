@@ -81,3 +81,12 @@ AI 의 메모, 교훈, 지도, 성적은 pokemon_ai 폴더 옆의 pokemon_ai_run
   - 다른 AI 의 교훈을 쓰면 자막에 "Using a tip from AI #2: ..." 처럼 나옵니다.
   - 따로 배우게 하고 싶으면 START_ALL.bat 을 메모장으로 열어 SHARE=off 로 바꾸세요.
   - 예전에 각 game 폴더에 쌓인 교훈/지도는 처음 켤 때 한 번 shared 로 옮겨집니다.
+
+[AI 성격] 4판이 똑같이 움직이지 않도록 판마다 성격과 무작위성이 다릅니다.
+  #1 Explorer    : 안 가본 곳, NPC/표지판 우선 (무작위성 0.7)
+  #2 Speedrunner : 계획대로 최단 경로, 야생 배틀은 도망 (0.2)
+  #3 Careful     : 자주 회복, 체육관 전에 레벨업 (0.4)
+  #4 Wildcard    : 막히면 남들이 안 해 본 방법부터 (0.9)
+  5번째 판부터는 다시 Explorer 부터 돌아갑니다. 자막에 "#2 Speedrunner | Local ..." 처럼 표시됩니다.
+  지금 서 있는 칸에서 이미 막힌 방향(다른 AI 가 알아낸 것 포함)은 AI 에게 글로 직접 알려 줍니다.
+  성격을 끄려면 play 옵션에 --persona none, 무작위성을 직접 정하려면 --local-temp 0.5

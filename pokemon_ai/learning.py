@@ -233,6 +233,7 @@ class MapMemory:
                 disk = raw.get(name, {}).get("blocked", {})
                 for k in [k for k in mine["blocked"] if k not in disk and (name, k) not in self._added]:
                     del mine["blocked"][k]
+                    mine["by"].pop(k, None)
         for name, m in raw.items():
             mine = self._m(name)
             mine["visited"].update(tuple(p) for p in m.get("visited", []))
@@ -241,6 +242,8 @@ class MapMemory:
                     mine["blocked"][k] = max(mine["blocked"].get(k, 0), n)
             for k, v in m.get("exits", {}).items():
                 mine["exits"].setdefault(k, v)
+            for k, v in m.get("by", {}).items():
+                mine["by"].setdefault(k, v)
 
     def refresh(self) -> None:
         """같이 쓰는 지도를 다른 AI 가 고쳤으면 합쳐 온다."""
@@ -254,7 +257,7 @@ class MapMemory:
         self._mtime = mt
 
     def _m(self, name: str) -> dict:
-        return self.maps.setdefault(name, {"visited": set(), "blocked": {}, "exits": {}})
+        return self.maps.setdefault(name, {"visited": set(), "blocked": {}, "exits": {}, "by": {}})
 
     def known(self, name: str) -> bool:
         return name in self.maps
@@ -268,19 +271,24 @@ class MapMemory:
         self._dirty = True
         return True
 
-    def step(self, direction: str, before: tuple, after: tuple) -> None:
-        """walk 한 걸음의 결과. before/after = (map_name, x, y)"""
+    def step(self, direction: str, before: tuple, after: tuple, who: str = "") -> None:
+        """walk 한 걸음의 결과. before/after = (map_name, x, y). who = 알아낸 AI (game1 ...)"""
         name, x, y = before
         key = f"{x},{y},{direction}"
         m = self._m(name)
         if after == before:
             m["blocked"][key] = m["blocked"].get(key, 0) + 1
+            if who:
+                m["by"].setdefault(key, who)
             self._cleared.discard((name, key))
             self._added.add((name, key))
         else:
             self._added.discard((name, key))
+            m["by"].pop(key, None)
             if m["blocked"].pop(key, None) is not None:
                 self._cleared.add((name, key))
+            if who and after[0] != name:
+                m["by"].setdefault(key, who)
             if after[0] != name:
                 m["exits"][key] = f"{after[0]} ({after[1]},{after[2]})"
                 self.visit(after[0], after[1], after[2])
@@ -302,9 +310,28 @@ class MapMemory:
         self._dirty = False
 
     def _write(self) -> None:
-        _save(self.path, {n: {"visited": sorted(m["visited"]), "blocked": m["blocked"], "exits": m["exits"]}
-                          for n, m in self.maps.items()})
+        _save(self.path, {n: {"visited": sorted(m["visited"]), "blocked": m["blocked"], "exits": m["exits"],
+                              "by": m["by"]} for n, m in self.maps.items()})
         self._mtime = _mtime(self.path)
+
+    def tile_notes(self, name: str, x: int, y: int, me: str = "") -> str:
+        """지금 서 있는 칸에서 이미 해 본 것: 어느 방향이 막혔고 어느 방향이 어디로 이어지는지.
+        작은 모델은 미니맵을 잘 못 읽어서, 같은 벽에 계속 부딪히지 않게 글로 직접 알려 준다."""
+        m = self.maps.get(name)
+        if not m:
+            return ""
+        lines = []
+        for d in ("UP", "DOWN", "LEFT", "RIGHT"):
+            key = f"{x},{y},{d}"
+            by = m["by"].get(key, "")
+            src = f" (found by {ai_label(by)})" if by and by != me else ""
+            if key in m["exits"]:
+                lines.append(f"- walking {d} from here leads to {m['exits'][key]}{src}")
+            elif key in m["blocked"]:
+                lines.append(f"- walking {d} from here is BLOCKED{src}. Do not try it again.")
+        if not lines:
+            return ""
+        return "[Already tried from this exact tile]\n" + "\n".join(lines)
 
     def describe(self, name: str, px: int, py: int, rx: int = 7, ry: int = 5) -> str:
         m = self.maps.get(name)
@@ -470,7 +497,13 @@ class Learner:
                 f"{self.maps.describe(state.map_name, state.x, state.y)}")
 
     def record_step(self, direction: str, before: tuple, after: tuple) -> None:
-        self.maps.step(direction, before, after)
+        self.maps.step(direction, before, after, self.who)
+
+    def tile_notes(self, state: GameState) -> str:
+        if state.in_intro or state.in_battle:
+            return ""
+        self.maps.refresh()
+        return self.maps.tile_notes(state.map_name, state.x, state.y, self.who)
 
     def after_action(self, state: GameState, action: str, actions: int) -> tuple[list[str], dict]:
         """반환: (모델에게 보여줄 알림들, 이벤트 플래그 {"checkpoint": bool, "whiteout": bool})"""
