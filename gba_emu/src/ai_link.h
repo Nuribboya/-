@@ -13,6 +13,7 @@
  *   THINK                         -> OK   "Thinking..." 표시
  *   SAY <생각>                    -> OK   AI 의 생각 한두 문장
  *   ACT <행동>                    -> OK   방금 한 행동 (예: "walk UP x3")
+ *   METER <오늘비용> <이달비용> <오늘후원> <이달후원> |<마지막후원>|<문구>  -> OK  (화면 맨 위 계기판, 모든 게임 공통)
  */
 #ifndef AI_LINK_H
 #define AI_LINK_H
@@ -35,6 +36,16 @@ typedef struct {
     bool thinking;
     uint32_t version;  /* 바뀔 때마다 증가 -> 자막 그림을 다시 만든다 */
 } AiCaption;
+
+/* 방송 비용 계기판 (모든 게임 공통, 메인 스레드에서만 사용) */
+typedef struct {
+    bool valid;
+    double cost_today, cost_month, fund_today, fund_month;
+    char last[64];
+    char message[160];
+    uint32_t version;
+} AiMeter;
+AiMeter *ai_meter(void);
 
 typedef struct AiLink AiLink;
 

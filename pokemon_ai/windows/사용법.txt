@@ -24,6 +24,8 @@ AI_hybrid.bat      추천: 로컬 모델이 플레이, 막히면 Claude(Haiku)�
 AI_claude.bat      Claude(Haiku)만 사용 (API 키 필요, 행동마다 요금)
 AI_stats.bat       게임별 성적(배지, 전멸, 막힘 횟수) 보기
 AI_journal.bat     게임별 플레이 일지(JOURNAL.md)를 메모장으로 열기
+ADD_DONATION.bat   후원 기록 (금액, 이름 입력) -> 방송 화면 계기판에 바로 반영
+METER.bat          오늘/이번 달 AI 비용과 후원 합계 보기
 
 [몇 판을 AI 로 돌릴지]
 .bat 파일을 메모장으로 열어서 "set COUNT=1" 의 숫자를 바꾸세요.
@@ -41,6 +43,14 @@ https://ollama.com 에서 윈도우용을 설치한 뒤, 명령 프롬프트에�
 https://platform.claude.com 에서 크레딧 충전 후 키를 만들고, 명령 프롬프트에서 한 번만:
   setx ANTHROPIC_API_KEY "여기에_키"
 그 다음 열려 있던 명령 프롬프트/탐색기를 닫았다 다시 열어야 적용됩니다.
+
+[방송 비용 계기판]
+에뮬레이터 화면 맨 위에 "AI COST today $x | FUNDED today $y" 와 이번 달 합계, 오늘 비용 중 후원이 채운 비율 막대,
+마지막 후원자, 안내 문구가 표시됩니다 (F7 로 켜고 끄기). 비용은 AI 가 실제 API 응답의 토큰 수에 공식 단가를
+곱해서 계산하고, 4판 합계입니다 (pokemon_ai_run\costs\날짜\). 로컬 모델은 0원.
+- 후원이 들어오면 ADD_DONATION.bat 을 더블클릭해서 금액(달러)과 이름을 입력하세요. 몇 초 안에 화면에 반영됩니다.
+- 안내 문구를 바꾸려면 pokemon_ai_run\meter_message.txt 파일을 만들어 한 줄로 쓰세요 (영문).
+- 정확한 청구 금액은 Claude Console 이 기준입니다. 계기판은 추정치입니다.
 
 [플레이 일지]
 AI 가 끝날 때마다(최대 행동 도달, 창 닫기, Ctrl+C) 그 판의 보고서를 씁니다.

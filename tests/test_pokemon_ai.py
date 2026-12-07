@@ -747,3 +747,57 @@ def test_autostart_finds_emulator(tmp_path):
     exe = d / au.EMU_NAMES[0]
     exe.write_bytes(b"x")
     assert au.find_emulator([tmp_path / "Desktop"]) == exe
+
+
+# ---- 방송 비용 계기판 ---------------------------------------------------------
+from pokemon_ai import costs
+
+
+def test_call_cost_uses_official_prices():
+    u = {"input_tokens": 1_000_000, "cache_creation_input_tokens": 1_000_000,
+         "cache_read_input_tokens": 1_000_000, "output_tokens": 1_000_000}
+    assert costs.call_cost("claude-haiku-5-5", u) == pytest.approx(0.10 + 0.125 + 0.01 + 0.50)
+    assert costs.call_cost("claude-sonnet-5-5", u) == pytest.approx(2 + 2.5 + 0.10 + 10)
+    assert costs.call_cost("claude-opus-5-5", u) == pytest.approx(4 + 5 + 0.20 + 20)
+    assert costs.call_cost("some-new-model", u) == pytest.approx(4 + 5 + 0.20 + 20)  # 모르면 넉넉하게
+    ns = SimpleNamespace(input_tokens=1_000_000, output_tokens=0, cache_read_input_tokens=None, cache_creation_input_tokens=None)
+    assert costs.call_cost("claude-haiku-5-5", ns) == pytest.approx(0.10)
+
+
+def test_ledger_totals_donations_and_meter_line(tmp_path):
+    a, b = costs.Ledger(tmp_path, "game1"), costs.Ledger(tmp_path, "game2")
+    a.add(1.25, "claude-haiku-5-5")
+    b.add(0.75, "claude-haiku-5-5")
+    old = tmp_path / "costs" / "1999-01-01"
+    old.mkdir(parents=True)
+    (old / "game1.json").write_text('{"usd": 100}')  # 다른 달은 합산 안 함
+    costs.add_donation(tmp_path, 1.5, "Alice")
+    assert a.cost_totals() == (pytest.approx(2.0), pytest.approx(2.0))
+    assert a.donation_totals() == (pytest.approx(1.5), pytest.approx(1.5), "Alice $1.50")
+    assert a.meter_line().startswith("2.00 2.00 1.50 1.50 |Alice $1.50|These AIs run on paid API calls")
+    (tmp_path / "meter_message.txt").write_text("Tips keep the AIs alive!")
+    assert a.meter_line().endswith("|Tips keep the AIs alive!")
+
+
+def test_agent_records_cost_and_journal_shows_it(tmp_path, monkeypatch):
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "test")
+    from pokemon_ai.agent import Agent
+    mem, sb1 = build_world()
+    bridge = FakeBridge(mem, sb1)
+    sent = []
+    bridge.meter = lambda line: sent.append(line)
+    wd = tmp_path / "game1"
+    agent = Agent(bridge, model="claude-haiku-5-5", workdir=wd, episode_turns=1)
+    replies = iter([fake_response(tool("walk", {"direction": "RIGHT", "steps": 1}, "a1")),
+                    fake_response(tool("update_notes", {"notes": "n"}, "a2")),
+                    fake_response(text("### SUMMARY_KO\n요약\n### ADVICE_EN\n- go north"), stop="end_turn")])
+    agent.client = SimpleNamespace(beta=SimpleNamespace(messages=SimpleNamespace(create=lambda **kw: next(replies))))
+    agent.run(max_actions=1)
+    agent.finish_run()
+    # fake usage: 입력 10 + 출력 5 토큰 x 3회 (Haiku 단가)
+    expect = 3 * (10 * 0.10 + 5 * 0.50) / 1_000_000
+    assert agent.run_cost == pytest.approx(expect)
+    assert costs.Ledger(tmp_path, "x").cost_totals()[0] == pytest.approx(expect)
+    assert sent and sent[-1].startswith("0.00 0.00 0.00 0.00 |")
+    report = next((wd / "journal").glob("run_*.md")).read_text(encoding="utf-8")
+    assert "API 비용 약 $0.00" in report

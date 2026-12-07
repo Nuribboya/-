@@ -186,6 +186,22 @@ python -m pokemon_ai multi --rom firered.gba --count 2 -- --local-model qwen3-vl
 - 그래픽 카드는 하나라서 여러 판의 로컬 모델 요청은 차례로 처리됩니다. 판 수를 늘리면 판마다 행동이 느려집니다.
 - thinking 버전 모델을 쓰면 `--local-think off` 로 생각을 꺼서 빠르게 할 수 있습니다.
 
+## 방송 비용 계기판 (AI 비용 vs 후원)
+
+에뮬레이터를 `--ai` 로 켜면 화면 맨 위에 오늘/이번 달 **AI API 비용**과 **후원 합계**, 오늘 비용 중 후원이 채운 비율 막대,
+마지막 후원자, 안내 문구가 표시됩니다(F7, `--no-meter`). 비용은 각 AI 가 API 응답의 실제 토큰 수(입력/캐시 쓰기/캐시 읽기/출력)에
+공식 단가를 곱해 `pokemon_ai_run/costs/<날짜>/<gameN>.json` 에 기록하고 모든 판을 합산합니다. 로컬 모델은 0원.
+
+```bash
+python -m pokemon_ai donate 5 "Alice"
+```
+
+```bash
+python -m pokemon_ai meter
+```
+
+안내 문구는 `pokemon_ai_run/meter_message.txt` 로 바꿉니다. 청구 기준은 Claude Console 이고 계기판은 추정치입니다.
+
 ## 플레이 일지 (판 보고서 → 다음 판 반영)
 
 AI 가 끝날 때마다(최대 행동 도달, 창 닫기, Ctrl+C) `--workdir` 아래에 문서를 남깁니다.
@@ -222,6 +238,7 @@ Claude 를 쓸 수 있으면 판 끝에 Claude 가 보고서를 읽고 한국어
 | `hybrid.py` | 로컬 모델(Ollama) + Claude 코치 혼합 모드 |
 | `journal.py` | 판 보고서, 누적 일지, 다음 판 조언 |
 | `autostart.py` | 한 번에 시작 (Ollama, 에뮬레이터, 게임마다 AI) |
+| `costs.py` | API 비용 계산(공식 단가), 날짜별 비용/후원 기록, 계기판 문구 |
 | `multi.py` | 직접 만든 에뮬레이터에 여러 판 + 판마다 AI |
 | `learning.py` | 경험 학습 (교훈, 지도 기억, 막힘 감지, 판별 성적) |
 | `__main__.py` | 명령줄 진입점 (`check` / `press` / `play`) |

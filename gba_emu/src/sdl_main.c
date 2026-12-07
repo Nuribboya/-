@@ -21,6 +21,7 @@
  *   Tab(누르고 있기) = 전체 빨리감기   P = 선택한 게임 일시정지   F3 = 전체 일시정지
  *   F5 / F8 = 상태 저장 / 불러오기   F12 = 선택 게임 스크린샷   F10 = 창 전체 스크린샷
  *   F9 = 선택한 게임을 처음부터 (리셋)
+ *   F7 = 맨 위 비용 계기판 보이기/숨기기 (AI 비용 vs 후원, --no-meter 로 끄고 시작)
  *   F6 = AI 자막 줄 보이기/숨기기 (--ai 일 때 게임 아래에 AI 의 생각을 영문으로 표시, --no-captions 로 끄고 시작)
  *   - / + (=) = 배속 내리기/올리기 (1~8배, --speed N 으로 시작 배속 지정)
  * 이어하기: 종료할 때와 1분마다 게임마다 지금 상태를 "게임이름.resume.state" 에 자동 저장하고,
@@ -458,6 +459,79 @@ static void draw_band(SDL_Renderer *ren, Game *gm, int index, bool connected) {
     if (gm->band_tex) SDL_RenderCopy(ren, gm->band_tex, NULL, &gm->band_rect);
 }
 
+/* ---- 맨 위 비용 계기판 ------------------------------------------------------- */
+static SDL_Texture *meter_tex;
+static int meter_w, meter_h;
+static uint32_t meter_key;
+
+static int meter_height(int out_w) {
+    int fs = out_w / 960 > 1 ? out_w / 960 : 1;
+    return (FONT_H * fs + 3 * fs) * 2 + 4 * fs;
+}
+
+static void fill_rect(uint32_t *px, int w, int h, int x, int y, int rw, int rh, uint32_t c) {
+    for (int yy = y; yy < y + rh && yy < h; yy++)
+        for (int xx = x; xx < x + rw && xx < w; xx++)
+            if (xx >= 0 && yy >= 0) px[yy * w + xx] = c;
+}
+
+static void draw_meter(SDL_Renderer *ren, int w, int h) {
+    AiMeter *m = ai_meter();
+    if (!meter_tex || meter_w != w || meter_h != h) {
+        if (meter_tex) SDL_DestroyTexture(meter_tex);
+        meter_tex = SDL_CreateTexture(ren, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_STREAMING, w, h);
+        meter_w = w;
+        meter_h = h;
+        meter_key = m->version + 1;
+    }
+    if (meter_key != m->version && meter_tex) {
+        meter_key = m->version;
+        uint32_t *px = malloc((size_t)w * h * 4);
+        if (!px) return;
+        for (int i = 0; i < w * h; i++) px[i] = 0xFF0E1018;
+        int fs = w / 960 > 1 ? w / 960 : 1;
+        int lh = FONT_H * fs + 3 * fs, x = 8 * fs, y1 = 2 * fs, y2 = y1 + lh + 2 * fs;
+        char a[96], b[96], c[96];
+        snprintf(a, sizeof a, "AI COST today $%.2f", m->cost_today);
+        snprintf(b, sizeof b, "FUNDED today $%.2f", m->fund_today);
+        snprintf(c, sizeof c, "(month: cost $%.2f / funded $%.2f)", m->cost_month, m->fund_month);
+        put_text(px, w, h, x, y1, fs, a, 0xFFFF8A65);
+        int bx = x + ((int)strlen(a) + 3) * FONT_W * fs;
+        put_text(px, w, h, bx, y1, fs, b, 0xFF7CFC9A);
+        int cx = bx + ((int)strlen(b) + 3) * FONT_W * fs;
+        put_text(px, w, h, cx, y1, fs, c, 0xFF9AA0AA);
+        if (m->last[0]) {
+            char d[96];
+            snprintf(d, sizeof d, "Last supporter: %s", m->last);
+            int dx = w - x - (int)strlen(d) * FONT_W * fs;
+            if (dx > cx + ((int)strlen(c) + 2) * FONT_W * fs) put_text(px, w, h, dx, y1, fs, d, 0xFFFFD24A);
+        }
+        /* 오늘 비용 중 후원이 채운 비율 막대 */
+        int bar_w = w / 5, bar_h = FONT_H * fs, bar_y = y2;
+        double ratio = m->cost_today > 0 ? m->fund_today / m->cost_today : (m->fund_today > 0 ? 1.0 : 0.0);
+        if (ratio > 1) ratio = 1;
+        fill_rect(px, w, h, x, bar_y, bar_w, bar_h, 0xFF2A2E3A);
+        fill_rect(px, w, h, x, bar_y, (int)(bar_w * ratio), bar_h, ratio >= 1 ? 0xFF4CD964 : 0xFFFFB347);
+        char pct[64];
+        int pv = m->cost_today > 0 ? (int)(100.0 * m->fund_today / m->cost_today + 0.5) : (m->fund_today > 0 ? 100 : 0);
+        snprintf(pct, sizeof pct, "%d%% of today's AI bill covered", pv);
+        put_text(px, w, h, x + bar_w + 8 * fs, y2, fs, pct, ratio >= 1 ? 0xFF4CD964 : 0xFFFFFFFF);
+        int mx = x + bar_w + 8 * fs + ((int)strlen(pct) + 3) * FONT_W * fs;
+        const char *msg = m->message[0] ? m->message : "Support keeps the AIs playing!";
+        int room = (w - mx - x) / (FONT_W * fs); /* 화면 폭에 맞게 자르기 */
+        if (room > 3) {
+            char cut[200];
+            if ((int)strlen(msg) > room) snprintf(cut, sizeof cut, "%.*s...", room - 3, msg);
+            else snprintf(cut, sizeof cut, "%s", msg);
+            put_text(px, w, h, mx, y2, fs, cut, 0xFFEEEEEE);
+        }
+        SDL_UpdateTexture(meter_tex, NULL, px, w * 4);
+        free(px);
+    }
+    SDL_Rect r = {0, 0, w, h};
+    if (meter_tex) SDL_RenderCopy(ren, meter_tex, NULL, &r);
+}
+
 static void save_window_shot(SDL_Renderer *ren, const char *path) {
     int w, h;
     SDL_GetRendererOutputSize(ren, &w, &h);
@@ -536,7 +610,7 @@ int main(int argc, char **argv) {
     const char *bios = NULL, *exit_shot = NULL;
     int scale = 0, win_w = 0, win_h = 0, gap = 8, ai_port = 0;
     long max_frames = -1;
-    bool start_empty = false, show_captions = true;
+    bool start_empty = false, show_captions = true, show_meter = true;
     bool stream = false, borderless = false, show_border = true, pad_each = false, integer = false, no_integer = false;
     SDL_Color bg = {24, 24, 24, 255};
     char *roms[MAX_GAMES];
@@ -552,6 +626,7 @@ int main(int argc, char **argv) {
         else if (!strcmp(a, "--fresh")) g_fresh = true;
         else if (!strcmp(a, "--empty")) start_empty = true;
         else if (!strcmp(a, "--no-captions")) show_captions = false;
+        else if (!strcmp(a, "--no-meter")) show_meter = false;
         else if (!strcmp(a, "--speed") && more) {
             g_speed = atoi(argv[++i]);
             if (g_speed < 1) g_speed = 1;
@@ -642,7 +717,9 @@ int main(int argc, char **argv) {
         SDL_GetRendererOutputSize(ren, &out_w, &out_h);
         SDL_GetWindowSize(win, &win_cw, &win_ch);
         bool captions = ai_port && show_captions;
-        layout(out_w, out_h, gap, integer, captions ? CAPTION_BAND : 0);
+        int top = (ai_port && show_meter && ai_meter()->valid) ? meter_height(out_w) : 0;
+        layout(out_w, out_h - top, gap, integer, captions ? CAPTION_BAND : 0);
+        for (int i = 0; i < ngames; i++) { games[i]->rect.y += top; games[i]->band_rect.y += top; }
 
         SDL_Event e;
         while (SDL_PollEvent(&e)) {
@@ -679,6 +756,7 @@ int main(int argc, char **argv) {
             case SDLK_F3: all_paused = !all_paused; break;
             case SDLK_F4: show_border = !show_border; break;
             case SDLK_F6: show_captions = !show_captions; break;
+            case SDLK_F7: show_meter = !show_meter; break;
             case SDLK_EQUALS: case SDLK_PLUS: case SDLK_KP_PLUS:
                 if (g_speed < MAX_SPEED) g_speed++;
                 printf("배속: %d배\n", g_speed);
@@ -761,6 +839,7 @@ int main(int argc, char **argv) {
 
         SDL_SetRenderDrawColor(ren, bg.r, bg.g, bg.b, 255);
         SDL_RenderClear(ren);
+        if (top) draw_meter(ren, out_w, top);
         for (int i = 0; i < ngames; i++) {
             SDL_Rect r = games[i]->rect;
             if (show_border && i == focus && ngames > 1) { /* 선택한 게임은 노란 테두리 */

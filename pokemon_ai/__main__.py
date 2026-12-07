@@ -39,6 +39,12 @@ def main(argv: list[str] | None = None) -> int:
     sub.add_parser("check", help="연결 확인 및 상태 출력")
     st = sub.add_parser("stats", help="판별 성적 비교")
     st.add_argument("--workdir", default="pokemon_ai_run")
+    dn = sub.add_parser("donate", help="후원 기록 (방송 계기판에 반영)")
+    dn.add_argument("amount", type=float, help="금액 (USD)")
+    dn.add_argument("name", nargs="?", default="", help="후원자 이름 (영문 권장, 화면에 표시)")
+    dn.add_argument("--root", default="pokemon_ai_run")
+    mt = sub.add_parser("meter", help="오늘/이번 달 AI 비용과 후원 합계 보기")
+    mt.add_argument("--root", default="pokemon_ai_run")
     jn = sub.add_parser("journal", help="누적 플레이 일지(JOURNAL.md) 보기")
     jn.add_argument("--workdir", default="pokemon_ai_run")
     ls = sub.add_parser("lessons", help="쌓인 교훈 보기")
@@ -95,6 +101,16 @@ def main(argv: list[str] | None = None) -> int:
     if args.cmd == "stats":
         from .learning import RunLog
         print(RunLog.report(Path(args.workdir) / "runs.json"))
+        return 0
+    if args.cmd in ("donate", "meter"):
+        from .costs import Ledger, add_donation
+        if args.cmd == "donate":
+            add_donation(Path(args.root), args.amount, args.name)
+            print(f"후원 기록: ${args.amount:.2f} {args.name} (AI 가 다음 행동 때 화면에 반영합니다)")
+        lg = Ledger(Path(args.root), "-")
+        ct, cm = lg.cost_totals()
+        dt, dm, last = lg.donation_totals()
+        print(f"오늘  AI 비용 ${ct:.2f} / 후원 ${dt:.2f}\n이번 달 AI 비용 ${cm:.2f} / 후원 ${dm:.2f}\n마지막 후원: {last or '-'}")
         return 0
     if args.cmd == "journal":
         jp = Path(args.workdir) / "JOURNAL.md"

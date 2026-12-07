@@ -17,6 +17,7 @@ from PIL import Image
 from .bridge import MGBABridge
 from .firered import FireRedMemory, GameState, G_MAIN_IN_BATTLE_BYTE, G_SAVE_BLOCK1_PTR
 from . import journal
+from .costs import Ledger, call_cost
 from .learning import Learner
 from .maps import map_name
 
@@ -165,6 +166,10 @@ class Agent:
         self.has_checkpoint = False
         self.claude_calls = 0
         self.caption_label = f"Claude {model.replace('claude-', '')}"
+        # 방송 비용 계기판: 이 AI 가 쓴 API 비용을 날짜별로 기록 (pokemon_ai_run/costs/)
+        self.ledger = Ledger(self.workdir.parent, self.workdir.name)
+        self.run_cost = 0.0
+        self._meter_at = 0.0
 
     # ---- 관찰 -------------------------------------------------------------
     @property
@@ -322,6 +327,11 @@ class Agent:
                 self.usage["output"] += u.output_tokens
                 self.usage["cache_read"] += u.cache_read_input_tokens or 0
                 self.usage["cache_write"] += u.cache_creation_input_tokens or 0
+                served = getattr(resp, "model", None) or self.model
+                usd = call_cost(served if isinstance(served, str) else self.model, u)
+                self.run_cost += usd
+                self.ledger.add(usd, served if isinstance(served, str) else self.model)
+                self.push_meter()
                 return resp
             except anthropic.RateLimitError as e:
                 wait = int(e.response.headers.get("retry-after", "30"))
@@ -345,10 +355,22 @@ class Agent:
             f.write(json.dumps(entry, ensure_ascii=False) + "\n")
 
     # ---- 메인 루프 --------------------------------------------------------
+    def push_meter(self, force: bool = False) -> None:
+        """에뮬레이터 상단 계기판(오늘/이달 AI 비용과 후원)을 갱신. 너무 자주 보내지 않게 3초 간격."""
+        now = time.time()
+        if not force and now - self._meter_at < 3:
+            return
+        self._meter_at = now
+        try:
+            self.caption("meter", self.ledger.meter_line())
+        except Exception:
+            pass
+
     def after_action(self, summary: str) -> tuple[GameState, list[str], dict]:
         """행동 뒤 공통 처리: 학습 기록, 체크포인트, 전멸 시 되감기. (상태, 알림, 이벤트) 반환"""
         state = self.mem.state()
         notices, events = self.learn.after_action(state, summary, self.actions)
+        self.push_meter()
         party = [f"{m.species} Lv{m.level}" for m in state.party]
         self.log(event="state", actions=self.actions, map=state.map_name, x=state.x, y=state.y,
                  badges=len(state.badges), party=party, in_battle=state.in_battle)
@@ -458,6 +480,8 @@ class Agent:
         """이번 판 보고서를 journal/ 에 쓰고, 다음 판에 보여 줄 조언을 남긴다."""
         run = self.learn.runlog.run
         run["actions"] = self.actions
+        run["cost_usd"] = round(self.run_cost, 4)
+        self.push_meter(force=True)
         self.learn.runlog.save()
         entries = journal.load_entries(self.workdir, run["id"])
         if not entries:

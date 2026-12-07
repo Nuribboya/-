@@ -87,6 +87,9 @@ class MGBABridge:
         if t:
             self._caption(f"SAY {t[:390]}")
 
+    def meter(self, line: str) -> None:
+        self._caption(f"METER {ascii_text(line)[:300]}")
+
     def act(self, text: str) -> None:
         self._caption(f"ACT {ascii_text(text)[:90]}")
 

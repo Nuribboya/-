@@ -35,6 +35,9 @@ struct AiLink {
     bool pending; /* PRESS/WAIT 가 끝나기를 기다리는 중 */
 };
 
+static AiMeter g_meter;
+AiMeter *ai_meter(void) { return &g_meter; }
+
 static const char *key_names[] = {"A", "B", "SELECT", "START", "RIGHT", "LEFT", "UP", "DOWN", "R", "L"};
 
 AiLink *ai_link_open(int port) {
@@ -134,6 +137,25 @@ static void handle(AiLink *l, GBA *g, AiInput *in, AiCaption *cap, const char *s
     for (char *p = cmd; *p; p++) if (*p >= 'a' && *p <= 'z') *p -= 32;
 
     if (!strcmp(cmd, "PING")) { reply(l, "PONG"); return; }
+    if (!strcmp(cmd, "METER")) {
+        double ct, cm, dt, dm;
+        if (sscanf(rest, "%lf %lf %lf %lf", &ct, &cm, &dt, &dm) != 4) { reply(l, "ERR usage: METER ct cm dt dm |last|message"); return; }
+        g_meter.cost_today = ct; g_meter.cost_month = cm; g_meter.fund_today = dt; g_meter.fund_month = dm;
+        g_meter.last[0] = g_meter.message[0] = 0;
+        char *p1 = strchr(rest, '|');
+        if (p1) {
+            char *p2 = strchr(p1 + 1, '|');
+            if (p2) {
+                *p2 = 0;
+                set_caption_text(g_meter.last, sizeof g_meter.last, p1 + 1);
+                set_caption_text(g_meter.message, sizeof g_meter.message, p2 + 1);
+            }
+        }
+        g_meter.valid = true;
+        g_meter.version++;
+        reply(l, "OK");
+        return;
+    }
     if (!strcmp(cmd, "WHO") || !strcmp(cmd, "THINK") || !strcmp(cmd, "SAY") || !strcmp(cmd, "ACT")) {
         if (cap) {
             if (cmd[0] == 'W') set_caption_text(cap->who, sizeof cap->who, rest);
