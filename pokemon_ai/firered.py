@@ -46,6 +46,24 @@ SB2_ENCRYPTION_KEY = 0xF20
 
 FLAG_BADGE01_GET = 0x820
 FLAG_SYS_GAME_CLEAR = 0x82C
+FLAGS_BYTES = 0x120  # 플래그 0x000~0x8FF
+
+# 줄거리 진행 플래그 (pret/pokefirered include/constants/flags.h, 맵 스크립트에서 확인)
+STORY_FLAGS = {
+    "starter": 0x828,           # FLAG_SYS_POKEMON_GET
+    "pokedex": 0x829,           # FLAG_SYS_POKEDEX_GET (Oak's Parcel 전달)
+    "ss_ticket": 0x234,         # FLAG_GOT_SS_TICKET
+    "hm01": 0x237,              # FLAG_GOT_HM01 (Cut)
+    "hm03": 0x239,              # FLAG_GOT_HM03 (Surf)
+    "hm04": 0x23A,              # FLAG_GOT_HM04 (Strength)
+    "hideout_giovanni": 0x038,  # FLAG_HIDE_HIDEOUT_GIOVANNI: 로켓 아지트 지오반니를 이기면 사라짐
+    "fuji": 0x23C,              # FLAG_RESCUED_MR_FUJI
+    "poke_flute": 0x23D,        # FLAG_GOT_POKE_FLUTE
+    "tea": 0x2A6,               # FLAG_GOT_TEA
+    "silph_freed": 0x053,       # FLAG_HIDE_SILPH_ROCKETS: 실프 11층 지오반니를 이기면 사라짐
+    "secret_key": 0x1A8,        # FLAG_HIDE_POKEMON_MANSION_B1F_SECRET_KEY: 열쇠를 주우면 설정
+    "snorlax12": 0x054,         # FLAG_HIDE_ROUTE_12_SNORLAX
+}
 BADGE_NAMES = ["Boulder", "Cascade", "Thunder", "Rainbow", "Soul", "Marsh", "Volcano", "Earth"]
 
 BATTLE_TYPE_DOUBLE = 1 << 0
@@ -194,6 +212,7 @@ class GameState:
     battle_player: Mon | None = None
     battle_enemy: Mon | None = None
     in_intro: bool = False  # 아직 게임 세계에 들어가기 전 (타이틀 / 오프닝 / 메뉴)
+    story: dict = field(default_factory=dict)  # STORY_FLAGS 이름 -> 설정 여부
 
     def summary(self) -> str:
         if self.in_intro:
@@ -312,6 +331,10 @@ class FireRedMemory:
         x, y = struct.unpack("<hh", self.r.read(sb1 + SB1_POS, 4))
         group, num = struct.unpack("<bb", self.r.read(sb1 + SB1_LOCATION, 2))
         money = self.u32(sb1 + SB1_MONEY) ^ self.u32(sb2 + SB2_ENCRYPTION_KEY)
+        try:
+            all_flags = self.r.read(sb1 + SB1_FLAGS, FLAGS_BYTES)
+        except Exception:
+            all_flags = b""
         flag_bytes = self.r.read(sb1 + SB1_FLAGS + FLAG_BADGE01_GET // 8, 2)
         badges = [BADGE_NAMES[i] for i in range(8) if flag_bytes[0] >> i & 1]
         game_clear = bool(flag_bytes[(FLAG_SYS_GAME_CLEAR - FLAG_BADGE01_GET) // 8] >> (FLAG_SYS_GAME_CLEAR % 8) & 1)
@@ -331,6 +354,8 @@ class FireRedMemory:
             map_group=group, map_num=num, map_name="Intro" if in_intro else map_name(group, num), x=x, y=y,
             money=money, badges=badges, game_clear=game_clear, party=party, in_battle=in_battle and not in_intro,
             in_intro=in_intro,
+            story={} if in_intro or not all_flags else
+            {k: bool(all_flags[f // 8] >> (f % 8) & 1) for k, f in STORY_FLAGS.items()},
         )
         if in_battle and not in_intro:
             flags = self.u32(G_BATTLE_TYPE_FLAGS)

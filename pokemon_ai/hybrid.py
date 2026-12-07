@@ -59,6 +59,7 @@ You were called because: {reason}
 Recent actions by the local model (oldest first):
 {recent}
 
+The [STORY GOAL] in the briefing is chosen automatically from the game's progress flags; plan toward it.
 Take over for a few turns if needed. Record lessons for anything reusable (record_lesson). Before you leave,
 make sure your notes (update_notes) contain a SHORT, CONCRETE plan the small model can follow step by step:
 where to go (direction, coordinates, exits from the map memory), what to press, what to avoid."""
@@ -249,9 +250,14 @@ class HybridAgent(Agent):
         state = self.mem.state()
         lessons = self.learn.lessons.relevant(state.map_name, self.learn.context(state), limit=3)
         from .learning import LessonBook
+        from .guide import goal_text
+        goal = goal_text(state)
+        # 기본 오프닝 계획은 자동 공략과 겹치므로, 코치가 계획을 고쳐 쓴 경우에만 보여 준다
+        coach_plan = self.notes if (not goal or self.notes.strip() != DEFAULT_PLAN.strip()) else ""
         parts = [
             self.style_block().strip(),
-            f"[COACH PLAN]\n{self.notes}",
+            f"[STORY GOAL - do this now]\n{goal}" if goal else "",
+            f"[COACH PLAN]\n{coach_plan}" if coach_plan else "",
             f"[Advice from previous run]\n{previous_advice(self.workdir, 500) or '(none)'}",
             f"[Lessons]\n{LessonBook.format(lessons, self.learn.who)}",
             "[Your recent actions]\n" + ("\n".join(f"- {r}" for r in self.recent) or "(none)"),

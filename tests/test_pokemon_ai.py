@@ -1082,3 +1082,66 @@ def test_friendly_location_in_summary():
     assert fr.friendly_location("Route1") == "Route 1"
     st = _state("PalletTown_PlayersHouse_2F", 6, 6)
     assert "Location: your bedroom: upstairs (2F)" in st.summary() and "[map PalletTown_PlayersHouse_2F]" in st.summary()
+
+
+# ---- 자동 공략 (진행도 플래그 -> 지금 할 일) -------------------------------------
+def _set_flag(mem, sb1, flag_id):
+    addr = sb1 + fr.SB1_FLAGS + flag_id // 8
+    mem.write(addr, bytes([mem.read(addr, 1)[0] | 1 << (flag_id % 8)]))
+
+
+def test_story_flags_pick_the_current_goal():
+    from pokemon_ai import guide
+    mem, sb1 = build_world()
+    # build_world: 배지 2개(Boulder, Cascade), 파티 있음, 다른 줄거리 플래그 없음
+    st = fr.FireRedMemory(mem).state()
+    assert st.story["starter"] is False and st.story["ss_ticket"] is False
+    # 스타팅/도감 플래그가 없으면 도감 단계 (파티가 있으니 스타팅은 끝난 것으로 봄)
+    assert guide.current(st)[1].key == "parcel"
+    _set_flag(mem, sb1, fr.STORY_FLAGS["starter"])
+    _set_flag(mem, sb1, fr.STORY_FLAGS["pokedex"])
+    st = fr.FireRedMemory(mem).state()
+    assert st.story["pokedex"] and guide.current(st)[1].key == "bill"
+    text = guide.goal_text(st)
+    assert text.startswith("Step 5/17: Get the S.S. Ticket from Bill") and "Route 25" in text
+    _set_flag(mem, sb1, fr.STORY_FLAGS["ss_ticket"])
+    _set_flag(mem, sb1, fr.STORY_FLAGS["hm01"])
+    st = fr.FireRedMemory(mem).state()
+    assert guide.current(st)[1].key == "surge"
+    # 파티 최고 Lv9 인데 Surge(Lv24) -> 훈련하라는 말
+    assert "Train first" in guide.goal_text(st) and "Lv9" in guide.goal_text(st)
+    # 오프닝 중에는 공략을 보여 주지 않음
+    assert guide.goal_text(_state("Intro")) != "" and guide.goal_text(
+        fr.GameState("", 0, 0, "Intro", 0, 0, 0, [], False, [], False, in_intro=True)) == ""
+    # 다 깨면 끝
+    done = _state("IndigoPlateau", badges=fr.BADGE_NAMES)
+    done.story = {k: True for k in fr.STORY_FLAGS}
+    done.game_clear = True
+    assert guide.current(done) == (len(guide.STAGES), None)
+
+
+def test_local_prompt_shows_story_goal_and_stage_change(tmp_path, monkeypatch):
+    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+    from pokemon_ai.hybrid import DEFAULT_PLAN
+    mem, sb1 = build_world()
+    bridge = FakeBridge(mem, sb1)
+    said = []
+    bridge.say = lambda t: said.append(t)
+    agent = HybridAgent(bridge, OllamaModel("m", "http://127.0.0.1:1"), workdir=tmp_path, local_only=True)
+    agent.do_update_notes(DEFAULT_PLAN)
+    prompt = agent._local_prompt([])[0]
+    assert "[STORY GOAL - do this now]\nStep 2/17: Deliver Oak's Parcel" in prompt
+    assert "[COACH PLAN]" not in prompt  # 기본 오프닝 계획은 자동 공략과 겹쳐서 뺌
+    agent.after_action("start")
+    assert agent.stage_idx == 1 and not said
+    # 도감을 받으면 다음 단계로 넘어가고 알림 + 자막
+    _set_flag(mem, sb1, fr.STORY_FLAGS["starter"])
+    _set_flag(mem, sb1, fr.STORY_FLAGS["pokedex"])
+    _, notices, _ = agent.after_action("talk to Oak")
+    assert any(n.startswith("NEW STORY GOAL (step 5): Get the S.S. Ticket") for n in notices)
+    assert "New goal: Get the S.S. Ticket from Bill" in said
+    runs = json.loads((tmp_path / "runs.json").read_text())
+    assert any(m["event"] == "stage:bill" for m in runs[-1]["milestones"])
+    # 코치가 계획을 새로 쓰면 그 계획도 같이 보인다
+    agent.do_update_notes("Go north over Nugget Bridge.")
+    assert "[COACH PLAN]\nGo north over Nugget Bridge." in agent._local_prompt([])[0]

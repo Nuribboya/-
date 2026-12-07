@@ -1,0 +1,140 @@
+"""자동 공략: 게임 진행도(RAM 의 이벤트 플래그·배지)를 보고 '지금 할 일' 을 고른다.
+
+무료(로컬 전용) 모드에서는 계획을 고쳐 줄 Claude 코치가 없어서, 처음 넣어 준 오프닝 계획이 끝나면
+작은 모델이 목표 없이 헤맨다. 그래서 배지 8개 + 챔피언까지 단계별 공략을 넣고, 진행도에 맞는 단계를 보여 준다.
+
+플래그 번호는 pret/pokefirered 의 include/constants/flags.h 와 맵 스크립트에서 확인한 값이다 (firered.STORY_FLAGS).
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import Callable
+
+from .firered import GameState
+
+
+@dataclass(frozen=True)
+class Stage:
+    key: str
+    title: str
+    done: Callable[[GameState], bool]
+    goal: str
+    level: int = 0   # 이 단계 상대의 최고 레벨 (FireRed 기준). 우리 팀이 많이 낮으면 훈련하라고 알려 준다
+
+
+def _s(state: GameState, name: str) -> bool:
+    return bool(state.story.get(name))
+
+
+def _badge(name: str) -> Callable[[GameState], bool]:
+    return lambda st: name in st.badges
+
+
+STAGES: list[Stage] = [
+    Stage("starter", "Get your first Pokemon",
+          lambda st: _s(st, "starter") or bool(st.party),
+          "Leave the house (stairs DOWN, then the door at the bottom of 1F). In Pallet Town walk NORTH to the top "
+          "edge, toward Route 1. Professor Oak stops you and takes you to his lab: press A through the talk. "
+          "Pick a Poke Ball on the table (Squirtle or Bulbasaur make the first gyms easier). Then battle your rival: "
+          "choose FIGHT and an attacking move."),
+    Stage("parcel", "Deliver Oak's Parcel",
+          lambda st: _s(st, "pokedex"),
+          "Go NORTH through Route 1 to Viridian City. Enter the Poke Mart (blue roof) and talk to the clerk to get "
+          "OAK'S PARCEL. Walk back SOUTH to Pallet Town and talk to Professor Oak in his lab. He gives you a Pokedex."),
+    Stage("brock", "Beat Brock (Pewter City)", _badge("Boulder"),
+          "From Viridian City go NORTH: Route 2, then Viridian Forest (a maze of trees, keep heading north), then "
+          "Pewter City. Heal at the Pokemon Center (red roof). Brock uses Rock types: Water or Grass moves are strong "
+          "against him. The gym is in the middle of the city.", 14),
+    Stage("misty", "Beat Misty (Cerulean City)", _badge("Cascade"),
+          "From Pewter City go EAST on Route 3 to Mt. Moon (Pokemon Center at the entrance). Go through the caves "
+          "(use the ladders); near the end take one fossil. Exit to Route 4 and go EAST to Cerulean City. "
+          "Misty uses Water types: Grass or Electric moves are strong.", 21),
+    Stage("bill", "Get the S.S. Ticket from Bill",
+          lambda st: _s(st, "ss_ticket"),
+          "From Cerulean City go NORTH over the bridge (Route 24: trainers and your rival), then EAST along Route 25 "
+          "to Bill's Sea Cottage at the end. Talk to Bill and help him (use the machine/PC when he asks), then talk to "
+          "him again to get the S.S. TICKET."),
+    Stage("ssanne", "Get HM01 Cut on the S.S. Anne",
+          lambda st: _s(st, "hm01"),
+          "From Cerulean City go SOUTH to Route 5, enter the Underground Path building and walk through the tunnel to "
+          "Route 6, then SOUTH to Vermilion City. Go to the harbor at the south, show the ticket and board the "
+          "S.S. Anne. Find the Captain's room upstairs at the far end and talk to him to get HM01 CUT."),
+    Stage("surge", "Beat Lt. Surge (Vermilion City)", _badge("Thunder"),
+          "Teach CUT: press START, BAG, find HM01 (TM Case), USE it on a Pokemon. A small tree blocks the gym: face "
+          "it, press A and choose CUT. Lt. Surge uses Electric types: Ground types (Diglett, from Diglett's Cave east "
+          "of Vermilion) are immune. In the gym, search the trash cans with A to find two hidden switches.", 24),
+    Stage("erika", "Beat Erika (Celadon City)", _badge("Rainbow"),
+          "Go back to Cerulean City and go EAST onto Route 9 (cut the small tree). Follow Route 10 SOUTH to Rock "
+          "Tunnel (Pokemon Center outside); the tunnel is dark, keep going south. Exit to Lavender Town, go WEST on "
+          "Route 8 into the Underground Path, through it to Route 7, then WEST to Celadon City. Erika uses Grass "
+          "types: Fire, Flying, Ice and Poison moves are strong. Cut the tree in front of the gym.", 29),
+    Stage("hideout", "Defeat Team Rocket under the Game Corner",
+          lambda st: _s(st, "hideout_giovanni"),
+          "In Celadon City enter the Game Corner. A Rocket guards a poster at the back: beat him, then press A on the "
+          "poster to open the stairs. Go down to the bottom floor (some floors have arrow tiles that slide you). "
+          "A Rocket there drops the LIFT KEY; use the elevator to reach Giovanni. Beat him and pick up the SILPH "
+          "SCOPE he drops. Also: in Celadon Mansion (big building) 1F the old lady gives you TEA, needed later.", 29),
+    Stage("tower", "Rescue Mr. Fuji (Pokemon Tower, Lavender Town)",
+          lambda st: _s(st, "fuji"),
+          "Have the SILPH SCOPE in your bag. In Lavender Town climb the Pokemon Tower to the top (7F). On 6F a ghost "
+          "blocks the stairs: the Silph Scope shows it is a Marowak, beat it. Beat the Rockets on 7F and talk to "
+          "Mr. Fuji. He then gives you the POKE FLUTE in his house in Lavender Town.", 30),
+    Stage("koga", "Beat Koga (Fuchsia City)", _badge("Soul"),
+          "If you do not have the POKE FLUTE, talk to Mr. Fuji in his house in Lavender Town. From Lavender go SOUTH "
+          "on Route 12. A sleeping Snorlax blocks the road: face it, press A, use the Poke Flute, then win or catch it. "
+          "Keep going along Routes 12, 13, 14 and 15 to Fuchsia City. Koga uses Poison types: Psychic and Ground moves "
+          "are strong. The gym has invisible walls.", 43),
+    Stage("safari", "Get HM03 Surf and HM04 Strength (Fuchsia City)",
+          lambda st: _s(st, "hm03") and _s(st, "hm04"),
+          "Enter the Safari Zone (north side of Fuchsia City, $500, limited steps). Reach the far area and enter the "
+          "Secret House to get HM03 SURF. Find the GOLD TEETH on the ground in the west area. Give the Gold Teeth to "
+          "the Warden (house in Fuchsia City) to get HM04 STRENGTH. Teach both to your Pokemon."),
+    Stage("silph", "Free Silph Co. (Saffron City)",
+          lambda st: _s(st, "silph_freed"),
+          "You need the TEA (Celadon Mansion 1F, the old lady). Walk into any gate house around Saffron City and the "
+          "guard takes the tea and lets you in. Enter Silph Co. (the tallest building). Find the CARD KEY on 5F to "
+          "open locked doors; use the warp tiles. Beat your rival on 7F and Giovanni on 11F.", 41),
+    Stage("sabrina", "Beat Sabrina (Saffron City)", _badge("Marsh"),
+          "Saffron Gym is a maze of warp tiles: step on them to move between rooms. Sabrina uses Psychic types: Bug "
+          "and Ghost moves help, Dark types are safe.", 43),
+    Stage("blaine", "Beat Blaine (Cinnabar Island)", _badge("Volcano"),
+          "Teach SURF. From Pallet Town go SOUTH to the water, face it, press A and Surf down Route 21 to Cinnabar "
+          "Island. The gym is locked: get the SECRET KEY on B1F of the Pokemon Mansion (burned building). Blaine uses "
+          "Fire types: Water and Ground moves are strong. If Bill asks you to sail to One Island, answer NO: it is "
+          "not needed to finish the game.", 47),
+    Stage("giovanni", "Beat Giovanni (Viridian City)", _badge("Earth"),
+          "The Viridian City Gym opens once you have 7 badges. Go to Viridian City (Surf back north to Pallet Town, "
+          "then Route 1 north). Giovanni uses Ground types: Water, Grass and Ice moves are strong.", 50),
+    Stage("league", "Become Champion (Indigo Plateau)",
+          lambda st: st.game_clear,
+          "From Viridian City go WEST on Route 22, then NORTH on Route 23 (guards check your badges). Victory Road needs "
+          "STRENGTH: push boulders onto the floor switches. At Indigo Plateau heal and buy Full Restores and Revives. "
+          "Beat Lorelei (Ice), Bruno (Fighting), Agatha (Ghost/Poison), Lance (Dragon) and the Champion, your rival.", 63),
+]
+
+
+def current(state: GameState) -> tuple[int, Stage | None]:
+    """아직 안 끝난 첫 단계. 다 끝났으면 (len, None)"""
+    for i, stage in enumerate(STAGES):
+        if not stage.done(state):
+            return i, stage
+    return len(STAGES), None
+
+
+def goal_text(state: GameState) -> str:
+    if getattr(state, "in_intro", False):
+        return ""
+    i, stage = current(state)
+    if stage is None:
+        return "The game is finished (you are the Champion)."
+    lines = [f"Step {i + 1}/{len(STAGES)}: {stage.title}", stage.goal]
+    if stage.level and state.party:
+        best = max(m.level for m in state.party)
+        target = stage.level + 1
+        if best < target - 3:
+            lines.append(f"Your strongest Pokemon is Lv{best}, but this needs about Lv{target}. Train first: battle "
+                         "wild Pokemon in tall grass near a Pokemon Center and heal there when HP is low.")
+        else:
+            lines.append(f"Level check: your strongest is Lv{best}, the strongest enemy here is about Lv{stage.level}.")
+    return "\n".join(lines)

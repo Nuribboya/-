@@ -232,6 +232,29 @@ class Agent:
             return ""
         return f"[Your play style: {self.persona.title}]\n{self.persona.style}\n\n"
 
+    def goal_block(self) -> str:
+        from .guide import goal_text
+        goal = goal_text(self.mem.state())
+        return f"[STORY GOAL - chosen automatically from the game's progress]\n{goal}\n\n" if goal else ""
+
+    def check_stage(self, state: GameState, notices: list[str]) -> None:
+        """진행 단계가 바뀌면 알림 + 자막 + 판 기록"""
+        if state.in_intro:
+            return
+        from .guide import current
+        idx, stage = current(state)
+        prev = getattr(self, "stage_idx", None)
+        self.stage_idx = idx
+        if prev is None or idx == prev:
+            return
+        title = stage.title if stage else "Game finished"
+        self.learn.runlog.milestone(f"stage:{stage.key if stage else 'done'}", self.actions)
+        self.log(event="stage", actions=self.actions, stage=idx + 1, title=title)
+        print(f"  [공략] 다음 단계 {idx + 1}: {title}")
+        if stage:
+            notices.append(f"NEW STORY GOAL (step {idx + 1}): {stage.title}. {stage.goal}")
+            self.caption("say", f"New goal: {stage.title}")
+
     def who_label(self, base: str) -> str:
         return f"{self.persona.title} | {base}" if self.persona else base
 
@@ -420,6 +443,7 @@ class Agent:
         for n in notices:
             print(f"  [learn] {n.splitlines()[0]}")
         self.share_captions()
+        self.check_stage(state, notices)
         return state, notices, events
 
     def share_captions(self) -> None:
@@ -445,7 +469,7 @@ class Agent:
         반환: "clear"(게임 클리어) / "refused" / "done" """
         messages: list = [{
             "role": "user",
-            "content": [{"type": "text", "text": f"{self.style_block()}[Your notes from earlier]\n{self.notes}\n\n"
+            "content": [{"type": "text", "text": f"{self.style_block()}{self.goal_block()}[Your notes from earlier]\n{self.notes}\n\n"
                                                  f"{self.learn.briefing(self.mem.state())}"
                                                  + (f"\n\n{intro}" if intro else "")}]
                        + self.observation()
