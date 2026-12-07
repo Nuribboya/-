@@ -131,6 +131,13 @@ class Mon:
         return f"{name}{tp} Lv{self.level} HP {self.hp}/{self.max_hp}{st} | {mv}"
 
 
+INTRO_HINT = ("You are NOT walking around yet: this is the title screen, the opening talk or a menu. "
+              "Use press_buttons only. Press A to advance text (START or A on the title screen). Avoid B (it goes back). "
+              "Choose NEW GAME. When asked boy or girl, press A. When a list of names appears (NEW NAME, RED, ...), "
+              "press DOWN once and then A to take the ready-made name; do the same for the rival's name. "
+              "The opening ends when you stand in your bedroom.")
+
+
 @dataclass
 class GameState:
     player_name: str
@@ -147,8 +154,11 @@ class GameState:
     battle_kind: str = ""
     battle_player: Mon | None = None
     battle_enemy: Mon | None = None
+    in_intro: bool = False  # 아직 게임 세계에 들어가기 전 (타이틀 / 오프닝 / 메뉴)
 
     def summary(self) -> str:
+        if self.in_intro:
+            return "Location: not in the game world yet (title screen, opening talk or menus).\n" + INTRO_HINT
         lines = [
             f"Player: {self.player_name} | Money: ${self.money}",
             f"Location: {self.map_name} (group {self.map_group}, map {self.map_num}) | Position x={self.x}, y={self.y}",
@@ -273,12 +283,17 @@ class FireRedMemory:
                  if (m := self.decode_party_mon(party_raw[i * POKEMON_SIZE:(i + 1) * POKEMON_SIZE]))]
 
         in_battle = bool(self.u8(G_MAIN_IN_BATTLE_BYTE) >> 1 & 1)
+        # 새 게임 전/오프닝 중에는 세이브 블록이 비어 있어서 0번 맵(BattleColosseum_2P), 좌표 (0,0) 으로 읽힌다
+        player_name = decode_text(self.r.read(sb2 + SB2_NAME, 8)) if 0x02000000 <= sb2 < 0x02040000 else ""
+        in_intro = (not 0x02000000 <= sb1 < 0x02040000) or (group == 0 and num == 0 and x == 0 and y == 0) \
+            or not player_name
         st = GameState(
-            player_name=decode_text(self.r.read(sb2 + SB2_NAME, 8)),
-            map_group=group, map_num=num, map_name=map_name(group, num), x=x, y=y,
-            money=money, badges=badges, game_clear=game_clear, party=party, in_battle=in_battle,
+            player_name=player_name,
+            map_group=group, map_num=num, map_name="Intro" if in_intro else map_name(group, num), x=x, y=y,
+            money=money, badges=badges, game_clear=game_clear, party=party, in_battle=in_battle and not in_intro,
+            in_intro=in_intro,
         )
-        if in_battle:
+        if in_battle and not in_intro:
             flags = self.u32(G_BATTLE_TYPE_FLAGS)
             st.battle_kind = ("trainer" if flags & BATTLE_TYPE_TRAINER else "wild") + (", double" if flags & BATTLE_TYPE_DOUBLE else "")
             mons = self.r.read(G_BATTLE_MONS, BATTLE_MON_SIZE * 2)

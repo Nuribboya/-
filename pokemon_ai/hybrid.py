@@ -251,7 +251,7 @@ class HybridAgent(Agent):
         if notices:
             parts.append("\n".join(f"*** {n}" for n in notices))
         parts.append(f"[Game state]\n{state.summary()}")
-        if not state.in_battle:
+        if not state.in_battle and not state.in_intro:
             parts.append(self.learn.maps.describe(state.map_name, state.x, state.y, rx=5, ry=4))
         parts.append("Call exactly one tool now.")
         return "\n\n".join(parts), self.screenshot_b64()

@@ -891,3 +891,25 @@ def test_parse_action_truncated_json_keeps_caption_clean():
     assert parse_action(cut2) == ("Walk down to the stairs", ("walk", {"direction": "DOWN", "steps": 1}))
     cut3 = {"message": {"content": '{"thought": "I should press A to talk'}}
     assert parse_action(cut3) == ("I should press A to talk", ("press_buttons", {"buttons": ["A"]}))
+
+
+def test_intro_detected_before_the_game_world(tmp_path):
+    mem, sb1 = build_world()
+    # 새 게임 전/오프닝: 세이브 블록이 0 으로 비어 있음 -> 0번 맵(BattleColosseum_2P), (0,0), 이름 없음
+    mem.write(sb1, struct.pack("<hhbb", 0, 0, 0, 0))
+    mem.write(0x02027000, b"\xff" * 8)
+    st = fr.FireRedMemory(mem).state()
+    assert st.in_intro and st.map_name == "Intro"
+    assert "not in the game world yet" in st.summary() and "BattleColosseum" not in st.summary()
+    ln = Learner(tmp_path, "m", stuck_threshold=2)
+    for i in range(6):
+        notices, ev = ln.after_action(st, "press A", i)
+        assert not ev["stuck"] and not ev["first_visit"]
+    ln.maps.flush()
+    assert not (tmp_path / "maps.json").exists() or "Intro" not in (tmp_path / "maps.json").read_text()
+    assert "not in the game world yet" in ln.briefing(st)
+    # 침실에 들어오면 정상 상태
+    mem.write(sb1, struct.pack("<hhbb", 6, 6, 4, 1))
+    mem.write(0x02027000, enc_text("A", 8))
+    st2 = fr.FireRedMemory(mem).state()
+    assert not st2.in_intro and st2.map_name == "PalletTown_PlayersHouse_2F"

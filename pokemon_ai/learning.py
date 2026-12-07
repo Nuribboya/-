@@ -260,6 +260,10 @@ class Learner:
         return "battle" if state.in_battle else "overworld"
 
     def briefing(self, state: GameState) -> str:
+        if getattr(state, "in_intro", False):
+            from .journal import previous_advice
+            advice = previous_advice(self.workdir)
+            return (f"[Advice from your previous run]\n{advice}\n\n" if advice else "") + state.summary()
         lessons = self.lessons.relevant(state.map_name, self.context(state))
         from .journal import previous_advice
         advice = previous_advice(self.workdir)
@@ -275,6 +279,9 @@ class Learner:
         notices: list[str] = []
         events = {"checkpoint": False, "whiteout": False, "stuck": False, "first_visit": False, "badge": False}
         self.runlog.run["actions"] = actions
+        if getattr(state, "in_intro", False):  # 오프닝/메뉴: 지도 기억, 마일스톤, 막힘 경고에서 제외
+            self.progress.recent = (self.progress.recent + [action])[-12:]
+            return notices, events
 
         first_ever = not self.maps.known(state.map_name)
         new_tile = self.maps.visit(state.map_name, state.x, state.y)

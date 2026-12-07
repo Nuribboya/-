@@ -196,7 +196,7 @@ class Agent:
     def observation(self, state: GameState | None = None, notices: list[str] | None = None) -> list[dict]:
         state = state or self.mem.state()
         text = f"[Game state]\n{state.summary()}"
-        if not state.in_battle:
+        if not state.in_battle and not state.in_intro:
             text += "\n\n" + self.learn.maps.describe(state.map_name, state.x, state.y)
         if notices:
             text = "\n\n".join(f"*** {n}" for n in notices) + "\n\n" + text
