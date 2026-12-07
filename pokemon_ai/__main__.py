@@ -43,6 +43,9 @@ def main(argv: list[str] | None = None) -> int:
     dn.add_argument("amount", type=float, help="금액 (USD)")
     dn.add_argument("name", nargs="?", default="", help="후원자 이름 (영문 권장, 화면에 표시)")
     dn.add_argument("--root", default="pokemon_ai_run")
+    sl = sub.add_parser("streamlabs", help="Streamlabs 후원을 자동으로 계기판에 반영 (켜 두기)")
+    sl.add_argument("--set-token", default=None, help="Streamlabs Socket API 토큰 저장 (한 번만)")
+    sl.add_argument("--root", default="pokemon_ai_run")
     mt = sub.add_parser("meter", help="오늘/이번 달 AI 비용과 후원 합계 보기")
     mt.add_argument("--root", default="pokemon_ai_run")
     jn = sub.add_parser("journal", help="누적 플레이 일지(JOURNAL.md) 보기")
@@ -102,6 +105,15 @@ def main(argv: list[str] | None = None) -> int:
         from .learning import RunLog
         print(RunLog.report(Path(args.workdir) / "runs.json"))
         return 0
+    if args.cmd == "streamlabs":
+        from .streamlabs import run_listener, token_path
+        root = Path(args.root)
+        if args.set_token:
+            root.mkdir(parents=True, exist_ok=True)
+            token_path(root).write_text(args.set_token.strip(), encoding="utf-8")
+            print(f"토큰을 저장했습니다: {token_path(root)}  (이 파일은 남에게 보여주지 마세요)")
+            return 0
+        return run_listener(root)
     if args.cmd in ("donate", "meter"):
         from .costs import Ledger, add_donation
         if args.cmd == "donate":

@@ -2,7 +2,7 @@
 
 파일 (pokemon_ai_run/ 아래, 모든 AI 가 같이 씀)
   costs/2026-12-07/game1.json   그 날 game1 의 AI 가 쓴 비용 (AI 마다 자기 파일만 씀)
-  donations.csv                 후원 기록: 날짜,금액(USD),이름   (python -m pokemon_ai donate 5 "Alice")
+  donations.csv                 후원 기록: 날짜,금액,이름,통화   (python -m pokemon_ai donate 5 "Alice", Streamlabs 자동)
   meter_message.txt             (선택) 계기판 안내 문구. 없으면 기본 문구
 
 단가: Claude API 공식 가격표 (100만 토큰당 USD, 2026-12 확인). 표에 없는 모델은 Opus 5.5 단가로 넉넉하게 잡는다.
@@ -98,6 +98,9 @@ class Ledger:
                         amount = float(row[1])
                     except ValueError:
                         continue
+                    currency = row[3].strip().upper() if len(row) > 3 and row[3].strip() else "USD"
+                    if currency != "USD":  # 계기판은 달러 기준: 다른 통화는 기록만 하고 합계에서 제외
+                        continue
                     if row[0].startswith(month):
                         m += amount
                         if row[0].startswith(today):
@@ -121,8 +124,8 @@ class Ledger:
         return f"{ct:.2f} {cm:.2f} {dt:.2f} {dm:.2f} |{last}|{self.message()}"
 
 
-def add_donation(root: Path, amount: float, name: str = "") -> None:
+def add_donation(root: Path, amount: float, name: str = "", currency: str = "USD") -> None:
     path = Path(root) / "donations.csv"
     path.parent.mkdir(parents=True, exist_ok=True)
     with path.open("a", encoding="utf-8", newline="") as fp:
-        csv.writer(fp).writerow([time.strftime("%Y-%m-%d %H:%M:%S"), f"{amount:.2f}", name])
+        csv.writer(fp).writerow([time.strftime("%Y-%m-%d %H:%M:%S"), f"{amount:.2f}", name, currency.upper()])

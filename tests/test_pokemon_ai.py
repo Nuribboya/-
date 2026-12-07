@@ -3,6 +3,7 @@
 import json
 import struct
 import threading
+import time
 import socket
 from pathlib import Path
 from types import SimpleNamespace
@@ -801,3 +802,69 @@ def test_agent_records_cost_and_journal_shows_it(tmp_path, monkeypatch):
     assert sent and sent[-1].startswith("0.00 0.00 0.00 0.00 |")
     report = next((wd / "journal").glob("run_*.md")).read_text(encoding="utf-8")
     assert "API 비용 약 $0.00" in report
+
+
+# ---- Streamlabs 후원 자동 반영 -------------------------------------------------
+from pokemon_ai import streamlabs as sl
+
+
+def test_streamlabs_parse_and_record(tmp_path):
+    rec = sl.DonationRecorder(tmp_path)
+    don = {"type": "donation", "for": "streamlabs",
+           "message": [{"_id": "a1", "name": "Alice", "amount": "5.00", "currency": "USD", "message": "Go Squirtle!"}]}
+    assert [d["amount"] for d in rec.handle(don)] == [5.0]
+    assert rec.handle(don) == []  # 같은 후원이 다시 와도 한 번만
+    sc = {"type": "superchat", "for": "youtube_account",
+          "message": [{"id": "y1", "name": "Bob", "amount": "2000000", "currency": "USD", "displayString": "$2.00", "comment": "hi"}]}
+    assert rec.handle(sc)[0]["amount"] == 2.0
+    micro = {"type": "superchat", "message": [{"id": "y2", "name": "Cy", "amount": 3000000, "currency": "USD"}]}
+    assert rec.handle(micro)[0]["amount"] == 3.0
+    test = {"type": "donation", "message": [{"_id": "t1", "name": "Test", "amount": 1, "isTest": True}]}
+    assert rec.handle(test) == []  # 대시보드 테스트 알림은 기록 안 함
+    eur = {"type": "donation", "message": [{"_id": "e1", "name": "Eve", "amount": "4", "currency": "EUR"}]}
+    assert rec.handle(eur)[0]["currency"] == "EUR"
+    assert rec.handle({"type": "follow", "message": [{"name": "x"}]}) == []
+    # 계기판 합계: USD 만 (5 + 2 + 3)
+    t, m, last = costs.Ledger(tmp_path, "-").donation_totals()
+    assert t == pytest.approx(10.0) and last == "Cy $3.00"
+    # 다시 켜도 이미 받은 후원은 중복 기록하지 않음
+    assert sl.DonationRecorder(tmp_path).handle(don) == []
+
+
+def test_streamlabs_listener_end_to_end(tmp_path, monkeypatch):
+    """실제 Socket.IO 서버(로컬)에 접속해서 후원 이벤트를 받아 기록하는지."""
+    import socketio
+    from socketserver import ThreadingMixIn
+    from wsgiref.simple_server import WSGIRequestHandler, WSGIServer, make_server
+
+    class TS(ThreadingMixIn, WSGIServer):
+        daemon_threads = True
+
+    class Quiet(WSGIRequestHandler):
+        def log_message(self, *a):
+            pass
+
+    srv = socketio.Server(async_mode="threading")
+    tokens = []
+
+    @srv.event
+    def connect(sid, environ, auth=None):
+        tokens.append(environ.get("QUERY_STRING", ""))
+
+        def push():
+            time.sleep(0.3)
+            srv.emit("event", {"type": "donation", "for": "streamlabs",
+                               "message": [{"_id": "z1", "name": "Zed", "amount": 7, "currency": "USD"}]}, to=sid)
+        threading.Thread(target=push, daemon=True).start()
+
+    httpd = make_server("127.0.0.1", 0, socketio.WSGIApp(srv), server_class=TS, handler_class=Quiet)
+    threading.Thread(target=httpd.serve_forever, daemon=True).start()
+    monkeypatch.setattr(sl, "URL", f"http://127.0.0.1:{httpd.server_address[1]}")
+    monkeypatch.setattr(sl, "TRANSPORTS", ["polling"])
+    monkeypatch.delenv("STREAMLABS_SOCKET_TOKEN", raising=False)
+    assert sl.run_listener(tmp_path) == 1  # 토큰 없으면 안내하고 끝
+    sl.token_path(tmp_path).write_text("secret-token")
+    assert sl.run_listener(tmp_path, stop_after=1.5) == 0
+    httpd.shutdown()
+    assert "token=secret-token" in tokens[0]
+    assert costs.Ledger(tmp_path, "-").donation_totals()[2] == "Zed $7.00"

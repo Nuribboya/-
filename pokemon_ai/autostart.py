@@ -188,5 +188,10 @@ def run_autostart(mode: str = "free", count: int = 0, base_port: int = 8888, emu
         cmd = agent_command(base_port + i, i + 1, workdir_root, max_actions, margs)
         open_agent_window(cmd, f"AI {i + 1}")
         time.sleep(0.5)
+    # 4) Streamlabs 토큰이 있으면 후원 자동 반영 창도 연다
+    from .streamlabs import load_token
+    if load_token(Path(workdir_root) if Path(workdir_root).is_absolute() else BASE / workdir_root):
+        open_agent_window([sys.executable, "-m", "pokemon_ai", "streamlabs", "--root", str(workdir_root)], "Streamlabs")
+        print("Streamlabs 후원 자동 반영 창도 열었습니다.")
     print("시작했습니다. AI 창을 닫으면 그 AI 만 멈춥니다 (진행과 일지는 저장됨).")
     return 0

@@ -202,6 +202,11 @@ python -m pokemon_ai meter
 
 안내 문구는 `pokemon_ai_run/meter_message.txt` 로 바꿉니다. 청구 기준은 Claude Console 이고 계기판은 추정치입니다.
 
+**Streamlabs 자동 반영:** Streamlabs Socket API(`https://sockets.streamlabs.com`, Socket.IO)에 접속해서 `donation`(팁)과
+`superchat`(유튜브) 이벤트를 `donations.csv` 에 중복 없이 기록합니다. 토큰은 Streamlabs 대시보드 → Settings → API Settings →
+API Tokens 의 "Your Socket API Token". `python -m pokemon_ai streamlabs --set-token <토큰>` 으로 한 번 저장하고
+`python -m pokemon_ai streamlabs` 로 켜 둡니다(autostart 는 토큰이 있으면 자동으로 켭니다). USD 만 계기판 합계에 들어갑니다.
+
 ## 플레이 일지 (판 보고서 → 다음 판 반영)
 
 AI 가 끝날 때마다(최대 행동 도달, 창 닫기, Ctrl+C) `--workdir` 아래에 문서를 남깁니다.
@@ -238,6 +243,7 @@ Claude 를 쓸 수 있으면 판 끝에 Claude 가 보고서를 읽고 한국어
 | `hybrid.py` | 로컬 모델(Ollama) + Claude 코치 혼합 모드 |
 | `journal.py` | 판 보고서, 누적 일지, 다음 판 조언 |
 | `autostart.py` | 한 번에 시작 (Ollama, 에뮬레이터, 게임마다 AI) |
+| `streamlabs.py` | Streamlabs 후원/슈퍼챗 자동 기록 (Socket API) |
 | `costs.py` | API 비용 계산(공식 단가), 날짜별 비용/후원 기록, 계기판 문구 |
 | `multi.py` | 직접 만든 에뮬레이터에 여러 판 + 판마다 AI |
 | `learning.py` | 경험 학습 (교훈, 지도 기억, 막힘 감지, 판별 성적) |
