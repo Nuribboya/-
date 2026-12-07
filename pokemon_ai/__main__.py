@@ -92,6 +92,8 @@ def main(argv: list[str] | None = None) -> int:
                     help="플레이 성격. auto: game1=explorer, game2=speedrunner, game3=careful, game4=wildcard")
     pl.add_argument("--local-temp", type=float, default=None,
                     help="로컬 모델 무작위성 (기본: 성격별 0.2~0.9, 성격 없으면 0.3)")
+    pl.add_argument("--keep-going", action="store_true",
+                    help="--max-actions 에 닿으면 일지를 쓰고 같은 게임을 다음 판으로 이어서 계속 (방송용)")
     pl.add_argument("--no-share", action="store_true",
                     help="여러 판을 같이 돌릴 때 교훈/지도를 나눠 쓰지 않고 각자 따로 배움")
     pl.add_argument("--local-model", default=None,
@@ -187,30 +189,46 @@ def main(argv: list[str] | None = None) -> int:
     if args.local_only and not args.local_model:
         print("--local-only 는 --local-model 과 같이 써야 합니다 (예: --local-model qwen3-vl:8b)")
         return 1
+    local = None
     if args.local_model:
         from .hybrid import HybridAgent, OllamaModel
         think = {"auto": False, "on": True, "off": False}[args.local_think]  # auto: 끄기를 시도하고, 지원 안 하면 기본값
         local = OllamaModel(args.local_model, args.ollama_url, think=think, num_ctx=args.local_ctx)
-        agent = HybridAgent(bridge, local, claude_every=args.claude_every, coach_turns=args.coach_turns,
-                            local_only=args.local_only, local_temp=args.local_temp, **common)
         print(f"혼합 모드: 로컬 {args.local_model}" + (" 단독 (Claude 안 씀)" if args.local_only else f" + Claude 코치 {args.model}"))
-    else:
-        agent = Agent(bridge, **common)
-    try:
-        agent.run(max_actions=args.max_actions)
-    except KeyboardInterrupt:
-        print("\n중단됨. 세이브스테이트 저장 중...")
+
+    def make_agent():
+        if local is not None:
+            return HybridAgent(bridge, local, claude_every=args.claude_every, coach_turns=args.coach_turns,
+                               local_only=args.local_only, local_temp=args.local_temp, **common)
+        return Agent(bridge, **common)
+
+    while True:
+        agent = make_agent()  # 판마다 새로 만든다: 새 판 번호, 지난 판 일지/조언을 다시 읽음
+        interrupted = False
         try:
-            bridge.save_state(args.save_slot)
+            agent.run(max_actions=args.max_actions)
+        except KeyboardInterrupt:
+            interrupted = True
+            print("\n중단됨. 세이브스테이트 저장 중...")
+            try:
+                bridge.save_state(args.save_slot)
+            except Exception:
+                pass
+        finally:
+            try:
+                agent.finish_run()  # 판 보고서 + 다음 판 조언
+            except KeyboardInterrupt:
+                interrupted = True
+            except Exception as e:
+                print(f"[일지] 작성 실패: {e}")
+        if interrupted or not args.keep_going:
+            break
+        try:
+            if agent.mem.state().game_clear:
+                break
         except Exception:
             pass
-    finally:
-        try:
-            agent.finish_run()  # 판 보고서 + 다음 판 조언
-        except KeyboardInterrupt:
-            pass
-        except Exception as e:
-            print(f"[일지] 작성 실패: {e}")
+        print("\n=== 다음 판으로 이어서 계속합니다 (--keep-going) ===")
     print(f"토큰 사용량: {agent.usage}")
     return 0
 

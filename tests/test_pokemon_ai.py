@@ -1169,3 +1169,35 @@ def test_shared_files_survive_windows_access_denied(tmp_path, monkeypatch):
     monkeypatch.undo()
     ln.maps.flush()
     assert "Route1" in json.loads((tmp_path / "shared" / "maps.json").read_text())
+
+
+def test_keep_going_starts_the_next_run(tmp_path, monkeypatch):
+    """--keep-going: 행동 한도에 닿으면 일지를 쓰고 같은 게임을 다음 판으로 이어서 계속."""
+    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+    import pokemon_ai.__main__ as pm
+    mem, sb1 = build_world()
+    bridge = FakeBridge(mem, sb1)
+    bridge.ping = lambda: True
+    monkeypatch.setattr(pm, "MGBABridge", lambda host, port: bridge)
+    monkeypatch.setattr(pm, "check_rom", lambda b: True)
+    fake = FakeOllama([walk_reply("LEFT", 1)] * 4 + [walk_reply("RIGHT", 1)] * 10)
+    runs_started = []
+    from pokemon_ai import hybrid
+    real_run = hybrid.HybridAgent.run
+
+    def counted_run(self, max_actions=1000):
+        runs_started.append(self.learn.runlog.run["id"])
+        if len(runs_started) == 3:  # 세 번째 판에서 방송을 끈다 (Ctrl+C)
+            raise KeyboardInterrupt
+        return real_run(self, max_actions)
+    monkeypatch.setattr(hybrid.HybridAgent, "run", counted_run)
+    rc = pm.main(["--port", "1", "play", "--workdir", str(tmp_path / "game1"), "--local-model", "m",
+                  "--ollama-url", fake.url, "--local-only", "--max-actions", "2", "--keep-going"])
+    assert rc == 0 and runs_started == [1, 2, 3]
+    reports = sorted(p.name for p in (tmp_path / "game1" / "journal").glob("run_*.md"))
+    assert [r[:7] for r in reports] == ["run_001", "run_002"]  # 끝난 판마다 일지 (3번째는 행동 0이라 기록 없음)
+    # --keep-going 없이 하면 한 판만
+    runs_started.clear()
+    pm.main(["--port", "1", "play", "--workdir", str(tmp_path / "game2"), "--local-model", "m",
+             "--ollama-url", fake.url, "--local-only", "--max-actions", "1"])
+    assert runs_started == [1]

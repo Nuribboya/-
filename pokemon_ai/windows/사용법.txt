@@ -73,6 +73,10 @@ AI 가 끝날 때마다(최대 행동 도달, 창 닫기, Ctrl+C) 그 판의 보
 Claude 가 연결돼 있으면 Claude 가 보고서를 읽고 한국어 요약 + 영어 조언을 씁니다 (호출 1번).
 로컬 전용 모드에서는 기록만으로 조언을 자동으로 만듭니다. next_run_advice.md 를 직접 고쳐서 힌트를 줘도 됩니다.
 
+[계속 돌리기] START_ALL.bat 의 KEEP_GOING=on (기본) 이면 AI 가 MAX_ACTIONS(1000) 번 행동할 때마다
+  그 판의 일지와 다음 판 조언을 쓰고, 같은 게임을 다음 판으로 바로 이어서 계속합니다. 방송 중에 꺼지지 않습니다.
+  한 판만 하고 끝내려면 KEEP_GOING=off. 게임을 클리어하거나 AI 창에서 Ctrl+C 를 누르면 멈춥니다.
+
 [기록]
 AI 의 메모, 교훈, 지도, 성적은 pokemon_ai 폴더 옆의 pokemon_ai_run\game1, game2 ... 에 쌓입니다.
 여러 판을 같이 돌리면 교훈과 지도는 pokemon_ai_run\shared 에 모여서 모든 AI 가 같이 씁니다.
