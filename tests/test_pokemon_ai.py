@@ -1,6 +1,7 @@
 """pokemon_ai 오프라인 테스트: 롬/에뮬레이터/API 없이 합성 메모리와 목(mock)으로 검증한다."""
 
 import json
+import os
 import struct
 import threading
 import time
@@ -868,3 +869,14 @@ def test_streamlabs_listener_end_to_end(tmp_path, monkeypatch):
     httpd.shutdown()
     assert "token=secret-token" in tokens[0]
     assert costs.Ledger(tmp_path, "-").donation_totals()[2] == "Zed $7.00"
+
+
+def test_autostart_prefers_emulator_with_session(tmp_path):
+    old = tmp_path / "Desktop" / "GBA_Emulator"
+    new = tmp_path / "Desktop" / "Downloads_new" / "GBA_Emulator"
+    for d in (old, new):
+        d.mkdir(parents=True)
+        (d / au.EMU_NAMES[0]).write_bytes(b"x")
+    (old / "gbaemu_session.txt").write_text("C:/roms/firered.gba\n")
+    os.utime(new / au.EMU_NAMES[0], None)  # 새 쪽이 더 최근이어도
+    assert au.find_emulator([tmp_path / "Desktop"]) == old / au.EMU_NAMES[0]

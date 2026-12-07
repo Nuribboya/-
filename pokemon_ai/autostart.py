@@ -40,18 +40,37 @@ def _walk(root: Path, depth: int):
                 yield from _walk(Path(e.path), depth - 1)
 
 
+def _session_size(exe: Path) -> int:
+    try:
+        return (exe.parent / "gbaemu_session.txt").stat().st_size
+    except OSError:
+        return 0
+
+
 def find_emulator(extra_roots: list[Path] | None = None) -> Path | None:
+    """gbaemu.exe 찾기. 여러 개면 '지난번 게임 목록(gbaemu_session.txt)'이 있는 것 -> 최근에 바뀐 것 순으로 고른다."""
     home = Path.home()
-    roots = (extra_roots or []) + [BASE, BASE / "gba_emu", home / "OneDrive" / "Desktop", home / "Desktop",
-                                   home / "Downloads", home / "OneDrive", Path("C:/GBA")]
-    seen = set()
+    # roots 를 주면 그 폴더들만 찾는다 (테스트용). 기본은 이 프로그램 폴더, 바탕 화면, 다운로드 등
+    roots = extra_roots or [BASE, BASE / "gba_emu", home / "OneDrive" / "Desktop", home / "Desktop",
+                            home / "Downloads", home / "OneDrive", Path("C:/GBA")]
+    seen, hits = set(), []
     for r in roots:
         if r in seen or not r.exists():
             continue
         seen.add(r)
         for hit in _walk(r, 3):
-            return hit
-    return None
+            if hit.resolve() not in {h.resolve() for h in hits}:
+                hits.append(hit)
+            if len(hits) >= 20:
+                break
+    if not hits:
+        return None
+    hits.sort(key=lambda h: (_session_size(h) > 0, h.stat().st_mtime), reverse=True)
+    if len(hits) > 1:
+        print("gbaemu.exe 가 여러 개 있습니다. 이걸 씁니다 (바꾸려면 START_ALL.bat 의 EMU 설정):")
+        for i, h in enumerate(hits[:5]):
+            print(f"  {'*' if i == 0 else ' '} {h}" + ("  [지난 게임 목록 있음]" if _session_size(h) else ""))
+    return hits[0]
 
 
 def load_config() -> dict:
@@ -160,9 +179,10 @@ def run_autostart(mode: str = "free", count: int = 0, base_port: int = 8888, emu
     else:
         cfg = load_config()
         path = Path(emu) if emu else Path(cfg["emulator"]) if cfg.get("emulator") else None
-        if not path or not path.exists():
+        if not emu and (not path or not path.exists() or _session_size(path) == 0):
             print("에뮬레이터(gbaemu.exe)를 찾는 중...")
-            path = find_emulator()
+            found = find_emulator()
+            path = found or path
         if not path:
             print("에뮬레이터를 찾지 못했습니다. --emu 로 gbaemu.exe 경로를 알려 주세요.")
             return 1
