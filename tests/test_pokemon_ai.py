@@ -1145,3 +1145,27 @@ def test_local_prompt_shows_story_goal_and_stage_change(tmp_path, monkeypatch):
     # 코치가 계획을 새로 쓰면 그 계획도 같이 보인다
     agent.do_update_notes("Go north over Nugget Bridge.")
     assert "[COACH PLAN]\nGo north over Nugget Bridge." in agent._local_prompt([])[0]
+
+
+def test_shared_files_survive_windows_access_denied(tmp_path, monkeypatch):
+    """윈도우: 지우는 중인 잠금 파일/다른 프로세스가 연 파일은 PermissionError. 기다렸다 다시 하고, 안 되면 건너뛴다."""
+    import pokemon_ai.learning as L
+    real_open, calls = os.open, {"n": 0}
+
+    def flaky_open(path, flags, *a):
+        if str(path).endswith(".lock") and calls["n"] < 3:
+            calls["n"] += 1
+            raise PermissionError(13, "Access is denied")
+        return real_open(path, flags, *a)
+    monkeypatch.setattr(L.os, "open", flaky_open)
+    ln = Learner(tmp_path / "game1", "m", shared_dir=tmp_path / "shared", who="game1")
+    ln.lessons.add("tip", "sit", "Route1", "overworld")
+    assert calls["n"] == 3 and json.loads((tmp_path / "shared" / "lessons.json").read_text())[0]["lesson"] == "tip"
+    # 파일 교체가 계속 거부돼도 게임은 계속 (지도는 기억에 남았다가 나중에 저장)
+    monkeypatch.setattr(L.Path, "replace", lambda self, target: (_ for _ in ()).throw(PermissionError(13, "denied")))
+    monkeypatch.setattr(L.time, "sleep", lambda s: None)
+    notices, ev = ln.after_action(_state("Route1", 3, 3), "walk", 1)
+    assert ln.maps.known("Route1") and ln.maps._dirty
+    monkeypatch.undo()
+    ln.maps.flush()
+    assert "Route1" in json.loads((tmp_path / "shared" / "maps.json").read_text())

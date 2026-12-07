@@ -31,10 +31,18 @@ DELTA = {"UP": (0, -1), "DOWN": (0, 1), "LEFT": (-1, 0), "RIGHT": (1, 0)}
 
 
 def _load(path: Path, default):
-    try:
-        return json.loads(path.read_text(encoding="utf-8"))
-    except (FileNotFoundError, json.JSONDecodeError):
-        return default
+    """없거나 깨진 파일은 default. 윈도우에서 다른 프로세스가 잠깐 잡고 있으면(접근 거부) 몇 번 다시 시도하고,
+    그래도 안 되면 OSError 를 낸다 (빈 값으로 덮어써서 기록을 날리지 않도록)."""
+    for attempt in range(20):
+        try:
+            return json.loads(path.read_text(encoding="utf-8"))
+        except (FileNotFoundError, json.JSONDecodeError):
+            return default
+        except PermissionError:
+            if attempt == 19:
+                raise
+            time.sleep(0.05)
+    return default
 
 
 def _save(path: Path, data) -> None:
@@ -68,7 +76,8 @@ def file_lock(path: Path, timeout: float = 5.0):
     while fd is None:
         try:
             fd = os.open(lock, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
-        except FileExistsError:
+        except (FileExistsError, PermissionError):
+            # 윈도우: 다른 AI 가 막 지우는 중인 잠금 파일은 '접근 거부'(PermissionError)로 나온다 -> 기다렸다 다시
             try:
                 if time.time() - lock.stat().st_mtime > 10:
                     lock.unlink()
@@ -112,11 +121,15 @@ class LessonBook:
         mt = _mtime(self.path)
         if not force and mt == self._mtime:
             return
-        if self.shared:
-            with file_lock(self.path):
+        try:
+            if self.shared:
+                with file_lock(self.path):
+                    self.lessons = _load(self.path, [])
+            else:
                 self.lessons = _load(self.path, [])
-        else:
-            self.lessons = _load(self.path, [])
+        except OSError as e:  # 다음에 다시 읽는다. 게임은 멈추지 않는다
+            print(f"  [교훈 파일] 읽기 실패, 다음에 다시 시도: {e}")
+            return
         self._mtime = mt
 
     def _write(self) -> None:
@@ -192,7 +205,10 @@ class LessonBook:
             for x in picked:
                 x["shown"] += 1
             if not self.shared:  # 같이 쓰는 파일은 볼 때마다 쓰지 않는다 (다음에 교훈을 더할 때 같이 저장)
-                self._write()
+                try:
+                    self._write()
+                except OSError:
+                    pass
         return picked
 
     def from_others(self, items: list[dict]) -> list[dict]:
@@ -252,8 +268,12 @@ class MapMemory:
         mt = _mtime(self.path)
         if mt == self._mtime:
             return
-        with file_lock(self.path):
-            self.merge(_load(self.path, {}), authoritative=True)
+        try:
+            with file_lock(self.path):
+                self.merge(_load(self.path, {}), authoritative=True)
+        except OSError as e:
+            print(f"  [지도 파일] 읽기 실패, 다음에 다시 시도: {e}")
+            return
         self._mtime = mt
 
     def _m(self, name: str) -> dict:
@@ -299,12 +319,16 @@ class MapMemory:
     def flush(self) -> None:
         if not self._dirty:
             return
-        if self.shared:
-            with file_lock(self.path):
-                self.merge(_load(self.path, {}), authoritative=True)  # 다른 AI 가 그동안 쓴 것까지 합쳐서 저장
+        try:
+            if self.shared:
+                with file_lock(self.path):
+                    self.merge(_load(self.path, {}), authoritative=True)  # 다른 AI 가 그동안 쓴 것까지 합쳐서 저장
+                    self._write()
+            else:
                 self._write()
-        else:
-            self._write()
+        except OSError as e:  # 기억은 그대로 두고 다음 행동 때 다시 저장한다
+            print(f"  [지도 파일] 저장 실패, 다음에 다시 시도: {e}")
+            return
         self._cleared.clear()
         self._added.clear()
         self._dirty = False
@@ -415,7 +439,10 @@ class RunLog:
         self.save()
 
     def save(self) -> None:
-        _save(self.path, self.runs)
+        try:
+            _save(self.path, self.runs)
+        except OSError as e:
+            print(f"  [판 기록] 저장 실패, 다음에 다시 시도: {e}")
 
     @staticmethod
     def report(path: Path) -> str:

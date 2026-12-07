@@ -419,7 +419,13 @@ class Agent:
     def after_action(self, summary: str) -> tuple[GameState, list[str], dict]:
         """행동 뒤 공통 처리: 학습 기록, 체크포인트, 전멸 시 되감기. (상태, 알림, 이벤트) 반환"""
         state = self.mem.state()
-        notices, events = self.learn.after_action(state, summary, self.actions)
+        try:
+            notices, events = self.learn.after_action(state, summary, self.actions)
+        except Exception as e:  # 학습 기록(파일) 문제로 플레이 전체가 멈추면 안 된다
+            print(f"  [learn] 기록 중 오류, 이번 행동은 건너뜀: {type(e).__name__}: {e}")
+            self.learn.new_lessons, self.learn.tips_used = [], []
+            notices, events = [], {"checkpoint": False, "whiteout": False, "stuck": False,
+                                   "first_visit": False, "badge": False}
         self.push_meter()
         party = [f"{m.species} Lv{m.level}" for m in state.party]
         self.log(event="state", actions=self.actions, map=state.map_name, x=state.x, y=state.y,
