@@ -221,7 +221,9 @@ def main(argv: list[str] | None = None) -> int:
     from .updater import UpdateAvailable, Watcher
     watcher = Watcher() if args.auto_update else None
     restart = False
+    crash_times: list[float] = []
     while True:
+        crashed = False
         agent = make_agent()  # 판마다 새로 만든다: 새 판 번호, 지난 판 일지/조언을 다시 읽음
         agent.update_watcher = watcher
         interrupted = False
@@ -229,12 +231,24 @@ def main(argv: list[str] | None = None) -> int:
             agent.run(max_actions=args.max_actions)
         except UpdateAvailable:
             restart = True
-        except Exception as e:  # 오류는 피드백으로 바로 올린 뒤 그대로 알린다
+        except Exception as e:  # 오류는 피드백으로 바로 올린다
             from . import feedback
             from .updater import local_version
             feedback.record(Path(args.workdir).resolve().parent, "crash", Path(args.workdir).name,
                             error=feedback.crash_text(e), version=local_version())
-            raise
+            if not args.keep_going:
+                raise
+            # 방송용(--keep-going): 오류로 AI 가 꺼져 있지 않도록, 기록하고 잠깐 쉰 뒤 새 판으로 다시 시작
+            import time as _time
+            import traceback as _tb
+            _tb.print_exc()
+            crash_times = [t for t in crash_times if _time.time() - t < 1800] + [_time.time()]
+            if len(crash_times) > 5:
+                print("\n30분 안에 오류가 6번 났습니다. 같은 오류가 반복되는 것 같아 멈춥니다 (피드백에 올라감).")
+                raise
+            print(f"\n[자동 복구] 오류가 나서 30초 뒤 다시 시작합니다 ({len(crash_times)}/5)...")
+            _time.sleep(CRASH_WAIT)
+            crashed = True
         except KeyboardInterrupt:
             interrupted = True
             print("\n중단됨. 세이브스테이트 저장 중...")
@@ -251,6 +265,12 @@ def main(argv: list[str] | None = None) -> int:
                 print(f"[일지] 작성 실패: {e}")
         if restart or interrupted or not args.keep_going:
             break
+        if crashed:
+            try:
+                bridge.ping()  # 연결이 끊겼으면 여기서 다시 붙는다 (bridge 가 알아서 재연결)
+            except Exception as e:
+                print(f"[자동 복구] 에뮬레이터 연결 확인 실패: {e}")
+            continue
         if watcher is not None and watcher.newer():  # 판 사이에도 한 번 확인
             restart = True
             break
@@ -264,6 +284,9 @@ def main(argv: list[str] | None = None) -> int:
     if restart:
         return restart_with_new_code(argv)
     return 0
+
+
+CRASH_WAIT = 30  # 초
 
 
 def restart_with_new_code(argv: list[str] | None) -> int:

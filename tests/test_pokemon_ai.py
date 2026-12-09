@@ -1446,3 +1446,98 @@ def test_agent_reports_stuck_status_and_crash(tmp_path, monkeypatch):
     q = [json.loads(l) for l in (tmp_path / "run" / "feedback" / "queue.jsonl").read_text().splitlines()]
     crash = [x for x in q if x["kind"] == "crash"]
     assert crash and crash[0]["game"] == "game3" and "ZeroDivisionError" in crash[0]["error"]
+
+
+# ---- 끊김 복구: 에뮬레이터 재연결, Ollama 재시도, 오류 뒤 자동 재시작 --------------------
+def test_bridge_reconnects_after_the_emulator_drops(monkeypatch):
+    from pokemon_ai.bridge import MGBABridge, BridgeError
+    import pokemon_ai.bridge as bmod
+    monkeypatch.setattr(bmod.time, "sleep", lambda s: None)
+    srv = socket.socket()
+    srv.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+    srv.bind(("127.0.0.1", 0))
+    srv.listen(5)
+    port = srv.getsockname()[1]
+    conns = []
+
+    def serve():
+        while True:
+            try:
+                c, _ = srv.accept()
+            except OSError:
+                return
+            conns.append(c)
+            if len(conns) == 1:  # 첫 연결: 한 번 답하고 끊어 버림 (창을 끌어서 멈춘 것처럼)
+                c.recv(100)
+                c.sendall(b"PONG\n")
+                c.recv(100)
+                c.close()
+                continue
+            try:
+                while True:
+                    data = c.recv(100)
+                    if not data:
+                        break
+                    c.sendall(b"PONG\n")
+            except OSError:
+                return
+    threading.Thread(target=serve, daemon=True).start()
+    b = MGBABridge("127.0.0.1", port, timeout=2)
+    assert b.ping()
+    assert b.ping() and len(conns) == 2  # 끊겨도 다시 붙어서 같은 명령을 마저 함
+    srv.close()
+    conns[1].close()
+    b.RECONNECT_FOR = 0.5
+    with pytest.raises(BridgeError):  # 에뮬레이터가 아예 꺼지면 결국 오류
+        b.ping()
+
+
+def test_local_model_errors_are_retried_not_fatal(tmp_path, monkeypatch):
+    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+    import pokemon_ai.hybrid as hy
+    monkeypatch.setattr(hy.time, "sleep", lambda s: None)
+    mem, sb1 = build_world()
+    bridge = FakeBridge(mem, sb1)
+    local = OllamaModel("m", "http://127.0.0.1:1")
+    calls = {"n": 0}
+
+    def flaky_chat(system, text, image):
+        calls["n"] += 1
+        if calls["n"] <= 3:
+            raise hy.LocalModelError("Ollama 연결 실패")
+        return walk_reply("LEFT", 1)
+    local.chat = flaky_chat
+    agent = HybridAgent(bridge, local, workdir=tmp_path, local_only=True)
+    agent.run(max_actions=1)
+    assert agent.actions == 1 and calls["n"] == 4
+
+
+def test_keep_going_recovers_from_crashes(tmp_path, monkeypatch):
+    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+    import pokemon_ai.__main__ as pm
+    mem, sb1 = build_world()
+    bridge = FakeBridge(mem, sb1)
+    bridge.ping = lambda: True
+    monkeypatch.setattr(pm, "MGBABridge", lambda host, port: bridge)
+    monkeypatch.setattr(pm, "check_rom", lambda b: True)
+    monkeypatch.setattr(pm, "CRASH_WAIT", 0)
+    from pokemon_ai import hybrid
+    runs = []
+
+    def crashing_run(self, max_actions=1000):
+        runs.append(1)
+        if len(runs) <= 2:
+            raise ConnectionResetError("emulator went away")
+        raise KeyboardInterrupt
+    monkeypatch.setattr(hybrid.HybridAgent, "run", crashing_run)
+    argv = ["--port", "1", "play", "--workdir", str(tmp_path / "run" / "game1"), "--local-model", "m",
+            "--local-only", "--keep-going"]
+    assert pm.main(argv) == 0 and len(runs) == 3  # 오류 두 번 뒤에도 다시 시작했다
+    q = (tmp_path / "run" / "feedback" / "queue.jsonl").read_text()
+    assert q.count('"crash"') == 2
+    # 같은 오류가 계속 나면 결국 멈춘다
+    runs.clear()
+    monkeypatch.setattr(hybrid.HybridAgent, "run", lambda self, max_actions=1000: (runs.append(1), 1 / 0))
+    with pytest.raises(ZeroDivisionError):
+        pm.main(argv)
+    assert len(runs) == 6

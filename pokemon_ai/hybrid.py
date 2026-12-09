@@ -71,6 +71,9 @@ class LocalModelError(RuntimeError):
     pass
 
 
+LOCAL_RETRIES = 10  # 로컬 모델 오류 때 다시 시도하는 횟수 (최대 약 6분 기다림)
+
+
 class OllamaModel:
     """Ollama 의 /api/chat 호출 (이미지 + 도구 호출). 표준 라이브러리만 사용."""
 
@@ -306,14 +309,23 @@ class HybridAgent(Agent):
             user_text, image = self._local_prompt(notices)
             self.caption("who", self.who_label(f"Local {self.local.model}"))
             self.caption("think")
-            try:
-                t0 = time.time()
-                resp = self.local.chat(LOCAL_SYSTEM, user_text, image)
-                self.last_reply_s = time.time() - t0
-                print(f"  [로컬] 응답 {self.last_reply_s:.1f}초")
-            except Exception as e:
-                print(f"  [로컬 오류] {e}")
-                raise
+            resp = None
+            for attempt in range(LOCAL_RETRIES):
+                try:
+                    t0 = time.time()
+                    resp = self.local.chat(LOCAL_SYSTEM, user_text, image)
+                    self.last_reply_s = time.time() - t0
+                    print(f"  [로컬] 응답 {self.last_reply_s:.1f}초")
+                    break
+                except LocalModelError as e:
+                    # Ollama 가 잠깐 죽거나(그래픽 메모리, 재시작, 업데이트) 늦으면 기다렸다 다시. AI 를 끄지 않는다
+                    if attempt == LOCAL_RETRIES - 1:
+                        print(f"  [로컬 오류] {e}")
+                        raise
+                    wait = min(10 * (attempt + 1), 60)
+                    print(f"  [로컬 오류] {str(e)[:160]} -> {wait}초 뒤 다시 ({attempt + 1}/{LOCAL_RETRIES - 1})")
+                    self.caption("say", "Waiting for the local model to come back...")
+                    time.sleep(wait)
             self.local_calls += 1
             text, action = parse_action(resp)
             if text:

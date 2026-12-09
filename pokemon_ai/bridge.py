@@ -5,6 +5,7 @@ from __future__ import annotations
 import re
 import socket
 import struct
+import time
 import unicodedata
 
 VALID_KEYS = ("A", "B", "SELECT", "START", "RIGHT", "LEFT", "UP", "DOWN", "R", "L")
@@ -24,7 +25,10 @@ def ascii_text(text: str) -> str:
 
 
 class MGBABridge:
+    RECONNECT_FOR = 600.0  # 초: 에뮬레이터가 멈추거나 다시 켜지는 동안 이만큼 다시 붙어 본다
+
     def __init__(self, host: str = "127.0.0.1", port: int = 8888, timeout: float = 30.0):
+        self.host, self.port, self.timeout = host, port, timeout
         self.sock = socket.create_connection((host, port), timeout=timeout)
         self._buf = b""
         self.captions = True  # 자막 명령을 지원하는 에뮬레이터인지 (mGBA 브리지는 미지원)
@@ -32,18 +36,50 @@ class MGBABridge:
     def close(self) -> None:
         self.sock.close()
 
+    def _reconnect(self, why: Exception) -> None:
+        """연결이 끊기거나 응답이 없을 때 (창을 끌거나, PC 가 잠깐 멈추거나, 에뮬레이터를 다시 켠 경우)
+        바로 죽지 않고 다시 붙는다. 오래 안 되면 BridgeError."""
+        print(f"  [연결] 에뮬레이터 응답 없음 ({type(why).__name__}: {why}). 다시 연결합니다...")
+        try:
+            self.sock.close()
+        except OSError:
+            pass
+        self._buf = b""
+        end = time.time() + self.RECONNECT_FOR
+        wait = 2.0
+        while True:
+            try:
+                self.sock = socket.create_connection((self.host, self.port), timeout=self.timeout)
+                print("  [연결] 다시 연결됐습니다.")
+                return
+            except OSError as e:
+                if time.time() + wait > end:
+                    raise BridgeError(f"에뮬레이터(포트 {self.port})에 다시 연결하지 못했습니다: {e}") from e
+                time.sleep(wait)
+                wait = min(wait * 2, 30.0)
+
     def _cmd(self, line: str) -> str:
+        for attempt in range(3):
+            try:
+                text = self._exchange(line)
+                break
+            except (OSError, BridgeError) as e:  # socket.timeout, 연결 끊김 등
+                if attempt == 2:
+                    raise BridgeError(f"에뮬레이터와 통신 실패: {e}") from e
+                self._reconnect(e)
+        if text.startswith("ERR"):
+            raise BridgeError(f"{line!r} -> {text}")
+        return text
+
+    def _exchange(self, line: str) -> str:
         self.sock.sendall(line.encode() + b"\n")
         while b"\n" not in self._buf:
             chunk = self.sock.recv(65536)
             if not chunk:
-                raise BridgeError("mGBA 연결이 끊겼습니다")
+                raise BridgeError("에뮬레이터 연결이 끊겼습니다")
             self._buf += chunk
         resp, self._buf = self._buf.split(b"\n", 1)
-        text = resp.decode().strip()
-        if text.startswith("ERR"):
-            raise BridgeError(f"{line!r} -> {text}")
-        return text
+        return resp.decode().strip()
 
     # --- 기본 명령 ---------------------------------------------------------
     def ping(self) -> bool:
