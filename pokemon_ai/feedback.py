@@ -20,6 +20,7 @@ import os
 import re
 import time
 import traceback
+import urllib.error
 import urllib.request
 from pathlib import Path
 
@@ -232,23 +233,64 @@ def run_poster(root: Path, stop_after: float | None = None) -> int:
             if poster.tick():
                 print(f"  [{_fmt_time(time.time())}] 피드백을 올렸습니다.")
         except Exception as e:
-            print(f"  [피드백] 올리기 실패, 다음에 다시: {scrub(str(e))}")
+            hint = ""
+            if "401" in str(e):
+                hint = " -> 토큰이 잘못됐습니다. FEEDBACK_SETUP.bat 을 다시 실행하세요 (이 창은 그대로 두면 됩니다)"
+            elif "403" in str(e) or "404" in str(e):
+                hint = " -> 토큰 권한 부족: Issues / Pull requests 를 Read and write 로, 저장소 Nuribboya/- 선택"
+            print(f"  [피드백] 올리기 실패, 다음에 다시: {scrub(str(e))}{hint}")
         time.sleep(15)
     return 0
 
 
-def setup(root: Path, token: str = "", thread: int = 0) -> None:
-    import getpass
+def clean_token(raw: str) -> str:
+    """붙여 넣을 때 섞여 들어오는 공백/따옴표/제어 문자(윈도우에서 Ctrl+V 가 ^V 로 들어가는 경우 등)를 뺀다."""
+    return "".join(ch for ch in raw.strip().strip('"').strip("'") if ch.isprintable() and not ch.isspace())
+
+
+def check_token(token: str) -> tuple[bool, str]:
+    """토큰으로 이 저장소를 읽어 본다. (되는지, 설명)"""
+    req = urllib.request.Request(f"{API}/repos/{REPO}", headers={
+        "Authorization": f"Bearer {token}", "Accept": "application/vnd.github+json", "User-Agent": "pokemon-ai-feedback"})
+    try:
+        with urllib.request.urlopen(req, timeout=20) as r:
+            r.read()
+        return True, "OK"
+    except urllib.error.HTTPError as e:
+        if e.code == 401:
+            return False, "GitHub 가 이 토큰을 모릅니다 (401). 복사가 덜 됐거나, 만료됐거나, 지워진 토큰입니다."
+        if e.code in (403, 404):
+            return False, (f"토큰은 맞지만 이 저장소({REPO})에 권한이 없습니다 ({e.code}). Repository access 에 {REPO} 를 "
+                           "고르고, Issues / Pull requests 를 Read and write 로 주세요.")
+        return False, f"GitHub 오류 {e.code}"
+    except OSError as e:
+        return False, f"인터넷 연결 확인 실패: {e}"
+
+
+def setup(root: Path, token: str = "", thread: int = 0, check: bool = True) -> bool:
     root = Path(root)
     root.mkdir(parents=True, exist_ok=True)
     if not token:
-        print("GitHub 토큰을 붙여 넣고 Enter (화면에 안 보이는 게 정상입니다):")
-        token = getpass.getpass("> ").strip()
-    if token:
-        token_path(root).write_text(token, encoding="utf-8")
-        print(f"토큰 저장: {token_path(root)}")
+        print("GitHub 토큰을 붙여 넣고 Enter 를 누르세요 (마우스 오른쪽 클릭 또는 Ctrl+V).")
+        print("방송 화면에 이 창이 보이지 않게 하세요.")
+        token = input("> ")
+    token = clean_token(token)
+    if not token:
+        print("입력이 없어서 저장하지 않았습니다.")
+        return False
+    if not token.startswith(("github_pat_", "ghp_")):
+        print(f"주의: GitHub 토큰은 보통 github_pat_ 로 시작합니다 (입력: {token[:6]}..., {len(token)}글자).")
+    if check:
+        ok, why = check_token(token)
+        if not ok:
+            print(f"저장하지 않았습니다: {why}")
+            return False
+        print("토큰 확인 완료: 저장소에 접근됩니다.")
+    token_path(root).write_text(token, encoding="utf-8")
+    print(f"토큰 저장: {token_path(root)}")
     if thread:
         (fdir(root) / "config.json").write_text(json.dumps({"thread": thread}), encoding="utf-8")
+    return True
 
 
 def crash_text(exc: BaseException) -> str:

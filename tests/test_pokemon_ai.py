@@ -1412,7 +1412,7 @@ def test_feedback_post_comment_uses_issue_comments_api(tmp_path, monkeypatch):
     root = tmp_path / "run"
     with pytest.raises(RuntimeError):
         fb.post_comment(root, "x")  # 설정 전
-    fb.setup(root, token="github_pat_TEST", thread=42)
+    fb.setup(root, token="github_pat_TEST", thread=42, check=False)
     fb.post_comment(root, "hello")
     assert got == [("/repos/Nuribboya/-/issues/42/comments", "Bearer github_pat_TEST", {"body": "hello"})]
 
@@ -1541,3 +1541,30 @@ def test_keep_going_recovers_from_crashes(tmp_path, monkeypatch):
     with pytest.raises(ZeroDivisionError):
         pm.main(argv)
     assert len(runs) == 6
+
+
+def test_feedback_setup_cleans_and_checks_the_token(tmp_path, monkeypatch):
+    from pokemon_ai import feedback as fb
+    assert fb.clean_token(' "github_pat_AB C\x16\r\n" ') == "github_pat_ABC"  # 따옴표/공백/^V 제거
+    codes = {"github_pat_GOOD": 200, "github_pat_BAD": 401, "github_pat_NOREPO": 404}
+
+    class H(http.server.BaseHTTPRequestHandler):
+        def do_GET(self):
+            code = codes.get(self.headers["Authorization"].split()[-1], 401)
+            self.send_response(code)
+            self.send_header("Content-Length", "2")
+            self.end_headers()
+            self.wfile.write(b"{}")
+
+        def log_message(self, *a):
+            pass
+    srv = http.server.HTTPServer(("127.0.0.1", 0), H)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    monkeypatch.setattr(fb, "API", f"http://127.0.0.1:{srv.server_address[1]}")
+    root = tmp_path / "run"
+    assert fb.setup(root, token="\x16") is False and not fb.token_path(root).exists()
+    assert fb.setup(root, token="github_pat_BAD") is False and not fb.token_path(root).exists()
+    ok, why = fb.check_token("github_pat_NOREPO")
+    assert not ok and "권한" in why
+    monkeypatch.setattr("builtins.input", lambda prompt="": "  github_pat_GOOD\n")
+    assert fb.setup(root) is True and fb.load_token(root) == "github_pat_GOOD"

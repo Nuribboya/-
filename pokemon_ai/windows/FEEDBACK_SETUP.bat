@@ -17,5 +17,6 @@ if not defined BASE (
 cd /d "%BASE%"
 py -m pokemon_ai feedback --setup
 echo.
-echo Saved. START_ALL.bat will now also open the Feedback window.
+echo If it says the token was saved, the Feedback window will start posting within a minute.
+echo (If the Feedback window is not open, run START_ALL.bat again.)
 pause
