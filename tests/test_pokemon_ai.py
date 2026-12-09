@@ -1249,3 +1249,109 @@ def test_nearby_people_items_and_exits_in_oaks_lab():
     mem.write(fr.G_MAP_HEADER + 4, struct.pack("<I", 0x12345678))
     st = fr.FireRedMemory(mem).state()
     assert not any("EXIT" in n for n in st.nearby) and len(st.nearby) == 5
+
+
+# ---- 자동 업데이트 -------------------------------------------------------------
+class FakeGitHub:
+    def __init__(self):
+        self.sha = "a" * 40
+        self.files = {}
+        self.hits = []
+        outer = self
+
+        class H(http.server.BaseHTTPRequestHandler):
+            def do_GET(self):
+                outer.hits.append(self.path)
+                if self.path.startswith("/api"):
+                    data = outer.sha.encode()
+                else:
+                    import io, zipfile
+                    buf = io.BytesIO()
+                    with zipfile.ZipFile(buf, "w") as z:
+                        for name, body in outer.files.items():
+                            z.writestr(f"--{outer.sha}/pokemon_ai/{name}", body)
+                        z.writestr(f"--{outer.sha}/gba_emu/README.md", "emu")
+                    data = buf.getvalue()
+                self.send_response(200)
+                self.send_header("Content-Length", str(len(data)))
+                self.end_headers()
+                self.wfile.write(data)
+
+            def log_message(self, *a):
+                pass
+
+        self.server = http.server.HTTPServer(("127.0.0.1", 0), H)
+        self.url = f"http://127.0.0.1:{self.server.server_address[1]}"
+        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+
+
+def _fake_updater(tmp_path, monkeypatch):
+    import pokemon_ai.updater as up
+    gh = FakeGitHub()
+    pkg = tmp_path / "pokemon_ai"
+    (pkg / "windows").mkdir(parents=True)
+    (pkg / "agent.py").write_text("old")
+    (pkg / "windows" / "START_ALL.bat").write_text("set MODE=hybrid")  # 사용자가 고친 설정
+    monkeypatch.setattr(up, "API_URL", gh.url + "/api")
+    monkeypatch.setattr(up, "ZIP_URL", gh.url + "/zip/{sha}")
+    monkeypatch.setattr(up, "PKG", pkg)
+    monkeypatch.setattr(up, "VERSION_FILE", pkg / "VERSION")
+    monkeypatch.setattr(up, "CACHE_FILE", tmp_path / "pokemon_ai_run" / "update_check.json")
+    return up, gh, pkg
+
+
+def test_updater_installs_new_version_and_keeps_user_settings(tmp_path, monkeypatch):
+    up, gh, pkg = _fake_updater(tmp_path, monkeypatch)
+    gh.files = {"agent.py": "new", "guide.py": "added", "windows/START_ALL.bat": "set MODE=free",
+                "windows/AI_stats.bat": "stats", "__pycache__/x.pyc": "junk"}
+    assert up.update(verbose=False) is True
+    assert (pkg / "agent.py").read_text() == "new" and (pkg / "guide.py").read_text() == "added"
+    assert (pkg / "windows" / "START_ALL.bat").read_text() == "set MODE=hybrid"  # 설정은 그대로
+    assert (pkg / "windows" / "AI_stats.bat").read_text() == "stats"
+    assert not (pkg / "__pycache__" / "x.pyc").exists() and not (tmp_path / "gba_emu").exists()
+    assert up.local_version() == gh.sha
+    assert up.update(verbose=False) is False  # 이미 최신
+    # 인터넷이 안 되면 조용히 지금 버전으로 계속
+    monkeypatch.setattr(up, "API_URL", "http://127.0.0.1:1/api")
+    assert up.update(verbose=False) is False
+
+
+def test_watcher_restarts_running_ai_with_new_code(tmp_path, monkeypatch):
+    up, gh, pkg = _fake_updater(tmp_path, monkeypatch)
+    gh.files = {"agent.py": "v1"}
+    up.update(verbose=False)
+    w = up.Watcher(every=0)
+    assert w.due() and not w.newer()
+    gh.sha = "b" * 40
+    up.CACHE_FILE.unlink()
+    assert w.newer()  # GitHub 에 새 버전
+    # 다른 AI 가 이미 받아 놨으면 GitHub 를 묻지 않고도 안다
+    w2 = up.Watcher(every=0)
+    (pkg / "VERSION").write_text("c" * 40)
+    hits = len(gh.hits)
+    assert w2.newer() and len(gh.hits) == hits
+
+    # 돌아가는 AI: 행동 중에 새 버전을 알면 판을 정리하고 같은 옵션으로 다시 실행
+    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+    import pokemon_ai.__main__ as pm
+    mem, sb1 = build_world()
+    bridge = FakeBridge(mem, sb1)
+    bridge.ping = lambda: True
+    monkeypatch.setattr(pm, "MGBABridge", lambda host, port: bridge)
+    monkeypatch.setattr(pm, "check_rom", lambda b: True)
+    (pkg / "VERSION").write_text(gh.sha + "\n")
+    monkeypatch.setattr(up, "CHECK_EVERY", 0)
+    calls = []
+    import subprocess
+    monkeypatch.setattr(subprocess, "call", lambda cmd: calls.append(cmd) or 0)
+    real_watcher = up.Watcher
+    monkeypatch.setattr(up, "Watcher", lambda: real_watcher(every=0))
+    fake = FakeOllama([walk_reply("LEFT", 1)] * 3)
+    argv = ["--port", "1", "play", "--workdir", str(tmp_path / "run" / "game1"), "--local-model", "m",
+            "--ollama-url", fake.url, "--local-only", "--max-actions", "50", "--keep-going", "--auto-update"]
+    gh.sha = "d" * 40  # 플레이 중에 새 버전이 올라옴
+    up.CACHE_FILE.unlink(missing_ok=True)
+    assert pm.main(argv) == 0
+    assert calls and calls[0][-len(argv):] == argv and calls[0][1:3] == ["-m", "pokemon_ai"]
+    assert up.local_version() == gh.sha  # 다시 시작하기 전에 새 버전을 받아 둠
+    assert list((tmp_path / "run" / "game1" / "journal").glob("run_001_*.md"))  # 판 일지는 썼다

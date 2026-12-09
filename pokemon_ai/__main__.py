@@ -67,6 +67,7 @@ def main(argv: list[str] | None = None) -> int:
     au.add_argument("--max-actions", type=int, default=1000)
     au.add_argument("--workdir", default="pokemon_ai_run")
     au.add_argument("play_args", nargs=argparse.REMAINDER, help="-- 뒤에 각 AI 의 play 옵션 추가")
+    sub.add_parser("update", help="GitHub 에서 새 버전을 받아 pokemon_ai 폴더에 적용")
     mu = sub.add_parser("multi", help="직접 만든 에뮬레이터에 여러 판을 띄우고 판마다 AI 하나씩 (방송용)")
     mu.add_argument("--rom", required=True, help="파이어레드 ROM 경로")
     mu.add_argument("--count", type=int, default=4, help="동시에 돌릴 판 수 (최대 16)")
@@ -92,6 +93,8 @@ def main(argv: list[str] | None = None) -> int:
                     help="플레이 성격. auto: game1=explorer, game2=speedrunner, game3=careful, game4=wildcard")
     pl.add_argument("--local-temp", type=float, default=None,
                     help="로컬 모델 무작위성 (기본: 성격별 0.2~0.9, 성격 없으면 0.3)")
+    pl.add_argument("--auto-update", action="store_true",
+                    help="10분마다 새 버전을 확인해서, 있으면 받아 적용하고 스스로 다시 시작")
     pl.add_argument("--keep-going", action="store_true",
                     help="--max-actions 에 닿으면 일지를 쓰고 같은 게임을 다음 판으로 이어서 계속 (방송용)")
     pl.add_argument("--no-share", action="store_true",
@@ -109,6 +112,10 @@ def main(argv: list[str] | None = None) -> int:
 
     args = p.parse_args(argv)
 
+    if args.cmd == "update":
+        from .updater import update
+        update()
+        return 0
     if args.cmd == "stats":
         from .learning import RunLog
         print(RunLog.report(Path(args.workdir) / "runs.json"))
@@ -202,11 +209,17 @@ def main(argv: list[str] | None = None) -> int:
                                local_only=args.local_only, local_temp=args.local_temp, **common)
         return Agent(bridge, **common)
 
+    from .updater import UpdateAvailable, Watcher
+    watcher = Watcher() if args.auto_update else None
+    restart = False
     while True:
         agent = make_agent()  # 판마다 새로 만든다: 새 판 번호, 지난 판 일지/조언을 다시 읽음
+        agent.update_watcher = watcher
         interrupted = False
         try:
             agent.run(max_actions=args.max_actions)
+        except UpdateAvailable:
+            restart = True
         except KeyboardInterrupt:
             interrupted = True
             print("\n중단됨. 세이브스테이트 저장 중...")
@@ -221,7 +234,10 @@ def main(argv: list[str] | None = None) -> int:
                 interrupted = True
             except Exception as e:
                 print(f"[일지] 작성 실패: {e}")
-        if interrupted or not args.keep_going:
+        if restart or interrupted or not args.keep_going:
+            break
+        if watcher is not None and watcher.newer():  # 판 사이에도 한 번 확인
+            restart = True
             break
         try:
             if agent.mem.state().game_clear:
@@ -230,7 +246,19 @@ def main(argv: list[str] | None = None) -> int:
             pass
         print("\n=== 다음 판으로 이어서 계속합니다 (--keep-going) ===")
     print(f"토큰 사용량: {agent.usage}")
+    if restart:
+        return restart_with_new_code(argv)
     return 0
+
+
+def restart_with_new_code(argv: list[str] | None) -> int:
+    """새 버전을 받아(다른 AI 가 이미 받았으면 그대로) 같은 옵션으로 다시 실행한다."""
+    import subprocess
+    from .updater import update
+    update()
+    args = list(argv) if argv is not None else sys.argv[1:]
+    print("[업데이트] 새 코드로 다시 시작합니다...\n")
+    return subprocess.call([sys.executable, "-m", "pokemon_ai"] + args)
 
 
 if __name__ == "__main__":

@@ -464,8 +464,16 @@ class Agent:
             print(f"  [공유 교훈] {ai_label(x.get('by', ''))} 의 교훈 사용: {x['lesson']}")
             self.caption("say", f"Using a tip from {ai_label(x.get('by', ''))}: {x['lesson']}")
 
+    update_watcher = None  # --auto-update 일 때 updater.Watcher
+
     def count_action(self) -> None:
         self.actions += 1
+        w = self.update_watcher
+        if w is not None and w.due() and w.newer():
+            from .updater import UpdateAvailable
+            print("\n[업데이트] 새 버전이 있어서 이번 판을 정리하고 새 코드로 다시 시작합니다.")
+            self.bridge.save_state(self.save_slot)
+            raise UpdateAvailable()
         if self.actions % self.save_every == 0:
             self.bridge.save_state(self.save_slot)
             print(f"  [save state] 슬롯 {self.save_slot}에 저장")

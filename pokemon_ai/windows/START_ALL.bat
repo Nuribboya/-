@@ -10,6 +10,8 @@ rem MAX_ACTIONS: one "run" = this many actions; then a journal is written
 set MAX_ACTIONS=1000
 rem KEEP_GOING: on = after each run write the journal and keep playing the same game (for streams)
 set KEEP_GOING=on
+rem AUTO_UPDATE: on = download new versions by itself (at start, and every 10 minutes while playing)
+set AUTO_UPDATE=on
 rem LOCAL_MODEL: run "ollama pull qwen3-vl:4b-instruct" once
 set LOCAL_MODEL=qwen3-vl:4b-instruct
 set LOCAL_CTX=4096
@@ -38,6 +40,11 @@ set "SHARE_OPT="
 if /i "%SHARE%"=="off" set "SHARE_OPT=--no-share"
 set "KEEP_OPT="
 if /i "%KEEP_GOING%"=="on" set "KEEP_OPT=--keep-going"
-py -m pokemon_ai autostart --mode %MODE% --count %COUNT% --max-actions %MAX_ACTIONS% --local-model %LOCAL_MODEL% --local-ctx %LOCAL_CTX% --emu-args "%EMU_ARGS%" %EMU_OPT% -- %KEEP_OPT% %SHARE_OPT%
+set "UPD_OPT="
+if /i "%AUTO_UPDATE%"=="on" (
+  py -m pokemon_ai update
+  set "UPD_OPT=--auto-update"
+)
+py -m pokemon_ai autostart --mode %MODE% --count %COUNT% --max-actions %MAX_ACTIONS% --local-model %LOCAL_MODEL% --local-ctx %LOCAL_CTX% --emu-args "%EMU_ARGS%" %EMU_OPT% -- %KEEP_OPT% %UPD_OPT% %SHARE_OPT%
 if errorlevel 1 pause
 timeout /t 5 >nul
