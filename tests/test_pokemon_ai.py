@@ -1201,3 +1201,51 @@ def test_keep_going_starts_the_next_run(tmp_path, monkeypatch):
     pm.main(["--port", "1", "play", "--workdir", str(tmp_path / "game2"), "--local-model", "m",
              "--ollama-url", fake.url, "--local-only", "--max-actions", "1"])
     assert runs_started == [1]
+
+
+# ---- 주변 사람/물건/출구 (gObjectEvents + 맵 warp 이벤트) ---------------------------
+def _put_object(mem, slot, gfx, x, y, group, num, player=False, invisible=False, facing=0):
+    o = bytearray(fr.OBJECT_EVENT_SIZE)
+    o[0] = 1
+    o[1] = (1 << 5) if invisible else 0
+    o[2] = 1 if player else 0
+    o[5], o[9], o[10] = gfx, num, group
+    struct.pack_into("<hh", o, 0x10, x + fr.MAP_OFFSET, y + fr.MAP_OFFSET)
+    o[0x18] = facing
+    mem.write(fr.G_OBJECT_EVENTS + slot * fr.OBJECT_EVENT_SIZE, bytes(o))
+
+
+def test_nearby_people_items_and_exits_in_oaks_lab():
+    mem, sb1 = build_world()
+    group, num = 4, 3  # PalletTown_ProfessorOaksLab
+    assert fr.map_name(group, num) == "PalletTown_ProfessorOaksLab"
+    mem.write(sb1, struct.pack("<hhbb", 2, 5, group, num))
+    # 실제 연구소 배치 (pret data/maps/PalletTown_ProfessorOaksLab/map.json)
+    _put_object(mem, 0, 0, 2, 5, group, num, player=True, facing=2)
+    _put_object(mem, 1, 71, 6, 3, group, num)       # Oak
+    _put_object(mem, 2, 92, 8, 4, group, num)       # 스타팅 볼 3개
+    _put_object(mem, 3, 92, 9, 4, group, num)
+    _put_object(mem, 4, 92, 10, 4, group, num)
+    _put_object(mem, 5, 72, 5, 4, group, num)       # 라이벌
+    _put_object(mem, 6, 55, 3, 11, 9, 9)            # 다른 맵의 물체 -> 제외
+    _put_object(mem, 7, 94, 4, 1, group, num, invisible=True)  # 숨은 물체 -> 제외
+    # 맵 헤더 -> MapEvents -> warp 3칸 (5..7, 12) -> PalletTown
+    mem.region(0x08350000, 0x100)
+    events, warps = 0x08350000, 0x08350040
+    mem.write(fr.G_MAP_HEADER + 4, struct.pack("<I", events))
+    mem.write(events, struct.pack("<BBBBIIII", 10, 3, 0, 4, 0, warps, 0, 0))
+    for i, wx in enumerate((6, 7, 5)):
+        mem.write(warps + 8 * i, struct.pack("<hhBBBB", wx, 12, 3, 2, 0, 3))
+    st = fr.FireRedMemory(mem).state()
+    assert st.facing == "UP"
+    assert st.nearby[0] == "your rival at x=5, y=4 (3 RIGHT, 1 UP)"
+    assert "Professor Oak at x=6, y=3 (4 RIGHT, 2 UP)" in st.nearby
+    assert sum("Poke Ball" in n for n in st.nearby) == 3
+    assert "EXIT (door/stairs/mat) at x=5..7, y=12 -> PalletTown (3 RIGHT, 7 DOWN)" in st.nearby
+    assert not any("Pokedex" in n or "x=3, y=11" in n for n in st.nearby)
+    text = st.summary()
+    assert "You are facing UP." in text and "Nearby (from your position" in text
+    # 배틀 중에는 계산하지 않음, 맵 정보가 깨져도 상태는 읽힌다
+    mem.write(fr.G_MAP_HEADER + 4, struct.pack("<I", 0x12345678))
+    st = fr.FireRedMemory(mem).state()
+    assert not any("EXIT" in n for n in st.nearby) and len(st.nearby) == 5

@@ -36,11 +36,12 @@ STAGES: list[Stage] = [
           lambda st: _s(st, "starter") or bool(st.party),
           "Leave the house (stairs DOWN, then the door at the bottom of 1F). In Pallet Town walk NORTH to the top "
           "edge, toward Route 1. Professor Oak stops you and takes you to his lab: press A through the talk. "
-          "Pick a Poke Ball on the table (Squirtle or Bulbasaur make the first gyms easier). Then battle your rival: "
-          "choose FIGHT and an attacking move."),
+          "In the lab the three Poke Balls are on the table right of Oak (x=8..10, y=4): stand on the tile just BELOW "
+          "one (y=5), face UP, press A, then choose YES (Squirtle at x=9 or Bulbasaur at x=8 make the first gyms "
+          "easier). Then walk toward the exit at the bottom: your rival battles you, choose FIGHT and an attack."),
     Stage("parcel", "Deliver Oak's Parcel",
           lambda st: _s(st, "pokedex"),
-          "Go NORTH through Route 1 to Viridian City. Enter the Poke Mart (blue roof) and talk to the clerk to get "
+          "If you are still in Oak's lab, leave through the EXIT at the bottom (x=5..7, y=12). Go NORTH through Route 1 to Viridian City. Enter the Poke Mart (blue roof) and talk to the clerk to get "
           "OAK'S PARCEL. Walk back SOUTH to Pallet Town and talk to Professor Oak in his lab. He gives you a Pokedex."),
     Stage("brock", "Beat Brock (Pewter City)", _badge("Boulder"),
           "From Viridian City go NORTH: Route 2, then Viridian Forest (a maze of trees, keep heading north), then "

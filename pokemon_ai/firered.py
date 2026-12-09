@@ -32,6 +32,44 @@ G_MOVE_NAMES = 0x08247094     # 13바이트씩
 G_TYPE_NAMES = 0x0824F1A0     # 7바이트씩
 G_BATTLE_MOVES = 0x08250C04   # 12바이트씩 (effect, power, type, accuracy, pp, ...)
 
+# 맵 위 사람/물건과 출구 (pokefirered.sym, include/global.fieldmap.h)
+G_MAP_HEADER = 0x02036DFC      # struct MapHeader: +0x04 = const struct MapEvents *events
+G_OBJECT_EVENTS = 0x02036E38   # struct ObjectEvent[16], 0x24 바이트씩
+OBJECT_EVENT_SIZE = 0x24
+OBJECT_EVENT_COUNT = 16
+MAP_OFFSET = 7                 # ObjectEvent 좌표는 맵 좌표 + 7
+DIR_NAMES = {1: "DOWN", 2: "UP", 3: "LEFT", 4: "RIGHT"}
+
+# include/constants/event_objects.h 의 OBJ_EVENT_GFX_* -> 쉬운 이름
+GFX_NAMES = {
+    71: "Professor Oak", 72: "your rival", 73: "Bill", 78: "Mr. Fuji", 88: "Mom", 64: "Nurse (heals your Pokemon)",
+    68: "shop clerk", 91: "Gym guide", 92: "Poke Ball (item, or a starter in Oak's lab)", 94: "Pokedex",
+    95: "small tree (needs CUT)", 96: "cracked rock (needs ROCK SMASH)", 97: "boulder (needs STRENGTH)",
+    102: "gym sign", 103: "sign", 104: "trainer tips sign", 105: "clipboard", 109: "Snorlax",
+    74: "Lance", 75: "Agatha", 77: "Lorelei", 79: "Bruno", 80: "Brock", 81: "Misty", 82: "Lt. Surge", 83: "Erika",
+    84: "Koga", 85: "Sabrina", 86: "Blaine", 87: "Giovanni", 49: "Team Rocket member", 50: "Team Rocket member",
+    63: "ship Captain",
+}
+
+
+def gfx_name(gfx: int) -> str:
+    if gfx in GFX_NAMES:
+        return GFX_NAMES[gfx]
+    if 109 <= gfx <= 150:
+        return "Pokemon"
+    return "person"
+
+
+def relative(dx: int, dy: int) -> str:
+    """(+3, -2) -> '3 RIGHT, 2 UP'"""
+    parts = []
+    if dx:
+        parts.append(f"{abs(dx)} {'RIGHT' if dx > 0 else 'LEFT'}")
+    if dy:
+        parts.append(f"{abs(dy)} {'DOWN' if dy > 0 else 'UP'}")
+    return ", ".join(parts) or "right here"
+
+
 POKEMON_SIZE = 100
 BATTLE_MON_SIZE = 0x58
 
@@ -213,6 +251,8 @@ class GameState:
     battle_enemy: Mon | None = None
     in_intro: bool = False  # 아직 게임 세계에 들어가기 전 (타이틀 / 오프닝 / 메뉴)
     story: dict = field(default_factory=dict)  # STORY_FLAGS 이름 -> 설정 여부
+    facing: str = ""                            # 플레이어가 보고 있는 방향
+    nearby: list = field(default_factory=list)  # 주변 사람/물건/출구 설명 (가까운 순)
 
     def summary(self) -> str:
         if self.in_intro:
@@ -231,7 +271,10 @@ class GameState:
             if self.battle_enemy:
                 lines.append(f"  Enemy: {self.battle_enemy.line()}")
         else:
-            lines.append("Not in battle (overworld or menu).")
+            lines.append("Not in battle (overworld or menu)." + (f" You are facing {self.facing}." if self.facing else ""))
+            if self.nearby:
+                lines.append("Nearby (from your position; to talk or pick up: stand next to it, face it, press A):")
+                lines += [f"  - {n}" for n in self.nearby]
         if self.game_clear:
             lines.append("GAME CLEARED (Hall of Fame flag set)")
         return "\n".join(lines)
@@ -324,6 +367,52 @@ class FireRedMemory:
     def flag(self, sb1: int, flag_id: int) -> bool:
         return bool(self.u8(sb1 + SB1_FLAGS + flag_id // 8) >> (flag_id % 8) & 1)
 
+    # --- 주변: 사람/물건 (gObjectEvents) 과 출구 (현재 맵 헤더의 warp 이벤트) ---
+    def surroundings(self, group: int, num: int, px: int, py: int, radius: int = 14, limit: int = 8):
+        found: list[tuple[int, str]] = []
+        facing = ""
+        raw = self.r.read(G_OBJECT_EVENTS, OBJECT_EVENT_SIZE * OBJECT_EVENT_COUNT)
+        for i in range(OBJECT_EVENT_COUNT):
+            o = raw[i * OBJECT_EVENT_SIZE:(i + 1) * OBJECT_EVENT_SIZE]
+            if not o[0] & 1:          # active
+                continue
+            if o[2] & 1:              # isPlayer
+                facing = DIR_NAMES.get(o[0x18] & 0xF, "")
+                continue
+            if o[1] >> 5 & 1:         # invisible
+                continue
+            if o[9] != num or o[10] != group:
+                continue
+            ox, oy = struct.unpack_from("<hh", o, 0x10)
+            ox, oy = ox - MAP_OFFSET, oy - MAP_OFFSET
+            dist = abs(ox - px) + abs(oy - py)
+            if dist > radius:
+                continue
+            found.append((dist, f"{gfx_name(o[5])} at x={ox}, y={oy} ({relative(ox - px, oy - py)})"))
+
+        events = self.u32(G_MAP_HEADER + 4)
+        if 0x08000000 <= events < 0x0A000000:
+            ev = self.r.read(events, 0x14)
+            warp_count = ev[1]
+            warps_ptr = struct.unpack_from("<I", ev, 8)[0]
+            if 0 < warp_count <= 64 and 0x08000000 <= warps_ptr < 0x0A000000:
+                wraw = self.r.read(warps_ptr, 8 * warp_count)
+                groups: dict[tuple, list[tuple[int, int]]] = {}
+                for j in range(warp_count):
+                    wx, wy, _elev, _wid, wnum, wgroup = struct.unpack_from("<hhBBBB", wraw, j * 8)
+                    dest = "the previous area" if (wnum, wgroup) == (0x7F, 0x7F) else map_name(wgroup, wnum)
+                    groups.setdefault((dest, wy), []).append((wx, wy))
+                for (dest, wy), tiles in groups.items():
+                    xs = sorted(t[0] for t in tiles)
+                    # 가장 가까운 칸 기준으로 방향을 알려 준다
+                    nx = min(xs, key=lambda v: abs(v - px))
+                    dist = abs(nx - px) + abs(wy - py)
+                    where = f"x={xs[0]}" if len(xs) == 1 else f"x={xs[0]}..{xs[-1]}"
+                    found.append((dist, f"EXIT (door/stairs/mat) at {where}, y={wy} -> {dest} "
+                                        f"({relative(nx - px, wy - py)})"))
+        found.sort(key=lambda t: t[0])
+        return facing, [t[1] for t in found[:limit]]
+
     # --- 전체 상태 ---
     def state(self) -> GameState:
         sb1 = self.u32(G_SAVE_BLOCK1_PTR)
@@ -357,6 +446,11 @@ class FireRedMemory:
             story={} if in_intro or not all_flags else
             {k: bool(all_flags[f // 8] >> (f % 8) & 1) for k, f in STORY_FLAGS.items()},
         )
+        if not in_intro and not in_battle:
+            try:
+                st.facing, st.nearby = self.surroundings(group, num, x, y)
+            except Exception:  # 맵 정보를 못 읽어도 나머지 상태는 쓸 수 있게
+                pass
         if in_battle and not in_intro:
             flags = self.u32(G_BATTLE_TYPE_FLAGS)
             st.battle_kind = ("trainer" if flags & BATTLE_TYPE_TRAINER else "wild") + (", double" if flags & BATTLE_TYPE_DOUBLE else "")
