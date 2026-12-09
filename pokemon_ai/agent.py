@@ -251,9 +251,41 @@ class Agent:
         self.learn.runlog.milestone(f"stage:{stage.key if stage else 'done'}", self.actions)
         self.log(event="stage", actions=self.actions, stage=idx + 1, title=title)
         print(f"  [공략] 다음 단계 {idx + 1}: {title}")
+        from . import feedback
+        feedback.record(self.workdir.parent, "stage", self.workdir.name, step=idx + 1, title=title, actions=self.actions)
         if stage:
             notices.append(f"NEW STORY GOAL (step {idx + 1}): {stage.title}. {stage.goal}")
             self.caption("say", f"New goal: {stage.title}")
+
+    # ---- 실시간 피드백 (feedback.py 가 모아서 GitHub 에 올림) -------------------------
+    _status_at = 0.0
+    last_reply_s = None
+
+    def report_stuck(self, state: GameState) -> None:
+        from . import feedback
+        from .guide import current
+        _, stage = current(state)
+        tried = self.learn.tile_notes(state).splitlines()[1:]
+        recent = list(getattr(self, "recent", None) or self.learn.progress.recent)[-8:]
+        feedback.record(self.workdir.parent, "stuck", self.workdir.name,
+                        persona=self.persona.title if self.persona else "", location=state.map_name, x=state.x,
+                        y=state.y, since=self.learn.progress.since_progress, goal=stage.title if stage else "",
+                        nearby=state.nearby, tried=[t.lstrip("- ") for t in tried], recent=recent)
+
+    def report_status(self, state: GameState, force: bool = False) -> None:
+        now = time.time()
+        if not force and now - self._status_at < 30:
+            return
+        self._status_at = now
+        from . import feedback
+        from .guide import current
+        idx, stage = current(state)
+        feedback.write_status(self.workdir.parent, self.workdir.name,
+                              persona=self.persona.title if self.persona else "",
+                              goal=f"{idx + 1}. {stage.title}" if stage else "done", location=state.map_name,
+                              x=state.x, y=state.y, actions=self.actions,
+                              stuck_alerts=self.learn.runlog.run.get("stuck_alerts", 0),
+                              reply_s=round(self.last_reply_s, 1) if self.last_reply_s else "")
 
     def who_label(self, base: str) -> str:
         return f"{self.persona.title} | {base}" if self.persona else base
@@ -433,6 +465,8 @@ class Agent:
         if events.get("stuck"):
             self.log(event="stuck", actions=self.actions, map=state.map_name, x=state.x, y=state.y,
                      recent=list(self.learn.progress.recent))
+            self.report_stuck(state)
+        self.report_status(state)
         if events["checkpoint"]:
             self.bridge.save_state(self.checkpoint_slot)
             self.has_checkpoint = True

@@ -68,6 +68,9 @@ def main(argv: list[str] | None = None) -> int:
     au.add_argument("--workdir", default="pokemon_ai_run")
     au.add_argument("play_args", nargs=argparse.REMAINDER, help="-- 뒤에 각 AI 의 play 옵션 추가")
     sub.add_parser("update", help="GitHub 에서 새 버전을 받아 pokemon_ai 폴더에 적용")
+    fb = sub.add_parser("feedback", help="막힘/오류를 모아서 GitHub 피드백 스레드에 올림 (켜 두기)")
+    fb.add_argument("--root", default="pokemon_ai_run")
+    fb.add_argument("--setup", action="store_true", help="GitHub 토큰 저장")
     mu = sub.add_parser("multi", help="직접 만든 에뮬레이터에 여러 판을 띄우고 판마다 AI 하나씩 (방송용)")
     mu.add_argument("--rom", required=True, help="파이어레드 ROM 경로")
     mu.add_argument("--count", type=int, default=4, help="동시에 돌릴 판 수 (최대 16)")
@@ -112,6 +115,12 @@ def main(argv: list[str] | None = None) -> int:
 
     args = p.parse_args(argv)
 
+    if args.cmd == "feedback":
+        from . import feedback
+        if args.setup:
+            feedback.setup(Path(args.root))
+            return 0
+        return feedback.run_poster(Path(args.root))
     if args.cmd == "update":
         from .updater import update
         update()
@@ -220,6 +229,12 @@ def main(argv: list[str] | None = None) -> int:
             agent.run(max_actions=args.max_actions)
         except UpdateAvailable:
             restart = True
+        except Exception as e:  # 오류는 피드백으로 바로 올린 뒤 그대로 알린다
+            from . import feedback
+            from .updater import local_version
+            feedback.record(Path(args.workdir).resolve().parent, "crash", Path(args.workdir).name,
+                            error=feedback.crash_text(e), version=local_version())
+            raise
         except KeyboardInterrupt:
             interrupted = True
             print("\n중단됨. 세이브스테이트 저장 중...")

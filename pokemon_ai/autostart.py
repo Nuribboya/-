@@ -213,5 +213,11 @@ def run_autostart(mode: str = "free", count: int = 0, base_port: int = 8888, emu
     if load_token(Path(workdir_root) if Path(workdir_root).is_absolute() else BASE / workdir_root):
         open_agent_window([sys.executable, "-m", "pokemon_ai", "streamlabs", "--root", str(workdir_root)], "Streamlabs")
         print("Streamlabs 후원 자동 반영 창도 열었습니다.")
+    # 5) GitHub 토큰이 있으면 실시간 피드백 창도 연다
+    from . import feedback
+    froot = Path(workdir_root) if Path(workdir_root).is_absolute() else BASE / workdir_root
+    if feedback.load_token(froot) and feedback.thread_number(froot):
+        open_agent_window([sys.executable, "-m", "pokemon_ai", "feedback", "--root", str(workdir_root)], "Feedback")
+        print("실시간 피드백 창도 열었습니다.")
     print("시작했습니다. AI 창을 닫으면 그 AI 만 멈춥니다 (진행과 일지는 저장됨).")
     return 0

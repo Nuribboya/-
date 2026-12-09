@@ -1355,3 +1355,94 @@ def test_watcher_restarts_running_ai_with_new_code(tmp_path, monkeypatch):
     assert calls and calls[0][-len(argv):] == argv and calls[0][1:3] == ["-m", "pokemon_ai"]
     assert up.local_version() == gh.sha  # 다시 시작하기 전에 새 버전을 받아 둠
     assert list((tmp_path / "run" / "game1" / "journal").glob("run_001_*.md"))  # 판 일지는 썼다
+
+
+# ---- 실시간 피드백 ------------------------------------------------------------
+def test_feedback_records_stuck_and_crash_and_posts_batched(tmp_path, monkeypatch):
+    from pokemon_ai import feedback as fb
+    root = tmp_path / "run"
+    # AI 쪽 기록: 막힘 (같은 자리 두 번 -> 한 번만), 단계, 상태
+    for _ in range(2):
+        fb.record(root, "stuck", "game2", persona="Speedrunner", location="PalletTown_ProfessorOaksLab", x=2, y=5,
+                  since=40, goal="Get your first Pokemon", nearby=["Poke Ball at x=9, y=4 (7 RIGHT, 1 UP)"],
+                  tried=["walking LEFT from here is BLOCKED"], recent=["walk LEFT x1 -> blocked"])
+    fb.record(root, "stage", "game1", step=3, title="Beat Brock")
+    fb.write_status(root, "game1", persona="Explorer", goal="3. Beat Brock", location="Route2", x=5, y=9,
+                    actions=120, stuck_alerts=0, reply_s=4.2)
+    posted = []
+    poster = fb.Poster(root, post=lambda r, body: posted.append(body), every=600, status_every=1800)
+    t0 = 1_000_000.0
+    assert poster.tick(t0) is True
+    body = posted[0]
+    assert body.count("**STUCK** game2") == 1 and "Poke Ball at x=9" in body and "Beat Brock" in body
+    assert "| game1 | Explorer | 3. Beat Brock | Route2 (5,9) |" in body
+    # 10분 안에는 안 올림, 같은 자리 막힘은 1시간 동안 다시 안 올림
+    fb.record(root, "stuck", "game2", location="PalletTown_ProfessorOaksLab", x=2, y=5, recent=[])
+    assert poster.tick(t0 + 60) is False
+    assert poster.tick(t0 + 700) is False and len(posted) == 1
+    # 오류는 바로 올리고, PC 경로(사용자 이름)와 토큰은 지운다
+    monkeypatch.setattr(fb, "_HOME", [r"C:\Users\Someone"])
+    fb.record(root, "crash", "game3", error='File "C:\\Users\\Someone\\OneDrive\\Desktop\\pokemon_ai\\agent.py", line 5\n'
+                                            "ValueError: bad ghp_abcdefghijklmnop1234", version="d" * 40)
+    assert poster.tick(t0 + 710) is True
+    assert "**CRASH** game3" in posted[1] and "Someone" not in posted[1] and "ghp_" not in posted[1]
+    assert "~\\OneDrive\\Desktop\\pokemon_ai\\agent.py" in posted[1]
+    # 창을 껐다 켜도 이미 올린 건 다시 안 올림
+    again = fb.Poster(root, post=lambda r, body: posted.append(body))
+    assert again.tick(t0 + 5000) is True and "CRASH" not in posted[2]  # 상황표만
+
+
+def test_feedback_post_comment_uses_issue_comments_api(tmp_path, monkeypatch):
+    from pokemon_ai import feedback as fb
+    got = []
+
+    class H(http.server.BaseHTTPRequestHandler):
+        def do_POST(self):
+            got.append((self.path, self.headers["Authorization"], json.loads(self.rfile.read(int(self.headers["Content-Length"])))))
+            self.send_response(201)
+            self.send_header("Content-Length", "2")
+            self.end_headers()
+            self.wfile.write(b"{}")
+
+        def log_message(self, *a):
+            pass
+    srv = http.server.HTTPServer(("127.0.0.1", 0), H)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    monkeypatch.setattr(fb, "API", f"http://127.0.0.1:{srv.server_address[1]}")
+    root = tmp_path / "run"
+    with pytest.raises(RuntimeError):
+        fb.post_comment(root, "x")  # 설정 전
+    fb.setup(root, token="github_pat_TEST", thread=42)
+    fb.post_comment(root, "hello")
+    assert got == [("/repos/Nuribboya/-/issues/42/comments", "Bearer github_pat_TEST", {"body": "hello"})]
+
+
+def test_agent_reports_stuck_status_and_crash(tmp_path, monkeypatch):
+    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+    import pokemon_ai.__main__ as pm
+    mem, sb1 = build_world()
+    bridge = FakeBridge(mem, sb1)
+    bridge.ping = lambda: True
+    # 벽(x=7)에 계속 부딪힘 -> 막힘 피드백 + 상태 파일
+    fake = FakeOllama([walk_reply("RIGHT", 5)] * 8)
+    agent = HybridAgent(bridge, OllamaModel("m", fake.url), workdir=tmp_path / "run" / "game2", local_only=True,
+                        stuck_threshold=3)
+    agent.client = None
+    agent.run(max_actions=5)
+    q = [json.loads(l) for l in (tmp_path / "run" / "feedback" / "queue.jsonl").read_text().splitlines()]
+    stuck = [x for x in q if x["kind"] == "stuck"]
+    assert stuck and stuck[0]["game"] == "game2" and stuck[0]["persona"] == "Speedrunner"
+    assert any("BLOCKED" in t for t in stuck[0]["tried"]) and stuck[0]["recent"]
+    status = json.loads((tmp_path / "run" / "feedback" / "status_game2.json").read_text())
+    assert status["location"] == "PalletTown" and status["reply_s"] != ""
+    # 플레이 중 오류 -> crash 기록 후 그대로 오류
+    monkeypatch.setattr(pm, "MGBABridge", lambda host, port: bridge)
+    monkeypatch.setattr(pm, "check_rom", lambda b: True)
+    from pokemon_ai import hybrid
+    monkeypatch.setattr(hybrid.HybridAgent, "run", lambda self, max_actions=1000: 1 / 0)
+    with pytest.raises(ZeroDivisionError):
+        pm.main(["--port", "1", "play", "--workdir", str(tmp_path / "run" / "game3"), "--local-model", "m",
+                 "--ollama-url", fake.url, "--local-only"])
+    q = [json.loads(l) for l in (tmp_path / "run" / "feedback" / "queue.jsonl").read_text().splitlines()]
+    crash = [x for x in q if x["kind"] == "crash"]
+    assert crash and crash[0]["game"] == "game3" and "ZeroDivisionError" in crash[0]["error"]

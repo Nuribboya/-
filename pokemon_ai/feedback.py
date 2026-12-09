@@ -1,0 +1,255 @@
+"""실시간 피드백: 돌아가는 AI 가 막히거나 오류가 나면 그 상황을 GitHub 의 피드백 스레드(PR/이슈)에 댓글로 올린다.
+Claude Code 세션이 그 스레드를 지켜보다가 고쳐서 올리면, 자동 업데이트(updater)로 방송 PC 에 바로 반영된다.
+
+흐름
+  AI 창들  --(기록)-->  pokemon_ai_run/feedback/queue.jsonl, status_gameN.json
+  Feedback 창 (python -m pokemon_ai feedback) --(10분마다 모아서, 오류는 바로)--> GitHub 댓글
+
+준비 (한 번만): FEEDBACK_SETUP.bat 또는  python -m pokemon_ai feedback --setup
+  GitHub -> Settings -> Developer settings -> Fine-grained tokens 에서 이 저장소만, 권한
+  'Issues: Read and write' + 'Pull requests: Read and write' 로 토큰을 만들어 붙여 넣는다.
+  토큰은 pokemon_ai_run/github_token.txt 에만 저장된다 (저장소에 올라가지 않음).
+
+주의: 저장소가 공개라서 댓글도 공개다. 그래서 게임 정보만 올리고, 오류 메시지 안의 PC 경로(사용자 이름)는 지운다.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import re
+import time
+import traceback
+import urllib.request
+from pathlib import Path
+
+from .learning import file_lock
+
+REPO = "Nuribboya/-"
+THREAD = 0               # 피드백을 올릴 PR/이슈 번호. 정해지면 여기 넣고 자동 업데이트로 배포한다
+API = "https://api.github.com"
+POST_EVERY = 600         # 초: 평소엔 10분마다 모아서 한 번
+STATUS_EVERY = 1800      # 초: 30분마다 전체 상황표
+MAX_COMMENT = 60000
+STUCK_REPEAT = 3600      # 같은 자리 막힘은 1시간에 한 번만
+
+
+def fdir(root: Path) -> Path:
+    d = Path(root) / "feedback"
+    d.mkdir(parents=True, exist_ok=True)
+    return d
+
+
+def token_path(root: Path) -> Path:
+    return Path(root) / "github_token.txt"
+
+
+def load_token(root: Path) -> str:
+    env = os.environ.get("POKEMON_AI_GITHUB_TOKEN", "").strip()
+    if env:
+        return env
+    try:
+        return token_path(root).read_text(encoding="utf-8").strip()
+    except OSError:
+        return ""
+
+
+def thread_number(root: Path) -> int:
+    try:
+        return int(json.loads((fdir(root) / "config.json").read_text(encoding="utf-8"))["thread"])
+    except (OSError, ValueError, KeyError):
+        return THREAD
+
+
+_HOME = [str(Path.home()), os.environ.get("USERPROFILE", ""), os.environ.get("OneDrive", "")]
+
+
+def scrub(text: str) -> str:
+    """공개 댓글에 PC 사용자 이름/경로가 나가지 않게 지운다."""
+    for h in sorted({h for h in _HOME if h and len(h) > 3}, key=len, reverse=True):
+        text = text.replace(h, "~").replace(h.replace("\\", "/"), "~")
+    text = re.sub(r"(?i)[a-z]:\\\\?users\\\\?[^\\\\/\s]+", "~", text)
+    text = re.sub(r"/(home|Users)/[^/\s]+", "~", text)
+    return re.sub(r"(gh[pousr]_|github_pat_)[A-Za-z0-9_]{10,}", "[token]", text)
+
+
+# ---- AI 쪽: 기록만 한다 (인터넷 안 씀) ------------------------------------------
+def record(root: Path, kind: str, game: str, **data) -> None:
+    try:
+        line = json.dumps({"t": time.time(), "kind": kind, "game": game, **data}, ensure_ascii=False)
+        q = fdir(root) / "queue.jsonl"
+        with file_lock(q):
+            with open(q, "a", encoding="utf-8") as f:
+                f.write(line + "\n")
+    except Exception:
+        pass  # 피드백 기록 실패로 플레이가 멈추면 안 된다
+
+
+def write_status(root: Path, game: str, **data) -> None:
+    try:
+        p = fdir(root) / f"status_{game}.json"
+        tmp = p.with_suffix(f".{os.getpid()}.tmp")
+        tmp.write_text(json.dumps({"t": time.time(), **data}, ensure_ascii=False), encoding="utf-8")
+        tmp.replace(p)
+    except Exception:
+        pass
+
+
+# ---- Feedback 창: 모아서 GitHub 에 올린다 -----------------------------------------
+def _fmt_time(t: float) -> str:
+    return time.strftime("%H:%M", time.localtime(t))
+
+
+def render(items: list[dict], statuses: dict[str, dict], with_status: bool) -> str:
+    lines = ["### Automated feedback from the stream PC (pokemon_ai)", ""]
+    crashes = [x for x in items if x["kind"] == "crash"]
+    stucks = [x for x in items if x["kind"] == "stuck"]
+    others = [x for x in items if x["kind"] not in ("crash", "stuck")]
+    for x in crashes:
+        lines += [f"**CRASH** {x['game']} at {_fmt_time(x['t'])} (version {x.get('version', '?')[:7]})",
+                  "```", scrub(x.get("error", ""))[-6000:], "```", ""]
+    for x in stucks:
+        lines += [f"**STUCK** {x['game']} ({x.get('persona', '')}) at {_fmt_time(x['t'])}: "
+                  f"{x.get('location', '')} x={x.get('x')} y={x.get('y')}, {x.get('since', '?')} actions without progress",
+                  f"- goal: {x.get('goal', '')}"]
+        if x.get("nearby"):
+            lines.append("- nearby: " + "; ".join(x["nearby"]))
+        if x.get("tried"):
+            lines.append("- tried here: " + "; ".join(x["tried"]))
+        lines += ["- recent actions:"] + [f"  - {scrub(a)}" for a in x.get("recent", [])] + [""]
+    for x in others:
+        rest = {k: v for k, v in x.items() if k not in ("t", "kind", "game")}
+        lines.append(f"- {x['kind']} {x['game']} at {_fmt_time(x['t'])}: {scrub(json.dumps(rest, ensure_ascii=False))[:500]}")
+    if with_status and statuses:
+        lines += ["", "| game | style | goal | where | actions | stuck alerts | local reply |", "|---|---|---|---|---|---|---|"]
+        for g, s in sorted(statuses.items()):
+            age = time.time() - s.get("t", 0)
+            where = f"{s.get('location', '?')} ({s.get('x')},{s.get('y')})" + (" **(no update for 10+ min)**" if age > 600 else "")
+            lines.append(f"| {g} | {s.get('persona', '')} | {s.get('goal', '')} | {where} | {s.get('actions', '')} | "
+                         f"{s.get('stuck_alerts', '')} | {s.get('reply_s', '')}s |")
+    text = "\n".join(lines)
+    return text[:MAX_COMMENT]
+
+
+def post_comment(root: Path, body: str) -> None:
+    token, n = load_token(root), thread_number(root)
+    if not token or not n:
+        raise RuntimeError("GitHub 토큰이나 피드백 스레드 번호가 없습니다 (feedback --setup)")
+    req = urllib.request.Request(
+        f"{API}/repos/{REPO}/issues/{n}/comments", data=json.dumps({"body": body}).encode(), method="POST",
+        headers={"Authorization": f"Bearer {token}", "Accept": "application/vnd.github+json",
+                 "User-Agent": "pokemon-ai-feedback", "Content-Type": "application/json"})
+    with urllib.request.urlopen(req, timeout=30) as r:
+        r.read()
+
+
+class Poster:
+    def __init__(self, root: Path, post=post_comment, every: float = POST_EVERY, status_every: float = STATUS_EVERY):
+        self.root = Path(root)
+        self.post = post
+        self.every = every
+        self.status_every = status_every
+        self.state_path = fdir(self.root) / "poster_state.json"
+        try:
+            st = json.loads(self.state_path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            st = {}
+        self.offset = st.get("offset", 0)
+        self.last_post = st.get("last_post", 0.0)
+        self.last_status = st.get("last_status", 0.0)
+        self.seen_stuck: dict[str, float] = st.get("seen_stuck", {})
+
+    def _save(self) -> None:
+        self.state_path.write_text(json.dumps({"offset": self.offset, "last_post": self.last_post,
+                                               "last_status": self.last_status, "seen_stuck": self.seen_stuck}),
+                                   encoding="utf-8")
+
+    def _pending(self) -> tuple[list[dict], int]:
+        q = fdir(self.root) / "queue.jsonl"
+        try:
+            with file_lock(q):
+                with open(q, "rb") as f:
+                    f.seek(self.offset)
+                    data = f.read()
+        except FileNotFoundError:
+            return [], self.offset
+        items = []
+        for raw in data.split(b"\n"):
+            try:
+                items.append(json.loads(raw))
+            except ValueError:
+                pass
+        return items, self.offset + len(data)
+
+    def _statuses(self) -> dict[str, dict]:
+        out = {}
+        for p in fdir(self.root).glob("status_*.json"):
+            try:
+                out[p.stem[7:]] = json.loads(p.read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                pass
+        return out
+
+    def tick(self, now: float | None = None) -> bool:
+        """올릴 게 있고 때가 됐으면 올린다. 올렸으면 True."""
+        now = now or time.time()
+        items, new_offset = self._pending()
+        keep = []
+        for x in items:  # 같은 자리 막힘은 한 시간에 한 번만
+            if x.get("kind") == "stuck":
+                key = f"{x['game']}|{x.get('location')}|{x.get('x')},{x.get('y')}"
+                if now - self.seen_stuck.get(key, 0) < STUCK_REPEAT:
+                    continue
+                self.seen_stuck[key] = now
+            keep.append(x)
+        urgent = any(x.get("kind") == "crash" for x in keep)
+        status_due = now - self.last_status >= self.status_every
+        if not urgent and now - self.last_post < self.every:
+            return False
+        if not keep and not status_due:
+            self.offset = new_offset
+            self._save()
+            return False
+        body = render(keep, self._statuses(), with_status=status_due or bool(keep))
+        self.post(self.root, body)
+        self.offset = new_offset
+        self.last_post = now
+        if status_due or keep:
+            self.last_status = now
+        self._save()
+        return True
+
+
+def run_poster(root: Path, stop_after: float | None = None) -> int:
+    if not load_token(root) or not thread_number(root):
+        print("피드백 설정이 없습니다. FEEDBACK_SETUP.bat 을 먼저 실행하세요.")
+        return 1
+    poster = Poster(root)
+    print(f"피드백 창: 막힘/오류를 모아서 GitHub {REPO} #{thread_number(root)} 에 올립니다 (평소 10분마다, 오류는 바로).")
+    start = time.time()
+    while stop_after is None or time.time() - start < stop_after:
+        try:
+            if poster.tick():
+                print(f"  [{_fmt_time(time.time())}] 피드백을 올렸습니다.")
+        except Exception as e:
+            print(f"  [피드백] 올리기 실패, 다음에 다시: {scrub(str(e))}")
+        time.sleep(15)
+    return 0
+
+
+def setup(root: Path, token: str = "", thread: int = 0) -> None:
+    import getpass
+    root = Path(root)
+    root.mkdir(parents=True, exist_ok=True)
+    if not token:
+        print("GitHub 토큰을 붙여 넣고 Enter (화면에 안 보이는 게 정상입니다):")
+        token = getpass.getpass("> ").strip()
+    if token:
+        token_path(root).write_text(token, encoding="utf-8")
+        print(f"토큰 저장: {token_path(root)}")
+    if thread:
+        (fdir(root) / "config.json").write_text(json.dumps({"thread": thread}), encoding="utf-8")
+
+
+def crash_text(exc: BaseException) -> str:
+    return scrub("".join(traceback.format_exception(type(exc), exc, exc.__traceback__)))

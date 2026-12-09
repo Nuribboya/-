@@ -309,7 +309,8 @@ class HybridAgent(Agent):
             try:
                 t0 = time.time()
                 resp = self.local.chat(LOCAL_SYSTEM, user_text, image)
-                print(f"  [로컬] 응답 {time.time() - t0:.1f}초")
+                self.last_reply_s = time.time() - t0
+                print(f"  [로컬] 응답 {self.last_reply_s:.1f}초")
             except Exception as e:
                 print(f"  [로컬 오류] {e}")
                 raise
