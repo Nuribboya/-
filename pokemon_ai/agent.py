@@ -323,7 +323,9 @@ class Agent:
         idx, stage = current(state)
         feedback.write_status(self.workdir.parent, self.workdir.name,
                               persona=self.persona.title if self.persona else "",
-                              goal=f"{idx + 1}. {stage.title}" if stage else "done", location=state.map_name,
+                              goal=f"{idx + 1}. {stage.title}" if stage else "done",
+                              location=state.map_name + (f" [{state.intro_why}; map {state.map_group}.{state.map_num}]"
+                                                         if state.in_intro else ""),
                               x=state.x, y=state.y, actions=self.actions,
                               stuck_alerts=self.learn.runlog.run.get("stuck_alerts", 0),
                               reply_s=round(self.last_reply_s, 1) if self.last_reply_s else "",
@@ -602,7 +604,9 @@ class Agent:
                      recent=list(self.learn.progress.recent))
             self.report_stuck(state)
         self.report_status(state)
-        if events["checkpoint"]:
+        if not state.in_intro:
+            self._seen_world = True
+        if events["checkpoint"] and not state.in_intro:
             self.bridge.save_state(self.checkpoint_slot)
             self.has_checkpoint = True
             print(f"  [checkpoint] 슬롯 {self.checkpoint_slot}에 저장")
@@ -641,11 +645,24 @@ class Agent:
         if w is not None and w.due() and w.newer():
             from .updater import UpdateAvailable
             print("\n[업데이트] 새 버전이 있어서 이번 판을 정리하고 새 코드로 다시 시작합니다.")
-            self.bridge.save_state(self.save_slot)
+            self.safe_save(self.save_slot)
             raise UpdateAvailable()
-        if self.actions % self.save_every == 0:
-            self.bridge.save_state(self.save_slot)
+        if self.actions % self.save_every == 0 and self.safe_save(self.save_slot):
             print(f"  [save state] 슬롯 {self.save_slot}에 저장")
+
+    def safe_save(self, slot: int) -> bool:
+        """타이틀/오프닝 화면일 때는 저장하지 않는다: 이어하기 저장을 '처음 화면'으로 덮어쓰면 진행이 날아간다."""
+        try:
+            st = self.mem.state()
+            if st.in_intro and getattr(self, "_seen_world", False):
+                print(f"  [save state] 지금은 타이틀/오프닝 화면({st.intro_why})이라 저장하지 않음 (이어하기 보호)")
+                return False
+            if not st.in_intro:
+                self._seen_world = True
+        except Exception:
+            pass
+        self.bridge.save_state(slot)
+        return True
 
     def claude_episode(self, max_actions: int, max_turns: int, intro: str = "") -> str:
         """Claude 가 최대 max_turns 턴 플레이. 끝나면 노트를 갱신한다.

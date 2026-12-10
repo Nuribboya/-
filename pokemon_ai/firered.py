@@ -200,7 +200,8 @@ class Mon:
 
 INTRO_HINT = ("You are NOT walking around yet: this is the title screen, the opening talk or a menu. "
               "Use press_buttons only. Press A to advance text (START or A on the title screen). Avoid B (it goes back). "
-              "Choose NEW GAME. When asked boy or girl, press A. When a list of names appears (NEW NAME, RED, ...), "
+              "On the title menu choose CONTINUE if it is there (it loads your saved game: NEVER pick NEW GAME then, "
+              "that starts over). Only when there is no CONTINUE, choose NEW GAME. When asked boy or girl, press A. When a list of names appears (NEW NAME, RED, ...), "
               "press DOWN once and then A to take the ready-made name; do the same for the rival's name. "
               "The opening ends when you stand in your bedroom.")
 
@@ -259,6 +260,7 @@ class GameState:
     battle_player: Mon | None = None
     battle_enemy: Mon | None = None
     in_intro: bool = False  # 아직 게임 세계에 들어가기 전 (타이틀 / 오프닝 / 메뉴)
+    intro_why: str = ""     # 왜 오프닝으로 봤는지 (피드백 진단용)
     story: dict = field(default_factory=dict)  # STORY_FLAGS 이름 -> 설정 여부
     facing: str = ""                            # 플레이어가 보고 있는 방향
     nearby: list = field(default_factory=list)  # 주변 사람/물건/출구 설명 (가까운 순)
@@ -565,13 +567,15 @@ class FireRedMemory:
         in_battle = bool(self.u8(G_MAIN_IN_BATTLE_BYTE) >> 1 & 1)
         # 새 게임 전/오프닝 중에는 세이브 블록이 비어 있어서 0번 맵(BattleColosseum_2P), 좌표 (0,0) 으로 읽힌다
         player_name = decode_text(self.r.read(sb2 + SB2_NAME, 8)) if 0x02000000 <= sb2 < 0x02040000 else ""
-        in_intro = (not 0x02000000 <= sb1 < 0x02040000) or (group == 0 and num == 0 and x == 0 and y == 0) \
-            or not player_name
+        intro_why = ("save data not loaded" if not 0x02000000 <= sb1 < 0x02040000 else
+                     "map 0 at (0,0)" if (group == 0 and num == 0 and x == 0 and y == 0) else
+                     "player name empty" if not player_name else "")
+        in_intro = bool(intro_why)
         st = GameState(
             player_name=player_name,
             map_group=group, map_num=num, map_name="Intro" if in_intro else map_name(group, num), x=x, y=y,
             money=money, badges=badges, game_clear=game_clear, party=party, in_battle=in_battle and not in_intro,
-            in_intro=in_intro,
+            in_intro=in_intro, intro_why=intro_why,
             story={} if in_intro or not all_flags else
             {k: bool(all_flags[f // 8] >> (f % 8) & 1) for k, f in STORY_FLAGS.items()},
         )

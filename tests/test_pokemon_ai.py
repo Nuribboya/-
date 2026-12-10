@@ -1720,6 +1720,21 @@ def test_lead_advice_in_gym_town():
     assert advisor.lead_tips(_overworld([char, squirt], map_name="Route2")) == []
 
 
+def test_no_save_state_over_progress_on_title_screen(tmp_path, monkeypatch):
+    """피드백: game4 가 연구소에서 갑자기 'Intro' 로 읽힘 -> 그 상태로 이어하기 슬롯을 덮어쓰면 진행이 날아간다."""
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "test")
+    from pokemon_ai.agent import Agent
+    mem, sb1 = build_world()
+    bridge = FakeBridge(mem, sb1)
+    agent = Agent(bridge, workdir=tmp_path / "game4")
+    assert agent.safe_save(1) and bridge.saved == [1]      # 게임 세계 안: 저장
+    real = agent.mem.state()
+    real.in_intro, real.intro_why = True, "player name empty"   # 타이틀 화면처럼 읽힘
+    monkeypatch.setattr(agent.mem, "state", lambda *a, **k: real)
+    assert not agent.safe_save(1) and bridge.saved == [1]   # 덮어쓰지 않음
+    assert "CONTINUE" in fr.INTRO_HINT and "NEVER pick NEW GAME" in fr.INTRO_HINT
+
+
 # ---- 자동 업데이트 -------------------------------------------------------------
 class FakeGitHub:
     def __init__(self):
