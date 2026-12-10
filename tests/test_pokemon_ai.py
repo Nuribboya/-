@@ -1920,6 +1920,9 @@ def test_parcel_goal_says_one_thing_for_this_map():
     finally:
         guide.current = monkeypatch_stage
     assert "RIGHT NOW (PalletTown): use go_to NORTH" in t and "lab door" in t and "Whole plan" in t
+    st.in_battle = True   # 배틀 중에는 길 안내 대신 싸우라는 안내
+    t = goal_text(st)
+    assert t.split("\n")[1].startswith("RIGHT NOW: you are in a BATTLE") and "go_to NORTH" not in t.split("Whole plan")[0]
 
 
 # ---- 자동 업데이트 -------------------------------------------------------------

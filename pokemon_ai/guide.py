@@ -167,8 +167,15 @@ def now_line(stage_key: str, state: GameState) -> str:
     return f"RIGHT NOW ({state.map_name}): {now}" if now else ""
 
 
+BATTLE_NOW = ("RIGHT NOW: you are in a BATTLE. go_to and walk do not work here. Use press_buttons: pick FIGHT and "
+              "the BEST MOVE from the Advice (press A on the right grid spot), or RUN from a wild battle if your "
+              "Pokemon is weak. After the battle, continue the plan below.")
+
+
 def parcel_goal(state: GameState, has: bool) -> str:
     table, text = (PARCEL_DELIVER_NOW, PARCEL_DELIVER) if has else (PARCEL_GET_NOW, PARCEL_GET)
+    if state.in_battle:
+        return f"{BATTLE_NOW}\nWhole plan: {text}"
     now = table.get(state.map_name)
     if now is None and state.map_name.startswith("PalletTown_"):  # 집 안 등
         now = "leave this building: go_to PalletTown."
@@ -193,6 +200,8 @@ def goal_text(state: GameState) -> str:
     if stage.key == "parcel":  # 소포를 받았는지는 가방(중요한 물건)으로 안다. 받은 뒤엔 '받으러 가라'를 빼야 맴돌지 않음
         has = any(n == "OAK'S PARCEL" for n, _ in getattr(state, "bag", {}).get("Key Items", []))
         goal = parcel_goal(state, has)
+    elif state.in_battle:  # 피드백: 배틀 중에도 'go_to ...' 안내가 보여서 배틀에서 go_to 만 반복
+        goal = f"{BATTLE_NOW}\nWhole plan: {goal}"
     elif (now := now_line(stage.key, state)):
         goal = f"{now}\nWhole plan: {goal}"
     lines = [f"Step {i + 1}/{len(STAGES)}: {stage.title}", goal]
