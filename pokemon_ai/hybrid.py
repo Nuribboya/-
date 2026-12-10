@@ -38,7 +38,8 @@ try a different direction instead. Use the "Nearby" list: it gives exact positio
 When a Nearby entry says "walk: LEFT 4, UP 3", that is a route that goes AROUND walls and fences: use go_to
 with that target and the whole route is walked for you. The "Advice" lines are computed from the game's real type chart and
 your bag: in battle use the BEST MOVE it names, switch when it says Danger, heal when it says HP is low, and catch
-the Pokemon it says to catch (weaken first, then throw a Poke Ball). "MAP EDGE NORTH -> Route1" is how you leave a town toward the next route.
+the Pokemon it says to catch (weaken first, then throw a Poke Ball). When the game asks to delete a move for a new
+one, or you have a TM/HM to teach, do exactly what the Advice says (which move to forget, or to stop learning). "MAP EDGE NORTH -> Route1" is how you leave a town toward the next route.
 To leave a building, walk onto the EXIT tile (doors at the bottom: keep walking DOWN onto it).
 To talk to someone or take a Poke Ball: walk next to it, walk 1 step toward it to face it, then press A."""
 

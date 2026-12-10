@@ -1666,6 +1666,60 @@ def test_catch_advice_for_next_gym():
     assert advisor.catch_tips(st, foe) == []
 
 
+def _mon(sid, level, move_ids, hp=20, max_hp=20):
+    from pokemon_ai.gamedata import MOVES, SPECIES
+    mv = [fr.Move(id=m, name=MOVES[m][0], pp=10, power=MOVES[m][2], type=MOVES[m][1]) for m in move_ids]
+    return fr.Mon(species_id=sid, species=SPECIES[sid][0], nickname="", level=level, hp=hp, max_hp=max_hp, status="",
+                  moves=mv, types=list(SPECIES[sid][1]))
+
+
+def _overworld(party, bag=None, badges=(), story=None, map_name="Route1"):
+    return fr.GameState(player_name="RED", map_group=3, map_num=19, map_name=map_name, x=1, y=1, money=0,
+                        badges=list(badges), game_clear=False, party=party, in_battle=False,
+                        story=story or {"starter": True}, bag=bag or {})
+
+
+def test_move_learning_advice_picks_what_to_forget():
+    """pret 레벨업 표: 파이리 Lv13 METAL CLAW, Lv19 SMOKESCREEN"""
+    from pokemon_ai import advisor
+    from pokemon_ai.gamedata import LEARNSET
+    assert (13, 232) in LEARNSET[4] and (19, 108) in LEARNSET[4]
+    # Lv12, 할퀴기/울음소리/불꽃세례/꼬리흔들기 꽉 참 -> 강철날개(METAL CLAW) 는 배우고, 변화기를 지운다
+    st = _overworld([_mon(4, 12, [10, 45, 52, 39])])
+    t = advisor.learn_tips(st, st.party)[0]
+    assert "Lv13" in t and "METAL CLAW" in t and "answer YES" in t
+    forgot = t.split("pick ")[1].split(" (")[0]
+    assert forgot in ("GROWL", "TAIL WHIP")
+    # Lv18, 센 기술만 4개 -> 연막(SMOKESCREEN) 은 배우지 않는 게 낫다
+    st = _overworld([_mon(4, 18, [52, 232, 10, 44])])
+    t = advisor.learn_tips(st, st.party)[0]
+    assert "SMOKESCREEN" in t and "NOT better" in t and "Stop learning" in t
+    # 빈 칸이 있으면 그냥 배운다
+    st = _overworld([_mon(4, 12, [10, 45, 52])])
+    assert "automatically" in advisor.learn_tips(st, st.party)[0]
+
+
+def test_tm_advice_and_hm_need():
+    """HM01 CUT 은 막힌 나무를 베는 데 필요: 배울 수 있는 포켓몬에게 가장 약한 기술 대신 가르치라고"""
+    from pokemon_ai import advisor
+    bulba = _mon(1, 20, [33, 45, 73, 22])   # TACKLE GROWL LEECH SEED VINE WHIP
+    squirt = _mon(7, 20, [33, 39, 145, 55])  # 꼬부기는 CUT 을 못 배운다
+    st = _overworld([squirt, bulba], bag={"TMs & HMs": [("HM01", 1)]}, badges=["Boulder", "Cascade"])
+    tips = advisor.tm_tips(st)
+    assert tips and tips[0].startswith("Teach HM01 (CUT) to BULBASAUR") and "forget GROWL" in tips[0]
+
+
+def test_lead_advice_in_gym_town():
+    """회색시티(Brock): 바위에 강한 꼬부기를 맨 앞에"""
+    from pokemon_ai import advisor
+    char = _mon(4, 12, [10, 45, 52])
+    squirt = _mon(7, 11, [33, 39, 55])       # WATER GUN
+    st = _overworld([char, squirt], map_name="PewterCity")
+    tips = advisor.lead_tips(st)
+    assert tips and "put SQUIRTLE FIRST" in tips[0] and "slot 2" in tips[0]
+    assert advisor.lead_tips(_overworld([char, squirt], map_name="Route2")) == []
+
+
 # ---- 자동 업데이트 -------------------------------------------------------------
 class FakeGitHub:
     def __init__(self):

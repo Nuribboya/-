@@ -5,7 +5,7 @@ pret gTypeEffectiveness)로 직접 계산한 결과를 짧은 문장으로 넘�
 """
 from __future__ import annotations
 
-from .gamedata import SPECIES, TYPE_CHART, WILD
+from .gamedata import ITEM_NAMES, LEARNSET, MOVES, SPECIES, TM_LEARN, TM_MOVE, TYPE_CHART, WILD
 
 # 단계(guide.STAGES key) -> 다음 체육관 (관장, 상대 타입들, 상대가 쓰는 공격 타입들)
 GYMS = [
@@ -145,6 +145,9 @@ def battle_tips(state) -> list[str]:
     # 잡기
     if "wild" in state.battle_kind:
         tips += catch_tips(state, foe)
+    me_party = next((m for m in state.party if m.species_id == me.species_id and m.level == me.level), None)
+    if me_party:  # 전투 중 레벨업으로 새 기술을 배울 수 있음
+        tips += learn_tips(state, [me_party], soon=0)
     return tips
 
 
@@ -211,6 +214,9 @@ def overworld_tips(state) -> list[str]:
         if not heals and state.money >= 600:
             tips.append("You have no Potions: buy a few at the next Poke Mart (300 each).")
     tips += area_catch_tips(state)
+    tips += learn_tips(state, state.party)
+    tips += tm_tips(state)
+    tips += lead_tips(state)
     return tips
 
 
@@ -248,3 +254,148 @@ def tips(state) -> list[str]:
         return battle_tips(state) if state.in_battle else overworld_tips(state)
     except Exception:  # 조언이 틀려도 게임 상태 읽기는 멈추지 않게
         return []
+
+
+# ---- 기술 배치 ----------------------------------------------------------------
+# 위력이 없는 기술 중 쓸모 있는 것 (상대를 잠재우기/마비/맹독/씨뿌리기/능력 크게 올리기)
+GOOD_STATUS = {"SLEEP": 45, "PARALYZE": 35, "TOXIC": 35, "LEECH_SEED": 30, "ATTACK_UP_2": 30, "SPECIAL_ATTACK_UP_2": 30,
+               "DRAGON_DANCE": 35, "CALM_MIND": 30, "BULK_UP": 30, "CONFUSE": 20, "POISON": 15, "REST": 20,
+               "RESTORE_HP": 25, "SOFTBOILED": 25, "MORNING_SUN": 25, "SYNTHESIS": 25, "MOONLIGHT": 25}
+FIXED_DAMAGE = {"LEVEL_DAMAGE": 55, "DRAGON_RAGE": 40, "SONICBOOM": 20, "SUPER_FANG": 40, "PSYWAVE": 40}
+HM_MOVES = {15, 19, 57, 70, 148, 249, 127, 291}  # CUT FLY SURF STRENGTH FLASH ROCK SMASH WATERFALL DIVE
+
+
+def move_value(mid: int, user_types, gym=None) -> float:
+    """기술 하나의 대략적인 가치. 위력 x 명중 x 자속(1.5) x 다음 체육관 상대로의 상성."""
+    m = MOVES.get(mid)
+    if not m:
+        return 0
+    name, mtype, power, acc, _pp, effect = m
+    if effect in FIXED_DAMAGE:
+        return FIXED_DAMAGE[effect]
+    if power == 0:
+        return GOOD_STATUS.get(effect, 5)
+    if power == 1:  # 위력이 상황에 따라 다른 기술
+        power = 50
+    acc = acc or 100
+    v = power * acc / 100 * (1.5 if mtype in user_types else 1.0)
+    if effect in ("RECHARGE",):  # 파괴광선류: 다음 턴 쉼
+        v *= 0.6
+    if effect in ("SKULL_BASH", "SOLAR_BEAM", "RAZOR_WIND", "SKY_ATTACK"):  # 모으는 턴
+        v *= 0.6
+    if gym:
+        gm = mult(mtype, gym[2])
+        v *= 1.3 if gm >= 2 else 0.8 if gm < 1 else 1.0
+    return v
+
+
+def _forget_choice(mon, new_mid: int, gym):
+    """(지울 기술 이름, 칸 번호) 또는 None(배우지 않는 게 나음)"""
+    types = types_of(mon)
+    cur = [(move_value(mv.id, types, gym), i, mv) for i, mv in enumerate(mon.moves) if mv.id not in HM_MOVES]
+    if not cur:
+        return None
+    # 같은 타입 기술이 둘이면 약한 쪽을 먼저 지운다 (다양한 타입이 상성에 유리)
+    same = {}
+    for v, i, mv in cur:
+        same.setdefault(mv.type, []).append((v, i, mv))
+    worst = min(cur, key=lambda t: t[0] - (8 if len(same.get(t[2].type, [])) > 1 else 0))
+    if move_value(new_mid, types, gym) <= worst[0]:
+        return None
+    return worst[2].name, worst[1]
+
+
+def learn_tips(state, mons, soon: int = 2) -> list[str]:
+    """곧 배울 기술: 4개가 차 있으면 무엇을 지울지 (또는 배우지 말지)"""
+    gym = next_gym(state)
+    out = []
+    for mon in mons:
+        upcoming = [(lv, mid) for lv, mid in LEARNSET.get(mon.species_id, []) if mon.level < lv <= mon.level + soon
+                    or (soon == 0 and lv == mon.level)]
+        known = {mv.id for mv in mon.moves}
+        for lv, mid in upcoming[:2]:
+            if mid in known or mid not in MOVES:
+                continue
+            new = MOVES[mid][0]
+            if len(mon.moves) < 4:
+                out.append(f"{mon.species} learns {new} at Lv{lv} automatically (it has a free move slot).")
+                continue
+            choice = _forget_choice(mon, mid, gym)
+            if choice is None:
+                out.append(f"At Lv{lv} {mon.species} wants to learn {new}: it is NOT better than its moves. "
+                           "When asked 'Delete a move to make room?', answer NO, then answer YES to 'Stop learning'.")
+            else:
+                name, slot = choice
+                out.append(f"At Lv{lv} {mon.species} wants to learn {new}: answer YES, then pick {name} "
+                           f"(move {slot + 1} in the list, press DOWN {slot} time(s) then A) to forget it.")
+    return out
+
+
+def tm_tips(state) -> list[str]:
+    """가방의 기술머신을 누구에게 가르칠지"""
+    gym = next_gym(state)
+    out = []
+    for name, qty in state.bag.get("TMs & HMs", []):
+        iid = next((k for k, v in ITEM_NAMES.items() if v == name), None)
+        mid = TM_MOVE.get(iid)
+        if mid is None or mid not in MOVES:
+            continue
+        best = None
+        for slot, mon in enumerate(state.party):
+            if iid not in TM_LEARN.get(mon.species_id, []) or any(mv.id == mid for mv in mon.moves):
+                continue
+            types = types_of(mon)
+            gain = move_value(mid, types, gym)
+            forget = None
+            if len(mon.moves) >= 4:
+                choice = _forget_choice(mon, mid, gym)
+                if choice is None and mid not in HM_MOVES:
+                    continue
+                if choice is None:  # HM 은 꼭 필요하니 가장 약한 기술 자리에
+                    cur = [(move_value(mv.id, types, gym), i, mv) for i, mv in enumerate(mon.moves) if mv.id not in HM_MOVES]
+                    if not cur:
+                        continue
+                    w = min(cur, key=lambda t: t[0])
+                    choice = (w[2].name, w[1])
+                forget = choice
+                gain -= min(move_value(mv.id, types, gym) for mv in mon.moves if mv.name == choice[0])
+            if best is None or gain > best[0]:
+                best = (gain, mon, forget)
+        if best is None:
+            continue
+        gain, mon, forget = best
+        is_hm = mid in HM_MOVES
+        if gain <= 0 and not is_hm:
+            continue
+        how = "START -> BAG -> TM CASE -> " + name + " -> USE -> pick " + mon.species
+        tail = f", and forget {forget[0]}" if forget else ""
+        why = "needed to clear the way (field move)" if is_hm else f"a stronger move ({MOVES[mid][1]}, power {MOVES[mid][2]})"
+        out.append(f"Teach {name} ({MOVES[mid][0]}) to {mon.species}: {why}. {how}{tail}.")
+    return out[:3]
+
+
+GYM_TOWNS = {"brock": "PewterCity", "misty": "CeruleanCity", "surge": "VermilionCity", "erika": "CeladonCity",
+             "koga": "FuchsiaCity", "sabrina": "SaffronCity", "blaine": "CinnabarIsland", "giovanni": "ViridianCity",
+             "league": "IndigoPlateau"}
+
+
+def lead_tips(state) -> list[str]:
+    """체육관 도시에서: 체육관 상대에 가장 강한 포켓몬을 맨 앞에"""
+    gym = next_gym(state)
+    if not gym or len(state.party) < 2 or not state.map_name.startswith(GYM_TOWNS.get(gym[0], "?")):
+        return []
+    if gym[0] == "giovanni" and len(state.badges) < 7:  # 상록 체육관은 배지 7개 뒤에만 열림
+        return []
+
+    def score(m):
+        types = types_of(m)
+        off = max((move_value(mv.id, types, gym) for mv in m.moves), default=0)
+        risk = max(mult(a, types) for a in gym[3])
+        hp = m.hp / m.max_hp if m.max_hp else 0
+        return off / risk * (0.3 if hp < 0.5 else 1.0) + m.level
+    best = max(state.party, key=score)
+    if best is state.party[0]:
+        return [f"Gym tip: {best.species} is your best lead against {gym[1]}; keep it first in the party."]
+    slot = state.party.index(best)
+    return [f"Gym tip: put {best.species} FIRST before fighting {gym[1]} (START -> POKEMON -> pick {best.species} "
+            f"(slot {slot + 1}) -> SWITCH -> pick the first Pokemon)."]
