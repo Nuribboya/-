@@ -575,7 +575,8 @@ def test_hybrid_local_then_coach(tmp_path, monkeypatch):
     assert req["model"] == "qwen3-vl:8b" and req["messages"][1]["images"]
     assert req["format"]["required"] == ["thought", "tool", "direction", "steps", "buttons"] and "tools" not in req
     assert req["options"]["num_ctx"] == 4096  # 8GB 그래픽 카드 기준 기본값
-    assert req["think"] is False and req["options"]["num_predict"] == 300  # 생각 모드 끔, 답 길이 제한
+    assert req["format"]["properties"]["thought"]["maxLength"] == 200  # 생각이 길어 행동이 잘리지 않게
+    assert req["think"] is False and req["options"]["num_predict"] == 400  # 생각 모드 끔, 답 길이 제한
     assert "Plan: walk right to the wall." in req["messages"][1]["content"]
     # 엉뚱한 출력 3번 -> Claude 코치 호출 (이유가 intro 에 들어감)
     assert agent.local_calls == 5 and agent.claude_calls >= 1

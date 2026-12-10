@@ -47,7 +47,8 @@ To talk to someone or take a Poke Ball: walk next to it, walk 1 step toward it t
 ACTION_SCHEMA = {
     "type": "object",
     "properties": {
-        "thought": {"type": "string"},
+        # 피드백: 생각이 길어 답 길이 제한(num_predict)에 잘림 -> '{"thought": "' 만 남고 행동이 없음
+        "thought": {"type": "string", "maxLength": 200},
         "tool": {"type": "string", "enum": ["go_to", "walk", "press_buttons"]},
         "target": {"type": "string"},
         "direction": {"type": "string", "enum": DIRECTIONS + ["NONE"]},
@@ -88,7 +89,7 @@ class OllamaModel:
     """Ollama 의 /api/chat 호출 (이미지 + 도구 호출). 표준 라이브러리만 사용."""
 
     def __init__(self, model: str, url: str = "http://127.0.0.1:11434", timeout: float = 300, think: bool | None = False,
-                 num_ctx: int = 4096, num_predict: int = 300):
+                 num_ctx: int = 4096, num_predict: int = 400):
         self.model = model
         self.url = url.rstrip("/")
         self.timeout = timeout
