@@ -509,6 +509,9 @@ class Agent:
         if name == "go_to":
             if not isinstance(args.get("target"), str) or not args["target"].strip():
                 raise ValueError("go_to needs a target name from the Nearby list")
+            if self.mem.state().in_battle:  # 피드백: 배틀 중 'go to PalletTown' -> 방향키가 배틀 메뉴 커서만 움직임
+                raise ValueError("you are in a BATTLE: go_to does not work here. Use press_buttons: choose FIGHT and "
+                                 "the BEST MOVE from the Advice, or RUN from a wild battle")
             return self.do_go_to(args["target"])
         if name == "record_lesson":
             if not isinstance(args.get("lesson"), str) or not isinstance(args.get("situation"), str):

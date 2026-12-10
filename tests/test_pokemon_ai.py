@@ -602,6 +602,18 @@ def test_go_to_without_target_is_recovered():
     assert act == ("go_to", {"target": "NORTH"})
 
 
+def test_go_to_refused_in_battle(tmp_path, monkeypatch):
+    """피드백: 배틀 중 'go to ViridianCity' -> 메뉴 커서만 움직였다. 배틀에서는 거절하고 할 일을 알려 준다."""
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "test")
+    from pokemon_ai.agent import Agent
+    mem, sb1 = build_world(in_battle=True)
+    bridge = FakeBridge(mem, sb1)
+    agent = Agent(bridge, workdir=tmp_path)
+    with pytest.raises(ValueError, match="BATTLE"):
+        agent.execute("go_to", {"target": "NORTH"})
+    assert not any(k in bridge.pressed for k in ("UP", "DOWN", "LEFT", "RIGHT"))
+
+
 def test_hybrid_local_only_without_api_key(tmp_path, monkeypatch):
     monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
     monkeypatch.delenv("ANTHROPIC_AUTH_TOKEN", raising=False)
