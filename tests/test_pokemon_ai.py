@@ -599,6 +599,12 @@ def test_hybrid_local_only_without_api_key(tmp_path, monkeypatch):
     agent.run(max_actions=3)
     assert agent.claude_calls == 0 and agent.actions == 3
     assert "blocked" in fake.requests[2]["messages"][1]["content"]  # 이전 행동 결과가 다음 프롬프트에 들어감
+    # 피드백(game2): 엉뚱한 답만 반복 -> 다음 질문에 '올바른 행동이 아니었다' 를 알리고, 3번째엔 B 로 창을 닫는다
+    assert "NOT a valid action" in fake.requests[3]["messages"][1]["content"]
+    assert bridge.pressed.count("B") >= 2   # 3번씩 두 묶음
+    from pokemon_ai import feedback
+    status = json.loads((feedback.fdir(tmp_path.parent) / f"status_{tmp_path.name}.json").read_text())
+    assert status["actions"] >= 2   # 엉뚱한 답 중에도 상태가 갱신됨
 
 
 # ---- 플레이 일지 (판 보고서 -> 다음 판 반영) --------------------------------
@@ -1806,6 +1812,23 @@ def test_recover_world_from_slot_when_fallen_to_title(tmp_path, monkeypatch):
     bridge.load_state = lambda slot: loads.append(slot)
     agent.after_action("x")
     assert loads == [] and agent._intro_streak == 1   # 한 번은 세지만 되살리지는 않음
+
+
+def test_parcel_goal_says_one_thing_for_this_map():
+    """피드백: 소포 없이 연구소 앞(16,14) 에서 walk UP -> 연구소, 안에서 walk DOWN -> 밖: 몇 시간 들락날락."""
+    from pokemon_ai.guide import goal_text
+    mem, sb1 = build_world()
+    st = fr.FireRedMemory(mem).state()
+    st.map_name, st.bag = "PalletTown", {"Key Items": []}
+    t = goal_text(st)
+    assert "RIGHT NOW (PalletTown): use go_to NORTH" in t and "Do NOT walk UP into the lab door" in t
+    st.map_name = "PalletTown_ProfessorOaksLab"
+    assert "Leave: go_to PalletTown" in goal_text(st)
+    st.bag = {"Key Items": [("OAK'S PARCEL", 1)]}
+    t = goal_text(st)
+    assert "go_to Professor Oak" in t and "Do NOT walk DOWN" in t.split("Whole plan")[0]
+    st.map_name = "PalletTown"
+    assert "RIGHT NOW (PalletTown): use go_to PalletTown_ProfessorOaksLab" in goal_text(st)
 
 
 # ---- 자동 업데이트 -------------------------------------------------------------

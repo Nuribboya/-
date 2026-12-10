@@ -356,9 +356,26 @@ class HybridAgent(Agent):
                     print(f"  [로컬] 빈 답 (종료 이유: {resp.get('done_reason', '?')}, 생각 {len(thinking)}자"
                           f"{', 생각만 하다 끝남 -> --local-think off 확인' if thinking else ''})")
                 fails += 1
-                print(f"  [로컬] 올바른 행동을 내지 못함 ({fails}회 연속)")
+                bad = (msg.get("content") or "").strip().replace("\n", " ")[:120]
+                print(f"  [로컬] 올바른 행동을 내지 못함 ({fails}회 연속): {bad}")
+                # 피드백: game2 가 몇 시간 동안 '로컬 모델 기다리는 중' 만 반복 (상태 보고도 안 됨).
+                # 잘못된 답은 상태에 남기고, 다음 질문에 고쳐 달라고 알린다
+                self.set_doing(f"local model gave no valid action ({fails} in a row): {bad[:40]}")
+                try:
+                    self.report_status(self.mem.state(), force=True)
+                except Exception:
+                    pass
+                notices = ["Your last reply was NOT a valid action, so nothing happened. Reply with ONLY one JSON "
+                           "object exactly as the instructions show (tool + its fields), nothing else."]
                 if fails >= 3:
-                    reason, turns = "the local model failed to produce a valid action 3 times in a row", 4
+                    if self.local_only:  # 코치가 없으면: B 한 번 (열린 메뉴/대화창 닫기) 하고 다시
+                        try:
+                            self.bridge.press("B")
+                            self.recent.append("(system) pressed B after 3 invalid replies")
+                        except Exception:
+                            pass
+                    else:
+                        reason, turns = "the local model failed to produce a valid action 3 times in a row", 4
                     fails = 0
                 continue
             name, args = action[0], clean_args(*action)

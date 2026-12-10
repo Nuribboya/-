@@ -126,6 +126,34 @@ PARCEL_DELIVER = ("You HAVE OAK'S PARCEL. Do not stay in the Mart. Take it back 
                   "a Pokedex.")
 
 
+# 피드백(16:30): 소포 없이 연구소 앞에서 'Go NORTH' 를 보고 walk UP 1 -> 바로 위 연구소 문으로 다시 들어감,
+# 연구소 안에서는 'leave' 를 보고 다시 나감 -> 몇 시간 동안 들락날락. 작은 모델에게는 지금 맵에서 할 일 하나만 준다.
+PARCEL_GET_NOW = {
+    "PalletTown_ProfessorOaksLab": "you are in Oak's lab, but you cannot deliver anything yet. Leave: go_to PalletTown.",
+    "PalletTown": "use go_to NORTH (it walks around the buildings to Route 1). Do NOT walk UP into the lab door "
+                  "or any house door: that just goes back inside.",
+    "Route1": "use go_to NORTH (to Viridian City). Wild battles may start in the grass: win or RUN, then go_to NORTH again.",
+    "ViridianCity": "use go_to ViridianCity_Mart (the Poke Mart). Walking in starts the parcel scene.",
+    "ViridianCity_Mart": "press A through the clerk's text: he gives you the parcel.",
+}
+PARCEL_DELIVER_NOW = {
+    "ViridianCity_Mart": "leave the Mart: go_to ViridianCity.",
+    "ViridianCity": "use go_to SOUTH (to Route 1). Do NOT enter buildings here.",
+    "Route1": "use go_to SOUTH (to Pallet Town).",
+    "PalletTown": "use go_to PalletTown_ProfessorOaksLab (Oak's lab, the big building).",
+    "PalletTown_ProfessorOaksLab": "use go_to Professor Oak, then press A through his text. Do NOT walk DOWN: "
+                                   "the mat at the bottom takes you back outside.",
+}
+
+
+def parcel_goal(state: GameState, has: bool) -> str:
+    table, text = (PARCEL_DELIVER_NOW, PARCEL_DELIVER) if has else (PARCEL_GET_NOW, PARCEL_GET)
+    now = table.get(state.map_name)
+    if now is None and state.map_name.startswith("PalletTown_"):  # 집 안 등
+        now = "leave this building: go_to PalletTown."
+    return f"RIGHT NOW ({state.map_name}): {now}\nWhole plan: {text}" if now else text
+
+
 def current(state: GameState) -> tuple[int, Stage | None]:
     """아직 안 끝난 첫 단계. 다 끝났으면 (len, None)"""
     for i, stage in enumerate(STAGES):
@@ -143,7 +171,7 @@ def goal_text(state: GameState) -> str:
     goal = stage.goal
     if stage.key == "parcel":  # 소포를 받았는지는 가방(중요한 물건)으로 안다. 받은 뒤엔 '받으러 가라'를 빼야 맴돌지 않음
         has = any(n == "OAK'S PARCEL" for n, _ in getattr(state, "bag", {}).get("Key Items", []))
-        goal = PARCEL_DELIVER if has else PARCEL_GET
+        goal = parcel_goal(state, has)
     lines = [f"Step {i + 1}/{len(STAGES)}: {stage.title}", goal]
     if stage.level and state.party:
         best = max(m.level for m in state.party)
