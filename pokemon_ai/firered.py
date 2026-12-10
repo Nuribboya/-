@@ -579,7 +579,8 @@ class FireRedMemory:
                     finals = {t: kinds.get(t) for t in tiles}
                     found.append((dist, f"EXIT (door/stairs/mat) at {where}, y={wy} -> {dest} "
                                         f"({relative(nx - px, wy - py)}{way(tiles, finals=finals)})"))
-                    remember("exit", dest)
+                    # 같은 곳으로 가는 출구가 여럿 (달맞이산 사다리): 'MtMoon_B1F at x=5, y=6' 처럼 집어서 갈 수 있게
+                    remember("exit", dest, *(f"{dest} at x={tx}, y={wy}" for tx in xs))
         if grid is not None and reach is not None:  # 맵 끝으로 이어지는 길 (Route 1 등)
             try:
                 conns = read_connections(self.r, G_MAP_HEADER)

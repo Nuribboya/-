@@ -8,6 +8,8 @@
 
 from __future__ import annotations
 
+import re
+
 from dataclasses import dataclass
 from typing import Callable
 
@@ -160,8 +162,55 @@ STAGE_NOW = {
 }
 
 
+def _exit_open(state: GameState, x: int, y: int) -> bool:
+    """Nearby 목록에서 그 출구(x, y)까지 걸어갈 길이 있는지"""
+    for n in getattr(state, "nearby", []) or []:
+        if n.startswith("EXIT") and f"y={y} " in n and "walk:" in n:
+            m = re.search(r"at x=(\d+)(?:\.\.(\d+))?,", n)
+            if m and int(m.group(1)) <= x <= int(m.group(2) or m.group(1)):
+                return True
+    return False
+
+
+# 달맞이산: pret 맵 데이터로 사다리 연결과 각 층의 이어진 구역을 계산해 둔 길
+# 1F (5,6) -> B1F (3,3) 구역 -> (22,18) -> B2F (25,21) 구역 -> (5,10) -> B1F (39,4) 구역 -> (45,4) Route4 동쪽
+def _mt_moon_b1f(st):
+    for (x, y, how) in ((45, 4, "go_to Route4 at x=45, y=4: the way OUT to Route 4 and Cerulean City."),
+                        (22, 18, "go_to MtMoon_B2F at x=22, y=18 (ladder down)."),
+                        (17, 5, "go_to MtMoon_B2F at x=17, y=5 (ladder down)."),
+                        (43, 21, "this part is a dead end: go_to MtMoon_1F at x=43, y=21 to climb back, then take "
+                                 "the ladder at x=5, y=6.")):
+        if _exit_open(st, x, y):
+            return how
+    return "find a ladder in the Nearby list and use go_to with it."
+
+
+def _mt_moon_b2f(st):
+    if _exit_open(st, 5, 10):
+        return ("go_to MtMoon_B1F at x=5, y=10 (ladder on the far left; it leads to the exit). A Super Nerd guards "
+                "two fossils on the way: beat him and take one fossil.")
+    if _exit_open(st, 17, 31):
+        return "this part is a dead end: go_to MtMoon_B1F at x=17, y=31 to go back up."
+    return "find a ladder in the Nearby list and use go_to with it."
+
+
+STAGE_NOW["misty"] = {
+    "PewterCity": "use go_to EAST (to Route 3). Heal at the Pokemon Center first if your HP is low.",
+    "Route3": "use go_to NORTH (to Route 4 and the Mt. Moon cave). Trainers here will battle you.",
+    "Route4": lambda st: ("use go_to MtMoon_1F (the cave entrance). There is a Pokemon Center next to it."
+                          if st.x < 26 else "use go_to EAST (to Cerulean City)."),
+    "Route4_PokemonCenter_1F": "heal with the Nurse if needed, then leave: go_to Route4.",
+    "MtMoon_1F": "use go_to MtMoon_B1F at x=5, y=6 (the ladder in the top-left of the cave).",
+    "MtMoon_B1F": _mt_moon_b1f,
+    "MtMoon_B2F": _mt_moon_b2f,
+    "CeruleanCity": "heal at the Pokemon Center, then go_to CeruleanCity_Gym.",
+}
+
+
 def now_line(stage_key: str, state: GameState) -> str:
     now = STAGE_NOW.get(stage_key, {}).get(state.map_name)
+    if callable(now):
+        now = now(state)
     if now is None and state.map_name.startswith("PalletTown_") and stage_key == "brock":
         now = "leave this building: go_to PalletTown."
     return f"RIGHT NOW ({state.map_name}): {now}" if now else ""

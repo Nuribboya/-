@@ -2003,6 +2003,26 @@ def test_parcel_goal_says_one_thing_for_this_map():
     assert t.split("\n")[1].startswith("RIGHT NOW: you are in a BATTLE") and "go_to NORTH" not in t.split("Whole plan")[0]
 
 
+def test_mt_moon_steps_follow_the_real_ladder_chain():
+    """웅(Brock) 다음 단계: 달맞이산 사다리는 같은 층으로 가는 게 여러 개라 맞는 사다리를 x,y 로 집어 준다."""
+    from pokemon_ai import guide
+    mem, sb1 = build_world()
+    st = fr.FireRedMemory(mem).state()
+    misty = next(x for x in guide.STAGES if x.key == "misty")
+    st.map_name = "MtMoon_1F"
+    assert "go_to MtMoon_B1F at x=5, y=6" in guide.now_line("misty", st)
+    st.map_name = "MtMoon_B1F"
+    st.nearby = ["EXIT (door/stairs/mat) at x=3, y=3 -> MtMoon_1F (2 UP; walk: UP 2)",
+                 "EXIT (door/stairs/mat) at x=22, y=18 -> MtMoon_B2F (19 RIGHT; walk: RIGHT 19, DOWN 15)",
+                 "EXIT (door/stairs/mat) at x=45, y=4 -> Route4 (40 RIGHT; no walkable path from here)"]
+    assert "MtMoon_B2F at x=22, y=18" in guide.now_line("misty", st)
+    st.nearby = ["EXIT (door/stairs/mat) at x=45, y=4 -> Route4 (6 RIGHT; walk: RIGHT 6)"]
+    assert "go_to Route4 at x=45, y=4" in guide.now_line("misty", st)
+    st.map_name, st.x = "Route4", 30
+    assert "go_to EAST" in guide.now_line("misty", st)
+    assert misty.goal
+
+
 # ---- 자동 업데이트 -------------------------------------------------------------
 class FakeGitHub:
     def __init__(self):
