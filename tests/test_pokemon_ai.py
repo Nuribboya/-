@@ -1483,6 +1483,60 @@ def test_nearby_gives_walkable_route_around_fence_in_pallet_town():
     assert "MAP EDGE NORTH -> Route1" in text
 
 
+# 실제 연구소 (pret PalletTown_ProfessorOaksLab map.bin 의 충돌): 가운데 줄(y=8) 은 x=5..7 만 지나갈 수 있다
+LAB = """\
+#############
+#############
+.............
+#............
+####.....###.
+.............
+.............
+.............
+#####...#####
+.............
+.............
+.............
+#.....v.....#
+#############""".splitlines()
+
+
+def test_offscreen_oak_is_still_listed_and_reachable():
+    """피드백(game2 STUCK): 연구소 (11,11) 에서 오크(6,3)는 화면 밖이라 게임이 메모리에서 지움 ->
+    'go_to Professor Oak' 가 no route. 맵 데이터의 인물 배치에서 찾고, 숨김 플래그가 켜진 사람은 뺀다."""
+    mem, sb1 = build_world()
+    group, num = 4, 3
+    mem.write(sb1, struct.pack("<hhbb", 11, 11, group, num))
+    _put_layout(mem, LAB)
+    _put_object(mem, 0, 0, 11, 11, group, num, player=True, facing=1)
+    o = bytearray(fr.OBJECT_EVENT_SIZE)       # 화면 안 조수 (localId 1)
+    o[0], o[5], o[8], o[9], o[10] = 1, 55, 1, num, group
+    struct.pack_into("<hh", o, 0x10, 11 + fr.MAP_OFFSET, 10 + fr.MAP_OFFSET)
+    mem.write(fr.G_OBJECT_EVENTS + fr.OBJECT_EVENT_SIZE, bytes(o))
+    mem.region(0x08350000, 0x200)
+    events, objs = 0x08350000, 0x08350040
+    mem.write(fr.G_MAP_HEADER + 4, struct.pack("<I", events))
+    mem.write(events, struct.pack("<BBBBIIII", 3, 0, 0, 0, objs, 0, 0, 0))
+    def tmpl(i, local_id, gfx, x, y, flag):
+        t = bytearray(0x18)
+        t[0], t[1] = local_id, gfx
+        struct.pack_into("<hh", t, 4, x, y)
+        struct.pack_into("<H", t, 0x14, flag)
+        mem.write(objs + 0x18 * i, bytes(t))
+    tmpl(0, 1, 55, 11, 10, 0)        # 이미 화면에 있는 조수: 두 번 넣지 않음
+    tmpl(1, 4, 71, 6, 3, 0x2B)       # 오크: 숨김 플래그 꺼짐 -> 목록에 나와야 함
+    tmpl(2, 8, 72, 5, 4, 0x2C)       # 라이벌: 숨김 플래그 켜짐 -> 없음
+    mem.write(sb1 + fr.SB1_FLAGS + 0x2C // 8, bytes([1 << (0x2C % 8)]))
+    m = fr.FireRedMemory(mem)
+    st = m.state()
+    oak = next(n for n in st.nearby if n.startswith("Professor Oak at x=6, y=3"))
+    assert "to talk:" in oak and "no walkable path" not in oak
+    assert not any(n.startswith("your rival") for n in st.nearby)
+    assert sum(n.startswith("person at x=11, y=10") for n in st.nearby) == 1
+    kind, path = m.routes["professor oak"]
+    assert kind == "talk" and path[-1] == "UP"
+
+
 # 실제 집 1층 (pret PalletTown_PlayersHouse_1F): 출구 매트 (4,8)(5,8) 중 (4,8) 만 SOUTH_ARROW_WARP
 HOUSE_1F = """\
 #############

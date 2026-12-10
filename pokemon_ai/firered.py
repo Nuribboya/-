@@ -399,11 +399,39 @@ class FireRedMemory:
                 return DIR_NAMES.get(o[0x18] & 0xF, "")
         return ""
 
+    def _offscreen_people(self, px: int, py: int, radius: int, live_ids: set[int]) -> list:
+        """pret struct MapEvents / ObjectEventTemplate (0x18 바이트): localId, gfx, kind, x(+4), y(+6), flagId(+0x14)"""
+        events = self.u32(G_MAP_HEADER + 4)
+        if not 0x08000000 <= events < 0x0A000000:
+            return []
+        ev = self.r.read(events, 8)
+        count, ptr = ev[0], struct.unpack_from("<I", ev, 4)[0]
+        if not (0 < count <= 64 and 0x08000000 <= ptr < 0x0A000000):
+            return []
+        raw = self.r.read(ptr, 0x18 * count)
+        sb1 = self.u32(G_SAVE_BLOCK1_PTR)
+        flags = self.r.read(sb1 + SB1_FLAGS, FLAGS_BYTES)
+        out = []
+        for j in range(count):
+            t = raw[j * 0x18:(j + 1) * 0x18]
+            local_id, gfx, kind = t[0], t[1], t[2]
+            x, y = struct.unpack_from("<hh", t, 4)
+            flag = struct.unpack_from("<H", t, 0x14)[0]
+            if kind != 0 or local_id in live_ids:
+                continue
+            if flag and flag // 8 < len(flags) and flags[flag // 8] >> (flag % 8) & 1:
+                continue  # 숨김 플래그가 켜져 있음 = 지금은 없는 사람/물건
+            dist = abs(x - px) + abs(y - py)
+            if dist <= radius:
+                out.append((x, y, dist, gfx_name(gfx)))
+        return out
+
     def surroundings(self, group: int, num: int, px: int, py: int, radius: int = 14, limit: int = 10):
         found: list[tuple[int, str]] = []
         objs: list[tuple[int, int, int, str]] = []
         edges: list[str] = []
         facing = ""
+        live_ids: set[int] = set()
         raw = self.r.read(G_OBJECT_EVENTS, OBJECT_EVENT_SIZE * OBJECT_EVENT_COUNT)
         for i in range(OBJECT_EVENT_COUNT):
             o = raw[i * OBJECT_EVENT_SIZE:(i + 1) * OBJECT_EVENT_SIZE]
@@ -412,9 +440,10 @@ class FireRedMemory:
             if o[2] & 1:              # isPlayer
                 facing = DIR_NAMES.get(o[0x18] & 0xF, "")
                 continue
-            if o[1] >> 5 & 1:         # invisible
-                continue
             if o[9] != num or o[10] != group:
+                continue
+            live_ids.add(o[8])        # 게임이 이미 띄운 사람 (보이지 않게 해 둔 사람도)
+            if o[1] >> 5 & 1:         # invisible
                 continue
             ox, oy = struct.unpack_from("<hh", o, 0x10)
             ox, oy = ox - MAP_OFFSET, oy - MAP_OFFSET
@@ -422,6 +451,12 @@ class FireRedMemory:
             if dist > radius:
                 continue
             objs.append((ox, oy, dist, gfx_name(o[5])))
+        # 화면 밖 인물은 게임이 메모리에서 지운다 (피드백: 연구소 (11,11) 에서 8칸 위 오크가 목록에 없어
+        # 'go_to Professor Oak' -> no route). 맵 데이터(ROM)의 인물 배치를 읽어 숨김 플래그가 꺼진 사람을 더한다
+        try:
+            objs += self._offscreen_people(px, py, radius, live_ids)
+        except Exception:
+            pass
 
         # 실제로 걸어갈 수 있는 길 (맵 충돌 정보). 못 읽으면 예전처럼 방향만 알려 준다
         grid = reach = None
