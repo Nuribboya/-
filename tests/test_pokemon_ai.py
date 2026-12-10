@@ -1537,6 +1537,28 @@ def test_offscreen_oak_is_still_listed_and_reachable():
     assert kind == "talk" and path[-1] == "UP"
 
 
+def test_talk_to_nurse_across_the_counter():
+    """피드백(game1 STUCK): 간호사(7,2) 는 계산대 너머 -> 'no walkable path' 로 'go_to Nurse' 만 40번.
+    게임은 바라본 칸이 계산대(MB_COUNTER)면 한 칸 너머 사람과 말한다 -> 계산대 앞에서 UP 보고 A."""
+    rows = ["#########",
+            "#.......#",
+            "#########",
+            "#.......#",
+            "#.......#"]
+    mem, sb1 = build_world()
+    group, num = 1, 0
+    mem.write(sb1, struct.pack("<hhbb", 7, 4, group, num))
+    _put_layout(mem, rows, behaviors={1: fr.MB_COUNTER})
+    _put_object(mem, 0, 0, 7, 4, group, num, player=True, facing=1)
+    _put_object(mem, 1, 64, 4, 1, group, num)          # Nurse
+    m = fr.FireRedMemory(mem)
+    st = m.state()
+    nurse = next(n for n in st.nearby if n.startswith("Nurse"))
+    assert "no walkable path" not in nurse and "then face UP and press A" in nurse
+    kind, path = m.routes["nurse (heals your pokemon)"]
+    assert kind == "talk" and path[-1] == "UP" and _walk(rows, 7, 4, ", ".join(f"{d} 1" for d in path[:-1])) == (4, 3)
+
+
 # 실제 집 1층 (pret PalletTown_PlayersHouse_1F): 출구 매트 (4,8)(5,8) 중 (4,8) 만 SOUTH_ARROW_WARP
 HOUSE_1F = """\
 #############

@@ -38,6 +38,7 @@ G_MAP_HEADER = 0x02036DFC      # struct MapHeader: +0x04 = const struct MapEvent
 G_OBJECT_EVENTS = 0x02036E38   # struct ObjectEvent[16], 0x24 바이트씩
 OBJECT_EVENT_SIZE = 0x24
 OBJECT_EVENT_COUNT = 16
+MB_COUNTER = 0x80              # pret metatile_behaviors.h: 계산대 너머로 말 걸기
 MAP_OFFSET = 7                 # ObjectEvent 좌표는 맵 좌표 + 7
 DIR_NAMES = {1: "DOWN", 2: "UP", 3: "LEFT", 4: "RIGHT"}
 
@@ -513,9 +514,26 @@ class FireRedMemory:
             last[0] = path
             return f"; walk: {compress(path)}"
 
+        STEP = {"UP": (0, -1), "DOWN": (0, 1), "LEFT": (-1, 0), "RIGHT": (1, 0)}
+
+        def talk_spots(ox, oy):
+            """옆 칸 + 계산대 너머 칸. pret field_control_avatar.c: 바라본 칸이 MB_COUNTER(0x80) 면 한 칸 더 너머의
+            사람과 말한다 (피드백: 포켓몬센터 간호사 'no walkable path' -> 'go_to Nurse' 40번)"""
+            spots = neighbours(ox, oy)
+            if grid is not None:
+                for (nx, ny), face in list(spots):
+                    try:
+                        counter = grid.inside(nx, ny) and grid.behavior(nx, ny) == MB_COUNTER
+                    except Exception:
+                        counter = False
+                    if counter:
+                        dx, dy = STEP[face]
+                        spots.append(((nx - dx, ny - dy), face))
+            return spots
+
         for ox, oy, dist, name in objs:
             found.append((dist, f"{name} at x={ox}, y={oy} ({relative(ox - px, oy - py)}"
-                                f"{way(neighbours(ox, oy), near=True)})"))
+                                f"{way(talk_spots(ox, oy), near=True)})"))
             remember("talk", name, f"{name} at x={ox}, y={oy}")
 
         events = self.u32(G_MAP_HEADER + 4)
