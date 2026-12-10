@@ -1361,6 +1361,24 @@ def test_walk_closes_open_text_box_instead_of_learning_a_wall(tmp_path, monkeypa
     assert "BLOCKED" not in agent2.learn.tile_notes(agent2.mem.state())
 
 
+def test_stale_status_says_what_the_ai_is_stuck_on(tmp_path):
+    """피드백: game2 가 '10분 넘게 업데이트 없음' 만 떠서 원인을 알 수 없었음 -> 무엇을 하다 멈췄는지 보여 준다."""
+    from pokemon_ai import feedback as fb
+    root = tmp_path / "run"
+    old = time.time() - 900
+    fb.write_status(root, "game2", location="PalletTown", x=13, y=2, actions=1)
+    p = fb.fdir(root) / "status_game2.json"
+    d = json.loads(p.read_text(encoding="utf-8")); d["t"] = old; p.write_text(json.dumps(d), encoding="utf-8")
+    fb.write_beat(root, "game2", doing="go to NORTH", since=old, actions=1,
+                  trouble="reconnecting to the emulator since 18:20:00 (timeout)")
+    body = fb.render([], fb.Poster(root, post=lambda r, b: None)._statuses(), True, root=root)
+    assert "stuck for 15 min while: go to NORTH; reconnecting to the emulator" in body
+    b = fb.fdir(root) / "beat_game2.json"
+    d = json.loads(b.read_text(encoding="utf-8")); d["t"] = old; b.write_text(json.dumps(d), encoding="utf-8")
+    body = fb.render([], fb.Poster(root, post=lambda r, b: None)._statuses(), True, root=root)
+    assert "AI process stopped at" in body and "closed or crashed" in body
+
+
 def test_feedback_window_restarts_on_new_version(tmp_path, monkeypatch):
     from pokemon_ai import feedback as fb
     root = tmp_path / "run"

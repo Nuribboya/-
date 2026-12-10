@@ -327,6 +327,7 @@ class HybridAgent(Agent):
             self.caption("think")
             resp = None
             for attempt in range(LOCAL_RETRIES):
+                self.set_doing(f"waiting for the local model (try {attempt + 1})")
                 try:
                     t0 = time.time()
                     resp = self.local.chat(LOCAL_SYSTEM, user_text, image)

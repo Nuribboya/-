@@ -31,6 +31,7 @@ class MGBABridge:
         self.host, self.port, self.timeout = host, port, timeout
         self.sock = socket.create_connection((host, port), timeout=timeout)
         self._buf = b""
+        self.trouble = ""  # 연결 문제가 있으면 설명 (피드백용)
         self.captions = True  # 자막 명령을 지원하는 에뮬레이터인지 (mGBA 브리지는 미지원)
 
     def close(self) -> None:
@@ -47,10 +48,12 @@ class MGBABridge:
         self._buf = b""
         end = time.time() + self.RECONNECT_FOR
         wait = 2.0
+        self.trouble = f"reconnecting to the emulator since {time.strftime('%H:%M:%S')} ({type(why).__name__})"
         while True:
             try:
                 self.sock = socket.create_connection((self.host, self.port), timeout=self.timeout)
                 print("  [연결] 다시 연결됐습니다.")
+                self.trouble = ""
                 return
             except OSError as e:
                 if time.time() + wait > end:

@@ -87,6 +87,28 @@ def record(root: Path, kind: str, game: str, **data) -> None:
         pass  # 피드백 기록 실패로 플레이가 멈추면 안 된다
 
 
+def write_beat(root: Path, game: str, **data) -> None:
+    """AI 프로세스의 심장 박동: 본 작업이 멈춰도 30초마다 '무엇을 하는 중' 인지 기록"""
+    try:
+        p = fdir(root) / f"beat_{game}.json"
+        p.write_text(json.dumps({"t": time.time(), "pid": os.getpid(), **data}, ensure_ascii=False), encoding="utf-8")
+    except Exception:
+        pass
+
+
+def _stale_note(root: Path, game: str) -> str:
+    """상태가 10분 넘게 안 바뀐 판: 프로세스가 살아서 무엇에 걸려 있는지, 꺼졌는지"""
+    try:
+        b = json.loads((fdir(root) / f"beat_{game}.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return " **(no update for 10+ min)**"
+    if time.time() - b.get("t", 0) > 120:
+        return f" **(no update for 10+ min; AI process stopped at {_fmt_time(b.get('t', 0))}: closed or crashed)**"
+    mins = (time.time() - b.get("since", time.time())) / 60
+    extra = f"; {b['trouble']}" if b.get("trouble") else ""
+    return f" **(stuck for {mins:.0f} min while: {scrub(str(b.get('doing', '?')))[:80]}{scrub(extra)[:120]})**"
+
+
 def write_status(root: Path, game: str, **data) -> None:
     try:
         p = fdir(root) / f"status_{game}.json"
@@ -102,7 +124,7 @@ def _fmt_time(t: float) -> str:
     return time.strftime("%H:%M", time.localtime(t))
 
 
-def render(items: list[dict], statuses: dict[str, dict], with_status: bool) -> str:
+def render(items: list[dict], statuses: dict[str, dict], with_status: bool, root: Path | None = None) -> str:
     lines = ["### Automated feedback from the stream PC (pokemon_ai)", ""]
     crashes = [x for x in items if x["kind"] == "crash"]
     stucks = [x for x in items if x["kind"] == "stuck"]
@@ -126,7 +148,7 @@ def render(items: list[dict], statuses: dict[str, dict], with_status: bool) -> s
         lines += ["", "| game | style | goal | where | actions | stuck alerts | local reply |", "|---|---|---|---|---|---|---|"]
         for g, s in sorted(statuses.items()):
             age = time.time() - s.get("t", 0)
-            where = f"{s.get('location', '?')} ({s.get('x')},{s.get('y')})" + (" **(no update for 10+ min)**" if age > 600 else "")
+            where = f"{s.get('location', '?')} ({s.get('x')},{s.get('y')})" + ((_stale_note(root, g) if root else " **(no update for 10+ min)**") if age > 600 else "")
             lines.append(f"| {g} | {s.get('persona', '')} | {s.get('goal', '')} | {where} | {s.get('actions', '')} | "
                          f"{s.get('stuck_alerts', '')} | {s.get('reply_s', '')}s |")
     text = "\n".join(lines)
@@ -246,7 +268,7 @@ class Poster:
             self.offset = new_offset
             self._save()
             return False
-        body = render(keep, self._statuses(), with_status=status_due or bool(keep))
+        body = render(keep, self._statuses(), with_status=status_due or bool(keep), root=self.root)
         self.post(self.root, body)
         self.offset = new_offset
         self.last_post = now

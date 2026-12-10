@@ -276,6 +276,29 @@ class Agent:
 
     # ---- 실시간 피드백 (feedback.py 가 모아서 GitHub 에 올림) -------------------------
     _status_at = 0.0
+    _doing = ("starting", 0.0)
+    _beat = None
+
+    def set_doing(self, what: str) -> None:
+        """지금 하는 일 (멈췄을 때 어디서 멈췄는지 피드백으로 알 수 있게)"""
+        self._doing = (what, time.time())
+        if self._beat is None:
+            self._start_heartbeat()
+
+    def _start_heartbeat(self) -> None:
+        """본 작업이 멈춰도 30초마다 '지금 무엇을 하는 중인지' 를 따로 기록한다."""
+        import threading
+        from . import feedback
+        root, game = self.workdir.parent, self.workdir.name
+
+        def beat():
+            while True:
+                what, since = self._doing
+                note = getattr(self.bridge, "trouble", "") or ""
+                feedback.write_beat(root, game, doing=what, since=since, actions=self.actions, trouble=note)
+                time.sleep(30)
+        self._beat = threading.Thread(target=beat, name="heartbeat", daemon=True)
+        self._beat.start()
     last_reply_s = None
 
     def report_stuck(self, state: GameState) -> None:
@@ -470,6 +493,7 @@ class Agent:
         return "Notes saved."
 
     def execute(self, name: str, args: dict) -> str:
+        self.set_doing(self.describe(name, args))
         if name == "press_buttons":
             buttons = args.get("buttons")
             if not isinstance(buttons, list) or not all(b in BUTTONS for b in buttons):
