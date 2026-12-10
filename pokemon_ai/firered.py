@@ -408,6 +408,10 @@ class FireRedMemory:
                     nx = min(xs, key=lambda v: abs(v - px))
                     dist = abs(nx - px) + abs(wy - py)
                     where = f"x={xs[0]}" if len(xs) == 1 else f"x={xs[0]}..{xs[-1]}"
+                    if dist == 0:  # 실내 출구 매트는 올라선 뒤 바깥쪽(보통 아래)으로 한 번 더 걸어야 나가진다
+                        found.append((-1, f"You are standing ON the EXIT to {dest}: walk DOWN 1 more step to go "
+                                          f"through it (an exit on a top or side wall needs UP/LEFT/RIGHT instead)"))
+                        continue
                     found.append((dist, f"EXIT (door/stairs/mat) at {where}, y={wy} -> {dest} "
                                         f"({relative(nx - px, wy - py)})"))
         found.sort(key=lambda t: t[0])

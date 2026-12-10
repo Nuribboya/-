@@ -1245,6 +1245,11 @@ def test_nearby_people_items_and_exits_in_oaks_lab():
     assert not any("Pokedex" in n or "x=3, y=11" in n for n in st.nearby)
     text = st.summary()
     assert "You are facing UP." in text and "Nearby (from your position" in text
+    # 출구 매트 위에 서 있으면: 한 번 더 아래로 걸으라고 맨 앞에 알려 준다 (피드백: 연구소 (6,12) 에 서 있던 두 판)
+    mem.write(sb1, struct.pack("<hhbb", 6, 12, group, num))
+    st = fr.FireRedMemory(mem).state()
+    assert st.nearby[0].startswith("You are standing ON the EXIT to PalletTown: walk DOWN 1 more step")
+    mem.write(sb1, struct.pack("<hhbb", 2, 5, group, num))
     # 배틀 중에는 계산하지 않음, 맵 정보가 깨져도 상태는 읽힌다
     mem.write(fr.G_MAP_HEADER + 4, struct.pack("<I", 0x12345678))
     st = fr.FireRedMemory(mem).state()
