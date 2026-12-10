@@ -194,6 +194,32 @@ def _mt_moon_b2f(st):
     return "find a ladder in the Nearby list and use go_to with it."
 
 
+def _hurt(st) -> bool:
+    return any(m.hp < m.max_hp * 0.7 for m in getattr(st, "party", []) or [])
+
+
+def _town_with_gym(center: str, gym: str):
+    return lambda st: (f"your Pokemon are hurt: go_to {center} and talk to the Nurse first." if _hurt(st)
+                       else f"go_to {gym} and battle the leader.")
+
+
+def _gym(town: str, leader: str):
+    return lambda st: (f"your Pokemon are hurt: leave (go_to {town}) and heal at the Pokemon Center first." if _hurt(st)
+                       else f"go_to {leader} and battle (use fight with the BEST MOVE). Beat the trainers in the way.")
+
+
+def _center(town: str):
+    return lambda st: (f"go_to Nurse and press A through her text to heal." if _hurt(st)
+                       else f"you are healed: leave with go_to {town}.")
+
+
+# 피드백: 체육관 안(웅 바로 앞)에서 'go_to PokemonCenter' 40번 -> 지금 맵 기준으로 할 일 하나
+STAGE_NOW["brock"].update({
+    "PewterCity": _town_with_gym("PewterCity_PokemonCenter_1F", "PewterCity_Gym"),
+    "PewterCity_Gym": _gym("PewterCity", "Brock"),
+    "PewterCity_PokemonCenter_1F": _center("PewterCity"),
+})
+
 STAGE_NOW["misty"] = {
     "PewterCity": "use go_to EAST (to Route 3). Heal at the Pokemon Center first if your HP is low.",
     "Route3": "use go_to NORTH (to Route 4 and the Mt. Moon cave). Trainers here will battle you.",
@@ -203,7 +229,10 @@ STAGE_NOW["misty"] = {
     "MtMoon_1F": "use go_to MtMoon_B1F at x=5, y=6 (the ladder in the top-left of the cave).",
     "MtMoon_B1F": _mt_moon_b1f,
     "MtMoon_B2F": _mt_moon_b2f,
-    "CeruleanCity": "heal at the Pokemon Center, then go_to CeruleanCity_Gym.",
+    "CeruleanCity": _town_with_gym("CeruleanCity_PokemonCenter_1F", "CeruleanCity_Gym"),
+    "CeruleanCity_Gym": _gym("CeruleanCity", "Misty"),
+    "CeruleanCity_PokemonCenter_1F": _center("CeruleanCity"),
+    "PewterCity_PokemonCenter_1F": _center("PewterCity"),
 }
 
 

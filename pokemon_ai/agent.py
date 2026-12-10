@@ -463,8 +463,13 @@ class Agent:
         사람/NPC 가 길을 막으면 경로를 다시 계산한다."""
         key, route = self._find_route(target)
         if route is None:
-            names = ", ".join(sorted(getattr(self.mem, "routes", {}) or {})[:12])
-            return f"go_to: no route to '{target}' from here. Known targets: {names or 'none'}"
+            routes = getattr(self.mem, "routes", {}) or {}
+            names = ", ".join(sorted(routes)[:12])
+            # 피드백: 체육관 안에서 'go_to PokemonCenter' 40번. 다른 맵에 있는 곳이면 먼저 이 건물을 나가야 한다
+            exits = sorted({k for k, (kind, _) in routes.items() if kind == "exit" and " at x=" not in k})
+            hint = (f" '{target}' is not on this map: first leave through an exit (go_to {exits[0]}), then try "
+                    f"again from there." if exits else "")
+            return f"go_to: no route to '{target}' from here.{hint} Known targets: {names or 'none'}"
         kind, path = route
         start = self._position()
         walked, replans, log = 0, 0, []
@@ -520,7 +525,16 @@ class Agent:
         moves = me.moves if me else []
         simple = lambda v: "".join(ch for ch in v.upper() if ch.isalnum())
         slot = next((i for i, m in enumerate(moves) if simple(m.name) == simple(move)), None)
-        if slot is None:  # BEST 이거나 모르는 이름: 조언의 최선 기술
+        # 피드백: 배틀 중 'Yes/No' 질문(기술 배우기, 포켓몬 바꾸기)에 'fight Yes' 로 답함 -> 버튼으로 바꿔 준다
+        if slot is None and simple(move) in ("YES", "NO"):
+            key = "A" if simple(move) == "YES" else "B"
+            self.bridge.press(key, hold=6, wait=30)
+            return f"answered {move.upper()} (pressed {key})."
+        if slot is None and simple(move) not in ("BEST", ""):
+            names = ", ".join(m.name for m in moves) or "?"
+            raise ValueError(f"'{move}' is not one of your moves ({names}). Use one of them or BEST. For other "
+                             "questions or text use press_buttons (A = yes/next, B = no).")
+        if slot is None:  # BEST: 조언의 최선 기술
             from .advisor import _move_scores, types_of
             scores = _move_scores(me, types_of(st.battle_enemy)) if me and st.battle_enemy else []
             slot = max(scores)[1] if scores and max(scores)[0] > 0 else 0

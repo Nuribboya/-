@@ -1757,6 +1757,10 @@ def test_fight_tool_moves_the_cursor_itself(tmp_path, monkeypatch):
     assert bridge.pressed == ["B", "UP", "LEFT", "A", "UP", "LEFT", "A"]
     with pytest.raises(ValueError, match="TRAINER"):              # 트레이너 배틀에서는 도망 못 감
         agent.execute("run_away", {})
+    bridge.pressed.clear()   # 피드백: 배틀 중 Yes/No 질문에 'fight Yes' -> A
+    assert "answered YES" in agent.execute("fight", {"move": "Yes"}) and bridge.pressed == ["A"]
+    with pytest.raises(ValueError, match="not one of your moves"):
+        agent.execute("fight", {"move": "Potion"})
     msg = {"message": {"content": json.dumps({"thought": "Use the best move.", "tool": "fight", "target": "EMBER",
                                                 "direction": "NONE", "steps": 0, "buttons": []})}}
     assert parse_action(msg)[1] == ("fight", {"move": "EMBER"})
@@ -2001,6 +2005,21 @@ def test_parcel_goal_says_one_thing_for_this_map():
     st.in_battle = True   # 배틀 중에는 길 안내 대신 싸우라는 안내
     t = goal_text(st)
     assert t.split("\n")[1].startswith("RIGHT NOW: you are in a BATTLE") and "go_to NORTH" not in t.split("Whole plan")[0]
+
+
+def test_gym_and_center_steps_depend_on_hp():
+    """피드백(game2 STUCK): 웅 바로 앞에서 'go_to PokemonCenter' 40번."""
+    from pokemon_ai import guide
+    mem, sb1 = build_world()
+    st = fr.FireRedMemory(mem).state()
+    st.map_name = "PewterCity_Gym"
+    for m in st.party:
+        m.hp = m.max_hp
+    assert "go_to Brock" in guide.now_line("brock", st)
+    st.party[0].hp = 1
+    assert "go_to PewterCity" in guide.now_line("brock", st)
+    st.map_name = "PewterCity_PokemonCenter_1F"
+    assert "go_to Nurse" in guide.now_line("brock", st)
 
 
 def test_mt_moon_steps_follow_the_real_ladder_chain():
