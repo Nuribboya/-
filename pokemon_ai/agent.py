@@ -520,7 +520,10 @@ class Agent:
     def do_fight(self, move: str) -> str:
         st = self.mem.state()
         if not st.in_battle:
-            raise ValueError("not in a battle: fight only works in battles")
+            # 피드백(game3 STUCK): 웅에게 말을 건 뒤 배틀 전 대사 중에 'fight' 만 반복 -> 대사를 넘겨 배틀로
+            self.bridge.press("A", hold=6, wait=30)
+            return ("The battle has not started yet (text is showing), so A was pressed to advance the text. "
+                    "Keep pressing A until the battle starts, then use fight.")
         me = st.battle_player
         moves = me.moves if me else []
         simple = lambda v: "".join(ch for ch in v.upper() if ch.isalnum())
