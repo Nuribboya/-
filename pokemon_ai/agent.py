@@ -413,7 +413,7 @@ class Agent:
             if after == before:  # 방향만 바뀌었을 수 있으니 한 번 더
                 self.bridge.press(direction, hold=16, wait=2)
                 after = self._position()
-            if after == before and self._input_ignored(direction):
+            if after == before and self._blocked_by_text(direction):
                 # 대화창/컷신 중이라 방향키가 먹지 않음 (피드백: Pallet Town 북쪽 출구의 표지판 아주머니).
                 # 벽으로 기록하면 다른 AI 들까지 "위로 못 감"으로 배운다 -> 기록하지 않고 A 로 닫아 본다
                 # B: 글상자를 넘기고, 실수로 연 메뉴(START)도 닫는다. A 는 메뉴 안에서 엉뚱한 걸 고를 수 있음
@@ -421,9 +421,9 @@ class Agent:
                     self.bridge.press("B", hold=6, wait=24)
                     self.bridge.press(direction, hold=16, wait=2)
                     after = self._position()
-                    if after != before or not self._input_ignored(direction):
+                    if after != before or not self._blocked_by_text(direction):
                         break
-                if after == before and self._input_ignored(direction):
+                if after == before and self._blocked_by_text(direction):
                     reason = ("your input was IGNORED: a text box or cutscene is open (not a wall). "
                               "Press A (or B) until the text is gone, then walk again")
                     break
@@ -551,6 +551,23 @@ class Agent:
         self.bridge.press("RIGHT", hold=4, wait=8)
         self.bridge.press("A", hold=6, wait=60)
         return "RUN chosen. Press A to read the text."
+
+    def _blocked_by_text(self, direction: str) -> bool:
+        """못 움직였는데 벽 때문이 아닌 경우: 몸이 안 돌았거나(대화창), 지도상 그 칸이 비어 있는데도 못 감.
+        피드백: 상록숲 (6,22) 트레이너 옆에서 이미 UP 을 보고 있어서 몸 돌림으로는 대화창을 못 알아챔 ->
+        'UP 0' 을 벽으로 기록하고 40번 반복."""
+        return self._input_ignored(direction) or self._free_ahead(direction)
+
+    def _free_ahead(self, direction: str) -> bool:
+        try:
+            st = self.mem.state()
+            reach = getattr(self.mem, "reach", None)
+            if not reach or getattr(self.mem, "reach_from", None) != (st.x, st.y) or st.in_battle:
+                return False
+            dx, dy = {"UP": (0, -1), "DOWN": (0, 1), "LEFT": (-1, 0), "RIGHT": (1, 0)}[direction]
+            return reach.get((st.x + dx, st.y + dy)) == [direction]
+        except Exception:
+            return False
 
     def _input_ignored(self, direction: str) -> bool:
         """막혔을 때 벽이면 그쪽으로 몸은 돌아간다. 몸도 안 돌았으면 대화창/컷신이 입력을 막고 있는 것."""

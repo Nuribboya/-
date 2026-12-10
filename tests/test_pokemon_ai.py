@@ -1372,6 +1372,34 @@ class DialogBridge(FakeBridge):
             self.mem.write(self.sb1, struct.pack("<hh", x, y - 1))
 
 
+def test_text_box_detected_even_when_already_facing_that_way(tmp_path, monkeypatch):
+    """피드백(game1/game3 STUCK): 상록숲 (6,22) 트레이너 옆, 이미 UP 을 보고 있어서 '몸이 안 돎' 으로는 대화창을
+    못 알아챔 -> 'UP 0' 40번. 지도상 위 칸이 비어 있는데 못 가면 대화창으로 보고 B 로 넘긴다."""
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "test")
+    from pokemon_ai.agent import Agent
+    rows = ["#.....#", "#.....#", "#.....#", "#.....#"]
+    mem, sb1 = build_world()
+    mem.write(sb1, struct.pack("<hhbb", 3, 3, 1, 0))
+    _put_layout(mem, rows)
+    _put_object(mem, 0, 0, 3, 3, 1, 0, player=True, facing=2)   # 이미 UP
+    bridge = DialogBridge(mem, sb1)
+    agent = Agent(bridge, workdir=tmp_path / "game1")
+    out = agent.do_walk("UP", 1)
+    assert "B" in bridge.pressed and "moved 1/1" in out
+    # 진짜 벽: B 를 누르지 않고 막혔다고 한다
+    bridge.pressed.clear()
+    mem.write(sb1, struct.pack("<hh", 3, 0))
+    _put_layout(mem, ["#######"] + rows)   # 위쪽 맨 끝 = 벽 줄
+    agent.mem._grid_cache.clear()
+    mem.write(sb1, struct.pack("<hh", 3, 1))
+    bridge.dialog = False
+    def wall_press(key, hold=6, wait=20):
+        bridge.pressed.append(key)
+    bridge.press = wall_press
+    out = agent.do_walk("UP", 1)
+    assert "B" not in bridge.pressed and "blocked" in out
+
+
 def test_walk_closes_open_text_box_instead_of_learning_a_wall(tmp_path, monkeypatch):
     """피드백: Pallet Town (13,2) 표지판 아주머니 대화창이 열린 채 UP 만 40번, 그리고 '위는 벽'으로 모두에게 공유됨."""
     monkeypatch.setenv("ANTHROPIC_API_KEY", "test")

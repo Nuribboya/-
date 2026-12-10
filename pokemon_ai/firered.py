@@ -465,6 +465,7 @@ class FireRedMemory:
             grid = MapGrid.read(self.r, G_MAP_HEADER, self._grid_cache)
             if grid is not None:
                 reach = grid.routes(px, py, {(o[0], o[1]) for o in objs})
+                self.reach, self.reach_from = reach, (px, py)
         except Exception:
             grid = reach = None
 
