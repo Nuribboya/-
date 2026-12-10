@@ -51,6 +51,7 @@ Strategy tips:
 - Train your team to a level comparable to the next gym leader before challenging the gym.
 - Catch a few Pokémon early to cover type weaknesses (e.g. against Brock, use Water/Grass types).
 - If you are stuck in the same place for many turns, change approach: try other exits, talk to NPCs, check notes.
+- The "Advice" lines are computed from the real type chart, your bag and the wild Pokemon of this area: trust them for move choice, switching, healing and catching.
 - The "Nearby" list gives real walking routes ("walk: ...") around walls, and "MAP EDGE" routes out of town. Prefer them over guessing.
 - Story order: Pallet → Viridian (parcel to Oak) → Pewter (Brock) → Mt. Moon → Cerulean (Misty) → Vermilion (Lt. Surge, S.S. Anne for Cut)
   → Rock Tunnel → Lavender → Celadon (Erika, Rocket Hideout) → Pokémon Tower (Silph Scope) → Fuchsia (Koga, Safari Zone for Surf/Strength)

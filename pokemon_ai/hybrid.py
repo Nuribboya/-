@@ -32,7 +32,9 @@ and game state read from RAM. Choose exactly ONE action and answer ONLY with JSO
 Follow the STORY GOAL. If a dialog box is open, press A to advance it. Do not repeat an action that just failed;
 try a different direction instead. Use the "Nearby" list: it gives exact positions of people, items and EXITS.
 When a Nearby entry says "walk: LEFT 4, UP 3", that is a route that goes AROUND walls and fences: follow it
-step by step (one walk action per part). "MAP EDGE NORTH -> Route1" is how you leave a town toward the next route.
+step by step (one walk action per part). The "Advice" lines are computed from the game's real type chart and
+your bag: in battle use the BEST MOVE it names, switch when it says Danger, heal when it says HP is low, and catch
+the Pokemon it says to catch (weaken first, then throw a Poke Ball). "MAP EDGE NORTH -> Route1" is how you leave a town toward the next route.
 To leave a building, walk onto the EXIT tile (doors at the bottom: keep walking DOWN onto it).
 To talk to someone or take a Poke Ball: walk next to it, walk 1 step toward it to face it, then press A."""
 

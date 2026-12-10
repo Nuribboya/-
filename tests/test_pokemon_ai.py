@@ -1416,6 +1416,85 @@ def test_route_respects_ledges_and_reports_no_path():
     assert (1, 0) not in up  # 턱은 거꾸로 못 올라감
 
 
+# ---- 상성 / 도구 / 포획 조언 ---------------------------------------------------
+def _battle_mon(species, moves, pps, hp, level, max_hp, t1, t2, name):
+    raw = bytearray(fr.BATTLE_MON_SIZE)
+    struct.pack_into("<H", raw, 0, species)
+    struct.pack_into("<4H", raw, 0x0C, *(moves + [0] * (4 - len(moves))))
+    raw[0x21], raw[0x22] = t1, t2
+    raw[0x24:0x24 + len(pps)] = bytes(pps)
+    struct.pack_into("<HBBH", raw, 0x28, hp, level, 70, max_hp)
+    raw[0x30:0x3B] = enc_text(name, 11)
+    return bytes(raw)
+
+
+def _bag(mem, sb1, pocket_off, items, key=0xDEADBEEF):
+    for i, (iid, q) in enumerate(items):
+        mem.write(sb1 + pocket_off + 4 * i, struct.pack("<HH", iid, q ^ (key & 0xFFFF)))
+
+
+def test_type_chart_matches_the_game():
+    from pokemon_ai.advisor import mult
+    assert mult("FIRE", ("GRASS", "POISON")) == 2
+    assert mult("WATER", ("ROCK", "GROUND")) == 4
+    assert mult("NORMAL", ("GHOST",)) == 0 and mult("GROUND", ("FLYING",)) == 0
+    assert mult("ELECTR", ("WATER", "FLYING")) == 4 and mult("FIRE", ("ROCK", "GROUND")) == 0.5
+    assert mult("FIGHT", ("PSYCHC",)) == 0.5 and mult("BUG", ("PSYCHC", "POISON")) == 1
+
+
+def test_battle_advice_best_move_danger_switch_and_heal(tmp_path):
+    """Brock 의 GEODUDE (ROCK/GROUND) vs 우리 CHARMANDER: 불꽃은 1/2, 위험 2배 -> 물 기술 가진 동료로 교체"""
+    mem, sb1 = build_world(in_battle=True)
+    mem.write(fr.G_SPECIES_NAMES + 11 * 74, enc_text("GEODUDE", 11))
+    mem.write(fr.G_MOVE_NAMES + 13 * 52, enc_text("EMBER", 13))
+    mem.write(fr.G_BATTLE_MOVES + 12 * 52, bytes([0, 40, 10, 100, 25]))
+    mem.write(fr.G_TYPE_NAMES + 7 * 5, enc_text("ROCK", 7))
+    mem.write(fr.G_TYPE_NAMES + 7 * 4, enc_text("GROUND", 7))
+    mem.write(fr.G_BATTLE_MONS, _battle_mon(4, [10, 52], [35, 25], 5, 9, 27, 10, 10, "CHARMANDER"))
+    mem.write(fr.G_BATTLE_MONS + fr.BATTLE_MON_SIZE, _battle_mon(74, [33], [35], 20, 12, 30, 5, 4, "GEODUDE"))
+    _bag(mem, sb1, 0x310, [(13, 2)])  # POTION x2
+    st = fr.FireRedMemory(mem).state()
+    text = "\n".join(st.advice)
+    assert "SCRATCH = 0.5x weak" in text and "EMBER = 0.5x weak, same-type bonus" in text
+    assert "Danger: GEODUDE's ROCK/GROUND moves hit your CHARMANDER 2x" in text
+    assert "use POTION" in text  # HP 5/27
+    assert "Advice (computed" in st.summary()
+    # 상대가 고스트면 노말 기술은 '쓰지 말 것'
+    mem.write(fr.G_TYPE_NAMES + 7 * 7, enc_text("GHOST", 7))
+    mem.write(fr.G_BATTLE_MONS + fr.BATTLE_MON_SIZE, _battle_mon(92, [33], [35], 20, 12, 30, 7, 3, "GASTLY"))
+    st = fr.FireRedMemory(mem).state()
+    assert any("Do NOT use SCRATCH" in a for a in st.advice)
+    assert any(a.startswith("BEST MOVE: EMBER (FIGHT menu, move 2, top-right)") for a in st.advice)
+
+
+def test_catch_advice_for_next_gym():
+    """도감 받고 Brock 전: Route 22 의 MANKEY(격투) 는 바위에 강함 -> 잡으라고, 볼이 없으면 사라고"""
+    from pokemon_ai import advisor
+    mem, sb1 = build_world()
+    mem.write(sb1 + fr.SB1_FLAGS + 0x104, bytes([0]))  # 배지 없음
+    for flag in ("starter", "pokedex"):
+        f = fr.STORY_FLAGS[flag]
+        cur = mem.read(sb1 + fr.SB1_FLAGS + f // 8, 1)[0]
+        mem.write(sb1 + fr.SB1_FLAGS + f // 8, bytes([cur | 1 << (f % 8)]))
+    mem.write(sb1, struct.pack("<hhbb", 5, 5, 3, 41))
+    assert fr.map_name(3, 41) == "Route22"
+    st = fr.FireRedMemory(mem).state()
+    text = "\n".join(st.advice)
+    assert "Worth catching around here: MANKEY" in text and "strong vs Brock" in text
+    assert "no Poke Balls" in text and "no Potions" in text  # 도감을 받으면 상점에서 살 수 있음
+    assert "MAGIKARP" not in text and "POLIWAG" not in text  # 낚싯대가 없으면 낚시 포켓몬은 빼고, 약한 포켓몬도 뺌
+    # 야생 MANKEY 와 전투 중, 볼 3개 -> 잡으라고 (기절시키지 말고)
+    _bag(mem, sb1, 0x430, [(4, 3)])
+    st.in_battle, st.battle_kind = True, "wild"
+    st.bag = {"Poke Balls": [("POKE BALL", 3)]}
+    foe = fr.Mon(species_id=56, species="MANKEY", nickname="", level=4, hp=12, max_hp=20, status="", types=["FIGHT"])
+    tips = advisor.catch_tips(st, foe)
+    assert tips and tips[0].startswith("CATCH THIS MANKEY") and "you have 3" in tips[0]
+    # 이미 팀에 있으면 잡으라고 하지 않는다
+    st.party[1].species_id = 56
+    assert advisor.catch_tips(st, foe) == []
+
+
 # ---- 자동 업데이트 -------------------------------------------------------------
 class FakeGitHub:
     def __init__(self):

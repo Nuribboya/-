@@ -79,6 +79,8 @@ SB1_POS = 0x0000
 SB1_LOCATION = 0x0004
 SB1_MONEY = 0x0290
 SB1_FLAGS = 0x0EE0
+BAG_POCKETS = (("Items", 0x310, 42), ("Key Items", 0x3B8, 30), ("Poke Balls", 0x430, 13),
+               ("TMs & HMs", 0x464, 58), ("Berries", 0x54C, 43))
 # SaveBlock2 오프셋
 SB2_NAME = 0x000
 SB2_ENCRYPTION_KEY = 0xF20
@@ -158,6 +160,12 @@ def status_text(status: int) -> str:
 
 class Reader(Protocol):
     def read(self, addr: int, length: int) -> bytes: ...
+
+
+def _species_types(sid: int) -> tuple:
+    from .gamedata import SPECIES
+    s = SPECIES.get(sid)
+    return s[1] if s else ()
 
 
 @dataclass
@@ -254,6 +262,8 @@ class GameState:
     story: dict = field(default_factory=dict)  # STORY_FLAGS 이름 -> 설정 여부
     facing: str = ""                            # 플레이어가 보고 있는 방향
     nearby: list = field(default_factory=list)  # 주변 사람/물건/출구 설명 (가까운 순)
+    bag: dict = field(default_factory=dict)     # 주머니 이름 -> [(도구 이름, 개수)]
+    advice: list = field(default_factory=list)  # advisor 가 계산한 상성/도구/포획 조언
 
     def summary(self) -> str:
         if self.in_intro:
@@ -276,6 +286,9 @@ class GameState:
             if self.nearby:
                 lines.append("Nearby (from your position; to talk or pick up: stand next to it, face it, press A):")
                 lines += [f"  - {n}" for n in self.nearby]
+        if self.advice:
+            lines.append("Advice (computed from the game's own type chart and your bag):")
+            lines += [f"  * {a}" for a in self.advice]
         if self.game_clear:
             lines.append("GAME CLEARED (Hall of Fame flag set)")
         return "\n".join(lines)
@@ -346,6 +359,7 @@ class FireRedMemory:
             nickname=decode_text(raw[0x08:0x12]),
             level=level, hp=hp, max_hp=max_hp, status=status_text(status),
             moves=[self._move(m, p) for m, p in zip(moves_ids, pps) if m],
+            types=list(_species_types(species)),
         )
 
     def decode_battle_mon(self, raw: bytes) -> Mon | None:
@@ -521,10 +535,36 @@ class FireRedMemory:
                 st.facing, st.nearby = self.surroundings(group, num, x, y)
             except Exception:  # 맵 정보를 못 읽어도 나머지 상태는 쓸 수 있게
                 pass
+        if not in_intro:
+            try:
+                st.bag = self.bag(sb1, self.u32(sb2 + SB2_ENCRYPTION_KEY))
+            except Exception:
+                pass
         if in_battle and not in_intro:
             flags = self.u32(G_BATTLE_TYPE_FLAGS)
             st.battle_kind = ("trainer" if flags & BATTLE_TYPE_TRAINER else "wild") + (", double" if flags & BATTLE_TYPE_DOUBLE else "")
             mons = self.r.read(G_BATTLE_MONS, BATTLE_MON_SIZE * 2)
             st.battle_player = self.decode_battle_mon(mons[:BATTLE_MON_SIZE])
             st.battle_enemy = self.decode_battle_mon(mons[BATTLE_MON_SIZE:])
+        if not in_intro:
+            from .advisor import tips
+            st.advice = tips(st)
         return st
+
+    def bag(self, sb1: int, key: int) -> dict[str, list[tuple[str, int]]]:
+        """가방 (pret include/global.h SaveBlock1: 주머니별 ItemSlot{u16 itemId, u16 quantity^encryptionKey})"""
+        from .gamedata import ITEM_NAMES
+        out = {}
+        for name, off, count in BAG_POCKETS:
+            raw = self.r.read(sb1 + off, 4 * count)
+            items = []
+            for i in range(count):
+                iid, q = struct.unpack_from("<HH", raw, 4 * i)
+                if iid == 0:
+                    continue
+                q ^= key & 0xFFFF
+                if iid in ITEM_NAMES and 0 < q <= 999:
+                    items.append((ITEM_NAMES[iid], q))
+            if items:
+                out[name] = items
+        return out
