@@ -115,6 +115,17 @@ STAGES: list[Stage] = [
 ]
 
 
+# pret data/maps/ViridianCity_Mart/scripts.inc: 상점에 처음 들어가면 점원이 먼저 불러서 소포를 자동으로 준다
+PARCEL_GET = ("You do NOT have OAK'S PARCEL yet. If you are still in Oak's lab, leave through the EXIT at the bottom. "
+              "Go NORTH: go_to NORTH in Pallet Town (Route 1), go_to NORTH again on Route 1 (Viridian City), then "
+              "go_to ViridianCity_Mart (the Poke Mart, blue roof). Just walking in starts a scene: the clerk calls you "
+              "and gives you the parcel. Press A through the text.")
+PARCEL_DELIVER = ("You HAVE OAK'S PARCEL. Do not stay in the Mart. Take it back to Professor Oak: in the Mart go_to "
+                  "ViridianCity (exit), in Viridian City go_to SOUTH (Route 1), on Route 1 go_to SOUTH (Pallet Town), "
+                  "then go_to PalletTown_ProfessorOaksLab and go_to Professor Oak. He takes the parcel and gives you "
+                  "a Pokedex.")
+
+
 def current(state: GameState) -> tuple[int, Stage | None]:
     """아직 안 끝난 첫 단계. 다 끝났으면 (len, None)"""
     for i, stage in enumerate(STAGES):
@@ -129,13 +140,11 @@ def goal_text(state: GameState) -> str:
     i, stage = current(state)
     if stage is None:
         return "The game is finished (you are the Champion)."
-    lines = [f"Step {i + 1}/{len(STAGES)}: {stage.title}", stage.goal]
-    if stage.key == "parcel":  # 소포를 받았는지는 가방(중요한 물건)으로 안다
+    goal = stage.goal
+    if stage.key == "parcel":  # 소포를 받았는지는 가방(중요한 물건)으로 안다. 받은 뒤엔 '받으러 가라'를 빼야 맴돌지 않음
         has = any(n == "OAK'S PARCEL" for n, _ in getattr(state, "bag", {}).get("Key Items", []))
-        lines.append("You HAVE OAK'S PARCEL now: leave the Mart and go SOUTH back to Pallet Town (go_to SOUTH, "
-                     "then go_to PalletTown_ProfessorOaksLab) and talk to Professor Oak." if has else
-                     "You do NOT have the parcel yet: in Viridian City enter the Poke Mart (go_to ViridianCity_Mart) "
-                     "and talk to the clerk behind the counter (go_to the clerk / press A facing him).")
+        goal = PARCEL_DELIVER if has else PARCEL_GET
+    lines = [f"Step {i + 1}/{len(STAGES)}: {stage.title}", goal]
     if stage.level and state.party:
         best = max(m.level for m in state.party)
         target = stage.level + 1

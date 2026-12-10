@@ -1385,11 +1385,13 @@ def test_parcel_goal_depends_on_the_bag():
     f = fr.STORY_FLAGS["starter"]
     mem.write(sb1 + fr.SB1_FLAGS + f // 8, bytes([mem.read(sb1 + fr.SB1_FLAGS + f // 8, 1)[0] | 1 << (f % 8)]))
     st = fr.FireRedMemory(mem).state()
-    assert "do NOT have the parcel" in goal_text(st)
+    assert "do NOT have OAK'S PARCEL" in goal_text(st) and "gives you the parcel" in goal_text(st)
     _bag(mem, sb1, 0x3B8, [(349, 1)])  # 중요한 물건: OAK'S PARCEL
     st = fr.FireRedMemory(mem).state()
     assert st.bag["Key Items"] == [("OAK'S PARCEL", 1)]
-    assert "You HAVE OAK'S PARCEL now" in goal_text(st)
+    text = goal_text(st)
+    assert "You HAVE OAK'S PARCEL" in text and "Do not stay in the Mart" in text
+    assert "talk to the clerk" not in text and "do NOT have" not in text  # 받으러 가라는 말이 섞이면 상점에서 맴돈다
 
 
 def test_stale_status_says_what_the_ai_is_stuck_on(tmp_path):
