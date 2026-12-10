@@ -117,6 +117,24 @@ TOOLS = [
         },
     },
     {
+        "name": "fight",
+        "description": "In a battle: use one of your moves. Opens FIGHT and picks the move for you, wherever the "
+                       "menu cursor is. Use the BEST MOVE from the Advice.",
+        "strict": True,
+        "input_schema": {
+            "type": "object",
+            "properties": {"move": {"type": "string", "description": "Move name, e.g. TACKLE, or BEST for the Advice's best move."}},
+            "required": ["move"],
+            "additionalProperties": False,
+        },
+    },
+    {
+        "name": "run_away",
+        "description": "In a WILD battle: choose RUN, wherever the menu cursor is.",
+        "strict": True,
+        "input_schema": {"type": "object", "properties": {}, "required": [], "additionalProperties": False},
+    },
+    {
         "name": "record_lesson",
         "description": "Save a reusable lesson to the long-term lesson book (survives across runs). "
                        "Tied to the current map and to battle/overworld context automatically.",
@@ -352,6 +370,10 @@ class Agent:
             return "press " + " ".join(str(b) for b in args.get("buttons", []))
         if name == "go_to":
             return f"go to {args.get('target', '?')}"
+        if name == "fight":
+            return f"use {args.get('move', '?')}"
+        if name == "run_away":
+            return "run away"
         if name == "record_lesson":
             return "lesson saved: " + str(args.get("lesson", ""))[:60]
         if name == "update_notes":
@@ -483,6 +505,53 @@ class Agent:
         return (f"go_to {key}: {done} ({', '.join(log)}). "
                 f"Position ({start[2]},{start[3]}) -> ({end[2]},{end[3]})" + (" [map changed]" if end[:2] != start[:2] else ""))
 
+    # 피드백(스크린샷): 커서가 BAG 에 있는데 'FIGHT 에서 A' 라고 생각하고 A -> 가방이 열림. 작은 모델은 커서
+    # 위치를 못 맞춘다. 메뉴는 2x2 라서 UP+LEFT 를 누르면 어디서든 왼쪽 위(FIGHT / 첫 기술)로 간다.
+    def _battle_menu_reset(self) -> None:
+        self.bridge.press("B", hold=6, wait=20)   # 기술 목록/가방이 열려 있으면 행동 메뉴로
+        self.bridge.press("UP", hold=4, wait=8)
+        self.bridge.press("LEFT", hold=4, wait=8)
+
+    def do_fight(self, move: str) -> str:
+        st = self.mem.state()
+        if not st.in_battle:
+            raise ValueError("not in a battle: fight only works in battles")
+        me = st.battle_player
+        moves = me.moves if me else []
+        simple = lambda v: "".join(ch for ch in v.upper() if ch.isalnum())
+        slot = next((i for i, m in enumerate(moves) if simple(m.name) == simple(move)), None)
+        if slot is None:  # BEST 이거나 모르는 이름: 조언의 최선 기술
+            from .advisor import _move_scores, types_of
+            scores = _move_scores(me, types_of(st.battle_enemy)) if me and st.battle_enemy else []
+            slot = max(scores)[1] if scores and max(scores)[0] > 0 else 0
+        if moves and moves[slot].pp == 0:
+            usable = [i for i, m in enumerate(moves) if m.pp > 0]
+            if usable:
+                slot = usable[0]
+        self._battle_menu_reset()
+        self.bridge.press("A", hold=6, wait=30)            # FIGHT
+        self.bridge.press("UP", hold=4, wait=8)
+        self.bridge.press("LEFT", hold=4, wait=8)
+        if slot % 2:
+            self.bridge.press("RIGHT", hold=4, wait=8)
+        if slot >= 2:
+            self.bridge.press("DOWN", hold=4, wait=8)
+        self.bridge.press("A", hold=6, wait=60)
+        name = moves[slot].name if slot < len(moves) else f"move {slot + 1}"
+        return f"FIGHT -> {name} (move {slot + 1}). Press A to read the battle text."
+
+    def do_run(self) -> str:
+        st = self.mem.state()
+        if not st.in_battle:
+            raise ValueError("not in a battle")
+        if st.battle_kind.startswith("trainer"):
+            raise ValueError("you cannot run from a TRAINER battle: use fight")
+        self._battle_menu_reset()
+        self.bridge.press("DOWN", hold=4, wait=8)
+        self.bridge.press("RIGHT", hold=4, wait=8)
+        self.bridge.press("A", hold=6, wait=60)
+        return "RUN chosen. Press A to read the text."
+
     def _input_ignored(self, direction: str) -> bool:
         """막혔을 때 벽이면 그쪽으로 몸은 돌아간다. 몸도 안 돌았으면 대화창/컷신이 입력을 막고 있는 것."""
         try:
@@ -510,9 +579,13 @@ class Agent:
             if not isinstance(args.get("target"), str) or not args["target"].strip():
                 raise ValueError("go_to needs a target name from the Nearby list")
             if self.mem.state().in_battle:  # 피드백: 배틀 중 'go to PalletTown' -> 방향키가 배틀 메뉴 커서만 움직임
-                raise ValueError("you are in a BATTLE: go_to does not work here. Use press_buttons: choose FIGHT and "
-                                 "the BEST MOVE from the Advice, or RUN from a wild battle")
+                raise ValueError("you are in a BATTLE: go_to does not work here. Use fight (move BEST) or, in a "
+                                 "wild battle, run_away")
             return self.do_go_to(args["target"])
+        if name == "fight":
+            return self.do_fight(str(args.get("move", "BEST")))
+        if name == "run_away":
+            return self.do_run()
         if name == "record_lesson":
             if not isinstance(args.get("lesson"), str) or not isinstance(args.get("situation"), str):
                 raise ValueError("record_lesson needs situation and lesson strings")

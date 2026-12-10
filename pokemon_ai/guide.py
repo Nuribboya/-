@@ -167,9 +167,10 @@ def now_line(stage_key: str, state: GameState) -> str:
     return f"RIGHT NOW ({state.map_name}): {now}" if now else ""
 
 
-BATTLE_NOW = ("RIGHT NOW: you are in a BATTLE. go_to and walk do not work here. Use press_buttons: pick FIGHT and "
-              "the BEST MOVE from the Advice (press A on the right grid spot), or RUN from a wild battle if your "
-              "Pokemon is weak. After the battle, continue the plan below.")
+BATTLE_NOW = ("RIGHT NOW: you are in a BATTLE. go_to and walk do not work here. When the menu shows FIGHT/BAG/"
+              "POKEMON/RUN, use the fight tool with the BEST MOVE from the Advice (it moves the cursor for you), or "
+              "the run tool in a wild battle if your Pokemon is weak. When battle text is showing, press A. "
+              "After the battle, continue the plan below.")
 
 
 def parcel_goal(state: GameState, has: bool) -> str:

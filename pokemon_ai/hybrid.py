@@ -22,8 +22,8 @@ from .journal import previous_advice
 
 LOCAL_SYSTEM = """You are playing Pokemon FireRed (English, Game Boy Advance). Each turn you get a screenshot
 and game state read from RAM. Choose exactly ONE action and answer ONLY with JSON in this form:
-{"thought": "<one short sentence IN ENGLISH for stream viewers>", "tool": "go_to" or "walk" or "press_buttons",
- "target": a name from the Nearby list (for go_to, otherwise ""),
+{"thought": "<one short sentence IN ENGLISH for stream viewers>", "tool": "go_to" or "walk" or "press_buttons" or "fight" or "run",
+ "target": a name from the Nearby list (for go_to), the move name or "BEST" (for fight), otherwise "",
  "direction": "UP"/"DOWN"/"LEFT"/"RIGHT" (for walk, otherwise "NONE"), "steps": 1-15 (for walk, otherwise 0),
  "buttons": ["A", ...] (for press_buttons, otherwise [])}
 - go_to: BEST way to travel. Walks the whole route around walls to a Nearby target: a map edge ("NORTH",
@@ -32,7 +32,9 @@ and game state read from RAM. Choose exactly ONE action and answer ONLY with JSO
 
 - walk: move in the overworld. x grows to the RIGHT, y grows DOWNWARD. Moving 0 tiles means blocked.
 - press_buttons: A = talk / confirm / advance text, B = cancel, START = menu, arrows move menu cursors.
-  In battle, the menu is FIGHT (top-left) / BAG / POKEMON / RUN. Press A on FIGHT, then pick a move.
+- fight (IN BATTLE): use a move. target = the BEST MOVE name from the Advice (or "BEST"). The menu cursor is
+  handled for you. Then press A to read the battle text.
+- run (IN A WILD BATTLE): run away. Not possible against trainers.
 Follow the STORY GOAL. If a dialog box is open, press A to advance it. Do not repeat an action that just failed;
 try a different direction instead. Use the "Nearby" list: it gives exact positions of people, items and EXITS.
 When a Nearby entry says "walk: LEFT 4, UP 3", that is a route that goes AROUND walls and fences: use go_to
@@ -49,7 +51,7 @@ ACTION_SCHEMA = {
     "properties": {
         # 피드백: 생각이 길어 답 길이 제한(num_predict)에 잘림 -> '{"thought": "' 만 남고 행동이 없음
         "thought": {"type": "string", "maxLength": 200},
-        "tool": {"type": "string", "enum": ["go_to", "walk", "press_buttons"]},
+        "tool": {"type": "string", "enum": ["go_to", "walk", "press_buttons", "fight", "run"]},
         "target": {"type": "string"},
         "direction": {"type": "string", "enum": DIRECTIONS + ["NONE"]},
         "steps": {"type": "integer"},
@@ -141,6 +143,10 @@ COMPASS = {"UP": "NORTH", "DOWN": "SOUTH", "LEFT": "WEST", "RIGHT": "EAST"}
 
 def _from_obj(obj: dict) -> tuple[str, dict] | None:
     tool = obj.get("tool") or obj.get("name")
+    if tool == "fight":
+        return "fight", {"move": str(obj.get("target") or obj.get("move") or "BEST").strip() or "BEST"}
+    if tool in ("run", "run_away"):
+        return "run_away", {}
     args = obj.get("arguments") or obj.get("parameters") or obj.get("args")
     if tool in ("walk", "press_buttons", "go_to") and isinstance(args, dict):
         return tool, args
@@ -221,7 +227,7 @@ def parse_action(resp: dict) -> tuple[str, tuple[str, dict] | None]:
                 args = json.loads(args)
             except json.JSONDecodeError:
                 continue
-        if name in ("walk", "press_buttons", "go_to") and isinstance(args, dict):
+        if name in ("walk", "press_buttons", "go_to", "fight", "run_away") and isinstance(args, dict):
             return text, (name, args)
 
     # 3) 글 속에 섞인 JSON
@@ -252,6 +258,10 @@ def clean_args(name: str, args: dict) -> dict:
     """작은 모델이 낸 인자를 실행 가능한 형태로 다듬는다 (대소문자, 숫자 문자열, 개수 제한)."""
     if name == "go_to":
         return {"target": str(args.get("target", "")).strip()[:60]}
+    if name == "fight":
+        return {"move": str(args.get("move", "BEST")).strip()[:20] or "BEST"}
+    if name == "run_away":
+        return {}
     if name == "walk":
         d = str(args.get("direction", "")).upper()
         try:

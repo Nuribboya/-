@@ -1686,6 +1686,34 @@ def _battle_mon(species, moves, pps, hp, level, max_hp, t1, t2, name):
     return bytes(raw)
 
 
+def test_fight_tool_moves_the_cursor_itself(tmp_path, monkeypatch):
+    """스크린샷: 커서가 BAG 에 있는데 'TACKLE 쓰자' 하고 A -> 가방이 열림. fight 는 커서를 직접 맞춘다."""
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "test")
+    from pokemon_ai.agent import Agent
+    from pokemon_ai.hybrid import parse_action
+    mem, sb1 = build_world(in_battle=True)
+    mem.write(fr.G_MOVE_NAMES + 13 * 52, enc_text("EMBER", 13))
+    mem.write(fr.G_BATTLE_MOVES + 12 * 52, bytes([0, 40, 10, 100, 25]))
+    mem.write(fr.G_TYPE_NAMES + 7 * 12, enc_text("GRASS", 7))
+    mem.write(fr.G_BATTLE_MONS, _battle_mon(4, [10, 52], [35, 25], 20, 9, 27, 10, 10, "CHARMANDER"))
+    mem.write(fr.G_BATTLE_MONS + fr.BATTLE_MON_SIZE, _battle_mon(1, [33], [35], 20, 9, 30, 12, 12, "BULBASAUR"))
+    bridge = FakeBridge(mem, sb1)
+    agent = Agent(bridge, workdir=tmp_path)
+    out = agent.execute("fight", {"move": "BEST"})              # 풀 상대 -> EMBER (2번, 오른쪽 위)
+    assert "EMBER (move 2)" in out
+    assert bridge.pressed == ["B", "UP", "LEFT", "A", "UP", "LEFT", "RIGHT", "A"]
+    bridge.pressed.clear()
+    agent.execute("fight", {"move": "scratch"})
+    assert bridge.pressed == ["B", "UP", "LEFT", "A", "UP", "LEFT", "A"]
+    with pytest.raises(ValueError, match="TRAINER"):              # 트레이너 배틀에서는 도망 못 감
+        agent.execute("run_away", {})
+    msg = {"message": {"content": json.dumps({"thought": "Use the best move.", "tool": "fight", "target": "EMBER",
+                                                "direction": "NONE", "steps": 0, "buttons": []})}}
+    assert parse_action(msg)[1] == ("fight", {"move": "EMBER"})
+    msg["message"]["content"] = msg["message"]["content"].replace('"fight", "target": "EMBER"', '"run", "target": ""')
+    assert parse_action(msg)[1] == ("run_away", {})
+
+
 def _bag(mem, sb1, pocket_off, items, key=0xDEADBEEF):
     for i, (iid, q) in enumerate(items):
         mem.write(sb1 + pocket_off + 4 * i, struct.pack("<HH", iid, q ^ (key & 0xFFFF)))

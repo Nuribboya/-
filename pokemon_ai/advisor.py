@@ -110,7 +110,8 @@ def battle_tips(state) -> list[str]:
         tips.append(f"Your moves vs {foe.species} <{'/'.join(ft)}>: " + "; ".join(parts))
         best = max(scores)
         if best[0] > 0:
-            tips.append(f"BEST MOVE: {best[2]} (FIGHT menu, move {best[1] + 1}, {GRID[best[1]]}).")
+            tips.append(f"BEST MOVE: {best[2]} (FIGHT menu, move {best[1] + 1}, {GRID[best[1]]}). "
+                        f"Use the fight tool with {best[2]}: it moves the menu cursor for you.")
         bad = [s for s in scores if s[3] == 0 and s[0] >= 0]
         if bad:
             tips.append("Do NOT use " + ", ".join(s[2] for s in bad) + ": it has no effect on this Pokemon.")
