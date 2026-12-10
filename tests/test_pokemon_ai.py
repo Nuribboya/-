@@ -1735,6 +1735,42 @@ def test_no_save_state_over_progress_on_title_screen(tmp_path, monkeypatch):
     assert "CONTINUE" in fr.INTRO_HINT and "NEVER pick NEW GAME" in fr.INTRO_HINT
 
 
+def test_recover_world_from_slot_when_fallen_to_title(tmp_path, monkeypatch):
+    """피드백: 업데이트 후 game4 가 'map 0 at (0,0)' (타이틀) -> 저장 슬롯에서 게임 세계를 되살린다."""
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "test")
+    from pokemon_ai.agent import Agent
+    mem, sb1 = build_world()
+
+    class SlotBridge(FakeBridge):
+        def __init__(self, *a):
+            super().__init__(*a)
+            self.slots, self.screen = {1: "title", 2: "world"}, "title"
+        def save_state(self, slot):
+            super().save_state(slot); self.slots[slot] = self.screen
+        def load_state(self, slot):
+            if slot not in self.slots:
+                raise RuntimeError("ERR state file")
+            self.screen = self.slots[slot]
+
+    bridge = SlotBridge(mem, sb1)
+    agent = Agent(bridge, workdir=tmp_path / "game4")
+    real = agent.mem.state
+
+    def state(*a, **k):
+        st = real()
+        if bridge.screen == "title":
+            st.in_intro, st.intro_why = True, "map 0 at (0,0)"
+        return st
+    monkeypatch.setattr(agent.mem, "state", state)
+    assert not agent.safe_save(1) and bridge.slots[1] == "title"     # 타이틀은 저장 안 함
+    assert agent.recover_from_intro() and bridge.screen == "world"    # 슬롯1 은 타이틀 -> 체크포인트 슬롯2
+    # 진짜 새 게임: 슬롯이 전부 타이틀이면 원래 화면으로 돌려놓는다
+    bridge.slots, bridge.screen = {}, "title"
+    agent.actions += Agent.RECOVER_EVERY
+    assert not agent.recover_from_intro() and bridge.screen == "title"
+    assert not agent.recover_from_intro()   # 바로 또 시도하지 않음
+
+
 # ---- 자동 업데이트 -------------------------------------------------------------
 class FakeGitHub:
     def __init__(self):

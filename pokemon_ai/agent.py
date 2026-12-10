@@ -588,6 +588,10 @@ class Agent:
     def after_action(self, summary: str) -> tuple[GameState, list[str], dict]:
         """행동 뒤 공통 처리: 학습 기록, 체크포인트, 전멸 시 되감기. (상태, 알림, 이벤트) 반환"""
         state = self.mem.state()
+        if state.in_intro and self.recover_from_intro():
+            state = self.mem.state()
+            summary += ("\n[system] The game had fallen back to the title/intro screen, so your saved progress "
+                        "was reloaded. You are back in the game world.")
         try:
             notices, events = self.learn.after_action(state, summary, self.actions)
         except Exception as e:  # 학습 기록(파일) 문제로 플레이 전체가 멈추면 안 된다
@@ -654,15 +658,46 @@ class Agent:
         """타이틀/오프닝 화면일 때는 저장하지 않는다: 이어하기 저장을 '처음 화면'으로 덮어쓰면 진행이 날아간다."""
         try:
             st = self.mem.state()
-            if st.in_intro and getattr(self, "_seen_world", False):
+            if st.in_intro:
                 print(f"  [save state] 지금은 타이틀/오프닝 화면({st.intro_why})이라 저장하지 않음 (이어하기 보호)")
                 return False
-            if not st.in_intro:
-                self._seen_world = True
+            self._seen_world = True
         except Exception:
             pass
         self.bridge.save_state(slot)
         return True
+
+    RECOVER_EVERY = 30   # 되살리기 실패 후 다시 시도하기까지 행동 수
+    BACKUP_SLOT = 9      # 되살리기 전에 지금 화면을 잠깐 보관하는 슬롯
+
+    def recover_from_intro(self) -> bool:
+        """타이틀/오프닝으로 떨어졌으면 저장 슬롯(이어하기 -> 체크포인트)에서 게임 세계를 되살린다.
+        진짜 새 게임(슬롯이 없거나 슬롯도 오프닝)이면 원래 화면으로 돌려놓고 False."""
+        last = getattr(self, "_recover_tried_at", None)
+        if last is not None and self.actions - last < self.RECOVER_EVERY:
+            return False
+        self._recover_tried_at = self.actions
+        try:
+            self.bridge.save_state(self.BACKUP_SLOT)
+        except Exception:
+            return False
+        for slot in (self.save_slot, self.checkpoint_slot):
+            try:
+                self.bridge.load_state(slot)
+                st = self.mem.state()
+            except Exception:
+                continue
+            if not st.in_intro:
+                print(f"  [되살리기] 타이틀/오프닝으로 떨어져서 슬롯 {slot} 의 진행을 불러왔습니다: "
+                      f"{st.map_name} ({st.x},{st.y})")
+                self.log(event="intro_recovered", slot=slot, map=st.map_name, x=st.x, y=st.y)
+                self._seen_world = True
+                return True
+        try:
+            self.bridge.load_state(self.BACKUP_SLOT)
+        except Exception:
+            pass
+        return False
 
     def claude_episode(self, max_actions: int, max_turns: int, intro: str = "") -> str:
         """Claude 가 최대 max_turns 턴 플레이. 끝나면 노트를 갱신한다.
