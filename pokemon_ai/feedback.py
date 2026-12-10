@@ -232,7 +232,8 @@ class Poster:
         keep = []
         for x in items:  # 같은 자리 막힘은 한 시간에 한 번만
             if x.get("kind") == "stuck":
-                key = f"{x['game']}|{x.get('location')}|{x.get('x')},{x.get('y')}"
+                # 같은 자리라도 새 버전에서 또 막히면 다시 올린다 (고친 게 통했는지 봐야 하므로)
+                key = f"{x['game']}|{x.get('location')}|{x.get('x')},{x.get('y')}|{x.get('version', '')}"
                 if now - self.seen_stuck.get(key, 0) < STUCK_REPEAT:
                     continue
                 self.seen_stuck[key] = now

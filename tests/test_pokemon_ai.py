@@ -1326,7 +1326,7 @@ class DialogBridge(FakeBridge):
 
     def press(self, key, hold=6, wait=20):
         self.pressed.append(key)
-        if key == "A" and not self.stuck:
+        if key in ("A", "B") and not self.stuck:
             self.dialog = False
             return
         if self.dialog or key not in fr.DIR_NAMES.values():
@@ -1349,8 +1349,8 @@ def test_walk_closes_open_text_box_instead_of_learning_a_wall(tmp_path, monkeypa
     bridge = DialogBridge(mem, sb1)
     agent = Agent(bridge, workdir=tmp_path / "game1")
     out = agent.do_walk("UP", 2)
-    assert "moved 2/2" in out and "pressed A to close it" in out
-    assert "A" in bridge.pressed
+    assert "moved 2/2" in out and "pressed B to close it" in out
+    assert "B" in bridge.pressed and "A" not in bridge.pressed  # 메뉴가 열렸을 때 A 는 위험
     # A 로도 안 닫히는 컷신이면: 벽이라고 하지 않고 대화창이라고 알려 주고, 벽으로 배우지 않는다
     mem.write(sb1, struct.pack("<hhbb", 13, 2, 3, 0))
     _put_object(mem, 0, 0, 13, 2, 3, 0, player=True, facing=3)
@@ -1436,6 +1436,87 @@ def test_exit_mat_uses_only_the_tile_that_really_works():
     mem.write(sb1, struct.pack("<hhbb", 4, 8, group, num))
     st = fr.FireRedMemory(mem).state()
     assert st.nearby[0] == "You are standing ON the EXIT to PalletTown: walk DOWN 1 more step to go through it"
+
+
+class GridBridge(FakeBridge):
+    """충돌 지도 위를 실제로 걷는 가짜 에뮬레이터. 북쪽 끝을 넘으면 Route1 로 맵이 바뀐다."""
+
+    def __init__(self, mem, sb1, rows, blocked=()):
+        super().__init__(mem, sb1)
+        self.rows, self.blocked = rows, set(blocked)
+
+    def press(self, key, hold=6, wait=20):
+        self.pressed.append(key)
+        d = {"UP": (0, -1), "DOWN": (0, 1), "LEFT": (-1, 0), "RIGHT": (1, 0)}.get(key)
+        if not d:
+            return
+        x, y, g, n = struct.unpack("<hhbb", self.mem.read(self.sb1, 6))
+        code = {v: k for k, v in fr.DIR_NAMES.items()}[key]
+        self.mem.write(fr.G_OBJECT_EVENTS + 0x18, bytes([code]))
+        nx, ny = x + d[0], y + d[1]
+        if ny < 0:
+            self.mem.write(self.sb1, struct.pack("<hhbb", nx, 39, 3, 19))  # Route1 남쪽 끝
+            return
+        if self.rows[ny][nx] == "#" or (nx, ny) in self.blocked:
+            return
+        self.mem.write(self.sb1, struct.pack("<hhbb", nx, ny, g, n))
+        _put_object(self.mem, 0, 0, nx, ny, g, n, player=True, facing=code)
+
+
+def test_go_to_walks_the_whole_route_around_the_fence(tmp_path, monkeypatch):
+    """피드백: 작은 모델이 'DOWN 1, RIGHT 7, UP 15, ...' 같은 여러 단계 경로를 못 따라감 -> go_to 가 끝까지 걷는다."""
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "test")
+    from pokemon_ai.agent import Agent
+    mem, sb1 = build_world()
+    mem.write(sb1, struct.pack("<hhbb", 16, 17, 3, 0))
+    _put_layout(mem, PALLET)
+    _put_object(mem, 0, 0, 16, 17, 3, 0, player=True, facing=2)
+    bridge = GridBridge(mem, sb1, PALLET)
+    agent = Agent(bridge, workdir=tmp_path / "game1")
+    out = agent.execute("go_to", {"target": "north"})
+    assert "arrived" in out and "[map changed]" in out, out
+    x, y, g, n = struct.unpack("<hhbb", mem.read(sb1, 6))
+    assert (g, n) == (3, 19)  # Route1
+    # 모르는 목표: 알 수 있는 목표 목록을 알려 준다
+    mem.write(sb1, struct.pack("<hhbb", 16, 17, 3, 0))
+    _put_object(mem, 0, 0, 16, 17, 3, 0, player=True, facing=2)
+    out = agent.execute("go_to", {"target": "Cerulean"})
+    assert "no route" in out and "north" in out
+
+
+def test_go_to_replans_when_someone_steps_in_the_way(tmp_path, monkeypatch):
+    """처음 길(x=12 열을 따라 위로) 위에 사람이 걸어 들어오면, 막힌 뒤 다시 계산해서 돌아간다."""
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "test")
+    from pokemon_ai.agent import Agent
+    mem, sb1 = build_world()
+    mem.write(sb1, struct.pack("<hhbb", 16, 17, 3, 0))
+    _put_layout(mem, PALLET)
+    _put_object(mem, 0, 0, 16, 17, 3, 0, player=True, facing=2)
+
+    class Walker(GridBridge):
+        def press(self, key, hold=6, wait=20):
+            x, y = struct.unpack("<hh", self.mem.read(self.sb1, 4))
+            if key == "UP" and (x, y - 1) in self.blocked:  # 부딪히면 그 사람이 보이게 된다
+                _put_object(self.mem, 5, 92, x, y - 1, 3, 0)
+            super().press(key, hold, wait)
+
+    bridge = Walker(mem, sb1, PALLET, blocked={(12, 10)})
+    agent = Agent(bridge, workdir=tmp_path / "game1")
+    assert "LEFT 4, UP 18" in next(n for n in agent.mem.state().nearby if n.startswith("MAP EDGE NORTH"))
+    out = agent.execute("go_to", {"target": "NORTH"})
+    assert "arrived" in out and "[map changed]" in out, out
+    assert struct.unpack("<hhbb", mem.read(sb1, 6))[2:] == (3, 19)
+
+
+def test_local_model_can_answer_go_to():
+    from pokemon_ai.hybrid import parse_action, clean_args
+    resp = {"message": {"content": json.dumps({"thought": "Head north to Route 1.", "tool": "go_to", "target": "NORTH",
+                                               "direction": "NONE", "steps": 0, "buttons": []})}}
+    thought, act = parse_action(resp)
+    assert act == ("go_to", {"target": "NORTH"}) and thought.startswith("Head north")
+    _, act = parse_action({"message": {"content": '{"thought": "Go", "tool": "go_to", "target": "ViridianCity", "dire'}})
+    assert act == ("go_to", {"target": "ViridianCity"})
+    assert clean_args("go_to", {"target": "  Mom "}) == {"target": "Mom"}
 
 
 def test_route_respects_ledges_and_reports_no_path():

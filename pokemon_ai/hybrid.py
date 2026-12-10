@@ -22,17 +22,21 @@ from .journal import previous_advice
 
 LOCAL_SYSTEM = """You are playing Pokemon FireRed (English, Game Boy Advance). Each turn you get a screenshot
 and game state read from RAM. Choose exactly ONE action and answer ONLY with JSON in this form:
-{"thought": "<one short sentence IN ENGLISH for stream viewers>", "tool": "walk" or "press_buttons",
+{"thought": "<one short sentence IN ENGLISH for stream viewers>", "tool": "go_to" or "walk" or "press_buttons",
+ "target": a name from the Nearby list (for go_to, otherwise ""),
  "direction": "UP"/"DOWN"/"LEFT"/"RIGHT" (for walk, otherwise "NONE"), "steps": 1-15 (for walk, otherwise 0),
  "buttons": ["A", ...] (for press_buttons, otherwise [])}
+- go_to: BEST way to travel. Walks the whole route around walls to a Nearby target: a map edge ("NORTH",
+  "SOUTH", "EAST", "WEST"), an exit's destination (e.g. "ViridianCity", "PalletTown_ProfessorOaksLab") or a
+  person ("Mom", "Professor Oak": you will face them and press A). Use it instead of guessing directions.
 
 - walk: move in the overworld. x grows to the RIGHT, y grows DOWNWARD. Moving 0 tiles means blocked.
 - press_buttons: A = talk / confirm / advance text, B = cancel, START = menu, arrows move menu cursors.
   In battle, the menu is FIGHT (top-left) / BAG / POKEMON / RUN. Press A on FIGHT, then pick a move.
 Follow the STORY GOAL. If a dialog box is open, press A to advance it. Do not repeat an action that just failed;
 try a different direction instead. Use the "Nearby" list: it gives exact positions of people, items and EXITS.
-When a Nearby entry says "walk: LEFT 4, UP 3", that is a route that goes AROUND walls and fences: follow it
-step by step (one walk action per part). The "Advice" lines are computed from the game's real type chart and
+When a Nearby entry says "walk: LEFT 4, UP 3", that is a route that goes AROUND walls and fences: use go_to
+with that target and the whole route is walked for you. The "Advice" lines are computed from the game's real type chart and
 your bag: in battle use the BEST MOVE it names, switch when it says Danger, heal when it says HP is low, and catch
 the Pokemon it says to catch (weaken first, then throw a Poke Ball). "MAP EDGE NORTH -> Route1" is how you leave a town toward the next route.
 To leave a building, walk onto the EXIT tile (doors at the bottom: keep walking DOWN onto it).
@@ -43,7 +47,8 @@ ACTION_SCHEMA = {
     "type": "object",
     "properties": {
         "thought": {"type": "string"},
-        "tool": {"type": "string", "enum": ["walk", "press_buttons"]},
+        "tool": {"type": "string", "enum": ["go_to", "walk", "press_buttons"]},
+        "target": {"type": "string"},
         "direction": {"type": "string", "enum": DIRECTIONS + ["NONE"]},
         "steps": {"type": "integer"},
         "buttons": {"type": "array", "items": {"type": "string", "enum": BUTTONS}},
@@ -131,8 +136,10 @@ _NL_PRESS = re.compile(r"\bpress\w*\s+((?:(?:A|B|START|SELECT|UP|DOWN|LEFT|RIGHT
 def _from_obj(obj: dict) -> tuple[str, dict] | None:
     tool = obj.get("tool") or obj.get("name")
     args = obj.get("arguments") or obj.get("parameters") or obj.get("args")
-    if tool in ("walk", "press_buttons") and isinstance(args, dict):
+    if tool in ("walk", "press_buttons", "go_to") and isinstance(args, dict):
         return tool, args
+    if tool == "go_to" and str(obj.get("target", "")).strip():
+        return "go_to", {"target": str(obj["target"]).strip()}
     if tool == "walk" and str(obj.get("direction", "NONE")).upper() in DIRECTIONS:
         return "walk", {"direction": obj["direction"], "steps": obj.get("steps", 1) or 1}
     if tool == "press_buttons" and obj.get("buttons"):
@@ -174,6 +181,9 @@ def parse_action(resp: dict) -> tuple[str, tuple[str, dict] | None]:
                 continue
             if isinstance(o, dict) and (act := _from_obj(o)):
                 return text, act
+        mg = re.search(r'"tool"\s*:\s*"go_to".*?"target"\s*:\s*"([^"]+)"', raw, re.S)
+        if mg:
+            return text, ("go_to", {"target": mg.group(1)})
         mt = re.search(r'"tool"\s*:\s*"(walk|press_buttons)"', raw)
         md = re.search(r'"direction"\s*:\s*"(UP|DOWN|LEFT|RIGHT)"', raw)
         ms = re.search(r'"steps"\s*:\s*(\d+)', raw)
@@ -197,7 +207,7 @@ def parse_action(resp: dict) -> tuple[str, tuple[str, dict] | None]:
                 args = json.loads(args)
             except json.JSONDecodeError:
                 continue
-        if name in ("walk", "press_buttons") and isinstance(args, dict):
+        if name in ("walk", "press_buttons", "go_to") and isinstance(args, dict):
             return text, (name, args)
 
     # 3) 글 속에 섞인 JSON
@@ -226,6 +236,8 @@ def parse_action(resp: dict) -> tuple[str, tuple[str, dict] | None]:
 
 def clean_args(name: str, args: dict) -> dict:
     """작은 모델이 낸 인자를 실행 가능한 형태로 다듬는다 (대소문자, 숫자 문자열, 개수 제한)."""
+    if name == "go_to":
+        return {"target": str(args.get("target", "")).strip()[:60]}
     if name == "walk":
         d = str(args.get("direction", "")).upper()
         try:

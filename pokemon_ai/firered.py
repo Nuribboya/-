@@ -300,6 +300,7 @@ class FireRedMemory:
         self._species_cache: dict[int, str] = {}
         self._move_cache: dict[int, tuple[str, int, int, int]] = {}
         self._grid_cache: dict = {}
+        self.routes: dict = {}  # go_to 목표 이름(소문자) -> (종류, 방향 목록). surroundings() 가 채움
         self._type_cache: dict[int, str] = {}
 
     # --- 저수준 ---
@@ -429,6 +430,15 @@ class FireRedMemory:
         except Exception:
             grid = reach = None
 
+        last: list = [None]  # way() 가 마지막으로 찾은 경로 (go_to 용)
+        self.routes = {}
+
+        def remember(kind, *names):
+            if last[0] is not None:
+                for n in names:
+                    self.routes.setdefault(n.lower(), (kind, last[0]))
+            last[0] = None
+
         def way(targets, final=None, near=False, finals=None):
             """경로 설명. near: 목표 옆 칸까지 가서 바라보기"""
             if reach is None:
@@ -441,6 +451,7 @@ class FireRedMemory:
                         best = (p, face)
                 if best is None:
                     return "; no walkable path from here"
+                last[0] = best[0] + [best[1]]  # 마지막 한 걸음 = 그쪽을 바라봄
                 return f"; to talk: {compress(best[0]) + ', ' if best[0] else ''}then face {best[1]} and press A"
             path = None
             if finals:  # 화살표 출구: 그 칸까지 가서 화살표 방향으로 한 걸음 더
@@ -462,11 +473,13 @@ class FireRedMemory:
                             path = p + [face]
             if path is None:
                 return "; no walkable path from here"
+            last[0] = path
             return f"; walk: {compress(path)}"
 
         for ox, oy, dist, name in objs:
             found.append((dist, f"{name} at x={ox}, y={oy} ({relative(ox - px, oy - py)}"
                                 f"{way(neighbours(ox, oy), near=True)})"))
+            remember("talk", name, f"{name} at x={ox}, y={oy}")
 
         events = self.u32(G_MAP_HEADER + 4)
         if 0x08000000 <= events < 0x0A000000:
@@ -504,10 +517,13 @@ class FireRedMemory:
                         d = here if here in ("UP", "DOWN", "LEFT", "RIGHT") else "DOWN"
                         found.append((-1, f"You are standing ON the EXIT to {dest}: walk {d} 1 more step to go through it"
                                           + ("" if trust else " (an exit on a top or side wall needs UP/LEFT/RIGHT instead)")))
+                        last[0] = [d]
+                        remember("exit", dest)
                         continue
                     finals = {t: kinds.get(t) for t in tiles}
                     found.append((dist, f"EXIT (door/stairs/mat) at {where}, y={wy} -> {dest} "
                                         f"({relative(nx - px, wy - py)}{way(tiles, finals=finals)})"))
+                    remember("exit", dest)
         if grid is not None and reach is not None:  # 맵 끝으로 이어지는 길 (Route 1 등)
             try:
                 conns = read_connections(self.r, G_MAP_HEADER)
@@ -521,6 +537,8 @@ class FireRedMemory:
                     edges.append(f"MAP EDGE {direction} -> {dest}: no walkable path from here")
                 else:
                     edges.append(f"MAP EDGE {direction} -> {dest}; walk: {compress(path)}")
+                    last[0] = path
+                    remember("exit", direction, f"MAP EDGE {direction}", dest)
         found.sort(key=lambda t: t[0])
         return facing, [t[1] for t in found[:limit]] + edges
 

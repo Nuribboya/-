@@ -52,7 +52,7 @@ Strategy tips:
 - Catch a few Pokémon early to cover type weaknesses (e.g. against Brock, use Water/Grass types).
 - If you are stuck in the same place for many turns, change approach: try other exits, talk to NPCs, check notes.
 - The "Advice" lines are computed from the real type chart, your bag and the wild Pokemon of this area: trust them for move choice, switching, healing and catching.
-- The "Nearby" list gives real walking routes ("walk: ...") around walls, and "MAP EDGE" routes out of town. Prefer them over guessing.
+- The "Nearby" list gives real walking routes ("walk: ...") around walls, and "MAP EDGE" routes out of town. Use the go_to tool with one of those targets instead of guessing directions.
 - Story order: Pallet → Viridian (parcel to Oak) → Pewter (Brock) → Mt. Moon → Cerulean (Misty) → Vermilion (Lt. Surge, S.S. Anne for Cut)
   → Rock Tunnel → Lavender → Celadon (Erika, Rocket Hideout) → Pokémon Tower (Silph Scope) → Fuchsia (Koga, Safari Zone for Surf/Strength)
   → Saffron (Silph Co., Sabrina) → Cinnabar (Blaine) → Sevii Islands errand → Viridian (Giovanni) → Victory Road → Indigo Plateau.
@@ -98,6 +98,21 @@ TOOLS = [
                 "steps": {"type": "integer", "description": "Number of tiles, 1-15."},
             },
             "required": ["direction", "steps"],
+            "additionalProperties": False,
+        },
+    },
+    {
+        "name": "go_to",
+        "description": "Walk the whole computed route to something in the Nearby list: a map edge (NORTH/SOUTH/"
+                       "EAST/WEST), an exit's destination map (e.g. ViridianCity, PalletTown_ProfessorOaksLab) or a "
+                       "person (e.g. Mom, Professor Oak; you will face them and press A). Goes around walls for you.",
+        "strict": True,
+        "input_schema": {
+            "type": "object",
+            "properties": {
+                "target": {"type": "string", "description": "A name from the Nearby list, e.g. NORTH or ViridianCity."},
+            },
+            "required": ["target"],
             "additionalProperties": False,
         },
     },
@@ -272,7 +287,8 @@ class Agent:
         feedback.record(self.workdir.parent, "stuck", self.workdir.name,
                         persona=self.persona.title if self.persona else "", location=state.map_name, x=state.x,
                         y=state.y, since=self.learn.progress.since_progress, goal=stage.title if stage else "",
-                        nearby=state.nearby, tried=[t.lstrip("- ") for t in tried], recent=recent)
+                        nearby=state.nearby, tried=[t.lstrip("- ") for t in tried], recent=recent,
+                        version=_version())
 
     def report_status(self, state: GameState, force: bool = False) -> None:
         now = time.time()
@@ -308,6 +324,8 @@ class Agent:
             return f"walk {args.get('direction', '?')} x{args.get('steps', '?')}"
         if name == "press_buttons":
             return "press " + " ".join(str(b) for b in args.get("buttons", []))
+        if name == "go_to":
+            return f"go to {args.get('target', '?')}"
         if name == "record_lesson":
             return "lesson saved: " + str(args.get("lesson", ""))[:60]
         if name == "update_notes":
@@ -350,9 +368,13 @@ class Agent:
             if after == before and self._input_ignored(direction):
                 # 대화창/컷신 중이라 방향키가 먹지 않음 (피드백: Pallet Town 북쪽 출구의 표지판 아주머니).
                 # 벽으로 기록하면 다른 AI 들까지 "위로 못 감"으로 배운다 -> 기록하지 않고 A 로 닫아 본다
-                self.bridge.press("A", hold=6, wait=24)
-                self.bridge.press(direction, hold=16, wait=2)
-                after = self._position()
+                # B: 글상자를 넘기고, 실수로 연 메뉴(START)도 닫는다. A 는 메뉴 안에서 엉뚱한 걸 고를 수 있음
+                for _ in range(3):
+                    self.bridge.press("B", hold=6, wait=24)
+                    self.bridge.press(direction, hold=16, wait=2)
+                    after = self._position()
+                    if after != before or not self._input_ignored(direction):
+                        break
                 if after == before and self._input_ignored(direction):
                     reason = ("your input was IGNORED: a text box or cutscene is open (not a wall). "
                               "Press A (or B) until the text is gone, then walk again")
@@ -370,9 +392,70 @@ class Agent:
                 reason = "battle started"
                 break
         end = self._position()
-        note = " (a text box was open; pressed A to close it)" if dialog_closed else ""
+        note = " (a text box or menu was open; pressed B to close it)" if dialog_closed else ""
         return (f"walk {direction}: moved {moved}/{steps} tiles, stopped: {reason}{note}. "
                 f"Position ({start[2]},{start[3]}) -> ({end[2]},{end[3]})")
+
+    GO_TO_MAX_STEPS = 80
+
+    def _find_route(self, target: str):
+        self.mem.state()  # surroundings() 가 경로를 다시 계산
+        routes = getattr(self.mem, "routes", {}) or {}
+        t = target.strip().lower().replace("map edge ", "")
+        if t in routes:
+            return t, routes[t]
+        simple = lambda v: "".join(ch for ch in v if ch.isalnum())
+        for k, v in routes.items():  # 'viridian city' -> 'viridiancity', 'oak' -> 'professor oak'
+            if simple(t) and (simple(t) in simple(k) or simple(k) in simple(t)):
+                return k, v
+        return None, None
+
+    def do_go_to(self, target: str) -> str:
+        """Nearby 목록의 목표까지 계산된 경로를 끝까지 걷는다 (작은 모델이 여러 단계 경로를 못 따라가서).
+        사람/NPC 가 길을 막으면 경로를 다시 계산한다."""
+        key, route = self._find_route(target)
+        if route is None:
+            names = ", ".join(sorted(getattr(self.mem, "routes", {}) or {})[:12])
+            return f"go_to: no route to '{target}' from here. Known targets: {names or 'none'}"
+        kind, path = route
+        start = self._position()
+        walked, replans, log = 0, 0, []
+        while path and walked < self.GO_TO_MAX_STEPS:
+            d = path[0]
+            n = 1
+            while n < len(path) and path[n] == d:
+                n += 1
+            if kind == "talk" and n == len(path):  # 마지막 칸 = 바라보기만
+                self.bridge.press(d, hold=6, wait=10)
+                self.bridge.press("A", hold=6, wait=24)
+                log.append(f"faced {d} and pressed A")
+                path = []
+                break
+            before = self._position()
+            out = self.do_walk(d, min(n, 15))
+            moved = int(re.search(r"moved (\d+)/", out).group(1))
+            walked += moved
+            log.append(f"{d} {moved}")
+            if "map changed" in out or "battle started" in out:
+                path = []
+                log.append(out.split("stopped: ")[1].split(".")[0])
+                break
+            if "IGNORED" in out:
+                return f"go_to {key}: stopped, a text box is open. Press A/B first. ({', '.join(log)})"
+            if moved < min(n, 15):  # 막힘 (움직이는 사람 등) -> 다시 계산
+                replans += 1
+                if replans > 3:
+                    break
+                _, route = self._find_route(key)
+                if route is None:
+                    break
+                kind, path = route
+                continue
+            path = path[moved:] if self._position()[:2] == before[:2] else []
+        end = self._position()
+        done = "arrived" if not path else "stopped before the end"
+        return (f"go_to {key}: {done} ({', '.join(log)}). "
+                f"Position ({start[2]},{start[3]}) -> ({end[2]},{end[3]})" + (" [map changed]" if end[:2] != start[:2] else ""))
 
     def _input_ignored(self, direction: str) -> bool:
         """막혔을 때 벽이면 그쪽으로 몸은 돌아간다. 몸도 안 돌았으면 대화창/컷신이 입력을 막고 있는 것."""
@@ -396,6 +479,10 @@ class Agent:
             if args.get("direction") not in DIRECTIONS or not isinstance(args.get("steps"), int):
                 raise ValueError("walk needs direction (UP/DOWN/LEFT/RIGHT) and integer steps")
             return self.do_walk(args["direction"], args["steps"])
+        if name == "go_to":
+            if not isinstance(args.get("target"), str) or not args["target"].strip():
+                raise ValueError("go_to needs a target name from the Nearby list")
+            return self.do_go_to(args["target"])
         if name == "record_lesson":
             if not isinstance(args.get("lesson"), str) or not isinstance(args.get("situation"), str):
                 raise ValueError("record_lesson needs situation and lesson strings")
@@ -649,3 +736,11 @@ class Agent:
                 self.do_update_notes(b.input["notes"])
                 print("  [notes 갱신]")
                 self.log(event="notes", notes=b.input["notes"])
+
+
+def _version() -> str:
+    try:
+        from .updater import local_version
+        return (local_version() or "")[:7]
+    except Exception:
+        return ""
