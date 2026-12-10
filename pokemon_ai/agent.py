@@ -326,7 +326,8 @@ class Agent:
                               goal=f"{idx + 1}. {stage.title}" if stage else "done", location=state.map_name,
                               x=state.x, y=state.y, actions=self.actions,
                               stuck_alerts=self.learn.runlog.run.get("stuck_alerts", 0),
-                              reply_s=round(self.last_reply_s, 1) if self.last_reply_s else "")
+                              reply_s=round(self.last_reply_s, 1) if self.last_reply_s else "",
+                              battle=state.in_battle, last=self._doing[0][:60])
 
     def who_label(self, base: str) -> str:
         return f"{self.persona.title} | {base}" if self.persona else base

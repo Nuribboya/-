@@ -130,6 +130,12 @@ def goal_text(state: GameState) -> str:
     if stage is None:
         return "The game is finished (you are the Champion)."
     lines = [f"Step {i + 1}/{len(STAGES)}: {stage.title}", stage.goal]
+    if stage.key == "parcel":  # 소포를 받았는지는 가방(중요한 물건)으로 안다
+        has = any(n == "OAK'S PARCEL" for n, _ in getattr(state, "bag", {}).get("Key Items", []))
+        lines.append("You HAVE OAK'S PARCEL now: leave the Mart and go SOUTH back to Pallet Town (go_to SOUTH, "
+                     "then go_to PalletTown_ProfessorOaksLab) and talk to Professor Oak." if has else
+                     "You do NOT have the parcel yet: in Viridian City enter the Poke Mart (go_to ViridianCity_Mart) "
+                     "and talk to the clerk behind the counter (go_to the clerk / press A facing him).")
     if stage.level and state.party:
         best = max(m.level for m in state.party)
         target = stage.level + 1

@@ -91,8 +91,19 @@ class MGBABridge:
     def game_code(self) -> str:
         return self._cmd("CODE")[3:].strip()
 
+    READ_CHUNK = 1024  # 에뮬레이터는 응답을 한 번에 보내려다 소켓 버퍼가 차면 잘라 버린다 -> 큰 읽기는 나눠서
+
     def read(self, addr: int, length: int) -> bytes:
-        return bytes.fromhex(self._cmd(f"READ {addr:x} {length}")[3:])
+        out = bytearray()
+        while length > 0:
+            n = min(length, self.READ_CHUNK)
+            data = bytes.fromhex(self._cmd(f"READ {addr:x} {n}")[3:])
+            if len(data) != n:
+                raise BridgeError(f"READ {addr:x} {n}: got {len(data)} bytes")
+            out += data
+            addr += n
+            length -= n
+        return bytes(out)
 
     def screenshot(self, path: str) -> None:
         self._cmd(f"SHOT {path}")

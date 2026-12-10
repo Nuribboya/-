@@ -1361,6 +1361,37 @@ def test_walk_closes_open_text_box_instead_of_learning_a_wall(tmp_path, monkeypa
     assert "BLOCKED" not in agent2.learn.tile_notes(agent2.mem.state())
 
 
+def test_bridge_reads_big_blocks_in_chunks():
+    """큰 맵(Viridian City 블록 3840 바이트)을 한 번에 읽으면 에뮬레이터가 응답을 자를 수 있다 -> 나눠 읽기"""
+    from pokemon_ai.bridge import MGBABridge
+    b = MGBABridge.__new__(MGBABridge)
+    mem = bytes(range(256)) * 20
+    sizes = []
+
+    def cmd(line):
+        _, addr, n = line.split()
+        addr, n = int(addr, 16), int(n)
+        sizes.append(n)
+        return "OK " + mem[addr:addr + n].hex()
+    b._cmd = cmd
+    assert b.read(0, 3840) == mem[:3840]
+    assert max(sizes) <= MGBABridge.READ_CHUNK and len(sizes) == 4
+
+
+def test_parcel_goal_depends_on_the_bag():
+    from pokemon_ai.guide import goal_text
+    mem, sb1 = build_world()
+    mem.write(sb1 + fr.SB1_FLAGS + 0x104, bytes([0]))
+    f = fr.STORY_FLAGS["starter"]
+    mem.write(sb1 + fr.SB1_FLAGS + f // 8, bytes([mem.read(sb1 + fr.SB1_FLAGS + f // 8, 1)[0] | 1 << (f % 8)]))
+    st = fr.FireRedMemory(mem).state()
+    assert "do NOT have the parcel" in goal_text(st)
+    _bag(mem, sb1, 0x3B8, [(349, 1)])  # 중요한 물건: OAK'S PARCEL
+    st = fr.FireRedMemory(mem).state()
+    assert st.bag["Key Items"] == [("OAK'S PARCEL", 1)]
+    assert "You HAVE OAK'S PARCEL now" in goal_text(st)
+
+
 def test_stale_status_says_what_the_ai_is_stuck_on(tmp_path):
     """피드백: game2 가 '10분 넘게 업데이트 없음' 만 떠서 원인을 알 수 없었음 -> 무엇을 하다 멈췄는지 보여 준다."""
     from pokemon_ai import feedback as fb
