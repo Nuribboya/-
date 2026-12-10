@@ -1745,6 +1745,19 @@ def test_unreadable_location_counts_as_not_in_world():
     assert not fr.FireRedMemory(mem).state().in_intro
 
 
+def test_state_rereads_through_map_change_misread():
+    """맵이 바뀌는 순간 세이브 블록이 옮겨지며 엉터리로 읽힘 -> 몇 프레임 뒤 다시 읽어 진짜 위치를 쓴다."""
+    mem, sb1 = build_world()
+    mem.write(sb1, struct.pack("<hhbb", 772, 0, -1, -1))   # 옮기는 중
+    waits = []
+    def wait(n):
+        waits.append(n)
+        mem.write(sb1, struct.pack("<hhbb", 16, 14, 3, 0))  # 옮기기 끝
+    mem.wait = wait
+    st = fr.FireRedMemory(mem).state()
+    assert not st.in_intro and (st.map_name, st.x, st.y) == ("PalletTown", 16, 14) and waits
+
+
 def test_recover_world_from_slot_when_fallen_to_title(tmp_path, monkeypatch):
     """피드백: 업데이트 후 game4 가 'map 0 at (0,0)' (타이틀) -> 저장 슬롯에서 게임 세계를 되살린다."""
     monkeypatch.setenv("ANTHROPIC_API_KEY", "test")

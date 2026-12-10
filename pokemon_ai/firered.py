@@ -545,7 +545,28 @@ class FireRedMemory:
         return facing, [t[1] for t in found[:limit]] + edges
 
     # --- 전체 상태 ---
+    MISREAD_RETRIES = 3  # 오프닝/이상한 위치로 읽히면 몇 번 더 읽어 보나
+
     def state(self) -> GameState:
+        """게임은 에뮬레이터에서 계속 돌아가고, 문을 지나 맵이 바뀌는 순간에는 세이브 블록이 다른 메모리로
+        옮겨진다. 그 순간에 읽으면 'Unknown(-1,-1) (772,0)' 같은 엉터리가 나온다 (피드백 game1/game4).
+        그래서 포인터가 읽는 동안 바뀌었거나 게임 밖처럼 읽히면 몇 프레임 기다렸다 다시 읽는다."""
+        st = None
+        for i in range(self.MISREAD_RETRIES + 1):
+            if i:
+                wait = getattr(self.r, "wait", None)
+                if wait is not None:
+                    try:
+                        wait(8)
+                    except Exception:
+                        pass
+            ptrs = (self.u32(G_SAVE_BLOCK1_PTR), self.u32(G_SAVE_BLOCK2_PTR))
+            st = self._read_state()
+            if ptrs == (self.u32(G_SAVE_BLOCK1_PTR), self.u32(G_SAVE_BLOCK2_PTR)) and not st.in_intro:
+                return st
+        return st
+
+    def _read_state(self) -> GameState:
         sb1 = self.u32(G_SAVE_BLOCK1_PTR)
         sb2 = self.u32(G_SAVE_BLOCK2_PTR)
         x, y = struct.unpack("<hh", self.r.read(sb1 + SB1_POS, 4))
