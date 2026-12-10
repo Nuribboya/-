@@ -338,6 +338,7 @@ class Agent:
         moved = 0
         start = self._position()
         reason = "done"
+        dialog_closed = False
         for _ in range(steps):
             before = self._position()
             self.bridge.press(direction, hold=16, wait=2)
@@ -345,6 +346,17 @@ class Agent:
             if after == before:  # 방향만 바뀌었을 수 있으니 한 번 더
                 self.bridge.press(direction, hold=16, wait=2)
                 after = self._position()
+            if after == before and self._input_ignored(direction):
+                # 대화창/컷신 중이라 방향키가 먹지 않음 (피드백: Pallet Town 북쪽 출구의 표지판 아주머니).
+                # 벽으로 기록하면 다른 AI 들까지 "위로 못 감"으로 배운다 -> 기록하지 않고 A 로 닫아 본다
+                self.bridge.press("A", hold=6, wait=24)
+                self.bridge.press(direction, hold=16, wait=2)
+                after = self._position()
+                if after == before and self._input_ignored(direction):
+                    reason = ("your input was IGNORED: a text box or cutscene is open (not a wall). "
+                              "Press A (or B) until the text is gone, then walk again")
+                    break
+                dialog_closed = True
             self.learn.record_step(direction, self._named(before), self._named(after))
             if after == before:
                 reason = "blocked (wall/NPC/ledge, or a dialog is open)"
@@ -357,8 +369,17 @@ class Agent:
                 reason = "battle started"
                 break
         end = self._position()
-        return (f"walk {direction}: moved {moved}/{steps} tiles, stopped: {reason}. "
+        note = " (a text box was open; pressed A to close it)" if dialog_closed else ""
+        return (f"walk {direction}: moved {moved}/{steps} tiles, stopped: {reason}{note}. "
                 f"Position ({start[2]},{start[3]}) -> ({end[2]},{end[3]})")
+
+    def _input_ignored(self, direction: str) -> bool:
+        """막혔을 때 벽이면 그쪽으로 몸은 돌아간다. 몸도 안 돌았으면 대화창/컷신이 입력을 막고 있는 것."""
+        try:
+            facing = self.mem.player_facing()
+        except Exception:
+            return False
+        return bool(facing) and facing != direction
 
     def do_update_notes(self, notes: str) -> str:
         self.notes_path.write_text(notes, encoding="utf-8")

@@ -1317,6 +1317,60 @@ def _walk(rows, x, y, text):
     return x, y
 
 
+class DialogBridge(FakeBridge):
+    """대화창이 열려 있으면 방향키가 먹지 않고(몸도 안 돎), A 를 누르면 닫힌다. 위(y-1) 로만 걸을 수 있음."""
+
+    def __init__(self, mem, sb1, dialog=True, stuck=False):
+        super().__init__(mem, sb1)
+        self.dialog, self.stuck = dialog, stuck
+
+    def press(self, key, hold=6, wait=20):
+        self.pressed.append(key)
+        if key == "A" and not self.stuck:
+            self.dialog = False
+            return
+        if self.dialog or key not in fr.DIR_NAMES.values():
+            return
+        code = {v: k for k, v in fr.DIR_NAMES.items()}[key]
+        o = fr.G_OBJECT_EVENTS + 0x18
+        self.mem.write(o, bytes([code]))  # 몸이 돈다
+        x, y, g, n = struct.unpack("<hhbb", self.mem.read(self.sb1, 6))
+        if key == "UP":
+            self.mem.write(self.sb1, struct.pack("<hh", x, y - 1))
+
+
+def test_walk_closes_open_text_box_instead_of_learning_a_wall(tmp_path, monkeypatch):
+    """피드백: Pallet Town (13,2) 표지판 아주머니 대화창이 열린 채 UP 만 40번, 그리고 '위는 벽'으로 모두에게 공유됨."""
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "test")
+    from pokemon_ai.agent import Agent
+    mem, sb1 = build_world()
+    mem.write(sb1, struct.pack("<hhbb", 13, 2, 3, 0))
+    _put_object(mem, 0, 0, 13, 2, 3, 0, player=True, facing=3)  # 아주머니 쪽(LEFT)을 보고 있음
+    bridge = DialogBridge(mem, sb1)
+    agent = Agent(bridge, workdir=tmp_path / "game1")
+    out = agent.do_walk("UP", 2)
+    assert "moved 2/2" in out and "pressed A to close it" in out
+    assert "A" in bridge.pressed
+    # A 로도 안 닫히는 컷신이면: 벽이라고 하지 않고 대화창이라고 알려 주고, 벽으로 배우지 않는다
+    mem.write(sb1, struct.pack("<hhbb", 13, 2, 3, 0))
+    _put_object(mem, 0, 0, 13, 2, 3, 0, player=True, facing=3)
+    bridge2 = DialogBridge(mem, sb1, stuck=True)
+    agent2 = Agent(bridge2, workdir=tmp_path / "game2")
+    out = agent2.do_walk("UP", 3)
+    assert "IGNORED" in out and "not a wall" in out
+    assert "BLOCKED" not in agent2.learn.tile_notes(agent2.mem.state())
+
+
+def test_feedback_window_restarts_on_new_version(tmp_path, monkeypatch):
+    from pokemon_ai import feedback as fb
+    root = tmp_path / "run"
+    monkeypatch.setattr(fb, "load_token", lambda r: "t")
+    monkeypatch.setattr(fb, "thread_number", lambda r: 8)
+    monkeypatch.setattr(fb.time, "sleep", lambda s: None)
+    w = SimpleNamespace(due=lambda: True, newer=lambda: True)
+    assert fb.run_poster(root, stop_after=5, watcher=w) == fb.RESTART
+
+
 def test_nearby_gives_walkable_route_around_fence_in_pallet_town():
     """피드백: game1 이 Pallet Town (16,17) 에서 울타리에 대고 UP 만 40번 -> 실제 걸을 수 있는 길을 준다."""
     mem, sb1 = build_world()

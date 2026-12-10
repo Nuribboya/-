@@ -255,7 +255,10 @@ class Poster:
         return True
 
 
-def run_poster(root: Path, stop_after: float | None = None) -> int:
+RESTART = 75  # 새 버전이 올라와서 다시 시작해야 함
+
+
+def run_poster(root: Path, stop_after: float | None = None, watcher=None) -> int:
     if not load_token(root) or not thread_number(root):
         print("피드백 설정이 없습니다. FEEDBACK_SETUP.bat 을 먼저 실행하세요.")
         return 1
@@ -276,6 +279,9 @@ def run_poster(root: Path, stop_after: float | None = None) -> int:
             elif "403" in str(e) or "404" in str(e):
                 hint = " -> 토큰 권한 부족: Issues / Pull requests 를 Read and write 로, 저장소 Nuribboya/- 선택"
             print(f"  [피드백] 올리기 실패, 다음에 다시: {scrub(str(e))}{hint}")
+        if watcher is not None and watcher.due() and watcher.newer():
+            print("  [업데이트] 새 버전이 있어 피드백 창도 새 코드로 다시 시작합니다...")
+            return RESTART
         time.sleep(15)
     return 0
 

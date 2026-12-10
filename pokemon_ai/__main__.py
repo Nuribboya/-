@@ -120,7 +120,11 @@ def main(argv: list[str] | None = None) -> int:
         if args.setup:
             feedback.setup(Path(args.root))
             return 0
-        return feedback.run_poster(Path(args.root))
+        from .updater import Watcher
+        rc = feedback.run_poster(Path(args.root), watcher=Watcher())
+        if rc == feedback.RESTART:  # 피드백 창도 새 코드로 다시 시작 (예전 코드로 계속 돌지 않게)
+            return restart_with_new_code(argv)
+        return rc
     if args.cmd == "update":
         from .updater import update
         update()

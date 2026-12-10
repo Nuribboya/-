@@ -370,6 +370,18 @@ class FireRedMemory:
         return bool(self.u8(sb1 + SB1_FLAGS + flag_id // 8) >> (flag_id % 8) & 1)
 
     # --- 주변: 사람/물건 (gObjectEvents) 과 출구 (현재 맵 헤더의 warp 이벤트) ---
+    def player_facing(self) -> str:
+        """플레이어가 보는 방향 (UP/DOWN/LEFT/RIGHT). 못 읽으면 ''."""
+        try:
+            raw = self.r.read(G_OBJECT_EVENTS, OBJECT_EVENT_SIZE * OBJECT_EVENT_COUNT)
+        except Exception:
+            return ""
+        for i in range(OBJECT_EVENT_COUNT):
+            o = raw[i * OBJECT_EVENT_SIZE:(i + 1) * OBJECT_EVENT_SIZE]
+            if o[0] & 1 and o[2] & 1:
+                return DIR_NAMES.get(o[0x18] & 0xF, "")
+        return ""
+
     def surroundings(self, group: int, num: int, px: int, py: int, radius: int = 14, limit: int = 10):
         found: list[tuple[int, str]] = []
         objs: list[tuple[int, int, int, str]] = []
