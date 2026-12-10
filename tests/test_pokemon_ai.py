@@ -1769,6 +1769,20 @@ def test_recover_world_from_slot_when_fallen_to_title(tmp_path, monkeypatch):
     agent.actions += Agent.RECOVER_EVERY
     assert not agent.recover_from_intro() and bridge.screen == "title"
     assert not agent.recover_from_intro()   # 바로 또 시도하지 않음
+    # 게임 세계인데 한 번만 잘못 읽힌 경우: 되살리지(=옛 진행으로 되감지) 않는다
+    bridge.slots, bridge.screen = {1: "world"}, "world"
+    glitch = iter([True])
+    def flaky(*a, **k):
+        st = real()
+        if next(glitch, False):
+            st.in_intro, st.intro_why = True, "player name empty"
+        return st
+    monkeypatch.setattr(agent.mem, "state", flaky)
+    agent.actions += Agent.RECOVER_EVERY
+    loads = []
+    bridge.load_state = lambda slot: loads.append(slot)
+    agent.after_action("x")
+    assert loads == [] and agent._intro_streak == 1   # 한 번은 세지만 되살리지는 않음
 
 
 # ---- 자동 업데이트 -------------------------------------------------------------

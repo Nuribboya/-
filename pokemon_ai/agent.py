@@ -588,7 +588,10 @@ class Agent:
     def after_action(self, summary: str) -> tuple[GameState, list[str], dict]:
         """행동 뒤 공통 처리: 학습 기록, 체크포인트, 전멸 시 되감기. (상태, 알림, 이벤트) 반환"""
         state = self.mem.state()
-        if state.in_intro and self.recover_from_intro():
+        # 맵을 옮기는 순간에는 세이브 블록 위치가 바뀌어 잠깐 '오프닝'처럼 읽힐 수 있다:
+        # 몇 번 연속으로 오프닝일 때만 되살린다 (한 번 잘못 읽고 옛 진행으로 되감는 일 방지)
+        self._intro_streak = getattr(self, "_intro_streak", 0) + 1 if state.in_intro else 0
+        if self._intro_streak >= self.INTRO_CONFIRM and self.recover_from_intro():
             state = self.mem.state()
             summary += ("\n[system] The game had fallen back to the title/intro screen, so your saved progress "
                         "was reloaded. You are back in the game world.")
@@ -667,6 +670,7 @@ class Agent:
         self.bridge.save_state(slot)
         return True
 
+    INTRO_CONFIRM = 3    # 연속 몇 번 오프닝으로 읽혀야 되살리기를 시도하나
     RECOVER_EVERY = 30   # 되살리기 실패 후 다시 시도하기까지 행동 수
     BACKUP_SLOT = 9      # 되살리기 전에 지금 화면을 잠깐 보관하는 슬롯
 
@@ -677,6 +681,13 @@ class Agent:
         if last is not None and self.actions - last < self.RECOVER_EVERY:
             return False
         self._recover_tried_at = self.actions
+        for _ in range(3):   # 잠깐 기다렸다 다시 읽어도 오프닝인지 확인
+            try:
+                self.bridge.wait(30)
+                if not self.mem.state().in_intro:
+                    return False
+            except Exception:
+                return False
         try:
             self.bridge.save_state(self.BACKUP_SLOT)
         except Exception:
