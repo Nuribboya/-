@@ -22,6 +22,7 @@ import time
 import traceback
 import urllib.error
 import urllib.request
+import uuid
 from pathlib import Path
 
 from .learning import file_lock
@@ -144,6 +145,9 @@ def post_comment(root: Path, body: str) -> None:
         r.read()
 
 
+OWNER_STALE = 90.0  # 초
+
+
 class Poster:
     def __init__(self, root: Path, post=post_comment, every: float = POST_EVERY, status_every: float = STATUS_EVERY):
         self.root = Path(root)
@@ -151,6 +155,12 @@ class Poster:
         self.every = every
         self.status_every = status_every
         self.state_path = fdir(self.root) / "poster_state.json"
+        self.owner_path = fdir(self.root) / "poster_owner.json"
+        self.me = f"{os.getpid()}-{uuid.uuid4().hex[:8]}"
+        self.paused = False
+        self._load_state()
+
+    def _load_state(self) -> None:
         try:
             st = json.loads(self.state_path.read_text(encoding="utf-8"))
         except (OSError, ValueError):
@@ -159,6 +169,23 @@ class Poster:
         self.last_post = st.get("last_post", 0.0)
         self.last_status = st.get("last_status", 0.0)
         self.seen_stuck: dict[str, float] = st.get("seen_stuck", {})
+
+    def _claim(self, now: float) -> bool:
+        """피드백 창이 여러 개 떠 있어도 한 창만 올린다 (피드백이 두 번씩 올라간 문제).
+        다른 창이 최근(OWNER_STALE 초 안)에 올리고 있으면 이 창은 쉰다. 그 창이 꺼지면 이어받는다."""
+        try:
+            cur = json.loads(self.owner_path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            cur = {}
+        if cur.get("id") not in (None, self.me) and now - cur.get("t", 0) < OWNER_STALE:
+            self.paused = True
+            return False
+        self.paused = False
+        try:
+            self.owner_path.write_text(json.dumps({"id": self.me, "t": now}), encoding="utf-8")
+        except OSError:
+            pass
+        return True
 
     def _save(self) -> None:
         self.state_path.write_text(json.dumps({"offset": self.offset, "last_post": self.last_post,
@@ -194,6 +221,13 @@ class Poster:
     def tick(self, now: float | None = None) -> bool:
         """올릴 게 있고 때가 됐으면 올린다. 올렸으면 True."""
         now = now or time.time()
+        with file_lock(self.state_path, timeout=60):
+            if not self._claim(now):
+                return False
+            self._load_state()  # 다른 창이 올린 것까지 반영
+            return self._tick(now)
+
+    def _tick(self, now: float) -> bool:
         items, new_offset = self._pending()
         keep = []
         for x in items:  # 같은 자리 막힘은 한 시간에 한 번만
@@ -230,8 +264,11 @@ def run_poster(root: Path, stop_after: float | None = None) -> int:
     start = time.time()
     while stop_after is None or time.time() - start < stop_after:
         try:
+            was_paused = poster.paused
             if poster.tick():
                 print(f"  [{_fmt_time(time.time())}] 피드백을 올렸습니다.")
+            if poster.paused and not was_paused:
+                print("  [피드백] 다른 피드백 창이 이미 올리고 있어서 이 창은 쉽니다 (이 창은 닫아도 됩니다).")
         except Exception as e:
             hint = ""
             if "401" in str(e):

@@ -1256,6 +1256,112 @@ def test_nearby_people_items_and_exits_in_oaks_lab():
     assert not any("EXIT" in n for n in st.nearby) and len(st.nearby) == 5
 
 
+# 실제 Pallet Town 충돌 지도 (pret data/layouts/PalletTown/map.bin 의 충돌 비트, # = 막힘)
+PALLET = """\
+############..##########
+############..##########
+##....................##
+##....................##
+##...#####....#####...##
+##...#####....#####...##
+##...#####....#####...##
+##..######...######...##
+##....................##
+##....................##
+##...........#######..##
+##...#####...#######..##
+##...........#######..##
+##...........#######..##
+##...#................##
+##....................##
+##...........######...##
+##....................##
+##....................##
+##....................##""".splitlines()
+
+
+def _put_layout(mem, rows, behaviors=None):
+    """맵 헤더 -> MapLayout -> 블록 + 타일셋 속성 + 연결(북쪽 Route1)"""
+    h, w = len(rows), len(rows[0])
+    base = 0x08400000
+    mem.region(base, 0x4000)
+    layout, blocks, ts, attrs, conns, conn = base, base + 0x100, base + 0x40, base + 0x2000, base + 0x60, base + 0x80
+    mem.write(fr.G_MAP_HEADER, struct.pack("<I", layout))
+    mem.write(fr.G_MAP_HEADER + 0x0C, struct.pack("<I", conns))
+    mem.write(layout, struct.pack("<iiIIII", w, h, 0, blocks, ts, 0))
+    mem.write(ts + 0x14, struct.pack("<I", attrs))
+    for y, row in enumerate(rows):
+        for x, ch in enumerate(row):
+            mid = 1 if ch == "#" else 2 if ch == "." else 3 + "v><^".index(ch)
+            mem.write(blocks + 2 * (y * w + x), struct.pack("<H", mid | ((1 << 10) if ch == "#" else 0) | (3 << 12)))
+    for mid, b in {3: 0x3B, 4: 0x38, 5: 0x39, 6: 0x3A, **(behaviors or {})}.items():
+        mem.write(attrs + 4 * mid, struct.pack("<I", b))
+    mem.write(conns, struct.pack("<iI", 1, conn))
+    mem.write(conn, struct.pack("<BxxxIBB", 2, 0, 3, 19))  # NORTH -> Route1
+
+
+def _walk(rows, x, y, text):
+    """'LEFT 4, UP 3' 을 지도 위에서 따라가 본다 (턱은 두 칸)"""
+    d = {"UP": (0, -1), "DOWN": (0, 1), "LEFT": (-1, 0), "RIGHT": (1, 0)}
+    for part in text.split(", "):
+        name, n = part.split()
+        for _ in range(int(n)):
+            dx, dy = d[name]
+            if not (0 <= y + dy < len(rows)):
+                return x, y + dy
+            ch = rows[y + dy][x + dx]
+            assert ch != "#", (x + dx, y + dy)
+            x, y = x + dx, y + dy
+            if ch in "v><^":
+                x, y = x + dx, y + dy
+    return x, y
+
+
+def test_nearby_gives_walkable_route_around_fence_in_pallet_town():
+    """피드백: game1 이 Pallet Town (16,17) 에서 울타리에 대고 UP 만 40번 -> 실제 걸을 수 있는 길을 준다."""
+    mem, sb1 = build_world()
+    mem.write(sb1, struct.pack("<hhbb", 16, 17, 3, 0))
+    _put_layout(mem, PALLET)
+    _put_object(mem, 0, 0, 16, 17, 3, 0, player=True, facing=2)
+    _put_object(mem, 1, 92, 12, 15, 3, 0)  # 길가의 사람 (막는 칸)
+    mem.region(0x08350000, 0x100)
+    events, warps = 0x08350000, 0x08350040
+    mem.write(fr.G_MAP_HEADER + 4, struct.pack("<I", events))
+    mem.write(events, struct.pack("<BBBBIIII", 1, 1, 0, 0, 0, warps, 0, 0))
+    mem.write(warps, struct.pack("<hhBBBB", 16, 13, 0, 0, 3, 4))  # 연구소 문 (막힌 칸, 아래에서 UP 으로 들어감)
+    st = fr.FireRedMemory(mem).state()
+    edge = next(n for n in st.nearby if n.startswith("MAP EDGE NORTH -> Route1"))
+    route = edge.split("walk: ")[1]
+    assert not route.startswith("UP")  # 바로 위는 울타리
+    ex, ey = _walk(PALLET, 16, 17, route)
+    assert ey == -1 and ex in (12, 13)  # 북쪽 출구 (x=12..13) 로 나감
+    lab = next(n for n in st.nearby if "ProfessorOaksLab" in n)
+    to_door = lab.split("walk: ")[1].rstrip(")")
+    assert to_door.endswith("UP 1")  # 문(막힌 칸)은 앞까지 와서 UP 으로 들어간다
+    assert _walk(PALLET, 16, 17, to_door.rsplit(", ", 1)[0]) == (16, 14)
+    person = next(n for n in st.nearby if "x=12, y=15" in n)
+    assert "to talk:" in person and "and press A" in person
+    text = st.summary()
+    assert "MAP EDGE NORTH -> Route1" in text
+
+
+def test_route_respects_ledges_and_reports_no_path():
+    from pokemon_ai.pathing import MapGrid
+    rows = ["#.#",
+            "#.#",
+            "#v#",
+            "#.#",
+            "#.#"]
+    blocks = [((1 if c == "#" else 2 if c == "." else 3) | ((1 << 10) if c == "#" else 0) | (3 << 12))
+              for row in rows for c in row]
+    g = MapGrid(3, 5, blocks, {3: 0x3B})
+    down = g.routes(1, 0, set())
+    assert down[(1, 4)] == ["DOWN", "DOWN", "DOWN"]  # 턱은 한 번에 두 칸 넘어 내려간다
+    assert (1, 2) not in down  # 턱 칸 위에 서지는 않음
+    up = g.routes(1, 4, set())
+    assert (1, 0) not in up  # 턱은 거꾸로 못 올라감
+
+
 # ---- 자동 업데이트 -------------------------------------------------------------
 class FakeGitHub:
     def __init__(self):
@@ -1367,6 +1473,26 @@ def test_watcher_restarts_running_ai_with_new_code(tmp_path, monkeypatch):
 
 
 # ---- 실시간 피드백 ------------------------------------------------------------
+def test_two_feedback_windows_post_once(tmp_path):
+    """피드백: 같은 막힘 보고가 5초 간격으로 두 번 올라감 (Feedback 창 2개) -> 한 창만 올린다."""
+    from pokemon_ai import feedback as fb
+    root = tmp_path / "run"
+    posts = []
+    a = fb.Poster(root, post=lambda r, b: posts.append("a"), every=0, status_every=10 ** 9)
+    b = fb.Poster(root, post=lambda r, b: posts.append("b"), every=0, status_every=10 ** 9)
+    fb.record(root, "stuck", "game1", location="PalletTown", x=16, y=17, recent=[])
+    now = time.time()
+    assert a.tick(now) is True
+    assert b.tick(now + 5) is False and b.paused  # 같은 보고를 또 올리지 않음
+    fb.record(root, "crash", "game2", error="boom")
+    assert b.tick(now + 20) is False and a.tick(now + 20) is True
+    assert posts == ["a", "a"]
+    # a 창을 닫으면 (하트비트가 멈추면) b 가 이어받는데, a 가 올린 것은 다시 올리지 않는다
+    fb.record(root, "crash", "game3", error="boom2")
+    assert b.tick(now + 20 + fb.OWNER_STALE + 1) is True
+    assert posts == ["a", "a", "b"]
+
+
 def test_feedback_records_stuck_and_crash_and_posts_batched(tmp_path, monkeypatch):
     from pokemon_ai import feedback as fb
     root = tmp_path / "run"

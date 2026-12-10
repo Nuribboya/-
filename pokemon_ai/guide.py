@@ -41,7 +41,7 @@ STAGES: list[Stage] = [
           "easier). Then walk toward the exit at the bottom: your rival battles you, choose FIGHT and an attack."),
     Stage("parcel", "Deliver Oak's Parcel",
           lambda st: _s(st, "pokedex"),
-          "If you are still in Oak's lab, leave through the EXIT at the bottom (x=5..7, y=12). Go NORTH through Route 1 to Viridian City. Enter the Poke Mart (blue roof) and talk to the clerk to get "
+          "If you are still in Oak's lab, leave through the EXIT at the bottom (x=5..7, y=12). Go NORTH through Route 1 to Viridian City (follow the 'MAP EDGE NORTH -> Route1' route in the Nearby list; walk around fences). Enter the Poke Mart (blue roof) and talk to the clerk to get "
           "OAK'S PARCEL. Walk back SOUTH to Pallet Town and talk to Professor Oak in his lab. He gives you a Pokedex."),
     Stage("brock", "Beat Brock (Pewter City)", _badge("Boulder"),
           "From Viridian City go NORTH: Route 2, then Viridian Forest (a maze of trees, keep heading north), then "

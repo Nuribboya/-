@@ -1,0 +1,192 @@
+"""맵 충돌 정보로 실제로 걸어갈 수 있는 길을 찾는다 (BFS).
+
+AI 가 "출구가 4칸 위"만 보고 울타리에 대고 계속 위로 걷는 문제(피드백: Pallet Town (16,17))를 막으려고,
+게임 ROM 의 맵 블록(충돌/높이)과 메타타일 behavior(물, 턱)를 읽어 돌아가는 길까지 알려 준다.
+
+구조체는 pret/pokefirered include/global.fieldmap.h 기준:
+  MapHeader  +0x00 mapLayout*, +0x0C connections*
+  MapLayout  +0x00 width s32, +0x04 height s32, +0x0C map u16*, +0x10 primaryTileset*, +0x14 secondaryTileset*
+  Tileset    +0x14 metatileAttributes u32*
+  map 블록 u16: 비트 0-9 메타타일 ID, 10-11 충돌, 12-15 높이
+  behavior = attributes & 0x1FF, 메타타일 640 개 미만은 primary, 나머지는 secondary
+  MapConnections: s32 count, MapConnection* (12 바이트: u8 direction, u32 offset @4, u8 group @8, u8 num @9)
+"""
+from __future__ import annotations
+
+import struct
+from collections import deque
+
+NUM_METATILES_IN_PRIMARY = 640
+NUM_METATILES_TOTAL = 1024
+
+MB_JUMP = {0x38: (1, 0), 0x39: (-1, 0), 0x3A: (0, -1), 0x3B: (0, 1)}  # 동, 서, 북, 남 턱
+WATER = {0x10, 0x11, 0x12, 0x13, 0x15, 0x1A, 0x1B, 0x50, 0x51, 0x52, 0x53}  # 파도타기가 필요한 물
+CONNECTION_DIRS = {1: "SOUTH", 2: "NORTH", 3: "WEST", 4: "EAST"}
+
+STEPS = (("UP", 0, -1), ("DOWN", 0, 1), ("LEFT", -1, 0), ("RIGHT", 1, 0))
+MAX_TILES = 200 * 200
+
+
+def _rom(p: int) -> bool:
+    return 0x08000000 <= p < 0x0A000000
+
+
+class MapGrid:
+    def __init__(self, width: int, height: int, blocks: list[int], behavior: dict[int, int]):
+        self.w, self.h = width, height
+        self.blocks = blocks
+        self.behavior_of = behavior  # 메타타일 ID -> behavior
+
+    @classmethod
+    def read(cls, r, header_addr: int, cache: dict | None = None) -> "MapGrid | None":
+        """r: read(addr, n) 를 가진 객체. 읽을 수 없으면 None."""
+        u32 = lambda a: struct.unpack("<I", r.read(a, 4))[0]
+        layout = u32(header_addr)
+        if not _rom(layout):
+            return None
+        if cache is not None and layout in cache:
+            return cache[layout]
+        w, h, _border, mp, prim, sec = struct.unpack("<iiIIII", r.read(layout, 0x18))
+        if not (0 < w and 0 < h and w * h <= MAX_TILES and _rom(mp)):
+            return None
+        raw = r.read(mp, w * h * 2)
+        blocks = list(struct.unpack(f"<{w * h}H", raw))
+        behavior: dict[int, int] = {}
+        for ts, base, count in ((prim, 0, NUM_METATILES_IN_PRIMARY),
+                                (sec, NUM_METATILES_IN_PRIMARY, NUM_METATILES_TOTAL - NUM_METATILES_IN_PRIMARY)):
+            if not _rom(ts):
+                continue
+            attrs = u32(ts + 0x14)
+            if not _rom(attrs):
+                continue
+            ids = sorted({b & 0x3FF for b in blocks if base <= (b & 0x3FF) < base + count})
+            if not ids:
+                continue
+            hi = ids[-1] - base + 1
+            data = r.read(attrs, 4 * hi)
+            for mid in ids:
+                behavior[mid] = struct.unpack_from("<I", data, 4 * (mid - base))[0] & 0x1FF
+        grid = cls(w, h, blocks, behavior)
+        if cache is not None:
+            cache[layout] = grid
+        return grid
+
+    def inside(self, x: int, y: int) -> bool:
+        return 0 <= x < self.w and 0 <= y < self.h
+
+    def block(self, x: int, y: int) -> int:
+        return self.blocks[y * self.w + x]
+
+    def behavior(self, x: int, y: int) -> int:
+        return self.behavior_of.get(self.block(x, y) & 0x3FF, 0)
+
+    def elevation(self, x: int, y: int) -> int:
+        return self.block(x, y) >> 12
+
+    def solid(self, x: int, y: int) -> bool:
+        return bool(self.block(x, y) >> 10 & 3)
+
+    def step(self, x: int, y: int, z: int, dx: int, dy: int, blocked: set) -> tuple[int, int, int] | None:
+        """(x,y) 높이 z 에서 한 칸 걸으면 도착하는 (x,y,z). 못 가면 None."""
+        nx, ny = x + dx, y + dy
+        if not self.inside(nx, ny) or (nx, ny) in blocked:
+            return None
+        b = self.behavior(nx, ny)
+        if b in MB_JUMP:  # 턱: 그 방향으로만 넘어서 두 칸 이동
+            if MB_JUMP[b] != (dx, dy):
+                return None
+            nx, ny = nx + dx, ny + dy
+            if not self.inside(nx, ny) or (nx, ny) in blocked or self.solid(nx, ny):
+                return None
+            return nx, ny, z
+        if self.solid(nx, ny) or b in WATER:
+            return None
+        t = self.elevation(nx, ny)
+        if z not in (0, 15) and t not in (0, 15) and t != z:  # 높이가 다르면 못 감 (다리/절벽)
+            return None
+        return nx, ny, (z if t in (0, 15) else t)
+
+    def routes(self, sx: int, sy: int, blocked: set, limit: int = 4000) -> dict[tuple[int, int], list[str]]:
+        """시작점에서 걸어서 닿는 모든 칸 -> 방향 목록."""
+        if not self.inside(sx, sy):
+            return {}
+        z = self.elevation(sx, sy)
+        z = 3 if z in (0, 15) else z
+        start = (sx, sy, z)
+        prev: dict[tuple, tuple | None] = {start: None}
+        q = deque([start])
+        while q and len(prev) < limit:
+            cur = q.popleft()
+            for name, dx, dy in STEPS:
+                nxt = self.step(*cur, dx, dy, blocked)
+                if nxt and nxt not in prev:
+                    prev[nxt] = (cur, name)
+                    q.append(nxt)
+        out: dict[tuple[int, int], list[str]] = {}
+        for node in prev:
+            xy = node[:2]
+            if xy in out:
+                continue
+            path, n = [], node
+            while prev[n] is not None:
+                n, name = prev[n]
+                path.append(name)
+            out[xy] = path[::-1]
+        return out
+
+
+def compress(path: list[str]) -> str:
+    """['LEFT','LEFT','UP'] -> 'LEFT 2, UP 1'"""
+    parts: list[list] = []
+    for d in path:
+        if parts and parts[-1][0] == d:
+            parts[-1][1] += 1
+        else:
+            parts.append([d, 1])
+    return ", ".join(f"{d} {n}" for d, n in parts)
+
+
+def route_to(reach: dict, targets: list[tuple[int, int]], final: str | None = None) -> list[str] | None:
+    """targets 중 가장 짧게 닿는 칸까지의 경로. final 이 있으면 마지막에 한 걸음 더."""
+    best = None
+    for t in targets:
+        p = reach.get(t)
+        if p is not None and (best is None or len(p) < len(best)):
+            best = p
+    if best is None:
+        return None
+    return best + ([final] if final else [])
+
+
+def neighbours(x: int, y: int) -> list[tuple[tuple[int, int], str]]:
+    """사람/물건 옆 칸과, 그 칸에서 바라봐야 하는 방향."""
+    return [((x, y + 1), "UP"), ((x, y - 1), "DOWN"), ((x + 1, y), "LEFT"), ((x - 1, y), "RIGHT")]
+
+
+def read_connections(r, header_addr: int) -> list[tuple[str, int, int]]:
+    """[(방향 이름, group, num)]"""
+    u32 = lambda a: struct.unpack("<I", r.read(a, 4))[0]
+    conns = u32(header_addr + 0x0C)
+    if not _rom(conns):
+        return []
+    count, ptr = struct.unpack("<iI", r.read(conns, 8))
+    if not (0 < count <= 8 and _rom(ptr)):
+        return []
+    raw = r.read(ptr, 12 * count)
+    out = []
+    for i in range(count):
+        d = raw[i * 12]
+        if d in CONNECTION_DIRS:
+            out.append((CONNECTION_DIRS[d], raw[i * 12 + 8], raw[i * 12 + 9]))
+    return out
+
+
+def edge_tiles(grid: MapGrid, direction: str) -> tuple[list[tuple[int, int]], str]:
+    """맵 가장자리 칸들과, 그 칸에서 한 번 더 걸어야 하는 방향."""
+    if direction == "NORTH":
+        return [(x, 0) for x in range(grid.w)], "UP"
+    if direction == "SOUTH":
+        return [(x, grid.h - 1) for x in range(grid.w)], "DOWN"
+    if direction == "WEST":
+        return [(0, y) for y in range(grid.h)], "LEFT"
+    return [(grid.w - 1, y) for y in range(grid.h)], "RIGHT"

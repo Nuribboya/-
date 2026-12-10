@@ -16,6 +16,7 @@ from dataclasses import dataclass, field
 from typing import Protocol
 
 from .maps import map_name
+from .pathing import MapGrid, compress, edge_tiles, neighbours, read_connections, route_to
 
 # ---- 전역 변수 주소 (pokefirered.sym) ------------------------------------
 G_SAVE_BLOCK1_PTR = 0x03005008
@@ -285,6 +286,7 @@ class FireRedMemory:
         self.r = reader
         self._species_cache: dict[int, str] = {}
         self._move_cache: dict[int, tuple[str, int, int, int]] = {}
+        self._grid_cache: dict = {}
         self._type_cache: dict[int, str] = {}
 
     # --- 저수준 ---
@@ -368,8 +370,10 @@ class FireRedMemory:
         return bool(self.u8(sb1 + SB1_FLAGS + flag_id // 8) >> (flag_id % 8) & 1)
 
     # --- 주변: 사람/물건 (gObjectEvents) 과 출구 (현재 맵 헤더의 warp 이벤트) ---
-    def surroundings(self, group: int, num: int, px: int, py: int, radius: int = 14, limit: int = 8):
+    def surroundings(self, group: int, num: int, px: int, py: int, radius: int = 14, limit: int = 10):
         found: list[tuple[int, str]] = []
+        objs: list[tuple[int, int, int, str]] = []
+        edges: list[str] = []
         facing = ""
         raw = self.r.read(G_OBJECT_EVENTS, OBJECT_EVENT_SIZE * OBJECT_EVENT_COUNT)
         for i in range(OBJECT_EVENT_COUNT):
@@ -388,7 +392,44 @@ class FireRedMemory:
             dist = abs(ox - px) + abs(oy - py)
             if dist > radius:
                 continue
-            found.append((dist, f"{gfx_name(o[5])} at x={ox}, y={oy} ({relative(ox - px, oy - py)})"))
+            objs.append((ox, oy, dist, gfx_name(o[5])))
+
+        # 실제로 걸어갈 수 있는 길 (맵 충돌 정보). 못 읽으면 예전처럼 방향만 알려 준다
+        grid = reach = None
+        try:
+            grid = MapGrid.read(self.r, G_MAP_HEADER, self._grid_cache)
+            if grid is not None:
+                reach = grid.routes(px, py, {(o[0], o[1]) for o in objs})
+        except Exception:
+            grid = reach = None
+
+        def way(targets, final=None, near=False):
+            """경로 설명. near: 목표 옆 칸까지 가서 바라보기"""
+            if reach is None:
+                return ""
+            if near:
+                best = None
+                for (t, face) in targets:
+                    p = reach.get(t)
+                    if p is not None and (best is None or len(p) < len(best[0])):
+                        best = (p, face)
+                if best is None:
+                    return "; no walkable path from here"
+                return f"; to talk: {compress(best[0]) + ', ' if best[0] else ''}then face {best[1]} and press A"
+            path = route_to(reach, targets, final)
+            if path is None:  # 목표 칸 자체가 막힌 칸(문)일 수 있음: 옆 칸에서 들어간다
+                for (tx, ty) in targets:
+                    for (nb, face) in neighbours(tx, ty):
+                        p = reach.get(nb)
+                        if p is not None and (path is None or len(p) + 1 < len(path)):
+                            path = p + [face]
+            if path is None:
+                return "; no walkable path from here"
+            return f"; walk: {compress(path)}"
+
+        for ox, oy, dist, name in objs:
+            found.append((dist, f"{name} at x={ox}, y={oy} ({relative(ox - px, oy - py)}"
+                                f"{way(neighbours(ox, oy), near=True)})"))
 
         events = self.u32(G_MAP_HEADER + 4)
         if 0x08000000 <= events < 0x0A000000:
@@ -413,9 +454,22 @@ class FireRedMemory:
                                           f"through it (an exit on a top or side wall needs UP/LEFT/RIGHT instead)"))
                         continue
                     found.append((dist, f"EXIT (door/stairs/mat) at {where}, y={wy} -> {dest} "
-                                        f"({relative(nx - px, wy - py)})"))
+                                        f"({relative(nx - px, wy - py)}{way(tiles)})"))
+        if grid is not None and reach is not None:  # 맵 끝으로 이어지는 길 (Route 1 등)
+            try:
+                conns = read_connections(self.r, G_MAP_HEADER)
+            except Exception:
+                conns = []
+            for direction, cg, cn in conns:
+                tiles, final = edge_tiles(grid, direction)
+                path = route_to(reach, tiles, final)
+                dest = map_name(cg, cn)
+                if path is None:
+                    edges.append(f"MAP EDGE {direction} -> {dest}: no walkable path from here")
+                else:
+                    edges.append(f"MAP EDGE {direction} -> {dest}; walk: {compress(path)}")
         found.sort(key=lambda t: t[0])
-        return facing, [t[1] for t in found[:limit]]
+        return facing, [t[1] for t in found[:limit]] + edges
 
     # --- 전체 상태 ---
     def state(self) -> GameState:
