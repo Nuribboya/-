@@ -569,6 +569,8 @@ class FireRedMemory:
         player_name = decode_text(self.r.read(sb2 + SB2_NAME, 8)) if 0x02000000 <= sb2 < 0x02040000 else ""
         intro_why = ("save data not loaded" if not 0x02000000 <= sb1 < 0x02040000 else
                      "map 0 at (0,0)" if (group == 0 and num == 0 and x == 0 and y == 0) else
+                     # 피드백: game1 이 'Unknown(-1,-1) (772,0)' 으로 읽힘 -> 게임 세계에서는 나올 수 없는 위치
+                     "location unreadable" if (group < 0 or num < 0 or not -8 <= x <= 512 or not -8 <= y <= 512) else
                      "player name empty" if not player_name else "")
         in_intro = bool(intro_why)
         st = GameState(

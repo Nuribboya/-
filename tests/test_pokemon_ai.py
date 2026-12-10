@@ -1735,6 +1735,16 @@ def test_no_save_state_over_progress_on_title_screen(tmp_path, monkeypatch):
     assert "CONTINUE" in fr.INTRO_HINT and "NEVER pick NEW GAME" in fr.INTRO_HINT
 
 
+def test_unreadable_location_counts_as_not_in_world():
+    """피드백: game1 이 'Unknown(-1,-1) (772,0)' -> 이런 위치를 게임 세계로 믿고 길을 찾으면 안 된다."""
+    mem, sb1 = build_world()
+    mem.write(sb1, struct.pack("<hhbb", 772, 0, -1, -1))
+    st = fr.FireRedMemory(mem).state()
+    assert st.in_intro and st.intro_why == "location unreadable"
+    mem.write(sb1, struct.pack("<hhbb", 5, 8, 3, 0))
+    assert not fr.FireRedMemory(mem).state().in_intro
+
+
 def test_recover_world_from_slot_when_fallen_to_title(tmp_path, monkeypatch):
     """피드백: 업데이트 후 game4 가 'map 0 at (0,0)' (타이틀) -> 저장 슬롯에서 게임 세계를 되살린다."""
     monkeypatch.setenv("ANTHROPIC_API_KEY", "test")
