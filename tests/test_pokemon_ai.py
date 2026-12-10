@@ -1347,8 +1347,11 @@ def test_watcher_restarts_running_ai_with_new_code(tmp_path, monkeypatch):
     (pkg / "VERSION").write_text(gh.sha + "\n")
     monkeypatch.setattr(up, "CHECK_EVERY", 0)
     calls = []
+    closed = []
+    bridge.close = lambda: closed.append(True)
     import subprocess
-    monkeypatch.setattr(subprocess, "call", lambda cmd: calls.append(cmd) or 0)
+    # 새 프로세스를 띄울 때 이전 연결은 이미 닫혀 있어야 한다 (에뮬레이터는 포트당 AI 하나만 받음)
+    monkeypatch.setattr(subprocess, "call", lambda cmd: calls.append((cmd, bool(closed))) or 0)
     real_watcher = up.Watcher
     monkeypatch.setattr(up, "Watcher", lambda: real_watcher(every=0))
     fake = FakeOllama([walk_reply("LEFT", 1)] * 3)
@@ -1357,7 +1360,8 @@ def test_watcher_restarts_running_ai_with_new_code(tmp_path, monkeypatch):
     gh.sha = "d" * 40  # 플레이 중에 새 버전이 올라옴
     up.CACHE_FILE.unlink(missing_ok=True)
     assert pm.main(argv) == 0
-    assert calls and calls[0][-len(argv):] == argv and calls[0][1:3] == ["-m", "pokemon_ai"]
+    assert calls and calls[0][0][-len(argv):] == argv and calls[0][0][1:3] == ["-m", "pokemon_ai"]
+    assert calls[0][1], "재시작 전에 에뮬레이터 연결을 놓아야 함"
     assert up.local_version() == gh.sha  # 다시 시작하기 전에 새 버전을 받아 둠
     assert list((tmp_path / "run" / "game1" / "journal").glob("run_001_*.md"))  # 판 일지는 썼다
 

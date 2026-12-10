@@ -282,6 +282,12 @@ def main(argv: list[str] | None = None) -> int:
         print("\n=== 다음 판으로 이어서 계속합니다 (--keep-going) ===")
     print(f"토큰 사용량: {agent.usage}")
     if restart:
+        # 에뮬레이터는 포트마다 AI 하나만 받는다. 이전 프로세스가 연결을 쥔 채로 새 프로세스를 띄우면
+        # 새 AI 는 영영 응답을 못 받아 "AI not connected" 가 된다 -> 먼저 연결을 놓는다.
+        try:
+            bridge.close()
+        except Exception:
+            pass
         return restart_with_new_code(argv)
     return 0
 
