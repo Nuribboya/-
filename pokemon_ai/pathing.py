@@ -23,6 +23,20 @@ MB_JUMP = {0x38: (1, 0), 0x39: (-1, 0), 0x3A: (0, -1), 0x3B: (0, 1)}  # 동, 서
 WATER = {0x10, 0x11, 0x12, 0x13, 0x15, 0x1A, 0x1B, 0x50, 0x51, 0x52, 0x53}  # 파도타기가 필요한 물
 CONNECTION_DIRS = {1: "SOUTH", 2: "NORTH", 3: "WEST", 4: "EAST"}
 
+ARROW_WARPS = {0x62: "RIGHT", 0x63: "LEFT", 0x64: "UP", 0x65: "DOWN"}
+# 밟으면 이동하는 출구: 동굴 입구, 사다리, 일반 워프, 문, 에스컬레이터, 계단, 구멍 등 (metatile_behaviors.h)
+STEP_WARPS = set(range(0x60, 0x70)) - set(ARROW_WARPS) | {0x71, 0x9C}
+
+
+def warp_kind(behavior: int) -> str | None:
+    """출구 칸의 동작: 화살표 방향(그 칸에서 한 번 더 걸어야 함), 'step'(밟으면 이동), None(작동 안 함)"""
+    if behavior in ARROW_WARPS:
+        return ARROW_WARPS[behavior]
+    if behavior in STEP_WARPS:
+        return "step"
+    return None
+
+
 STEPS = (("UP", 0, -1), ("DOWN", 0, 1), ("LEFT", -1, 0), ("RIGHT", 1, 0))
 MAX_TILES = 200 * 200
 

@@ -1292,7 +1292,7 @@ def _put_layout(mem, rows, behaviors=None):
     mem.write(ts + 0x14, struct.pack("<I", attrs))
     for y, row in enumerate(rows):
         for x, ch in enumerate(row):
-            mid = 1 if ch == "#" else 2 if ch == "." else 3 + "v><^".index(ch)
+            mid = 1 if ch == "#" else 2 if ch == "." else 3 + "v><^MS".index(ch)
             mem.write(blocks + 2 * (y * w + x), struct.pack("<H", mid | ((1 << 10) if ch == "#" else 0) | (3 << 12)))
     for mid, b in {3: 0x3B, 4: 0x38, 5: 0x39, 6: 0x3A, **(behaviors or {})}.items():
         mem.write(attrs + 4 * mid, struct.pack("<I", b))
@@ -1397,6 +1397,45 @@ def test_nearby_gives_walkable_route_around_fence_in_pallet_town():
     assert "to talk:" in person and "and press A" in person
     text = st.summary()
     assert "MAP EDGE NORTH -> Route1" in text
+
+
+# 실제 집 1층 (pret PalletTown_PlayersHouse_1F): 출구 매트 (4,8)(5,8) 중 (4,8) 만 SOUTH_ARROW_WARP
+HOUSE_1F = """\
+#############
+#############
+#.........S##
+#............
+#.....##.....
+#.....##.....
+#............
+##..........#
+#...M........
+#############""".splitlines()
+
+
+def test_exit_mat_uses_only_the_tile_that_really_works():
+    """피드백: game3 이 집 1층 (5,8) 에서 DOWN 만 40번 -> 이벤트상 출구지만 작동하지 않는 칸이었다."""
+    mem, sb1 = build_world()
+    group, num = 4, 0
+    assert fr.map_name(group, num) == "PalletTown_PlayersHouse_1F"
+    mem.write(sb1, struct.pack("<hhbb", 5, 8, group, num))
+    _put_layout(mem, HOUSE_1F, behaviors={7: 0x65, 8: 0x6C})
+    _put_object(mem, 0, 0, 5, 8, group, num, player=True, facing=1)
+    mem.region(0x08350000, 0x100)
+    events, warps = 0x08350000, 0x08350040
+    mem.write(fr.G_MAP_HEADER + 4, struct.pack("<I", events))
+    mem.write(events, struct.pack("<BBBBIIII", 0, 4, 0, 0, 0, warps, 0, 0))
+    for i, (wx, wy, gnum) in enumerate(((5, 8, 0), (4, 8, 0), (10, 2, 1), (3, 9, 0))):
+        mem.write(warps + 8 * i, struct.pack("<hhBBBB", wx, wy, 3, 0, gnum, 3 if gnum == 0 else 4))
+    st = fr.FireRedMemory(mem).state()
+    assert not any("standing ON" in n for n in st.nearby)  # (5,8) 은 작동하지 않는 칸
+    out = next(n for n in st.nearby if "-> PalletTown " in n)
+    assert "at x=4, y=8" in out and out.endswith("walk: LEFT 1, DOWN 1)")
+    assert not any("x=3, y=9" in n for n in st.nearby)  # 벽 속 장식 출구는 뺌
+    assert any("PalletTown_PlayersHouse_2F" in n for n in st.nearby)  # 계단은 밟으면 이동
+    mem.write(sb1, struct.pack("<hhbb", 4, 8, group, num))
+    st = fr.FireRedMemory(mem).state()
+    assert st.nearby[0] == "You are standing ON the EXIT to PalletTown: walk DOWN 1 more step to go through it"
 
 
 def test_route_respects_ledges_and_reports_no_path():

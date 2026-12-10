@@ -16,7 +16,7 @@ from dataclasses import dataclass, field
 from typing import Protocol
 
 from .maps import map_name
-from .pathing import MapGrid, compress, edge_tiles, neighbours, read_connections, route_to
+from .pathing import MapGrid, compress, edge_tiles, neighbours, read_connections, route_to, warp_kind
 
 # ---- 전역 변수 주소 (pokefirered.sym) ------------------------------------
 G_SAVE_BLOCK1_PTR = 0x03005008
@@ -429,7 +429,7 @@ class FireRedMemory:
         except Exception:
             grid = reach = None
 
-        def way(targets, final=None, near=False):
+        def way(targets, final=None, near=False, finals=None):
             """경로 설명. near: 목표 옆 칸까지 가서 바라보기"""
             if reach is None:
                 return ""
@@ -442,7 +442,18 @@ class FireRedMemory:
                 if best is None:
                     return "; no walkable path from here"
                 return f"; to talk: {compress(best[0]) + ', ' if best[0] else ''}then face {best[1]} and press A"
-            path = route_to(reach, targets, final)
+            path = None
+            if finals:  # 화살표 출구: 그 칸까지 가서 화살표 방향으로 한 걸음 더
+                for t in targets:
+                    p = reach.get(t)
+                    if p is None:
+                        continue
+                    f = finals.get(t)
+                    p = p + ([f] if f in ("UP", "DOWN", "LEFT", "RIGHT") else [])
+                    if p and (path is None or len(p) < len(path)):
+                        path = p
+            else:
+                path = route_to(reach, targets, final)
             if path is None:  # 목표 칸 자체가 막힌 칸(문)일 수 있음: 옆 칸에서 들어간다
                 for (tx, ty) in targets:
                     for (nb, face) in neighbours(tx, ty):
@@ -469,18 +480,34 @@ class FireRedMemory:
                     wx, wy, _elev, _wid, wnum, wgroup = struct.unpack_from("<hhBBBB", wraw, j * 8)
                     dest = "the previous area" if (wnum, wgroup) == (0x7F, 0x7F) else map_name(wgroup, wnum)
                     groups.setdefault((dest, wy), []).append((wx, wy))
+                # 출구 칸의 실제 동작 (메타타일 behavior). 이벤트에 출구로 적혀 있어도 작동하지 않는 칸이 있다
+                # (피드백: 집 1층 매트 (4,8)(5,8) 중 (4,8) 만 SOUTH_ARROW_WARP -> (5,8) 에서 DOWN 만 반복)
+                kinds = {}
+                if grid is not None:
+                    for tiles in groups.values():
+                        for (tx, ty) in tiles:
+                            if grid.inside(tx, ty):
+                                kinds[(tx, ty)] = warp_kind(grid.behavior(tx, ty))
+                trust = any(k is not None for k in kinds.values())  # 하나도 안 보이면 behavior 를 못 읽은 것
                 for (dest, wy), tiles in groups.items():
+                    if trust:
+                        tiles = [t for t in tiles if kinds.get(t) is not None]
+                        if not tiles:
+                            continue
                     xs = sorted(t[0] for t in tiles)
                     # 가장 가까운 칸 기준으로 방향을 알려 준다
                     nx = min(xs, key=lambda v: abs(v - px))
                     dist = abs(nx - px) + abs(wy - py)
                     where = f"x={xs[0]}" if len(xs) == 1 else f"x={xs[0]}..{xs[-1]}"
-                    if dist == 0:  # 실내 출구 매트는 올라선 뒤 바깥쪽(보통 아래)으로 한 번 더 걸어야 나가진다
-                        found.append((-1, f"You are standing ON the EXIT to {dest}: walk DOWN 1 more step to go "
-                                          f"through it (an exit on a top or side wall needs UP/LEFT/RIGHT instead)"))
+                    here = kinds.get((px, py)) if (px, py) in tiles else None
+                    if dist == 0 and (not trust or here):  # 출구 매트: 올라선 뒤 화살표 방향으로 한 번 더
+                        d = here if here in ("UP", "DOWN", "LEFT", "RIGHT") else "DOWN"
+                        found.append((-1, f"You are standing ON the EXIT to {dest}: walk {d} 1 more step to go through it"
+                                          + ("" if trust else " (an exit on a top or side wall needs UP/LEFT/RIGHT instead)")))
                         continue
+                    finals = {t: kinds.get(t) for t in tiles}
                     found.append((dist, f"EXIT (door/stairs/mat) at {where}, y={wy} -> {dest} "
-                                        f"({relative(nx - px, wy - py)}{way(tiles)})"))
+                                        f"({relative(nx - px, wy - py)}{way(tiles, finals=finals)})"))
         if grid is not None and reach is not None:  # 맵 끝으로 이어지는 길 (Route 1 등)
             try:
                 conns = read_connections(self.r, G_MAP_HEADER)
