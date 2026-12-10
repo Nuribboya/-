@@ -573,7 +573,7 @@ def test_hybrid_local_then_coach(tmp_path, monkeypatch):
     # 로컬 요청에는 이미지와 도구, 코치 계획이 들어간다
     req = fake.requests[0]
     assert req["model"] == "qwen3-vl:8b" and req["messages"][1]["images"]
-    assert req["format"]["required"] == ["thought", "tool", "direction", "steps", "buttons"] and "tools" not in req
+    assert req["format"]["required"] == ["thought", "tool", "target", "direction", "steps", "buttons"] and "tools" not in req
     assert req["options"]["num_ctx"] == 4096  # 8GB 그래픽 카드 기준 기본값
     assert req["format"]["properties"]["thought"]["maxLength"] == 200  # 생각이 길어 행동이 잘리지 않게
     assert req["think"] is False and req["options"]["num_predict"] == 400  # 생각 모드 끔, 답 길이 제한
@@ -586,6 +586,20 @@ def test_hybrid_local_then_coach(tmp_path, monkeypatch):
     assert agent.actions == 3  # 로컬 1 + Claude 1 + 로컬 1
     logs = [json.loads(l) for l in (tmp_path / "log.jsonl").read_text().splitlines()]
     assert {l.get("by") for l in logs if l["event"] == "action"} == {"local", "claude"}
+
+
+def test_go_to_without_target_is_recovered():
+    """피드백(game2/3): '{"tool": "go_to", "target": ""}' 처럼 목표를 빼먹어 몇 시간 동안 행동이 없었다."""
+    from pokemon_ai.hybrid import parse_action
+    def reply(**o):
+        return {"message": {"content": json.dumps(o)}}
+    base = dict(direction="NONE", steps=0, buttons=[])
+    _, act = parse_action(reply(thought="Route 1 is to the north, so I'll goto NORTH.", tool="go_to", target="", **base))
+    assert act == ("go_to", {"target": "NORTH"})
+    _, act = parse_action(reply(thought="Deliver the parcel: go to Professor Oak", tool="go_to", **base))
+    assert act == ("go_to", {"target": "Professor Oak"})
+    _, act = parse_action(reply(thought="Head north.", tool="go_to", target="", direction="UP", steps=1, buttons=[]))
+    assert act == ("go_to", {"target": "NORTH"})
 
 
 def test_hybrid_local_only_without_api_key(tmp_path, monkeypatch):
@@ -1830,6 +1844,16 @@ def test_parcel_goal_says_one_thing_for_this_map():
     assert "go_to Professor Oak" in t and "Do NOT walk DOWN" in t.split("Whole plan")[0]
     st.map_name = "PalletTown"
     assert "RIGHT NOW (PalletTown): use go_to PalletTown_ProfessorOaksLab" in goal_text(st)
+    # 소포 다음 단계(Brock) 도 연구소 앞에서 '북쪽 = 위 = 연구소 문' 으로 들어가지 않게
+    from pokemon_ai import guide
+    monkeypatch_stage = guide.current
+    guide_current = lambda s: (2, next(x for x in guide.STAGES if x.key == "brock"))
+    guide.current = guide_current
+    try:
+        t = goal_text(st)
+    finally:
+        guide.current = monkeypatch_stage
+    assert "RIGHT NOW (PalletTown): use go_to NORTH" in t and "lab door" in t and "Whole plan" in t
 
 
 # ---- 자동 업데이트 -------------------------------------------------------------

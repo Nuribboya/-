@@ -55,7 +55,8 @@ ACTION_SCHEMA = {
         "steps": {"type": "integer"},
         "buttons": {"type": "array", "items": {"type": "string", "enum": BUTTONS}},
     },
-    "required": ["thought", "tool", "direction", "steps", "buttons"],
+    # 피드백: target 이 필수가 아니라서 'go_to' 만 하고 목표를 빼먹음 -> 행동 없음이 몇 시간 반복
+    "required": ["thought", "tool", "target", "direction", "steps", "buttons"],
 }
 
 # 노트가 없을 때(처음 시작) 쓰는 기본 계획. 무료 모드에선 코치가 없어서 이게 첫 목표가 된다
@@ -135,6 +136,9 @@ _NL_WALK = re.compile(r"\b(?:walk|move|go|head|step)\w*\s+(up|down|left|right)\w
 _NL_PRESS = re.compile(r"\bpress\w*\s+((?:(?:A|B|START|SELECT|UP|DOWN|LEFT|RIGHT|L|R)\b(?:\s*(?:,|and|then))*\s*)+)", re.I)
 
 
+COMPASS = {"UP": "NORTH", "DOWN": "SOUTH", "LEFT": "WEST", "RIGHT": "EAST"}
+
+
 def _from_obj(obj: dict) -> tuple[str, dict] | None:
     tool = obj.get("tool") or obj.get("name")
     args = obj.get("arguments") or obj.get("parameters") or obj.get("args")
@@ -142,6 +146,14 @@ def _from_obj(obj: dict) -> tuple[str, dict] | None:
         return tool, args
     if tool == "go_to" and str(obj.get("target", "")).strip():
         return "go_to", {"target": str(obj["target"]).strip()}
+    if tool == "go_to":  # 목표를 빼먹음: 생각 문장('I'll goto NORTH') 이나 방향에서 찾는다
+        m = re.search(r"\bgo_?\s?to\s+(?:the\s+)?([A-Za-z][\w'.]*(?:\s+(?:Oak|City|Town|Mart|Lab|EDGE\s+\w+))?)",
+                      str(obj.get("thought", "")), re.I)
+        if m:
+            return "go_to", {"target": m.group(1).rstrip(".,!'")}
+        d = str(obj.get("direction", "")).upper()
+        if d in COMPASS:
+            return "go_to", {"target": COMPASS[d]}
     if tool == "walk" and str(obj.get("direction", "NONE")).upper() in DIRECTIONS:
         return "walk", {"direction": obj["direction"], "steps": obj.get("steps", 1) or 1}
     if tool == "press_buttons" and obj.get("buttons"):
@@ -356,6 +368,7 @@ class HybridAgent(Agent):
                     thinking = msg.get("thinking") or ""
                     print(f"  [로컬] 빈 답 (종료 이유: {resp.get('done_reason', '?')}, 생각 {len(thinking)}자"
                           f"{', 생각만 하다 끝남 -> --local-think off 확인' if thinking else ''})")
+                self.check_update()  # 행동을 못 해도 새 버전은 받는다 (피드백: game2 가 옛 코드에 갇힘)
                 fails += 1
                 bad = (msg.get("content") or "").strip().replace("\n", " ")[:120]
                 print(f"  [로컬] 올바른 행동을 내지 못함 ({fails}회 연속): {bad}")

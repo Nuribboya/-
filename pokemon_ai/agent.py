@@ -648,14 +648,17 @@ class Agent:
 
     def count_action(self) -> None:
         self.actions += 1
+        self.check_update()
+        if self.actions % self.save_every == 0 and self.safe_save(self.save_slot):
+            print(f"  [save state] 슬롯 {self.save_slot}에 저장")
+
+    def check_update(self) -> None:
         w = self.update_watcher
         if w is not None and w.due() and w.newer():
             from .updater import UpdateAvailable
             print("\n[업데이트] 새 버전이 있어서 이번 판을 정리하고 새 코드로 다시 시작합니다.")
             self.safe_save(self.save_slot)
             raise UpdateAvailable()
-        if self.actions % self.save_every == 0 and self.safe_save(self.save_slot):
-            print(f"  [save state] 슬롯 {self.save_slot}에 저장")
 
     def safe_save(self, slot: int) -> bool:
         """타이틀/오프닝 화면일 때는 저장하지 않는다: 이어하기 저장을 '처음 화면'으로 덮어쓰면 진행이 날아간다."""

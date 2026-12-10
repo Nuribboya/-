@@ -146,6 +146,27 @@ PARCEL_DELIVER_NOW = {
 }
 
 
+# 다른 단계도 같은 문제 (스크린샷: Brock 단계에서 연구소 앞 'head north' -> walk UP -> 연구소로 다시 들어감)
+STAGE_NOW = {
+    "brock": {
+        "PalletTown": "use go_to NORTH (to Route 1). Do NOT walk UP into the lab door: that goes back inside.",
+        "Route1": "use go_to NORTH (to Viridian City).",
+        "ViridianCity": "use go_to NORTH (to Route 2). Heal first at the Pokemon Center if HP is low.",
+        "Route2": "use go_to Route2_ViridianForest_SouthEntrance (the gate building to the north), then walk through it.",
+        "Route2_ViridianForest_SouthEntrance": "use go_to ViridianForest (the exit at the top).",
+        "ViridianForest": "keep going NORTH through the trees: use go_to Route2_ViridianForest_NorthEntrance.",
+        "Route2_ViridianForest_NorthEntrance": "use go_to Route2 (the exit at the top), then go_to NORTH to Pewter City.",
+    },
+}
+
+
+def now_line(stage_key: str, state: GameState) -> str:
+    now = STAGE_NOW.get(stage_key, {}).get(state.map_name)
+    if now is None and state.map_name.startswith("PalletTown_") and stage_key == "brock":
+        now = "leave this building: go_to PalletTown."
+    return f"RIGHT NOW ({state.map_name}): {now}" if now else ""
+
+
 def parcel_goal(state: GameState, has: bool) -> str:
     table, text = (PARCEL_DELIVER_NOW, PARCEL_DELIVER) if has else (PARCEL_GET_NOW, PARCEL_GET)
     now = table.get(state.map_name)
@@ -172,6 +193,8 @@ def goal_text(state: GameState) -> str:
     if stage.key == "parcel":  # 소포를 받았는지는 가방(중요한 물건)으로 안다. 받은 뒤엔 '받으러 가라'를 빼야 맴돌지 않음
         has = any(n == "OAK'S PARCEL" for n, _ in getattr(state, "bag", {}).get("Key Items", []))
         goal = parcel_goal(state, has)
+    elif (now := now_line(stage.key, state)):
+        goal = f"{now}\nWhole plan: {goal}"
     lines = [f"Step {i + 1}/{len(STAGES)}: {stage.title}", goal]
     if stage.level and state.party:
         best = max(m.level for m in state.party)
