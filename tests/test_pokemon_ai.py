@@ -2919,3 +2919,13 @@ def test_same_fight_state_twice_closes_menus_first(tmp_path, monkeypatch):
     bridge.pressed.clear()
     agent.execute("fight", {"move": "LEECH LIFE"})
     assert bridge.pressed[:5] == ["B", "B", "B", "B", "B"]
+
+
+def test_heal_and_switch_dead_ends_fight_instead(tmp_path, monkeypatch):
+    """피드백(game1): 다른 포켓몬 전부 기절, 회복약 없음 -> switch/heal 거절만 6번+. 그 턴은 바로 싸운다"""
+    party = [_mon(2, 31, [22], hp=28, max_hp=83), _mon(41, 8, [141], hp=0, max_hp=24)]
+    st = _battle_state(party, kind="trainer")
+    agent, _ = _scripted_agent(tmp_path, monkeypatch, [st])
+    assert agent.execute("switch", {"pokemon": "ZUBAT"}).startswith("No other Pokemon can fight, so you fight")
+    agent, _ = _scripted_agent(tmp_path, monkeypatch, [st])
+    assert agent.execute("heal", {"item": "BEST"}).startswith("You have no healing items, so you fight")

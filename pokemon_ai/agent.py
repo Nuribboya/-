@@ -909,7 +909,8 @@ class Agent:
         simple = lambda v: "".join(ch for ch in v.upper() if ch.isalnum())
         healers = [(i, n, q) for i, (n, q) in enumerate(items) if (n in HEAL_HP or n in cures) and q > 0]
         if not healers:
-            raise ValueError("you have no healing items in the ITEMS pocket. Use fight, switch, or run_away.")
+            # 피드백(game1/2): 거절 메시지 뒤에도 heal/switch 만 반복 -> 그 턴은 바로 싸운다
+            return "You have no healing items, so you fight this turn: " + self.do_fight("BEST")
         want = simple(item)
         pick = next((h for h in healers if simple(h[1]) == want), None)
         if pick is None:
@@ -953,6 +954,8 @@ class Agent:
         active = next((i for i in same if st.party[i].hp == me.hp), same[0] if same else 0)
         alive = [(i, m) for i, m in enumerate(st.party) if m.hp > 0 and not (same and i == active)]
         if not alive:
+            if me and me.hp > 0:
+                return "No other Pokemon can fight, so you fight this turn: " + self.do_fight("BEST")
             raise ValueError("you have no other Pokemon that can fight")
         # 피드백(game2/game4): 'ZUBAT Lv11' 처럼 레벨까지 붙여 보냄 -> 이름만 비교하고, 같은 종이 여럿이면 레벨로 고른다
         lv = re.search(r"\bL[Vv]\.?\s*(\d+)", pokemon)
