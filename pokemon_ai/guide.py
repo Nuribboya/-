@@ -290,6 +290,10 @@ def _cerulean_south(st):
 STAGE_NOW.setdefault("ssanne", {}).update({
     "CeruleanCity": _cerulean_south,
     "CeruleanCity_House2": "go_to CeruleanCity at x=4, y=1 (the hole in the back wall, at the top of the room).",
+    # 피드백(game2): 배표를 받고 25번도로 (51,6) 에서 'go_to EXIT' 만 반복 (배표 단계에 이 맵 안내가 없었음)
+    "Route25_SeaCottage": "you have the S.S. TICKET: leave with go_to Route25.",
+    "Route25": "go_to WEST (Route 24), then back south over the bridge to Cerulean City.",
+    "Route24": "go_to SOUTH (Cerulean City).",
     # 피드백(game3): 지하통로 입구에서 위아래로 걷기만 함. 좌표는 pret data/maps/*/map.json 의 warp_events
     "Route5": "go_to UndergroundPath_NorthEntrance (the small building at x=31, y=31). The gate straight south is "
               "closed, so take the Underground Path.",
