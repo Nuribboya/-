@@ -318,6 +318,15 @@ STAGE_NOW.setdefault("ssanne", {}).update({
 })
 
 
+# 피드백(game1): 체육관에서 지고 마지막 센터(블루시티)로 돌아감 -> 서지 단계에 블루시티 안내가 없어 'learn' 만 반복.
+# 블루시티~갈색시티 길 안내는 배표 단계와 같다
+for _k in ("CeruleanCity", "CeruleanCity_House2", "Route5", "UndergroundPath_NorthEntrance",
+           "UndergroundPath_NorthSouthTunnel", "UndergroundPath_SouthEntrance", "Route6"):
+    STAGE_NOW.setdefault("surge", {}).setdefault(_k, STAGE_NOW["ssanne"][_k])
+STAGE_NOW["surge"].setdefault("Route24", "go_to SOUTH (Cerulean City), then south to Vermilion City.")
+STAGE_NOW["surge"].setdefault("Route25", "go_to WEST (Route 24), then south to Cerulean City and Vermilion City.")
+
+
 def _knows_cut(st) -> bool:
     return any(mv.id == 15 for m in getattr(st, "party", []) or [] for mv in m.moves)
 

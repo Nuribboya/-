@@ -3051,3 +3051,15 @@ def test_go_to_the_map_you_are_in_follows_the_plan(tmp_path, monkeypatch):
     monkeypatch.setattr(agent, "do_go_to", lambda t: real(t) if t == "VermilionCity_Gym" else f"go_to {t}: arrived")
     out = agent.execute("go_to", {"target": "VermilionCity_Gym"})
     assert "already in VermilionCity_Gym" in out and out.endswith("go_to sign or machine at x=9, y=12: arrived")
+
+
+def test_surge_stage_guides_back_from_cerulean():
+    """피드백(game1): 체육관에서 져서 블루시티 센터로 -> 서지 단계에 블루시티 안내가 없어 learn 만 반복"""
+    from pokemon_ai import guide
+    class S:
+        map_name, x, y = "CeruleanCity", 22, 21
+        party = [_mon(46, 25, [15])]
+        nearby = []
+    assert "CeruleanCity_House2" in guide.now_line("surge", S())
+    S.map_name = "Route5"
+    assert "UndergroundPath_NorthEntrance" in guide.now_line("surge", S())
