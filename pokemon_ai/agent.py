@@ -608,11 +608,23 @@ class Agent:
         사람/NPC 가 길을 막으면 경로를 다시 계산한다."""
         target = self._guide_exit(target)
         key, route = self._find_route(target)
+        fallback = ""
         if route is None:
             # 피드백(game2 STUCK): 공략은 'go_to person at x=13, y=11 (the scientist...)' 인데 모델이 'go_to scientist'
             # -> 목록 이름은 'person' 이라 no route 40번. 공략 문장에 그 낱말이 나오면 바로 앞의 go_to 목표로 간다
             alias = self._guide_alias(target)
+            if not alias:
+                # 피드백(game1 STUCK): 'go_to EXIT' / 'go_to PokeMart' 가 없는 목표라 40번 반복. 목표가 지도에 없으면
+                # 공략의 RIGHT NOW 가 짚은 (경로가 있는) 목표로 간다
+                try:
+                    from .guide import goal_text
+                    now = next((ln for ln in goal_text(self.mem.state()).splitlines()
+                                if ln.startswith("RIGHT NOW")), "")
+                except Exception:
+                    now = ""
+                alias = self._guide_target(now) if now else ""
             if alias:
+                fallback = f"('{target}' is not on this map, so went to {alias} as the plan says) "
                 target = alias
                 key, route = self._find_route(target)
         if route is None:
@@ -635,7 +647,7 @@ class Agent:
             kind, path = route
             prefix = f"({key} would lead away from the goal, so went to {guided} instead, as the plan says) "
         else:
-            prefix = ""
+            prefix = fallback
         start = self._position()
         walked, replans, log = 0, 0, []
         while path and walked < self.GO_TO_MAX_STEPS:

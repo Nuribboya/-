@@ -1704,8 +1704,8 @@ def test_go_to_walks_the_whole_route_around_the_fence(tmp_path, monkeypatch):
     # 모르는 목표: 알 수 있는 목표 목록을 알려 준다
     mem.write(sb1, struct.pack("<hhbb", 16, 17, 3, 0))
     _put_object(mem, 0, 0, 16, 17, 3, 0, player=True, facing=2)
-    out = agent.execute("go_to", {"target": "Cerulean"})
-    assert "no route" in out and "north" in out
+    out = agent.execute("go_to", {"target": "Cerulean"})   # 지도에 없는 목표 -> 공략이 짚은 길(북쪽)로
+    assert "'Cerulean' is not on this map" in out and "north" in out
 
 
 def test_go_to_replans_when_someone_steps_in_the_way(tmp_path, monkeypatch):
