@@ -3063,3 +3063,26 @@ def test_surge_stage_guides_back_from_cerulean():
     assert "CeruleanCity_House2" in guide.now_line("surge", S())
     S.map_name = "Route5"
     assert "UndergroundPath_NorthEntrance" in guide.now_line("surge", S())
+
+
+def test_vermilion_gym_without_switch_data_does_not_say_open():
+    from pokemon_ai import guide
+    class S:
+        map_name = "VermilionCity_Gym"
+        puzzle = {}
+    out = guide.now_line("surge", S())
+    assert "locks are open" not in out and "go_to sign or machine at x=1, y=10" in out
+
+
+def test_far_live_person_still_has_a_go_to_route():
+    """피드백(game2): 체육관 입구에서 17칸 위 서지가 반경 밖이라 'go_to Lt. Surge' no route"""
+    mem, sb1 = build_world()
+    group, num = 4, 0
+    mem.write(sb1, struct.pack("<hhbb", 1, 3, group, num))
+    _put_layout(mem, HOUSE_1F, behaviors={7: 0x65, 8: 0x60})
+    _put_object(mem, 0, 0, 1, 3, group, num, player=True, facing=1)
+    _put_object(mem, 1, 82, 11, 8, group, num)                  # 82 = Lt. Surge, 10+5 = 15칸 (반경 14 밖)
+    m = fr.FireRedMemory(mem)
+    st = m.state()
+    assert not any("Lt. Surge" in n for n in st.nearby)
+    assert "lt. surge" in m.routes

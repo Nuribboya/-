@@ -466,6 +466,7 @@ class FireRedMemory:
     def surroundings(self, group: int, num: int, px: int, py: int, radius: int = 14, limit: int = 10):
         found: list[tuple[int, str]] = []
         objs: list[tuple[int, int, int, str]] = []
+        far_live: list[tuple[int, int, int, str]] = []
         edges: list[str] = []
         facing = ""
         player_z = None
@@ -488,6 +489,9 @@ class FireRedMemory:
             ox, oy = ox - MAP_OFFSET, oy - MAP_OFFSET
             dist = abs(ox - px) + abs(oy - py)
             if dist > radius:
+                # 목록엔 안 넣지만 길 계산/go_to 에는 쓴다. 피드백(game2): 갈색 체육관 입구 (5,19) 에서 17칸 위 서지
+                # (5,2) 가 빠져 공략의 'go_to Lt. Surge' 가 no route
+                far_live.append((ox, oy, dist, gfx_name(o[5])))
                 continue
             objs.append((ox, oy, dist, gfx_name(o[5])))
         # 화면 밖 인물은 게임이 메모리에서 지운다 (피드백: 연구소 (11,11) 에서 8칸 위 오크가 목록에 없어
@@ -504,7 +508,7 @@ class FireRedMemory:
             if grid is not None:
                 now = time.time()
                 bad = getattr(self, "bad_tiles", {}).get((group, num), {})
-                blocked = {(o[0], o[1]) for o in objs} | {t for t, until in bad.items() if until > now}
+                blocked = {(o[0], o[1]) for o in objs + far_live} | {t for t, until in bad.items() if until > now}
                 # 피드백(game2): 1F 에서 (5,6) 사다리로 가는 경로가 중간의 다른 사다리 (19,14) 를 밟고 지나가
                 # B1F 로 떨어짐 -> 다시 올라와 또 떨어지는 순환. 밟으면 이동하는 칸(사다리/구멍)은 목적지일 때만 밟는다
                 blocked |= self._step_warp_tiles(grid) - {(px, py)}
@@ -588,6 +592,9 @@ class FireRedMemory:
         for ox, oy, dist, name in objs:
             found.append((dist, f"{name} at x={ox}, y={oy} ({relative(ox - px, oy - py)}"
                                 f"{way(talk_spots(ox, oy), near=True)})"))
+            remember("talk", name, f"{name} at x={ox}, y={oy}")
+        for ox, oy, dist, name in far_live:
+            way(talk_spots(ox, oy), near=True)
             remember("talk", name, f"{name} at x={ox}, y={oy}")
         # 표지판/PC/기계 (pret BgEvent, 12바이트: x, y, elevation, kind). 피드백(game3): 빌의 집에서 '기계(PC)를
         # 쓰라' 는데 PC 가 목록에 없어 위아래만 왕복 -> 가까운 것은 말 걸 수 있는 목표로 넣는다

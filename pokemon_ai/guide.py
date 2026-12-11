@@ -350,7 +350,10 @@ def _trash_can_xy(n: int) -> tuple[int, int]:
 
 def _vermilion_gym(st):
     pz = getattr(st, "puzzle", {}) or {}
-    if pz.get("found_both") or not pz:
+    if not pz:  # 스위치 정보를 못 읽음 (예전엔 '열렸다' 고 해서 입구에서 'go_to Lt. Surge' no route 반복)
+        return ("(switch data unknown) check the trash cans (sign or machine) with A to find the two hidden "
+                "switches: start with go_to sign or machine at x=1, y=10. Then go_to Lt. Surge at the top.")
+    if pz.get("found_both"):
         return "the locks are open: go_to Lt. Surge (at the top of the gym) and beat him."
     key = "switch2" if pz.get("found_first") else "switch1"
     n = pz.get(key, 0)
