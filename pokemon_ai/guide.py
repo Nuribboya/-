@@ -318,6 +318,28 @@ STAGE_NOW.setdefault("ssanne", {}).update({
 })
 
 
+def _knows_cut(st) -> bool:
+    return any(mv.id == 15 for m in getattr(st, "party", []) or [] for mv in m.moves)
+
+
+def _vermilion_surge(st):
+    # pret VermilionCity map.json: 체육관 문 (14,25), 풀베기 나무 (19,24)
+    if not _knows_cut(st):
+        return ("none of your Pokemon knows CUT yet: use the learn tool now (outside battle it teaches HM01 CUT "
+                "from your bag).")
+    return ("go_to small tree (needs CUT) at x=19, y=24, press A and answer YES to cut it, then go_to "
+            "VermilionCity_Gym (the door at x=14, y=25).")
+
+
+STAGE_NOW.setdefault("surge", {}).update({
+    "VermilionCity": _vermilion_surge,
+    "SSAnne_CaptainsOffice": "you have HM01: leave the ship (go_to SSAnne_2F_Corridor, then down to the exit).",
+    "SSAnne_2F_Corridor": "go_to SSAnne_1F_Corridor at x=2, y=2 (the stairs at the far left).",
+    "SSAnne_1F_Corridor": "go_to SSAnne_Exterior (the door at the top right) to leave the ship.",
+    "SSAnne_Exterior": "go_to VermilionCity.",
+})
+
+
 def now_line(stage_key: str, state: GameState) -> str:
     now = STAGE_NOW.get(stage_key, {}).get(state.map_name)
     if callable(now):

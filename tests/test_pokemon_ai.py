@@ -2958,3 +2958,13 @@ def test_cerulean_backyard_does_not_walk_back_into_the_house():
     assert "Do NOT walk DOWN" in line and "go_to SOUTH" in line
     from pokemon_ai.agent import Agent
     assert Agent.BACK_DOORS[("CeruleanCity", 31, 8, "DOWN")] == "SOUTH"
+
+
+def test_surge_stage_teaches_cut_before_the_tree():
+    from pokemon_ai import guide
+    class S:
+        map_name = "VermilionCity"
+        party = [_mon(2, 31, [22, 45, 73, 75])]
+    assert "use the learn tool" in guide.now_line("surge", S())
+    S.party = [_mon(2, 31, [22, 15, 73, 75])]
+    assert "small tree (needs CUT) at x=19, y=24" in guide.now_line("surge", S())
