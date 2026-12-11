@@ -2567,3 +2567,17 @@ def test_far_exits_stay_in_nearby_even_with_many_people_close(tmp_path):
     st = fr.FireRedMemory(mem).state()
     assert any("-> PalletTown " in n for n in st.nearby)
     assert any("-> PalletTown_PlayersHouse_2F" in n for n in st.nearby)
+
+
+def test_mt_moon_fossils_block_the_way_until_one_is_taken():
+    """피드백(game3 STUCK, B2F (13,14)): pret 지도상 B2F 북쪽 통로는 화석 (13,7)(14,7) 자리뿐 -> 하나를 가져가야 열림."""
+    from pokemon_ai.guide import _mt_moon_b2f
+    class S:
+        nearby = ["person at x=13, y=11 (3 UP; to talk: UP 2, then face UP and press A)",
+                  "Fossil at x=13, y=7 (7 UP; to talk: UP 2, RIGHT 1, UP 4, LEFT 1, then face UP and press A)",
+                  "EXIT (door/stairs/mat) at x=5, y=10 -> MtMoon_B1F (8 LEFT, 4 UP; no walkable path from here)"]
+    out = _mt_moon_b2f(S())
+    assert "Fossil at x=13, y=7" in out and "person at x=13, y=11" in out
+    S.nearby = ["EXIT (door/stairs/mat) at x=5, y=10 -> MtMoon_B1F (8 LEFT, 4 UP; walk: UP 8, LEFT 9, DOWN 4, RIGHT 1)"]
+    assert "x=5, y=10" in _mt_moon_b2f(S()) and "FOSSIL" not in _mt_moon_b2f(S())
+    assert fr.gfx_name(98) == "Fossil"

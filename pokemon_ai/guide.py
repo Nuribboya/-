@@ -189,6 +189,12 @@ def _mt_moon_b2f(st):
     if _exit_open(st, 5, 10):
         return ("go_to MtMoon_B1F at x=5, y=10 (ladder on the far left; it leads to the exit). A Super Nerd guards "
                 "two fossils on the way: beat him and take one fossil.")
+    if any(n.startswith("Fossil at") for n in getattr(st, "nearby", []) or []):
+        # 피드백(game3 STUCK, B2F (13,14)): 화석 두 개가 북쪽 통로 (13,7)(14,7) 를 막고 있다 (pret MtMoon_B2F).
+        # 과학자(미구엘)를 이기고 화석 하나를 가져가야 길이 열린다. 안 그러면 (5,10) 이 '길 없음'이라 맴돎
+        return ("two FOSSILS block the only path north. First go_to person at x=13, y=11 (the scientist) and press A through "
+                "his battle (if you already beat him, skip this). Then go_to Fossil at x=13, y=7, press A and "
+                "answer YES (A) to take it. The way to the exit ladder (x=5, y=10) opens after that.")
     if _exit_open(st, 17, 31):
         return "this part is a dead end: go_to MtMoon_B1F at x=17, y=31 to go back up."
     return "find a ladder in the Nearby list and use go_to with it."

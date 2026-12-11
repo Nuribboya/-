@@ -51,7 +51,7 @@ GFX_NAMES = {
     102: "gym sign", 103: "sign", 104: "trainer tips sign", 105: "clipboard", 109: "Snorlax",
     74: "Lance", 75: "Agatha", 77: "Lorelei", 79: "Bruno", 80: "Brock", 81: "Misty", 82: "Lt. Surge", 83: "Erika",
     84: "Koga", 85: "Sabrina", 86: "Blaine", 87: "Giovanni", 49: "Team Rocket member", 50: "Team Rocket member",
-    63: "ship Captain",
+    63: "ship Captain", 98: "Fossil",
 }
 
 
