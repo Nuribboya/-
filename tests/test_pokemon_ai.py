@@ -2945,3 +2945,16 @@ def test_learn_outside_battle_teaches_cut_from_the_bag(tmp_path, monkeypatch):
     p = [b for b in bridge.pressed if b != "WAIT"]
     i = p.index("START")
     assert p[i + 1:i + 4] == ["DOWN", "DOWN", "A"]     # 시작 메뉴 커서 0 -> BAG(2)
+
+
+def test_cerulean_backyard_does_not_walk_back_into_the_house():
+    """피드백(game1/2): 뒷문 (31,8) 에서 walk DOWN -> (31,9) 문으로 다시 집 안. 공략은 '아래로 걷지 말고 go_to SOUTH'"""
+    from pokemon_ai import guide
+    class S:
+        map_name, x, y = "CeruleanCity", 31, 8
+        nearby = []
+        party = []
+    line = guide.now_line("ssanne", S())
+    assert "Do NOT walk DOWN" in line and "go_to SOUTH" in line
+    from pokemon_ai.agent import Agent
+    assert Agent.BACK_DOORS[("CeruleanCity", 31, 8, "DOWN")] == "SOUTH"

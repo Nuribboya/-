@@ -521,6 +521,8 @@ class Agent:
     # 피드백: 달맞이산 B2F (31,13) -> (5,10) 사다리는 113걸음. 80 에서 끊기면 다음 턴에 모델이 다른 곳으로 감
     GO_TO_MAX_STEPS = 200
     BAD_TILE_SECONDS = 120
+    # (맵, x, y, 방향) -> 대신 갈 목표. 나오자마자 그 방향으로 걸으면 방금 나온 문으로 되돌아가는 자리 (pret 워프 좌표)
+    BACK_DOORS = {("CeruleanCity", 31, 8, "DOWN"): "SOUTH"}
 
     @property
     def _learn_answered(self) -> set:
@@ -1277,6 +1279,12 @@ class Agent:
         if name == "walk":
             if args.get("direction") not in DIRECTIONS or not isinstance(args.get("steps"), int):
                 raise ValueError("walk needs direction (UP/DOWN/LEFT/RIGHT) and integer steps")
+            st = self.mem.state()
+            back = self.BACK_DOORS.get((st.map_name, st.x, st.y, args["direction"]))
+            if back and self._find_route(back)[1] is not None:
+                # 피드백(game1/2): 블루시티 경찰 집 뒷문 (31,8) 에서 'walk DOWN' -> 다시 집 안 -> 'go_to CeruleanCity' 왕복
+                return (f"(walking {args['direction']} here goes back through the door you just came out of, so "
+                        f"went to {back} as the plan says) " + self.do_go_to(back))
             out = self.do_walk(args["direction"], args["steps"])
             if " moved 0/" in out:
                 # 피드백(game3): 6번도로 (19,29) 에서 막힌 'walk DOWN 9' 만 6번+ (공략은 go_to SOUTH, 경로도 있음).
