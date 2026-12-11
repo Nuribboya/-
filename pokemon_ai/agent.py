@@ -614,6 +614,12 @@ class Agent:
     def do_go_to(self, target: str) -> str:
         """Nearby 목록의 목표까지 계산된 경로를 끝까지 걷는다 (작은 모델이 여러 단계 경로를 못 따라가서).
         사람/NPC 가 길을 막으면 경로를 다시 계산한다."""
+        if "tree" in target.lower():
+            st = self.mem.state()
+            if not st.in_battle and self._cut_to_teach(st):
+                # 피드백(game4): 풀베기를 아무도 모르는데 'go_to small tree' + A 만 반복 (공략의 'learn 도구' 안내 무시).
+                # 나무 앞에선 CUT 이 있어야 하니 먼저 가방에서 가르친다
+                return "Nobody knows CUT yet, so CUT was taught first: " + self.do_teach_cut("BEST")
         target = self._guide_exit(target)
         key, route = self._find_route(target)
         fallback = ""
