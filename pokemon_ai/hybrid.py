@@ -103,7 +103,32 @@ class OllamaModel:
 
     temperature = 0.3  # 판마다 다르게 (성격별) 바뀐다
 
-    def chat(self, system: str, user_text: str, image_b64: str | None) -> dict:
+    max_chars: int | None = None  # 문맥 초과가 한 번 나면 그 뒤 프롬프트를 이 길이 안으로 줄인다
+
+    # 줄여도 되는 순서 (앞쪽부터 뺀다). 게임 상태/목표/지시는 끝까지 남긴다
+    DROPPABLE = ("[Advice from previous run]", "[Lessons]", "[COACH PLAN]",
+                 "[Your recent actions]")
+
+    @classmethod
+    def shrink(cls, text: str, limit: int) -> str:
+        """프롬프트를 limit 글자 안으로: 긴 줄 자르기 -> 덜 중요한 블록 빼기 -> 가운데 자르기."""
+        if len(text) <= limit:
+            return text
+        text = "\n".join(ln if len(ln) <= 200 else ln[:197] + "..." for ln in text.split("\n"))
+        blocks = text.split("\n\n")
+        for head in cls.DROPPABLE:
+            if len("\n\n".join(blocks)) <= limit:
+                break
+            blocks = [b for b in blocks if not b.lstrip().startswith(head)]
+        text = "\n\n".join(blocks)
+        if len(text) > limit:
+            half = max(limit // 2 - 20, 0)
+            text = text[:half] + "\n...(cut)...\n" + text[-half:]
+        return text
+
+    def chat(self, system: str, user_text: str, image_b64: str | None, _shrinks: int = 0) -> dict:
+        if self.max_chars:
+            user_text = self.shrink(user_text, self.max_chars)
         user = {"role": "user", "content": user_text}
         if image_b64:
             user["images"] = [image_b64]
@@ -128,6 +153,15 @@ class OllamaModel:
                 print(f"  [로컬] 이 모델은 생각 모드 설정을 지원하지 않아 기본값으로 다시 요청합니다 ({detail[:80]})")
                 self.think = None
                 return self.chat(system, user_text, image_b64)
+            m = re.search(r"request \((\d+) tokens\) exceeds the available context size \((\d+) tokens\)", detail)
+            if m and _shrinks < 3:
+                # 피드백(game2/game4 CRASH): 달맞이산처럼 출구 경로가 긴 곳에서 프롬프트가 4096 토큰을 넘어 AI 가 꺼짐.
+                # 넘친 만큼(+여유) 글자를 줄여 다시 묻고, 그 길이를 기억해 다음 턴부터 미리 줄인다
+                need, have = int(m.group(1)), int(m.group(2))
+                cut = (need - have + 250) * 4
+                self.max_chars = max(len(user_text) - cut, 800)
+                print(f"  [로컬] 프롬프트가 문맥({have})보다 길어 {len(user_text)} -> {self.max_chars}자로 줄여 다시 요청")
+                return self.chat(system, user_text, image_b64, _shrinks + 1)
             raise LocalModelError(f"Ollama 오류 {e.code}: {detail}") from e
         except (urllib.error.URLError, TimeoutError, OSError) as e:
             raise LocalModelError(f"Ollama({self.url})에 연결할 수 없습니다: {e}. `ollama serve` 가 켜져 있는지, "

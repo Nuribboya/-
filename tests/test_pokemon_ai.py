@@ -2431,3 +2431,37 @@ def test_feedback_setup_cleans_and_checks_the_token(tmp_path, monkeypatch):
     assert not ok and "권한" in why
     monkeypatch.setattr("builtins.input", lambda prompt="": "  github_pat_GOOD\n")
     assert fb.setup(root) is True and fb.load_token(root) == "github_pat_GOOD"
+
+
+def test_local_model_prompt_is_shrunk_when_context_overflows(monkeypatch):
+    """피드백(game2/game4 CRASH): 'request (4263 tokens) exceeds the available context size (4096 tokens)' -> AI 가 꺼짐.
+    넘친 만큼 줄여 다시 묻고, 덜 중요한 블록부터 빼며, 다음 턴도 미리 줄인다."""
+    import io, urllib.error, urllib.request
+    from pokemon_ai.hybrid import OllamaModel as LocalModel
+    sent = []
+
+    class Resp(io.BytesIO):
+        def __enter__(self):
+            return self
+        def __exit__(self, *a):
+            return False
+
+    def fake_open(req, timeout=0):
+        text = json.loads(req.data)["messages"][1]["content"]
+        sent.append(text)
+        if len(text) > 3000:
+            body = b'{"error":"request (4263 tokens) exceeds the available context size (4096 tokens), try increasing it"}'
+            raise urllib.error.HTTPError(req.full_url, 400, "Bad Request", {}, io.BytesIO(body))
+        return Resp(b'{"message": {"content": "{}"}}')
+
+    monkeypatch.setattr(urllib.request, "urlopen", fake_open)
+    lm = LocalModel("m")
+    prompt = "\n\n".join(["[STORY GOAL - do this now]\nBeat Misty", "[Lessons]\n" + ("x" * 90 + "\n") * 16,
+                          "[Advice from previous run]\n" + ("y" * 90 + "\n") * 9,
+                          "[Game state]\nMtMoon_B2F\n" + ("z" * 90 + "\n") * 10,
+                          "Call exactly one tool now."])
+    lm.chat("sys", prompt, None)
+    assert len(sent) == 2 and len(sent[1]) <= 3000
+    assert "[Game state]" in sent[1] and "Call exactly one tool now." in sent[1] and "[Advice" not in sent[1]
+    lm.chat("sys", prompt, None)          # 다음 턴은 처음부터 줄여서 보낸다
+    assert len(sent) == 3 and len(sent[2]) <= 3000
