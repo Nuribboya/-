@@ -22,16 +22,20 @@ class Persona:
 PERSONAS = [
     Persona("explorer", "Explorer", 0.7,
             "EXPLORER. Prefer places you have not been yet (blank areas on the mini-map, unvisited doors). "
-            "Talk to people and read signs when they are close. Keep the plan's goal, but take side paths near you."),
+            "Talk to people and read signs when they are close. Keep the plan's goal, but take side paths near you. "
+            "Catching: catch every NEW SPECIES you meet (weaken it, then the catch tool) while you have Poke Balls."),
     Persona("speedrunner", "Speedrunner", 0.2,
             "SPEEDRUNNER. Do the plan's next step by the most direct route. Skip optional talking and items. "
-            "Run from wild battles unless your Pokemon are too weak for what is ahead."),
+            "Run from wild battles unless your Pokemon are too weak for what is ahead. "
+            "Catching: only when the Advice says CATCH THIS (useful for the next gym); ignore NEW SPECIES."),
     Persona("careful", "Careful", 0.4,
             "CAREFUL TRAINER. Keep your Pokemon healthy: heal at a Pokemon Center when HP is below half. "
-            "Fight wild Pokemon to level up before gyms and rival battles (aim 2 levels above the leader)."),
+            "Fight wild Pokemon to level up before gyms and rival battles (aim 2 levels above the leader). "
+            "Catching: catch what the Advice says CATCH THIS; weaken it safely first. Keep 5+ Poke Balls (buy tool)."),
     Persona("wildcard", "Wildcard", 0.9,
             "WILDCARD. When the obvious move does not work, try something different from what was already tried: "
-            "other directions, other buttons, talking to people, the menu. Never repeat a move that was blocked."),
+            "other directions, other buttons, talking to people, the menu. Never repeat a move that was blocked. "
+            "Catching: try to catch any wild Pokemon you like the look of, if you have Poke Balls."),
 ]
 BY_KEY = {p.key: p for p in PERSONAS}
 CHOICES = ["auto", "none"] + list(BY_KEY)

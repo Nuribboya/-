@@ -5,6 +5,8 @@ pret gTypeEffectiveness)로 직접 계산한 결과를 짧은 문장으로 넘�
 """
 from __future__ import annotations
 
+import re
+
 from .gamedata import ITEM_NAMES, LEARNSET, MOVES, SPECIES, TM_LEARN, TM_MOVE, TYPE_CHART, WILD
 
 # 단계(guide.STAGES key) -> 다음 체육관 (관장, 상대 타입들, 상대가 쓰는 공격 타입들)
@@ -203,19 +205,18 @@ def battle_tips(state) -> list[str]:
             tips.append(f"Danger: {foe.species}'s {'/'.join(ft)} moves hit your {me.species} {danger:g}x.")
         if better:
             m = max(better, key=lambda t: t[0])[1]
-            tips.append(f"Consider switching (POKEMON menu) to {m.species} Lv{m.level}.")
+            tips.append(f"Consider switching to {m.species} Lv{m.level} (switch tool, target {m.species}).")
     # 체력
     if me.max_hp and me.hp / me.max_hp < 0.3:
         heals = [n for pocket in state.bag.values() for (n, q) in pocket if n in HEAL_HP and q > 0]
         if heals:
-            tips.append(f"Your HP is low ({me.hp}/{me.max_hp}): use {heals[0]} (BAG -> ITEMS -> {heals[0]} -> "
-                        f"pick {me.species}), or switch.")
+            tips.append(f"Your HP is low ({me.hp}/{me.max_hp}): use the heal tool ({heals[0]}), or switch.")
         elif "wild" in state.battle_kind:
             tips.append(f"Your HP is low ({me.hp}/{me.max_hp}) and you have no healing items: RUN and heal at a Pokemon Center.")
     if me.status and me.status[:3] in CURES:
         have = [c for c in CURES[me.status[:3]] if bag_count(state, (c,))]
         if have:
-            tips.append(f"Your {me.species} is {me.status}: {have[0]} in the BAG cures it.")
+            tips.append(f"Your {me.species} is {me.status}: {have[0]} in the BAG cures it (heal tool, {have[0]}).")
     # 잡기
     if "wild" in state.battle_kind:
         tips += catch_tips(state, foe)
@@ -257,14 +258,33 @@ def catch_value(state, sid: int) -> tuple[int, str]:
 
 def catch_tips(state, foe) -> list[str]:
     score, why = catch_value(state, foe.species_id)
-    if score == 0 or len(state.party) >= 6:
+    if len(state.party) >= 6:
+        return []
+    if score == 0:
+        # 성격별 잡기 기준(탐험가/와일드카드는 새 종류도 잡음)을 따를 수 있게 '처음 보는 종류' 인지만 알려 준다
+        if why != "already in your team" and foe.species_id not in {m.species_id for m in state.party} \
+                and bag_count(state, BALLS):
+            return [f"NEW SPECIES: you do not have {foe.species} yet (not needed for the next gym). Catch it only "
+                    "if your style says to catch new Pokemon (weaken it, then the catch tool)."]
         return []
     balls = bag_count(state, BALLS)
     if not balls:
         return [f"{foe.species} would be good to catch ({why}), but you have no Poke Balls. Buy some at a Poke Mart."]
     hp = f"{foe.hp}/{foe.max_hp}"
     return [f"CATCH THIS {foe.species}: {why}. Weaken it first (its HP {hp}; aim below half), "
-            f"do not knock it out, then BAG -> POKE BALLS pocket -> throw a ball (you have {balls})."]
+            f"do not knock it out, then use the catch tool (you have {balls} balls)."]
+
+
+def _mart_hint(state) -> str:
+    """상점 안이면 buy, 상점 출구가 보이면 go_to 상점 (사용자 요청: 볼 사기)"""
+    if state.map_name.endswith("_Mart"):
+        return " You are IN a Poke Mart: use the buy tool (5)."
+    mart = next((n for n in state.nearby if "_Mart" in n), None)
+    if mart:
+        m = re.search(r"(\w+_Mart)", mart)
+        if m:
+            return f" The Mart is here: go_to {m.group(1)}, then use buy."
+    return ""
 
 
 def overworld_tips(state) -> list[str]:
@@ -284,7 +304,11 @@ def overworld_tips(state) -> list[str]:
         tips.append("Some of your Pokemon are hurt or fainted: heal for free at a Pokemon Center (red roof, talk to the nurse).")
     if state.story.get("pokedex"):  # 상점에서 몬스터볼은 도감을 받은 뒤부터 판다
         if not bag_count(state, BALLS) and state.money >= 400:
-            tips.append(f"You have no Poke Balls (${state.money}): buy 5 or more at the next Poke Mart (200 each).")
+            tips.append(f"You have no Poke Balls (${state.money}): buy 5 or more at the next Poke Mart (200 each)."
+                        + _mart_hint(state))
+        elif state.map_name.endswith("_Mart") and bag_count(state, BALLS) < 5 and state.money >= 1000:
+            tips.append(f"You have only {bag_count(state, BALLS)} Poke Balls and ${state.money}: use the buy tool (5) "
+                        "here, then leave the Mart.")
         if not heals and state.money >= 600:
             tips.append("You have no Potions: buy a few at the next Poke Mart (300 each).")
     tips += area_catch_tips(state)
@@ -397,11 +421,11 @@ def learn_tips(state, mons, soon: int = 2) -> list[str]:
             choice = _forget_choice(mon, mid, gym)
             if choice is None:
                 out.append(f"At Lv{lv} {mon.species} wants to learn {new}: it is NOT better than its moves. "
-                           "When asked 'Delete a move to make room?', answer NO, then answer YES to 'Stop learning'.")
+                           "When asked 'Delete a move to make room?', use the learn tool with NONE.")
             else:
                 name, slot = choice
-                out.append(f"At Lv{lv} {mon.species} wants to learn {new}: answer YES, then pick {name} "
-                           f"(move {slot + 1} in the list, press DOWN {slot} time(s) then A) to forget it.")
+                out.append(f"At Lv{lv} {mon.species} wants to learn {new}: when asked to delete a move, use the "
+                           f"learn tool with {name} (it forgets {name}).")
     return out
 
 

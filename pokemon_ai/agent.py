@@ -135,6 +135,60 @@ TOOLS = [
         "input_schema": {"type": "object", "properties": {}, "required": [], "additionalProperties": False},
     },
     {
+        "name": "catch",
+        "description": "In a WILD battle: throw a Poke Ball (opens BAG -> POKE BALLS for you). Weaken the Pokemon first "
+                       "(HP below half) without knocking it out. Catch what the Advice says, or what your style says.",
+        "strict": True,
+        "input_schema": {"type": "object", "properties": {}, "required": [], "additionalProperties": False},
+    },
+    {
+        "name": "heal",
+        "description": "In battle: use a Potion or a status cure from the bag on your active Pokemon (the menu is "
+                       "handled for you). Use when the Advice says your HP is low.",
+        "strict": True,
+        "input_schema": {
+            "type": "object",
+            "properties": {"item": {"type": "string", "description": "Item name, e.g. POTION, or BEST."}},
+            "required": ["item"],
+            "additionalProperties": False,
+        },
+    },
+    {
+        "name": "switch",
+        "description": "In battle: send out another Pokemon from your party (the POKEMON menu is handled for you). "
+                       "Use when the Advice says Danger or suggests switching, or after your Pokemon fainted.",
+        "strict": True,
+        "input_schema": {
+            "type": "object",
+            "properties": {"pokemon": {"type": "string", "description": "Species name from your party, or BEST."}},
+            "required": ["pokemon"],
+            "additionalProperties": False,
+        },
+    },
+    {
+        "name": "learn",
+        "description": "When the game asks 'Delete a move to make room for X?': answers it for you. forget = the move "
+                       "to delete, BEST (the Advice decides) or NONE (keep the old moves, do not learn).",
+        "strict": True,
+        "input_schema": {
+            "type": "object",
+            "properties": {"forget": {"type": "string", "description": "Move name, BEST or NONE."}},
+            "required": ["forget"],
+            "additionalProperties": False,
+        },
+    },
+    {
+        "name": "buy",
+        "description": "Inside a Poke Mart: walk to the clerk and buy Poke Balls (200 each).",
+        "strict": True,
+        "input_schema": {
+            "type": "object",
+            "properties": {"quantity": {"type": "integer", "description": "How many, 1-20 (5 is a good default)."}},
+            "required": ["quantity"],
+            "additionalProperties": False,
+        },
+    },
+    {
         "name": "record_lesson",
         "description": "Save a reusable lesson to the long-term lesson book (survives across runs). "
                        "Tied to the current map and to battle/overworld context automatically.",
@@ -374,6 +428,17 @@ class Agent:
             return f"use {args.get('move', '?')}"
         if name == "run_away":
             return "run away"
+        if name == "catch":
+            return "throw a Poke Ball"
+        if name == "heal":
+            return f"use {args.get('item', 'a Potion')}"
+        if name == "switch":
+            return f"switch to {args.get('pokemon', '?')}"
+        if name == "learn":
+            f = str(args.get("forget", "BEST"))
+            return "keep old moves" if f.upper() in ("NONE", "NO") else f"forget {f} for a new move"
+        if name == "buy":
+            return f"buy {args.get('quantity', 5)} Poke Balls"
         if name == "record_lesson":
             return "lesson saved: " + str(args.get("lesson", ""))[:60]
         if name == "update_notes":
@@ -654,6 +719,235 @@ class Agent:
         self.bridge.press("A", hold=6, wait=60)
         return "RUN chosen. Press A to read the text."
 
+    # ---- 가방/교체/기술/상점 (사용자 요청: 작은 모델이 메뉴 커서를 못 맞추니 버튼 순서를 코드가 정한다) ----------
+    # FRLG 가방 주머니 순서: Items, Key Items, Poke Balls (pret item_menu.c). 주머니는 끝에서 돌지 않으므로
+    # LEFT 를 여러 번 누르면 어디서 시작하든 Items 로 간다. 목록도 UP 을 많이 누르면 맨 위.
+    BAG_POCKET_INDEX = {"Items": 0, "Key Items": 1, "Poke Balls": 2}
+
+    def _open_bag_item(self, pocket: str, index: int, count: int) -> None:
+        self._battle_menu_reset()
+        self.bridge.press("RIGHT", hold=4, wait=8)       # BAG (오른쪽 위)
+        self.bridge.press("A", hold=6, wait=60)
+        for _ in range(5):
+            self.bridge.press("LEFT", hold=4, wait=10)
+        for _ in range(self.BAG_POCKET_INDEX[pocket]):
+            self.bridge.press("RIGHT", hold=4, wait=10)
+        for _ in range(count + 1):
+            self.bridge.press("UP", hold=4, wait=6)
+        for _ in range(index):
+            self.bridge.press("DOWN", hold=4, wait=6)
+        self.bridge.press("A", hold=6, wait=20)          # 도구 선택 -> USE / CANCEL
+        self.bridge.press("A", hold=6, wait=40)          # USE
+
+    def _back_out(self) -> None:
+        for _ in range(3):
+            self.bridge.press("B", hold=6, wait=20)
+
+    def do_catch(self) -> str:
+        from .advisor import BALLS
+        st = self.mem.state()
+        if not st.in_battle:
+            raise ValueError("catch works only in a WILD battle. Walk in tall grass or caves to meet wild Pokemon.")
+        if st.battle_kind.startswith("trainer"):
+            raise ValueError("you cannot catch a TRAINER's Pokemon: use fight")
+        if len(st.party) >= 6:
+            note = " (your party is full: it goes to the PC box)"
+        else:
+            note = ""
+        balls = st.bag.get("Poke Balls", [])
+        usable = [(i, n, q) for i, (n, q) in enumerate(balls) if n in BALLS and q > 0]
+        if not usable:
+            raise ValueError("you have no Poke Balls. Fight or run, then buy balls at a Poke Mart (buy tool).")
+        # 마스터볼은 아껴 둔다 (다른 볼이 있으면)
+        i, name, before = next((u for u in usable if u[1] != "MASTER BALL"), usable[0])
+        foe = st.battle_enemy
+        self._open_bag_item("Poke Balls", i, len(balls))
+        self.bridge.wait(30)
+        after = self.mem.state()
+        left = next((q for n, q in after.bag.get("Poke Balls", []) if n == name), 0)
+        if after.in_battle and left >= before:
+            self._back_out()
+            return (f"catch: the {name} was NOT thrown (the bag menu did not go as expected). Pressed B to go "
+                    "back. Use fight or run_away instead, or try catch once more.")
+        hp = f" Its HP was {foe.hp}/{foe.max_hp}." if foe else ""
+        return f"Threw a {name}{note} ({left} left).{hp} Press A to read the text and see if it was caught."
+
+    def do_heal(self, item: str) -> str:
+        from .advisor import HEAL_HP, CURES
+        st = self.mem.state()
+        if not st.in_battle:
+            raise ValueError("heal works in battle. Outside battle, heal for free at a Pokemon Center (talk to the nurse).")
+        items = st.bag.get("Items", [])
+        cures = {c for pair in CURES.values() for c in pair}
+        simple = lambda v: "".join(ch for ch in v.upper() if ch.isalnum())
+        healers = [(i, n, q) for i, (n, q) in enumerate(items) if (n in HEAL_HP or n in cures) and q > 0]
+        if not healers:
+            raise ValueError("you have no healing items in the ITEMS pocket. Use fight, switch, or run_away.")
+        want = simple(item)
+        pick = next((h for h in healers if simple(h[1]) == want), None)
+        if pick is None:
+            me = st.battle_player
+            status = (me.status or "")[:3] if me else ""
+            # BEST: 상태이상이면 그 치료약, 아니면 체력약 중 남은 체력을 가장 알맞게 채우는 것
+            fix = [h for h in healers if status in CURES and h[1] in CURES[status]]
+            pots = [h for h in healers if h[1] in HEAL_HP]
+            if fix and (not me or me.hp / max(me.max_hp, 1) >= 0.3 or not pots):
+                pick = fix[0]
+            elif pots:
+                miss = (me.max_hp - me.hp) if me else 20
+                pick = min(pots, key=lambda h: (HEAL_HP[h[1]] < miss, abs(HEAL_HP[h[1]] - miss)))
+            else:
+                pick = healers[0]
+        i, name, before = pick
+        me = st.battle_player
+        hp0 = me.hp if me else 0
+        self._open_bag_item("Items", i, len(items))
+        self.bridge.press("A", hold=6, wait=60)          # 파티 화면: 첫 칸 = 지금 싸우는 포켓몬
+        self.bridge.wait(30)
+        after = self.mem.state()
+        left = next((q for n, q in after.bag.get("Items", []) if n == name), 0)
+        hp1 = after.battle_player.hp if after.battle_player else hp0
+        if left >= before and hp1 <= hp0:
+            self._back_out()
+            return f"heal: {name} was NOT used (the bag menu did not go as expected). Pressed B to go back."
+        who = me.species if me else "your Pokemon"
+        return f"Used {name} on {who} (HP {hp0} -> {hp1}). Press A to read the text."
+
+    def do_switch(self, pokemon: str) -> str:
+        st = self.mem.state()
+        if not st.in_battle:
+            raise ValueError("switch works only in battle")
+        me = st.battle_player
+        simple = lambda v: "".join(ch for ch in v.upper() if ch.isalnum())
+        alive = [(i, m) for i, m in enumerate(st.party) if m.hp > 0
+                 and not (me and m.species_id == me.species_id and m.level == me.level)]
+        if not alive:
+            raise ValueError("you have no other Pokemon that can fight")
+        want = simple(pokemon)
+        pick = next(((i, m) for i, m in alive if want in (simple(m.species), simple(m.nickname))), None)
+        if pick is None:
+            if want not in ("BEST", ""):
+                names = ", ".join(m.species for _, m in alive)
+                raise ValueError(f"'{pokemon}' cannot be sent out. Choose one of: {names} (or BEST)")
+            from .advisor import _move_scores, mult, types_of
+            ft = types_of(st.battle_enemy) if st.battle_enemy else ()
+            def score(im):
+                m = im[1]
+                off = max((s[0] for s in _move_scores(m, ft)), default=0)
+                risk = max((mult(t, types_of(m)) for t in ft), default=1.0)
+                return off - risk * 20 + m.hp / max(m.max_hp, 1) * 10
+            pick = max(alive, key=score)
+        idx, mon = pick
+        # 배틀 중 파티 화면은 지금 싸우는 포켓몬이 첫 칸 (나머지는 그 자리와 맞바꾼 순서)
+        active = next((i for i, m in enumerate(st.party) if me and m.species_id == me.species_id
+                       and m.level == me.level), 0)
+        order = list(range(len(st.party)))
+        order[0], order[active] = order[active], order[0]
+        pos = order.index(idx)
+        fainted = bool(me and me.hp == 0)
+        if fainted:
+            if "wild" in st.battle_kind:    # 'Use next POKeMON?' -> YES
+                self.bridge.press("A", hold=6, wait=60)
+        else:
+            self._battle_menu_reset()
+            self.bridge.press("DOWN", hold=4, wait=8)    # POKeMON (왼쪽 아래)
+            self.bridge.press("A", hold=6, wait=60)
+        for _ in range(pos):
+            self.bridge.press("DOWN", hold=4, wait=8)
+        self.bridge.press("A", hold=6, wait=20)          # 포켓몬 선택 -> SHIFT / SUMMARY / CANCEL
+        self.bridge.press("A", hold=6, wait=90)          # SHIFT
+        after = self.mem.state()
+        now = after.battle_player
+        if now and now.species_id == mon.species_id:
+            return f"Switched to {mon.species} Lv{mon.level}. Press A to read the text."
+        return (f"Chose {mon.species} in the POKeMON menu. It comes out when the turn runs: press A to read the "
+                "text. If a menu is still open, press B.")
+
+    def _pending_move(self, st):
+        """지금 배우려는 기술: (포켓몬, 새 기술 id). 레벨업 시점 기술 중 아직 모르는 것 (4개가 찬 경우)."""
+        from .gamedata import LEARNSET, MOVES
+        mons = list(st.party)
+        if st.battle_player:
+            mons.insert(0, st.battle_player)
+        for mon in mons:
+            known = {mv.id for mv in mon.moves}
+            for lv, mid in LEARNSET.get(mon.species_id, []):
+                if lv == mon.level and mid not in known and mid in MOVES and len(mon.moves) >= 4:
+                    return mon, mid
+        return None, None
+
+    def do_learn(self, forget: str) -> str:
+        from .advisor import _forget_choice, next_gym
+        from .gamedata import MOVES
+        st = self.mem.state()
+        mon, mid = self._pending_move(st)
+        if mon is None:
+            raise ValueError("no Pokemon is waiting to learn a new move right now. Press A to read the text.")
+        new = MOVES[mid][0]
+        simple = lambda v: "".join(ch for ch in v.upper() if ch.isalnum())
+        want = simple(forget)
+        if want in ("NONE", "NO", "KEEP", "SKIP"):
+            choice = None
+        elif want in ("BEST", "AUTO", "YES", ""):
+            choice = _forget_choice(mon, mid, next_gym(st))
+        else:
+            slot = next((i for i, mv in enumerate(mon.moves) if simple(mv.name) == want), None)
+            if slot is None:
+                names = ", ".join(mv.name for mv in mon.moves)
+                raise ValueError(f"'{forget}' is not one of {mon.species}'s moves ({names}). Use one of them, "
+                                 "BEST (let the advice choose) or NONE (do not learn).")
+            choice = (mon.moves[slot].name, slot)
+        if choice is None:
+            # 'Delete a move?' NO -> 'Stop learning?' YES -> 글
+            for key in ("DOWN", "A", "A", "A"):
+                self.bridge.press(key, hold=6, wait=40)
+            return f"{mon.species} did not learn {new} (its current moves are better). Press A to continue."
+        name, slot = choice
+        self.bridge.press("A", hold=6, wait=90)          # YES -> 기술 고르는 화면
+        for _ in range(slot):
+            self.bridge.press("DOWN", hold=4, wait=8)
+        self.bridge.press("A", hold=6, wait=60)
+        for _ in range(3):                               # '1, 2, and... Poof!' 글
+            self.bridge.press("A", hold=6, wait=40)
+        after = self.mem.state()
+        mons = ([after.battle_player] if after.battle_player else []) + list(after.party)
+        if any(m.species_id == mon.species_id and mid in {mv.id for mv in m.moves} for m in mons):
+            return f"{mon.species} forgot {name} and learned {new}."
+        return (f"Tried to make {mon.species} forget {name} for {new}, but it is not confirmed yet. If the move "
+                "list is still open press B; press A to read the text.")
+
+    def do_buy(self, quantity: int) -> str:
+        from .advisor import bag_count, BALLS
+        st = self.mem.state()
+        if st.in_battle or not st.map_name.endswith("_Mart"):
+            raise ValueError("buy works inside a Poke Mart (a map ending in _Mart). go_to the town's Mart first.")
+        price = 200
+        quantity = max(1, min(int(quantity or 5), st.money // price, 20))
+        if st.money < price:
+            raise ValueError(f"you have only ${st.money}: a Poke Ball costs {price}. Win trainer battles first.")
+        before = bag_count(st, BALLS)
+        out = self.do_go_to("shop clerk")                # 점원에게 가서 A -> BUY / SELL / SEE YA
+        if "pressed A" not in out:
+            return "buy: could not reach the shop clerk: " + out
+        self.bridge.wait(60)                             # 'May I help you?' 글이 다 나오고 메뉴가 뜰 때까지
+        self.bridge.press("A", hold=6, wait=60)          # BUY
+        for _ in range(10):                              # 목록 맨 위 = POKE BALL
+            self.bridge.press("UP", hold=4, wait=6)
+        self.bridge.press("A", hold=6, wait=60)          # 'How many?' (1 부터)
+        for _ in range(quantity - 1):
+            self.bridge.press("UP", hold=4, wait=6)
+        self.bridge.press("A", hold=6, wait=60)          # 'That will be $X. OK?'
+        self.bridge.press("A", hold=6, wait=60)          # YES
+        for _ in range(2):                               # 'Here you go!' (+ 10개면 프리미어볼 글)
+            self.bridge.press("A", hold=6, wait=40)
+        self._back_out()
+        after = self.mem.state()
+        got = bag_count(after, BALLS) - before
+        if got > 0:
+            return f"Bought {got} Poke Balls (${st.money} -> ${after.money}). Now leave the Mart."
+        return ("buy: no Poke Balls were added. The clerk may not sell them yet (you need the Pokedex first), or the "
+                "menu went differently. Press B to close menus.")
+
     def _blocked_by_text(self, direction: str) -> bool:
         """못 움직였는데 벽 때문이 아닌 경우: 몸이 안 돌았거나(대화창), 지도상 그 칸이 비어 있는데도 못 감.
         피드백: 상록숲 (6,22) 트레이너 옆에서 이미 UP 을 보고 있어서 몸 돌림으로는 대화창을 못 알아챔 ->
@@ -705,6 +999,20 @@ class Agent:
             return self.do_fight(str(args.get("move", "BEST")))
         if name == "run_away":
             return self.do_run()
+        if name == "catch":
+            return self.do_catch()
+        if name == "heal":
+            return self.do_heal(str(args.get("item", "BEST")))
+        if name == "switch":
+            return self.do_switch(str(args.get("pokemon", "BEST")))
+        if name == "learn":
+            return self.do_learn(str(args.get("forget", "BEST")))
+        if name == "buy":
+            try:
+                qty = int(args.get("quantity", 5))
+            except (TypeError, ValueError):
+                qty = 5
+            return self.do_buy(qty)
         if name == "record_lesson":
             if not isinstance(args.get("lesson"), str) or not isinstance(args.get("situation"), str):
                 raise ValueError("record_lesson needs situation and lesson strings")

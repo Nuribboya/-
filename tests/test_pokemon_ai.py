@@ -1863,7 +1863,7 @@ def test_battle_advice_best_move_danger_switch_and_heal(tmp_path):
     text = "\n".join(st.advice)
     assert "SCRATCH = 0.5x weak" in text and "EMBER = 0.5x weak, same-type bonus" in text
     assert "Danger: GEODUDE's ROCK/GROUND moves hit your CHARMANDER 2x" in text
-    assert "use POTION" in text  # HP 5/27
+    assert "use the heal tool (POTION)" in text  # HP 5/27
     assert "Advice (computed" in st.summary()
     # 상대가 고스트면 노말 기술은 '쓰지 말 것'
     mem.write(fr.G_TYPE_NAMES + 7 * 7, enc_text("GHOST", 7))
@@ -1922,13 +1922,13 @@ def test_move_learning_advice_picks_what_to_forget():
     # Lv12, 할퀴기/울음소리/불꽃세례/꼬리흔들기 꽉 참 -> 강철날개(METAL CLAW) 는 배우고, 변화기를 지운다
     st = _overworld([_mon(4, 12, [10, 45, 52, 39])])
     t = advisor.learn_tips(st, st.party)[0]
-    assert "Lv13" in t and "METAL CLAW" in t and "answer YES" in t
-    forgot = t.split("pick ")[1].split(" (")[0]
+    assert "Lv13" in t and "METAL CLAW" in t and "learn tool with" in t
+    forgot = t.split("learn tool with ")[1].split(" (")[0]
     assert forgot in ("GROWL", "TAIL WHIP")
     # Lv18, 센 기술만 4개 -> 연막(SMOKESCREEN) 은 배우지 않는 게 낫다
     st = _overworld([_mon(4, 18, [52, 232, 10, 44])])
     t = advisor.learn_tips(st, st.party)[0]
-    assert "SMOKESCREEN" in t and "NOT better" in t and "Stop learning" in t
+    assert "SMOKESCREEN" in t and "NOT better" in t and "learn tool with NONE" in t
     # 빈 칸이 있으면 그냥 배운다
     st = _overworld([_mon(4, 12, [10, 45, 52])])
     assert "automatically" in advisor.learn_tips(st, st.party)[0]
@@ -2600,3 +2600,127 @@ def test_go_to_an_exit_off_the_guide_plan_is_refused_twice(tmp_path, monkeypatch
     monkeypatch.setattr(guide, "goal_text", lambda st: "RIGHT NOW (Route4): use go_to MtMoon_1F (the cave).")
     assert agent._off_plan_exit("MtMoon_1F", "mtmoon_1f", "exit") == ""
     assert "NOT the next step" in agent._off_plan_exit("Route3", "route3", "exit")
+
+
+def _battle_state(party, kind="wild", bag=None, enemy=None, active=None, money=0, map_name="Route3"):
+    st = _overworld(party, bag=bag, map_name=map_name)
+    st.in_battle, st.battle_kind, st.money = True, kind, money
+    st.battle_player = active or party[0]
+    st.battle_enemy = enemy or _mon(16, 5, [33], hp=10, max_hp=20)   # PIDGEY
+    return st
+
+
+def _scripted_agent(tmp_path, monkeypatch, states):
+    """mem.state() 가 차례로 states 를 돌려주는 Agent (마지막 것은 계속)"""
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "test")
+    from pokemon_ai.agent import Agent
+    mem, sb1 = build_world()
+    bridge = FakeBridge(mem, sb1)
+    agent = Agent(bridge, workdir=tmp_path)
+    seq = list(states)
+    agent.mem.state = lambda: seq.pop(0) if len(seq) > 1 else seq[0]
+    return agent, bridge
+
+
+def test_catch_tool_opens_the_ball_pocket_and_checks_the_count(tmp_path, monkeypatch):
+    """사용자 요청: 포켓몬을 안 잡음 -> catch 도구가 BAG -> POKE BALLS -> 던지기를 대신 누르고, 볼이 줄었는지 확인"""
+    party = [_mon(4, 10, [10, 52])]
+    before = _battle_state(party, bag={"Poke Balls": [("MASTER BALL", 1), ("POKE BALL", 5)]})
+    after = _battle_state(party, bag={"Poke Balls": [("MASTER BALL", 1), ("POKE BALL", 4)]})
+    agent, bridge = _scripted_agent(tmp_path, monkeypatch, [before, after])
+    out = agent.execute("catch", {})
+    assert "Threw a POKE BALL" in out and "4 left" in out          # 마스터볼은 아낀다
+    p = [b for b in bridge.pressed if b != "WAIT"]
+    assert p == (["B", "UP", "LEFT", "RIGHT", "A"] + ["LEFT"] * 5 + ["RIGHT"] * 2 + ["UP"] * 3 + ["DOWN"]
+                 + ["A", "A"])
+    # 볼이 줄지 않았으면 실패로 알리고 B 로 빠져나온다
+    agent, bridge = _scripted_agent(tmp_path, monkeypatch, [before, before])
+    assert "NOT thrown" in agent.execute("catch", {}) and bridge.pressed[-3:] == ["B", "B", "B"]
+    agent, _ = _scripted_agent(tmp_path, monkeypatch, [_battle_state(party, kind="trainer", bag=before.bag)])
+    with pytest.raises(ValueError, match="TRAINER"):
+        agent.execute("catch", {})
+    agent, _ = _scripted_agent(tmp_path, monkeypatch, [_battle_state(party)])
+    with pytest.raises(ValueError, match="no Poke Balls"):
+        agent.execute("catch", {})
+
+
+def test_heal_and_switch_tools(tmp_path, monkeypatch):
+    char = _mon(4, 10, [10, 52], hp=5, max_hp=20)
+    squirt = _mon(7, 10, [33, 55])
+    geodude = _mon(74, 10, [33], hp=20, max_hp=20)
+    bag = {"Items": [("ANTIDOTE", 1), ("SUPER POTION", 1), ("POTION", 2)]}
+    healed = _battle_state([_mon(4, 10, [10, 52], hp=20, max_hp=20), squirt],
+                           bag={"Items": [("ANTIDOTE", 1), ("SUPER POTION", 1), ("POTION", 1)]})
+    agent, bridge = _scripted_agent(tmp_path, monkeypatch, [_battle_state([char, squirt], bag=bag), healed])
+    out = agent.execute("heal", {"item": "BEST"})                 # 15 부족 -> POTION(20) 이 딱 맞음
+    assert "Used POTION on CHARMANDER (HP 5 -> 20)" in out
+    p = [b for b in bridge.pressed if b != "WAIT"]
+    assert p[5:10] == ["LEFT"] * 5 and p[10:14] == ["UP"] * 4 and p[14:16] == ["DOWN"] * 2 and p[-3:] == ["A"] * 3
+    # 바위 상대에 파이리가 위험 -> BEST 교체는 꼬부기, POKeMON(왼쪽 아래) -> 1칸 아래 -> SHIFT
+    st = _battle_state([char, squirt], enemy=geodude)
+    agent, bridge = _scripted_agent(tmp_path, monkeypatch, [st, _battle_state([char, squirt], active=squirt)])
+    assert "Switched to SQUIRTLE" in agent.execute("switch", {"pokemon": "BEST"})
+    assert bridge.pressed == ["B", "UP", "LEFT", "DOWN", "A", "DOWN", "A", "A"]
+    with pytest.raises(ValueError, match="cannot be sent out"):
+        agent.execute("switch", {"pokemon": "MEWTWO"})
+    with pytest.raises(ValueError, match="heal works in battle"):
+        agent, _ = _scripted_agent(tmp_path, monkeypatch, [_overworld([char])])
+        agent.execute("heal", {"item": "POTION"})
+
+
+def test_learn_tool_answers_the_delete_a_move_question(tmp_path, monkeypatch):
+    """사용자 요청: 새 기술이 기존보다 좋으면 바꾸고, 아니면 그대로"""
+    lv13 = _mon(4, 13, [10, 45, 52, 39])                    # METAL CLAW 을 배우려는 중
+    done = _mon(4, 13, [10, 232, 52, 39])
+    agent, bridge = _scripted_agent(tmp_path, monkeypatch, [_overworld([lv13]), _overworld([done])])
+    out = agent.execute("learn", {"forget": "BEST"})
+    assert "forgot GROWL and learned METAL CLAW" in out
+    assert bridge.pressed == ["A", "DOWN", "A", "A", "A", "A"]   # GROWL = 2번째 칸
+    agent, bridge = _scripted_agent(tmp_path, monkeypatch, [_overworld([lv13])])
+    assert "did not learn" in agent.execute("learn", {"forget": "NONE"})
+    assert bridge.pressed == ["DOWN", "A", "A", "A"]
+    agent, _ = _scripted_agent(tmp_path, monkeypatch, [_overworld([_mon(4, 12, [10, 45, 52, 39])])])
+    with pytest.raises(ValueError, match="no Pokemon is waiting"):
+        agent.execute("learn", {"forget": "BEST"})
+
+
+def test_buy_tool_only_in_a_mart(tmp_path, monkeypatch):
+    party = [_mon(4, 10, [10, 52])]
+    town = _overworld(party, map_name="CeruleanCity")
+    agent, _ = _scripted_agent(tmp_path, monkeypatch, [town])
+    with pytest.raises(ValueError, match="Poke Mart"):
+        agent.execute("buy", {"quantity": 5})
+    mart = _overworld(party, map_name="CeruleanCity_Mart")
+    mart.money = 3000
+    bought = _overworld(party, map_name="CeruleanCity_Mart", bag={"Poke Balls": [("POKE BALL", 3)]})
+    bought.money = 2400
+    agent, bridge = _scripted_agent(tmp_path, monkeypatch, [mart, bought])
+    agent.do_go_to = lambda t: "go_to shop clerk: arrived (UP 2, faced UP and pressed A)"
+    out = agent.execute("buy", {"quantity": 3})
+    assert "Bought 3 Poke Balls" in out
+    p = [b for b in bridge.pressed if b != "WAIT"]
+    assert p == ["A"] + ["UP"] * 10 + ["A"] + ["UP"] * 2 + ["A", "A", "A", "A", "B", "B", "B"]
+
+
+def test_new_tools_parse_from_the_local_model_and_advice_names_them():
+    from pokemon_ai import advisor
+    from pokemon_ai.hybrid import clean_args, parse_action
+    def act(obj):
+        base = {"thought": "x", "target": "", "direction": "NONE", "steps": 0, "buttons": []}
+        base.update(obj)
+        return parse_action({"message": {"content": json.dumps(base)}})[1]
+    assert act({"tool": "catch"}) == ("catch", {})
+    assert act({"tool": "heal", "target": "POTION"}) == ("heal", {"item": "POTION"})
+    assert act({"tool": "switch", "target": ""}) == ("switch", {"pokemon": "BEST"})
+    assert act({"tool": "learn", "target": "NONE"}) == ("learn", {"forget": "NONE"})
+    assert act({"tool": "buy", "steps": 3}) == ("buy", {"quantity": 3})
+    assert clean_args("buy", {"quantity": "99"}) == {"quantity": 20}
+    # 새 종류는 성격 기준으로 잡을 수 있게 알려 준다 (팀에 이미 있는 종류는 X)
+    st = _battle_state([_mon(4, 10, [10, 52])], bag={"Poke Balls": [("POKE BALL", 3)]},
+                       enemy=_mon(10, 3, [33]))           # CATERPIE (약해서 점수 0)
+    assert any(t.startswith("NEW SPECIES: you do not have CATERPIE") for t in advisor.catch_tips(st, st.battle_enemy))
+    # 상점 안 / 상점 출구가 보일 때 buy 로 안내
+    st = _overworld([_mon(4, 10, [10, 52])], story={"starter": True, "pokedex": True}, map_name="CeruleanCity")
+    st.money = 2000
+    st.nearby = ["EXIT to CeruleanCity_Mart at x=29, y=19 (walk: UP 3)"]
+    assert any("go_to CeruleanCity_Mart, then use buy" in t for t in advisor.overworld_tips(st))

@@ -22,8 +22,9 @@ from .journal import previous_advice
 
 LOCAL_SYSTEM = """You are playing Pokemon FireRed (English, Game Boy Advance). Each turn you get a screenshot
 and game state read from RAM. Choose exactly ONE action and answer ONLY with JSON in this form:
-{"thought": "<one short sentence IN ENGLISH for stream viewers>", "tool": "go_to" or "walk" or "press_buttons" or "fight" or "run",
- "target": a name from the Nearby list (for go_to), the move name or "BEST" (for fight), otherwise "",
+{"thought": "<one short sentence IN ENGLISH for stream viewers>", "tool": "go_to" or "walk" or "press_buttons" or "fight" or "run" or "catch" or "heal" or "switch" or "learn" or "buy",
+ "target": a name from the Nearby list (for go_to), the move name or "BEST" (for fight), item (heal), Pokemon (switch),
+   move to forget or "BEST"/"NONE" (learn), otherwise "",
  "direction": "UP"/"DOWN"/"LEFT"/"RIGHT" (for walk, otherwise "NONE"), "steps": 1-15 (for walk, otherwise 0),
  "buttons": ["A", ...] (for press_buttons, otherwise [])}
 - go_to: BEST way to travel. Walks the whole route around walls to a Nearby target: a map edge ("NORTH",
@@ -35,6 +36,10 @@ and game state read from RAM. Choose exactly ONE action and answer ONLY with JSO
 - fight (IN BATTLE): use a move. target = the BEST MOVE name from the Advice (or "BEST"). The menu cursor is
   handled for you. Then press A to read the battle text.
 - run (IN A WILD BATTLE): run away. Not possible against trainers.
+- catch (IN A WILD BATTLE): throw a Poke Ball. Weaken it first (HP below half), do not knock it out.
+- heal (IN BATTLE): target = POTION or "BEST": heals your active Pokemon. switch (IN BATTLE): target = a party
+  Pokemon or "BEST". learn: when asked to delete a move, target = the move to forget, "BEST" or "NONE".
+- buy (INSIDE A POKE MART): buys Poke Balls; steps = how many (5).
 Follow the STORY GOAL. If a dialog box is open, press A to advance it. Do not repeat an action that just failed;
 try a different direction instead. Use the "Nearby" list: it gives exact positions of people, items and EXITS.
 When a Nearby entry says "walk: LEFT 4, UP 3", that is a route that goes AROUND walls and fences: use go_to
@@ -51,7 +56,8 @@ ACTION_SCHEMA = {
     "properties": {
         # 피드백: 생각이 길어 답 길이 제한(num_predict)에 잘림 -> '{"thought": "' 만 남고 행동이 없음
         "thought": {"type": "string", "maxLength": 200},
-        "tool": {"type": "string", "enum": ["go_to", "walk", "press_buttons", "fight", "run"]},
+        "tool": {"type": "string", "enum": ["go_to", "walk", "press_buttons", "fight", "run", "catch", "heal", "switch",
+                                             "learn", "buy"]},
         "target": {"type": "string"},
         "direction": {"type": "string", "enum": DIRECTIONS + ["NONE"]},
         "steps": {"type": "integer"},
@@ -181,6 +187,17 @@ def _from_obj(obj: dict) -> tuple[str, dict] | None:
         return "fight", {"move": str(obj.get("target") or obj.get("move") or "BEST").strip() or "BEST"}
     if tool in ("run", "run_away"):
         return "run_away", {}
+    target = str(obj.get("target") or "").strip()
+    if tool == "catch":
+        return "catch", {}
+    if tool == "heal":
+        return "heal", {"item": target or str(obj.get("item") or "BEST")}
+    if tool == "switch":
+        return "switch", {"pokemon": target or str(obj.get("pokemon") or "BEST")}
+    if tool == "learn":
+        return "learn", {"forget": target or str(obj.get("forget") or "BEST")}
+    if tool == "buy":
+        return "buy", {"quantity": obj.get("steps") or obj.get("quantity") or 5}
     args = obj.get("arguments") or obj.get("parameters") or obj.get("args")
     if tool in ("walk", "press_buttons", "go_to") and isinstance(args, dict):
         return tool, args
@@ -261,7 +278,8 @@ def parse_action(resp: dict) -> tuple[str, tuple[str, dict] | None]:
                 args = json.loads(args)
             except json.JSONDecodeError:
                 continue
-        if name in ("walk", "press_buttons", "go_to", "fight", "run_away") and isinstance(args, dict):
+        if name in ("walk", "press_buttons", "go_to", "fight", "run_away", "catch", "heal", "switch", "learn",
+                    "buy") and isinstance(args, dict):
             return text, (name, args)
 
     # 3) 글 속에 섞인 JSON
@@ -294,8 +312,20 @@ def clean_args(name: str, args: dict) -> dict:
         return {"target": str(args.get("target", "")).strip()[:60]}
     if name == "fight":
         return {"move": str(args.get("move", "BEST")).strip()[:20] or "BEST"}
-    if name == "run_away":
+    if name in ("run_away", "catch"):
         return {}
+    if name == "heal":
+        return {"item": str(args.get("item", "BEST")).strip()[:20] or "BEST"}
+    if name == "switch":
+        return {"pokemon": str(args.get("pokemon", "BEST")).strip()[:20] or "BEST"}
+    if name == "learn":
+        return {"forget": str(args.get("forget", "BEST")).strip()[:20] or "BEST"}
+    if name == "buy":
+        try:
+            q = int(args.get("quantity", 5))
+        except (TypeError, ValueError):
+            q = 5
+        return {"quantity": max(1, min(q, 20))}
     if name == "walk":
         d = str(args.get("direction", "")).upper()
         try:
