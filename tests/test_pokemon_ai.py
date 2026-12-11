@@ -1826,6 +1826,7 @@ def test_fight_tool_moves_the_cursor_itself(tmp_path, monkeypatch):
     assert "EMBER (move 2)" in out
     assert bridge.pressed == ["B", "UP", "LEFT", "A", "UP", "LEFT", "RIGHT", "A"]
     bridge.pressed.clear()
+    agent._fight_sig = None      # 가짜 에뮬레이터는 PP/HP 가 안 바뀜 (같은 상태로 다시 싸우면 B 로 창을 닫는 처리가 끼어듦)
     out = agent.execute("fight", {"move": "scratch"})            # 풀 상대에게 SCRATCH 는 확실히 약함 -> EMBER 로
     assert bridge.pressed == ["B", "UP", "LEFT", "A", "UP", "LEFT", "RIGHT", "A"]
     assert "strongest move EMBER was used instead" in out
@@ -2908,3 +2909,13 @@ def test_declined_move_is_not_asked_again(tmp_path, monkeypatch):
     assert agent._pending_move(_battle_state([ivy]))[0] is not None
     agent._learn_answered.update((sid, l, m) for l, m in LEARNSET[sid] if l == lv)
     assert agent._pending_move(_battle_state([ivy]))[0] is None
+
+
+def test_same_fight_state_twice_closes_menus_first(tmp_path, monkeypatch):
+    """피드백(game1): ZUBAT HP/PP 가 그대로인데 'fight LEECH LIFE' 6번 -> 두 번째부터 B x4 로 열린 창을 닫고 다시"""
+    st = _battle_state([_mon(41, 8, [141], hp=24, max_hp=24)], kind="trainer")
+    agent, bridge = _scripted_agent(tmp_path, monkeypatch, [st])
+    agent.execute("fight", {"move": "LEECH LIFE"})
+    bridge.pressed.clear()
+    agent.execute("fight", {"move": "LEECH LIFE"})
+    assert bridge.pressed[:5] == ["B", "B", "B", "B", "B"]

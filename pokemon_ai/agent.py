@@ -793,6 +793,14 @@ class Agent:
             if usable:
                 old, slot = moves[slot].name, (max(left)[1] if left and max(left)[0] > 0 else usable[0])
                 note = f" ({old} has no PP left, so {moves[slot].name} was used instead)"
+        sig = (me.species_id if me else 0, me.hp if me else 0, tuple(m.pp for m in moves),
+               st.battle_enemy.hp if st.battle_enemy else 0)
+        if getattr(self, "_fight_sig", None) == sig:
+            # 피드백(game1): ZUBAT 24/24, LEECH LIFE PP 10 그대로 'fight LEECH LIFE' 6번 -> 기술이 안 나가고 있음.
+            # 파티 화면이나 질문 창이 열려 있으면 FIGHT 를 못 누름 -> B 로 닫고 기다린 뒤 다시
+            for _ in range(4):
+                self.bridge.press("B", hold=6, wait=40)
+        self._fight_sig = sig
         self._battle_menu_reset()
         self.bridge.press("A", hold=6, wait=30)            # FIGHT
         self.bridge.press("UP", hold=4, wait=8)
@@ -1144,7 +1152,27 @@ class Agent:
         if name == "walk":
             if args.get("direction") not in DIRECTIONS or not isinstance(args.get("steps"), int):
                 raise ValueError("walk needs direction (UP/DOWN/LEFT/RIGHT) and integer steps")
-            return self.do_walk(args["direction"], args["steps"])
+            out = self.do_walk(args["direction"], args["steps"])
+            if " moved 0/" in out:
+                # 피드백(game3): 6번도로 (19,29) 에서 막힌 'walk DOWN 9' 만 6번+ (공략은 go_to SOUTH, 경로도 있음).
+                # 같은 자리에서 같은 방향이 두 번 막히면 공략의 RIGHT NOW 가 짚은 목표로 대신 간다
+                here = (self._position(), args["direction"])
+                if getattr(self, "_walk_blocked", None) == here:
+                    try:
+                        from .guide import goal_text
+                        now = next((ln for ln in goal_text(self.mem.state()).splitlines()
+                                    if ln.startswith("RIGHT NOW")), "")
+                    except Exception:
+                        now = ""
+                    guided = self._guide_target(now) if now else ""
+                    if guided:
+                        self._walk_blocked = None
+                        return (f"(walking {args['direction']} is blocked here, so went to {guided} as the plan "
+                                f"says) " + self.do_go_to(guided))
+                self._walk_blocked = here
+            else:
+                self._walk_blocked = None
+            return out
         if name == "go_to":
             if not isinstance(args.get("target"), str) or not args["target"].strip():
                 raise ValueError("go_to needs a target name from the Nearby list")
