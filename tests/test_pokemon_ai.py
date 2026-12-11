@@ -3115,3 +3115,28 @@ def test_map_grid_uses_the_live_vmap_tiles():
     assert not g.solid(1, 0) and g.solid(0, 0) and g.solid(2, 1)
     del mem[pathing.VMAP]                          # VMap 을 못 읽으면 ROM 그대로
     assert pathing.MapGrid.read(R(), 0x02000000, {}).solid(1, 0)
+
+
+def test_erika_stage_guides_through_rock_tunnel():
+    """피드백(game3/4): 서지를 이긴 뒤 8단계 지도별 안내가 없었다. 바위터널 순서는 pret map.json + map.bin 충돌로 구함"""
+    from pokemon_ai import guide
+    class S:
+        map_name, x, y = "VermilionCity_Gym", 5, 3
+        party = [_mon(46, 25, [15])]
+        nearby = []
+    assert "go_to VermilionCity" in guide.now_line("erika", S())
+    S.map_name = "RockTunnel_1F"
+    S.nearby = ["EXIT (door/stairs/mat) at x=17, y=2 -> Route10 (walk: UP 1)",
+                "EXIT (door/stairs/mat) at x=45, y=2 -> RockTunnel_B1F (walk: RIGHT 28)"]
+    assert "go_to RockTunnel_B1F at x=45, y=2" in guide.now_line("erika", S())
+    S.nearby = ["EXIT (door/stairs/mat) at x=4, y=2 -> RockTunnel_B1F (walk: UP 1)",
+                "EXIT (door/stairs/mat) at x=20, y=13 -> RockTunnel_B1F (walk: DOWN 11, RIGHT 16)"]
+    assert "go_to RockTunnel_B1F at x=20, y=13" in guide.now_line("erika", S())
+    S.map_name = "RockTunnel_B1F"
+    S.nearby = ["EXIT (door/stairs/mat) at x=27, y=12 -> RockTunnel_1F (walk: UP 1)",
+                "EXIT (door/stairs/mat) at x=2, y=3 -> RockTunnel_1F (walk: LEFT 25, UP 9)"]
+    assert "go_to RockTunnel_1F at x=2, y=3" in guide.now_line("erika", S())
+    S.map_name, S.y, S.nearby = "Route10", 60, []
+    assert "SOUTH" in guide.now_line("erika", S())
+    S.map_name = "Route8"
+    assert "UndergroundPath_EastEntrance" in guide.now_line("erika", S())

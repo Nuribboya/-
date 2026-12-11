@@ -375,6 +375,84 @@ STAGE_NOW.setdefault("surge", {}).update({
 })
 
 
+def _exit_walkable(st, coords: str, dest: str) -> bool:
+    """Nearby 에 'x=.., y=.. -> dest (... walk: ...)' 출구가 걸어갈 수 있게 나와 있는지"""
+    return any(f"{coords} -> {dest} " in n and "walk:" in n for n in getattr(st, "nearby", []) or [])
+
+
+def _rock_tunnel(floor: str):
+    """pret RockTunnel_1F/B1F map.json warp_events + map.bin 충돌로 구한 순서 (막히지 않은 칸끼리 이어진 덩어리):
+    1F (17,2) 입구 -> 1F (45,2) -> B1F (38,28) ~ (33,3) -> 1F (4,2) ~ (20,13) -> B1F (27,12) ~ (2,3)
+    -> 1F (45,21) ~ (18,37) 출구 -> Route10 (8,57). 지금 갈 수 있는 출구 중 가장 앞선 것을 고른다."""
+    order = ([("x=18, y=37", "Route10", "the exit at the bottom"),
+              ("x=20, y=13", "RockTunnel_B1F", "the ladder in the middle"),
+              ("x=45, y=2", "RockTunnel_B1F", "the ladder at the top right")] if floor == "1F" else
+             [("x=2, y=3", "RockTunnel_1F", "the ladder at the top left"),
+              ("x=33, y=3", "RockTunnel_1F", "the ladder at the top")])
+
+    def now(st):
+        for coords, dest, what in order:
+            if _exit_walkable(st, coords, dest):
+                return (f"go_to {dest} at {coords} ({what}). The tunnel is dark; trainers may stop you. "
+                        "Rock Tunnel order: 1F top right ladder -> B1F top ladder -> 1F middle ladder -> B1F top "
+                        "left ladder -> 1F exit at the bottom.")
+        coords, dest, what = order[-1]
+        return f"go_to {dest} at {coords} ({what})."
+    return now
+
+
+def _cerulean_east(st):
+    # pret CeruleanCity: 남쪽 Cut 나무 (26,32), 동쪽 9번도로 입구 나무 (Route9 (2,8))
+    if _edge_open(st, "EAST"):
+        return "go_to EAST (Route 9). If a small tree blocks the way, go_to it, press A and answer YES to cut it."
+    if getattr(st, "y", 0) >= 30:
+        return ("you are south of the small tree: go_to small tree (needs CUT) at x=26, y=32, press A and answer "
+                "YES to cut it, then go north into the city and go_to EAST (Route 9).")
+    if _hurt(st):
+        return "your Pokemon are hurt: go_to CeruleanCity_PokemonCenter_1F and talk to the Nurse first."
+    return ("the way EAST (Route 9) is blocked by a small tree at the east side of the city: go_to small tree, "
+            "press A and answer YES to cut it, then go_to EAST.")
+
+
+def _route10(st):
+    if getattr(st, "y", 0) >= 45:   # 바위터널을 나온 남쪽 (출구 (8,57))
+        return "you are through Rock Tunnel: go_to SOUTH (Lavender Town)."
+    if _hurt(st):
+        return "heal first: go_to Route10_PokemonCenter_1F (x=13, y=20) and talk to the Nurse."
+    return "go_to RockTunnel_1F at x=8, y=19 (the cave entrance next to the Pokemon Center)."
+
+
+# pret map.json 좌표 (warp_events). 갈색시티 -> 지하통로 -> 블루시티 -> 9/10번도로 -> 바위터널 -> 보라타운 ->
+# 8번도로 지하통로 -> 7번도로 -> 무지개시티. 피드백(game3/4): 서지를 이긴 뒤 8단계 안내가 지도별로 없었다
+STAGE_NOW.setdefault("erika", {}).update({
+    "VermilionCity_Gym": "you have the Thunder Badge: leave with go_to VermilionCity.",
+    "VermilionCity": "go_to NORTH (Route 6).",
+    "Route6": "go_to UndergroundPath_SouthEntrance (the small building at x=19, y=13). The gate north is closed.",
+    "UndergroundPath_SouthEntrance": "go_to UndergroundPath_NorthSouthTunnel (the stairs at x=7, y=4: stand on "
+                                     "them and walk LEFT).",
+    "UndergroundPath_NorthSouthTunnel": "go_to UndergroundPath_NorthEntrance (the stairs at the far north end, "
+                                        "x=4, y=3). It is one long tunnel: keep going up.",
+    "UndergroundPath_NorthEntrance": "go_to Route5 (the door at the bottom, y=8).",
+    "Route5": "go_to NORTH (Cerulean City).",
+    "CeruleanCity": _cerulean_east,
+    "CeruleanCity_House2": "go_to CeruleanCity at x=4, y=1 (the hole in the back wall, at the top of the room).",
+    "Route9": "go_to EAST (Route 10). Trainers here will battle you.",
+    "Route10": _route10,
+    "RockTunnel_1F": _rock_tunnel("1F"),
+    "RockTunnel_B1F": _rock_tunnel("B1F"),
+    "LavenderTown": "go_to WEST (Route 8).",
+    "Route8": "go_to UndergroundPath_EastEntrance (the small building at x=13, y=4). The gate west is closed.",
+    "UndergroundPath_EastEntrance": "go_to UndergroundPath_EastWestTunnel (the stairs at x=7, y=4: stand on them "
+                                    "and walk LEFT).",
+    "UndergroundPath_EastWestTunnel": "go_to UndergroundPath_WestEntrance (the stairs at the far west end, x=3, "
+                                      "y=4). It is one long tunnel: keep going left.",
+    "UndergroundPath_WestEntrance": "go_to Route7 (the door at the bottom, y=8).",
+    "Route7": "go_to WEST (Celadon City).",
+    "CeladonCity": _town_with_gym("CeladonCity_PokemonCenter_1F", "CeladonCity_Gym (the door at x=11, y=30)"),
+    "CeladonCity_Gym": _gym("CeladonCity", "Erika"),
+})
+
+
 def now_line(stage_key: str, state: GameState) -> str:
     now = STAGE_NOW.get(stage_key, {}).get(state.map_name)
     if callable(now):
