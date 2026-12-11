@@ -2823,4 +2823,8 @@ def test_fight_with_a_fainted_active_mon_switches_instead(tmp_path, monkeypatch)
     out = agent.execute("fight", {"move": "LEECH LIFE"})
     assert out.startswith("Your Pokemon fainted") and "Switched to ZUBAT Lv11" in out
     # 파티 화면: 지금 싸우던 ZUBAT(2번 칸)이 첫 칸과 맞바뀜 -> [ZUBAT(0HP), IVYSAUR, ZUBAT(6HP)] -> 2칸 아래
-    assert bridge.pressed == ["DOWN", "DOWN", "A", "A"]
+    # 강제 교체 화면: B x2 (열린 하위 메뉴 닫기) -> LEFT, DOWN, LEFT (커서를 0번 칸으로) -> 2칸 아래
+    assert bridge.pressed == ["B", "B", "LEFT", "DOWN", "LEFT", "DOWN", "DOWN", "A", "A"]
+    # 교체가 안 됐는데 같은 종(ZUBAT)이라 'Switched' 라고 착각하면 안 됨 (game4: 'Switched to ZUBAT' 후에도 HP 0)
+    agent, bridge = _scripted_agent(tmp_path, monkeypatch, [st])
+    assert "Switched" not in agent.execute("switch", {"pokemon": "BEST"})

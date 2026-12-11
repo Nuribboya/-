@@ -921,7 +921,15 @@ class Agent:
             raise ValueError("you just switched. Switching again wastes the turn: use fight (move BEST) now.")
         if fainted:
             if "wild" in st.battle_kind:    # 'Use next POKeMON?' -> YES
-                self.bridge.press("A", hold=6, wait=60)
+                self.bridge.press("A", hold=6, wait=90)
+            else:
+                # 피드백(game2/4): 기절 후 교체 화면에서 반복 감지의 A x3 가 0번 칸(기절) 하위 메뉴를 열어 둔 채라
+                # DOWN 이 하위 메뉴 안에서 움직임. 강제 교체 화면에서 B 는 취소가 안 되고(pret: SE_FAILURE) 하위 메뉴만 닫음
+                for _ in range(2):
+                    self.bridge.press("B", hold=6, wait=30)
+            # 커서가 어디 있든 0번 칸으로 (pret UpdatePartySelectionSingleLayout: LEFT -> 0, CANCEL 에선 DOWN -> 0)
+            for b in ("LEFT", "DOWN", "LEFT"):
+                self.bridge.press(b, hold=4, wait=12)
         else:
             self._battle_menu_reset()
             self.bridge.press("DOWN", hold=4, wait=8)    # POKeMON (왼쪽 아래)
@@ -934,7 +942,8 @@ class Agent:
         self.bridge.press("A", hold=6, wait=150)         # SHIFT
         after = self.mem.state()
         now = after.battle_player
-        if now and now.species_id == mon.species_id:
+        if now and now.species_id == mon.species_id and now.hp > 0 and (
+                not me or now.species_id != me.species_id or (now.level, now.hp) != (me.level, me.hp)):
             return f"Switched to {mon.species} Lv{mon.level}. Press A to read the text."
         return (f"Chose {mon.species} in the POKeMON menu. It comes out when the turn runs: press A to read the "
                 "text. If a menu is still open, press B.")
