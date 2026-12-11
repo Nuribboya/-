@@ -401,7 +401,10 @@ class Agent:
                               x=state.x, y=state.y, actions=self.actions,
                               stuck_alerts=self.learn.runlog.run.get("stuck_alerts", 0),
                               reply_s=round(self.last_reply_s, 1) if self.last_reply_s else "",
-                              battle=state.in_battle, last=self._doing[0][:60])
+                              battle=state.in_battle, last=self._doing[0][:60],
+                              # 피드백 진단: 상태표만으로는 같은 구간을 맴도는 이유(go_to 가 어디서 멈추는지)가 안 보임
+                              recent=[str(r)[:160] for r in list(getattr(self, "recent", None)
+                                                                  or self.learn.progress.recent)[-3:]])
 
     def who_label(self, base: str) -> str:
         return f"{self.persona.title} | {base}" if self.persona else base

@@ -153,6 +153,12 @@ def render(items: list[dict], statuses: dict[str, dict], with_status: bool, root
             lines.append(f"| {g} | {s.get('persona', '')} | {s.get('goal', '')} | {where} | {s.get('actions', '')} | "
                          f"{s.get('stuck_alerts', '')} | {s.get('reply_s', '')}s | "
                          f"{'(battle) ' if s.get('battle') else ''}{scrub(str(s.get('last', ''))).replace('|', '/')[:60]} |")
+        detail = [(g, s.get("recent")) for g, s in sorted(statuses.items()) if s.get("recent")]
+        if detail:
+            lines += ["", "<details><summary>last 3 actions per game</summary>", ""]
+            for g, rec in detail:
+                lines.append(f"- {g}: " + " / ".join(scrub(str(r)) for r in rec[-3:]))
+            lines += ["", "</details>"]
     text = "\n".join(lines)
     return text[:MAX_COMMENT]
 
