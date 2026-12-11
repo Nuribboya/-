@@ -776,7 +776,19 @@ class Agent:
             self.bridge.press("DOWN", hold=4, wait=8)
         self.bridge.press("A", hold=6, wait=60)
         name = moves[slot].name if slot < len(moves) else f"move {slot + 1}"
-        return f"FIGHT -> {name} (move {slot + 1}){note}. Press A to read the battle text."
+        # 피드백(game1): 'fight VINE WHIP' 결과 문장이 매번 똑같아 배틀이 진행 중인데도 '같은 결과 6번' 으로 멈춤 신고
+        # + A x3. HP/PP 를 붙여 진행되면 결과가 달라지게 한다
+        now = ""
+        try:
+            after = self.mem.state()
+            a_me, a_foe = after.battle_player, after.battle_enemy
+            if after.in_battle and a_me and a_foe:
+                pp = a_me.moves[slot].pp if slot < len(a_me.moves) else "?"
+                now = (f" Now: your {a_me.species} HP {a_me.hp}/{a_me.max_hp} ({name} PP {pp}), "
+                       f"foe {a_foe.species} HP {a_foe.hp}/{a_foe.max_hp}.")
+        except Exception:
+            pass
+        return f"FIGHT -> {name} (move {slot + 1}){note}. Press A to read the battle text.{now}"
 
     def do_run(self) -> str:
         st = self.mem.state()
