@@ -23,7 +23,10 @@ MB_JUMP = {0x38: (1, 0), 0x39: (-1, 0), 0x3A: (0, -1), 0x3B: (0, 1)}  # 동, 서
 WATER = {0x10, 0x11, 0x12, 0x13, 0x15, 0x1A, 0x1B, 0x50, 0x51, 0x52, 0x53}  # 파도타기가 필요한 물
 CONNECTION_DIRS = {1: "SOUTH", 2: "NORTH", 3: "WEST", 4: "EAST"}
 
-ARROW_WARPS = {0x62: "RIGHT", 0x63: "LEFT", 0x64: "UP", 0x65: "DOWN"}
+ARROW_WARPS = {0x62: "RIGHT", 0x63: "LEFT", 0x64: "UP", 0x65: "DOWN",
+               # 피드백(game3): 지하통로 입구 (7,4) 계단(0x6F)에서 'DOWN 1, UP 1' 만 135번. pret field_control_avatar.c
+               # IsDirectionalStairWarpMetatileBehavior: 옆으로 된 계단은 그 칸에 선 채 왼쪽/오른쪽으로 걸어야 작동
+               0x6C: "RIGHT", 0x6D: "LEFT", 0x6E: "RIGHT", 0x6F: "LEFT"}
 # 밟으면 이동하는 출구: 동굴 입구, 사다리, 일반 워프, 문, 에스컬레이터, 계단, 구멍 등 (metatile_behaviors.h)
 # pret metatile_behaviors.h MB_IMPASSABLE_* -> 그 칸의 막힌 면 (event_object_movement.c IsMetatileDirectionallyImpassable:
 # 지금 칸의 나가는 면, 또는 들어갈 칸의 들어오는 면이 막혀 있으면 못 감). 피드백: 달맞이산 B2F 14번째 줄은 전부

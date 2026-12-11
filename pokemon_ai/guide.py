@@ -293,7 +293,8 @@ STAGE_NOW.setdefault("ssanne", {}).update({
     # 피드백(game3): 지하통로 입구에서 위아래로 걷기만 함. 좌표는 pret data/maps/*/map.json 의 warp_events
     "Route5": "go_to UndergroundPath_NorthEntrance (the small building at x=31, y=31). The gate straight south is "
               "closed, so take the Underground Path.",
-    "UndergroundPath_NorthEntrance": "go_to UndergroundPath_NorthSouthTunnel (the stairs at x=7, y=4).",
+    "UndergroundPath_NorthEntrance": "go_to UndergroundPath_NorthSouthTunnel (the stairs at x=7, y=4: stand on them "
+                                     "and walk LEFT).",
     "UndergroundPath_NorthSouthTunnel": "go_to UndergroundPath_SouthEntrance (the stairs at the far south end, "
                                         "x=3, y=60). It is one long tunnel: keep going down.",
     "UndergroundPath_SouthEntrance": "go_to Route6 (the door at the bottom, y=8).",

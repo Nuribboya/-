@@ -1636,7 +1636,7 @@ def test_exit_mat_uses_only_the_tile_that_really_works():
     group, num = 4, 0
     assert fr.map_name(group, num) == "PalletTown_PlayersHouse_1F"
     mem.write(sb1, struct.pack("<hhbb", 5, 8, group, num))
-    _put_layout(mem, HOUSE_1F, behaviors={7: 0x65, 8: 0x6C})
+    _put_layout(mem, HOUSE_1F, behaviors={7: 0x65, 8: 0x60})
     _put_object(mem, 0, 0, 5, 8, group, num, player=True, facing=1)
     mem.region(0x08350000, 0x100)
     events, warps = 0x08350000, 0x08350040
@@ -2561,7 +2561,7 @@ def test_far_exits_stay_in_nearby_even_with_many_people_close(tmp_path):
     mem, sb1 = build_world()
     group, num = 4, 0
     mem.write(sb1, struct.pack("<hhbb", 1, 3, group, num))
-    _put_layout(mem, HOUSE_1F, behaviors={7: 0x65, 8: 0x6C})
+    _put_layout(mem, HOUSE_1F, behaviors={7: 0x65, 8: 0x60})
     _put_object(mem, 0, 0, 1, 3, group, num, player=True, facing=1)
     spots = [(1, 4), (2, 4), (3, 4), (4, 4), (5, 4), (1, 5), (2, 5), (3, 5), (1, 6), (2, 6), (3, 6), (1, 7)]
     for i, (x, y) in enumerate(spots):          # 출구보다 가까운 사람 12명
@@ -2881,3 +2881,19 @@ def test_battle_tools_advance_text_when_the_foe_fainted(tmp_path, monkeypatch):
     agent, bridge = _scripted_agent(tmp_path, monkeypatch, [st])
     assert "The foe fainted" in agent.execute("heal", {"item": "BEST"})
     assert bridge.pressed == ["B", "B", "B"]
+
+
+def test_side_stairs_work_by_walking_sideways():
+    """피드백(game3): 지하통로 입구 (7,4) 계단(MB_DOWN_LEFT_STAIR_WARP 0x6F)에서 'DOWN 1, UP 1' 만 135번.
+    pret IsDirectionalStairWarpMetatileBehavior: 그 칸에 선 채 왼쪽(LEFT/DOWN_LEFT) 또는 오른쪽으로 걸어야 함"""
+    from pokemon_ai.pathing import warp_kind
+    assert warp_kind(0x6F) == "LEFT" and warp_kind(0x6D) == "LEFT"
+    assert warp_kind(0x6C) == "RIGHT" and warp_kind(0x6E) == "RIGHT"
+    assert warp_kind(0x60) == "step"
+
+
+def test_battle_tools_press_a_when_the_whole_party_fainted(tmp_path, monkeypatch):
+    party = [_mon(2, 29, [22], hp=0, max_hp=80), _mon(41, 10, [141], hp=0, max_hp=30)]
+    agent, bridge = _scripted_agent(tmp_path, monkeypatch, [_battle_state(party, kind="trainer")])
+    assert agent.execute("switch", {"pokemon": "ZUBAT"}).startswith("All your Pokemon fainted")
+    assert bridge.pressed == ["A", "A", "A"]

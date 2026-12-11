@@ -726,6 +726,12 @@ class Agent:
         """피드백(game2): 상대 ZUBAT HP 0 (쓰러짐) 인데 'heal BEST' 만 6번+. 게임은 경험치 대사나 트레이너전의
         'Will you change POKeMON?' 질문 -> 기술/가방이 아니라 대사 넘기기. B 는 대사를 넘기고 질문엔 NO"""
         foe, me = st.battle_enemy, st.battle_player
+        if st.in_battle and me and me.hp == 0 and st.party and not any(m.hp > 0 for m in st.party):
+            # 피드백(game2): 파티 전멸인데 'switch ZUBAT' / 'heal' 만 반복 -> 대사만 넘기면 포켓몬센터에서 깨어남
+            for _ in range(3):
+                self.bridge.press("A", hold=6, wait=40)
+            return ("All your Pokemon fainted: pressed A through the text. You wake up at the last Pokemon Center; "
+                    "heal there, then go back.")
         if not (st.in_battle and foe and foe.hp == 0 and me and me.hp > 0):
             return None
         if self._pending_move(st)[0] is not None:
