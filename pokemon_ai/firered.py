@@ -445,6 +445,22 @@ class FireRedMemory:
                 out.append((x, y, dist, gfx_name(gfx)))
         return out
 
+    def _step_warp_tiles(self, grid) -> set:
+        events = self.u32(G_MAP_HEADER + 4)
+        if not 0x08000000 <= events < 0x0A000000:
+            return set()
+        ev = self.r.read(events, 0x14)
+        count, ptr = ev[1], struct.unpack_from("<I", ev, 8)[0]
+        if not (0 < count <= 64 and 0x08000000 <= ptr < 0x0A000000):
+            return set()
+        raw = self.r.read(ptr, 8 * count)
+        out = set()
+        for j in range(count):
+            wx, wy = struct.unpack_from("<hh", raw, j * 8)
+            if grid.inside(wx, wy) and warp_kind(grid.behavior(wx, wy)) == "step":
+                out.add((wx, wy))
+        return out
+
     def surroundings(self, group: int, num: int, px: int, py: int, radius: int = 14, limit: int = 10):
         found: list[tuple[int, str]] = []
         objs: list[tuple[int, int, int, str]] = []
@@ -487,6 +503,9 @@ class FireRedMemory:
                 now = time.time()
                 bad = getattr(self, "bad_tiles", {}).get((group, num), {})
                 blocked = {(o[0], o[1]) for o in objs} | {t for t, until in bad.items() if until > now}
+                # 피드백(game2): 1F 에서 (5,6) 사다리로 가는 경로가 중간의 다른 사다리 (19,14) 를 밟고 지나가
+                # B1F 로 떨어짐 -> 다시 올라와 또 떨어지는 순환. 밟으면 이동하는 칸(사다리/구멍)은 목적지일 때만 밟는다
+                blocked |= self._step_warp_tiles(grid) - {(px, py)}
                 reach = grid.routes(px, py, blocked, start_z=player_z)
                 self.reach, self.reach_from = reach, (px, py)
         except Exception:

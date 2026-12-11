@@ -153,11 +153,12 @@ def render(items: list[dict], statuses: dict[str, dict], with_status: bool, root
             lines.append(f"| {g} | {s.get('persona', '')} | {s.get('goal', '')} | {where} | {s.get('actions', '')} | "
                          f"{s.get('stuck_alerts', '')} | {s.get('reply_s', '')}s | "
                          f"{'(battle) ' if s.get('battle') else ''}{scrub(str(s.get('last', ''))).replace('|', '/')[:60]} |")
-        detail = [(g, s.get("recent")) for g, s in sorted(statuses.items()) if s.get("recent")]
+        detail = [(g, s.get("recent"), s.get("version", "")) for g, s in sorted(statuses.items()) if s.get("recent")]
         if detail:
             lines += ["", "<details><summary>last 3 actions per game</summary>", ""]
-            for g, rec in detail:
-                lines.append(f"- {g}: " + " / ".join(scrub(str(r)) for r in rec[-3:]))
+            for g, rec, ver in detail:   # 버전: 업데이트를 아직 안 받은 판을 구별
+                lines.append(f"- {g}" + (f" (v {str(ver)[:7]})" if ver else "") + ": "
+                             + " / ".join(scrub(str(r)) for r in rec[-3:]))
             lines += ["", "</details>"]
     text = "\n".join(lines)
     return text[:MAX_COMMENT]
