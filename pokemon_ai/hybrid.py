@@ -340,6 +340,7 @@ def clean_args(name: str, args: dict) -> dict:
 
 
 class HybridAgent(Agent):
+    _same = 0
     def __init__(self, bridge, local: OllamaModel, claude_every: int = 100, coach_turns: int = 8,
                  local_only: bool = False, local_temp: float | None = None, **kwargs):
         super().__init__(bridge, **kwargs)
@@ -482,6 +483,20 @@ class HybridAgent(Agent):
             self.recent.append(f"{name} {json.dumps(args)} -> {out[:100]}")
             if not out.startswith("Error"):
                 self.count_action()
+            # 피드백(game1/game4): 배틀 안에서 'switch IVYSAUR' / 'fight ASTONISH' 가 같은 결과로 수백 번 반복되고
+            # 위치도 그대로인데, 배틀 행동이라 막힘 알림도 안 뜸. 같은 행동+결과가 계속되면 글/질문 창일 수 있으니
+            # A 로 넘겨 보고, 막힘으로 보고한다 (화면 확인용)
+            sig = (name, json.dumps(args, sort_keys=True), out[:100])
+            self._same = (self._same + 1) if sig == getattr(self, "_same_sig", None) else 1
+            self._same_sig = sig
+            if self._same in (6, 30):
+                try:
+                    for key in ("A", "A", "A"):
+                        self.bridge.press(key, hold=6, wait=40)
+                    self.recent.append(f"(system) the same action gave the same result {self._same} times: pressed A x3")
+                    self.report_stuck(self.mem.state())
+                except Exception:
+                    pass
             since_claude += 1
 
             state, notices, events = self.after_action(self.action_summary(name, args, out))

@@ -136,6 +136,8 @@ def render(items: list[dict], statuses: dict[str, dict], with_status: bool, root
         lines += [f"**STUCK** {x['game']} ({x.get('persona', '')}) at {_fmt_time(x['t'])}: "
                   f"{x.get('location', '')} x={x.get('x')} y={x.get('y')}, {x.get('since', '?')} actions without progress",
                   f"- goal: {x.get('goal', '')}"]
+        if x.get("battle"):
+            lines.append("- battle: " + scrub(str(x["battle"])))
         if x.get("nearby"):
             lines.append("- nearby: " + "; ".join(x["nearby"]))
         if x.get("tried"):

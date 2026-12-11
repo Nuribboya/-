@@ -383,6 +383,10 @@ class Agent:
                         persona=self.persona.title if self.persona else "", location=state.map_name, x=state.x,
                         y=state.y, since=self.learn.progress.since_progress, goal=stage.title if stage else "",
                         nearby=state.nearby, tried=[t.lstrip("- ") for t in tried], recent=recent,
+                        battle=(f"{state.battle_kind}: {state.battle_player.line() if state.battle_player else '?'} vs "
+                                f"{state.battle_enemy.line() if state.battle_enemy else '?'}; party HP "
+                                + ", ".join(f"{m.species} {m.hp}/{m.max_hp}" for m in state.party)
+                                if state.in_battle else ""),
                         version=_version())
 
     def report_status(self, state: GameState, force: bool = False) -> None:
