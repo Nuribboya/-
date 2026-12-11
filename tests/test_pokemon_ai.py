@@ -2490,3 +2490,18 @@ def test_feedback_never_posts_an_empty_comment_or_repeats_after_a_failed_save(tm
     for t in (20_015, 20_030, 20_045):                         # 저장은 계속 실패해도 다시 올리지 않는다
         assert p.tick(now=t) is False
     assert len(posted) == 1
+
+
+def test_go_to_bare_map_name_uses_the_ladder_the_guide_names(tmp_path, monkeypatch):
+    """피드백(스크린샷): 공략은 'go_to MtMoon_B1F at x=5, y=10' 인데 모델이 'MtMoon_B1F' 만 보내서 가장 가까운
+    (방금 올라온) 사다리로 감 -> B1F/B2F 사이를 맴돔."""
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "test")
+    from pokemon_ai.agent import Agent
+    from pokemon_ai import guide
+    mem, sb1 = build_world()
+    agent = Agent(FakeBridge(mem, sb1), workdir=tmp_path / "game1")
+    monkeypatch.setattr(guide, "goal_text", lambda st: "RIGHT NOW (MtMoon_B2F): go_to MtMoon_B1F at x=5, y=10 (ladder).")
+    assert agent._guide_exit("MtMoon_B1F") == "MtMoon_B1F at x=5, y=10"
+    assert agent._guide_exit("mtmoon_b1f") == "MtMoon_B1F at x=5, y=10"
+    assert agent._guide_exit("MtMoon_B1F at x=31, y=11") == "MtMoon_B1F at x=31, y=11"   # 직접 짚으면 그대로
+    assert agent._guide_exit("Route4") == "Route4"

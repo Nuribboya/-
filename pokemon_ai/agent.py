@@ -458,9 +458,24 @@ class Agent:
                 return k, v
         return None, None
 
+    def _guide_exit(self, target: str) -> str:
+        """공략이 'go_to MtMoon_B1F at x=5, y=10' 처럼 특정 사다리를 짚었는데 모델이 'MtMoon_B1F' 만 보내면,
+        가장 가까운 사다리(방금 올라온 사다리)로 가서 두 층 사이를 맴돈다 (피드백 스크린샷: B1F (17,5) <-> B2F (31,11)).
+        이름만 온 경우 공략이 짚은 칸으로 바꾼다."""
+        if " at x=" in target:
+            return target
+        try:
+            from .guide import goal_text
+            text = goal_text(self.mem.state())
+        except Exception:
+            return target
+        m = re.search(r"go_to (" + re.escape(target.strip()) + r" at x=\d+, y=\d+)", text, re.I)
+        return m.group(1) if m else target
+
     def do_go_to(self, target: str) -> str:
         """Nearby 목록의 목표까지 계산된 경로를 끝까지 걷는다 (작은 모델이 여러 단계 경로를 못 따라가서).
         사람/NPC 가 길을 막으면 경로를 다시 계산한다."""
+        target = self._guide_exit(target)
         key, route = self._find_route(target)
         if route is None:
             routes = getattr(self.mem, "routes", {}) or {}
