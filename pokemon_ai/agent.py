@@ -1164,6 +1164,14 @@ class Agent:
             if not st.in_battle and self._cut_to_teach(st):
                 # 피드백(game4): HM01 을 받은 뒤 'learn forget CUT' -> 가르칠 도구가 없어 반복. 가방에서 대신 가르친다
                 return self.do_teach_cut(forget)
+            if not st.in_battle:
+                # 피드백(game4): HM01 을 받았는데 'learn' 이 'no Pokemon is waiting' -> 왜 안 되는지 피드백에 남긴다
+                tms = [n for n, q in st.bag.get("TMs & HMs", [])]
+                knows = [m.species for m in st.party if any(mv.id == self.CUT_ID for mv in m.moves)]
+                can = [m.species for m in st.party if m.species_id in self.CUT_SPECIES]
+                raise ValueError(f"nothing to learn right now (bag TMs/HMs: {', '.join(tms) or 'none'}; knows CUT: "
+                                 f"{', '.join(knows) or 'nobody'}; can learn CUT: {', '.join(can) or 'nobody'}). "
+                                 "Only HM01 CUT can be taught with this tool.")
             raise ValueError("no Pokemon is waiting to learn a new move right now. Press A to read the text.")
         new = MOVES[mid][0]
         simple = lambda v: "".join(ch for ch in v.upper() if ch.isalnum())
