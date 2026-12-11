@@ -2844,4 +2844,4 @@ def test_center_guide_in_any_stage_and_no_pp_picks_strongest(tmp_path, monkeypat
     ivy.moves[1].pp = 0
     agent, bridge = _scripted_agent(tmp_path, monkeypatch, [_battle_state([ivy], enemy=_mon(74, 10, [33]))])
     out = agent.execute("fight", {"move": "VINE WHIP"})
-    assert "TACKLE" in out and "no PP" in out
+    assert out.startswith("FIGHT -> TACKLE")          # PP 0 인 기술은 점수 0 -> 남은 것 중 가장 센 기술
