@@ -743,6 +743,22 @@ class Agent:
         if self._pending_move(st)[0] is not None:
             # 피드백(game2): 'use the learn tool' 안내를 무시하고 fight 만 반복 -> 바로 learn BEST 로 답한다
             return "The foe fainted and your Pokemon wants to learn a new move: " + self.do_learn("BEST")
+        sig = (st.map_name, st.x, st.y, me.species_id, me.hp, foe.species_id, tuple(m.hp for m in st.party))
+        again = getattr(self, "_foe_down_sig", None) == sig
+        self._foe_down_sig = sig
+        if again:
+            # 피드백(game1): B x3 를 6번 해도 그대로. 배우기 질문에서 B 는 'Delete a move?' -> NO -> 'Stop learning?' ->
+            # NO -> 처음 질문 ... 로 돈다 (한 번 답했다고 기억해 둔 기술이 아직 화면에 있을 수 있음). 기억을 지우고
+            # 배울 기술이 있으면 learn BEST, 없으면 A 로 질문에 YES 를 한 번 답한다
+            for key in [k for k in self._learn_answered if k[0] == me.species_id and k[1] == me.level]:
+                self._learn_answered.discard(key)
+            if self._pending_move(st)[0] is not None:
+                return "The foe fainted and your Pokemon wants to learn a new move: " + self.do_learn("BEST")
+            self.bridge.press("A", hold=6, wait=40)
+            for _ in range(2):
+                self.bridge.press("B", hold=6, wait=40)
+            return ("The foe fainted and the text did not move with B, so pressed A once (YES), then B. "
+                    "Press A to read the text.")
         for _ in range(3):
             self.bridge.press("B", hold=6, wait=40)
         return ("The foe fainted, so there is nothing to attack: pressed B to read the text (and answered NO "
