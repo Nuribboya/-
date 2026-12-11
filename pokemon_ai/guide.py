@@ -261,6 +261,14 @@ def _sea_cottage(st):
 
 
 STAGE_NOW.setdefault("bill", {})["Route25_SeaCottage"] = _sea_cottage
+# 피드백(game2): 24번도로 (11,15) 에서 'go_to Route25' no route 반복. pret Route24: 다리 끝 (10..11,15) 을 밟으면 로켓단
+# (12,15) 이 말을 걸고 배틀 (지면 다시 밟을 때 또). 다리 위에서 위로 y=9 까지 간 뒤 오른쪽 끝이 25번도로
+STAGE_NOW["bill"].update({
+    "CeruleanCity": "go_to NORTH (Route 24, the bridge above the city).",
+    "Route24": "walk north over the bridge (5 trainers). At the end a man (Team Rocket) talks to you: press A "
+               "through his text and beat him. Then go UP to the wide path (y=9) and go_to EAST (Route 25).",
+    "Route25": "go_to EAST to the end of Route 25 and enter the Sea Cottage (Route25_SeaCottage).",
+})
 
 
 def _edge_open(st, direction: str) -> bool:

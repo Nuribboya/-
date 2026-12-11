@@ -722,8 +722,25 @@ class Agent:
         self.bridge.press("UP", hold=4, wait=8)
         self.bridge.press("LEFT", hold=4, wait=8)
 
+    def _foe_down(self, st):
+        """피드백(game2): 상대 ZUBAT HP 0 (쓰러짐) 인데 'heal BEST' 만 6번+. 게임은 경험치 대사나 트레이너전의
+        'Will you change POKeMON?' 질문 -> 기술/가방이 아니라 대사 넘기기. B 는 대사를 넘기고 질문엔 NO"""
+        foe, me = st.battle_enemy, st.battle_player
+        if not (st.in_battle and foe and foe.hp == 0 and me and me.hp > 0):
+            return None
+        if self._pending_move(st)[0] is not None:
+            return ("The foe fainted and your Pokemon wants to learn a new move: use the learn tool "
+                    "(forget BEST or NONE).")
+        for _ in range(3):
+            self.bridge.press("B", hold=6, wait=40)
+        return ("The foe fainted, so there is nothing to attack: pressed B to read the text (and answered NO "
+                "to 'change POKeMON?'). The next foe comes out, or the battle ends.")
+
     def do_fight(self, move: str) -> str:
         st = self.mem.state()
+        down = self._foe_down(st)
+        if down:
+            return down
         if not st.in_battle:
             # 피드백(game3 STUCK): 웅에게 말을 건 뒤 배틀 전 대사 중에 'fight' 만 반복 -> 대사를 넘겨 배틀로
             self.bridge.press("A", hold=6, wait=30)
@@ -792,6 +809,9 @@ class Agent:
 
     def do_run(self) -> str:
         st = self.mem.state()
+        down = self._foe_down(st)
+        if down:
+            return down
         if not st.in_battle:
             raise ValueError("not in a battle")
         if st.battle_kind.startswith("trainer"):
@@ -829,6 +849,9 @@ class Agent:
     def do_catch(self) -> str:
         from .advisor import BALLS
         st = self.mem.state()
+        down = self._foe_down(st)
+        if down:
+            return down
         if not st.in_battle:
             raise ValueError("catch works only in a WILD battle. Walk in tall grass or caves to meet wild Pokemon.")
         if st.battle_kind.startswith("trainer"):
@@ -858,6 +881,9 @@ class Agent:
     def do_heal(self, item: str) -> str:
         from .advisor import HEAL_HP, CURES
         st = self.mem.state()
+        down = self._foe_down(st)
+        if down:
+            return down
         if not st.in_battle:
             raise ValueError("heal works in battle. Outside battle, heal for free at a Pokemon Center (talk to the nurse).")
         items = st.bag.get("Items", [])
@@ -898,6 +924,9 @@ class Agent:
 
     def do_switch(self, pokemon: str) -> str:
         st = self.mem.state()
+        down = self._foe_down(st)
+        if down:
+            return down
         if not st.in_battle:
             raise ValueError("switch works only in battle")
         me = st.battle_player

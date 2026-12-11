@@ -2873,3 +2873,11 @@ def test_switch_reads_the_open_party_screen_order_and_turns_a_repeat_into_fight(
     agent, bridge = _scripted_agent(tmp_path, monkeypatch, [st])
     agent.recent = ['switch {"pokemon": "IVYSAUR"} -> Chose IVYSAUR']
     assert agent.execute("switch", {"pokemon": "IVYSAUR"}).startswith("You just switched, so this turn you fight")
+
+
+def test_battle_tools_advance_text_when_the_foe_fainted(tmp_path, monkeypatch):
+    """피드백(game2): 상대 ZUBAT HP 0 인데 heal 만 반복 -> 대사 넘기기(B)"""
+    st = _battle_state([_mon(2, 29, [22], hp=14, max_hp=80)], kind="trainer", enemy=_mon(41, 15, [141], hp=0, max_hp=37))
+    agent, bridge = _scripted_agent(tmp_path, monkeypatch, [st])
+    assert "The foe fainted" in agent.execute("heal", {"item": "BEST"})
+    assert bridge.pressed == ["B", "B", "B"]
