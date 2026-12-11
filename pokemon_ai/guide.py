@@ -450,6 +450,11 @@ STAGE_NOW.setdefault("erika", {}).update({
     "Route7": "go_to WEST (Celadon City).",
     "CeladonCity": _town_with_gym("CeladonCity_PokemonCenter_1F", "CeladonCity_Gym (the door at x=11, y=30)"),
     "CeladonCity_Gym": _gym("CeladonCity", "Erika"),
+    # 피드백(game4): 갈색시티 동쪽 11번도로 관문 2층 (10,9) 계단에서 1층<->2층 왕복. 이 길은 무지개시티로 안 간다
+    "Route11": "this is the wrong way: go_to WEST (Vermilion City), then NORTH to Route 6.",
+    "Route11_EastEntrance_1F": "this gate is the wrong way: go_to Route11 at x=1, y=6 (the west door), then WEST.",
+    "Route11_EastEntrance_2F": "go_to Route11_EastEntrance_1F (the stairs), then leave by the west door.",
+    "DiglettsCave_SouthEntrance": "this cave is the wrong way: go_to Route11, then WEST to Vermilion City.",
 })
 
 
