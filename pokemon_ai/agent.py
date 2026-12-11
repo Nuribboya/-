@@ -530,9 +530,14 @@ class Agent:
             from .guide import goal_text
             now = next((ln for ln in goal_text(self.mem.state()).splitlines()
                         if ln.startswith("RIGHT NOW")), "")
-        except Exception:
-            now = ""
-        return self._guide_target(now) if now else ""
+        except Exception as e:
+            now, self._guided_dbg = "", f"guide error {type(e).__name__}: {e}"[:80]
+            return ""
+        got = self._guide_target(now) if now else ""
+        if not got:   # 피드백에 왜 못 찾았는지 남긴다
+            self._guided_dbg = (f"no plan target (routes {len(getattr(self.mem, 'routes', {}) or {})}; "
+                                f"plan: {now[:70] or 'none'})")
+        return got
 
     @property
     def _learn_answered(self) -> set:
@@ -1226,7 +1231,8 @@ class Agent:
                 guided = self._guided_now()
                 if guided:
                     return f"({why}, so went to {guided} as the plan says) " + self.do_go_to(guided)
-                raise ValueError(why + ". Only HM01 CUT can be taught with this tool.")
+                raise ValueError(f"nothing to learn [{getattr(self, '_guided_dbg', '')}] " + why[len("nothing to learn"):]
+                                 + ". Only HM01 CUT can be taught with this tool.")
             raise ValueError("no Pokemon is waiting to learn a new move right now. Press A to read the text.")
         new = MOVES[mid][0]
         simple = lambda v: "".join(ch for ch in v.upper() if ch.isalnum())

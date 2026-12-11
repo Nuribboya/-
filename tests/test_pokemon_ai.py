@@ -2719,7 +2719,7 @@ def test_learn_tool_answers_the_delete_a_move_question(tmp_path, monkeypatch):
     assert "did not learn" in agent.execute("learn", {"forget": "NONE"})
     assert bridge.pressed == ["DOWN", "A", "A", "A"]
     agent, _ = _scripted_agent(tmp_path, monkeypatch, [_overworld([_mon(4, 12, [10, 45, 52, 39])])])
-    with pytest.raises(ValueError, match="no Pokemon is waiting|nothing to learn right now"):
+    with pytest.raises(ValueError, match="no Pokemon is waiting|nothing to learn"):
         agent.execute("learn", {"forget": "BEST"})
 
 
