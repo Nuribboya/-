@@ -2581,3 +2581,22 @@ def test_mt_moon_fossils_block_the_way_until_one_is_taken():
     S.nearby = ["EXIT (door/stairs/mat) at x=5, y=10 -> MtMoon_B1F (8 LEFT, 4 UP; walk: UP 8, LEFT 9, DOWN 4, RIGHT 1)"]
     assert "x=5, y=10" in _mt_moon_b2f(S()) and "FOSSIL" not in _mt_moon_b2f(S())
     assert fr.gfx_name(98) == "Fossil"
+
+
+def test_go_to_an_exit_off_the_guide_plan_is_refused_twice(tmp_path, monkeypatch):
+    """피드백: 공략은 '화석을 가져가라' 인데 'go_to MtMoon_B1F' 로 가장 가까운 사다리를 오르내리며 맴돎."""
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "test")
+    from pokemon_ai.agent import Agent
+    from pokemon_ai import guide
+    mem, sb1 = build_world()
+    agent = Agent(FakeBridge(mem, sb1), workdir=tmp_path / "game1")
+    now = "RIGHT NOW (MtMoon_B2F): two FOSSILS block the path. go_to Fossil at x=13, y=7 and press A."
+    monkeypatch.setattr(guide, "goal_text", lambda st: now + "\nWhole plan: beat Misty")
+    out = agent._off_plan_exit("MtMoon_B1F", "mtmoon_b1f", "exit")
+    assert "NOT the next step" in out and "Fossil at x=13, y=7" in out
+    assert agent._off_plan_exit("MtMoon_B1F", "mtmoon_b1f", "exit")       # 두 번째도 막음
+    assert agent._off_plan_exit("MtMoon_B1F", "mtmoon_b1f", "exit") == ""  # 세 번 고집하면 보내 줌
+    assert agent._off_plan_exit("Fossil", "fossil at x=13, y=7", "talk") == ""   # 출구가 아닌 목표는 그대로
+    monkeypatch.setattr(guide, "goal_text", lambda st: "RIGHT NOW (Route4): use go_to MtMoon_1F (the cave).")
+    assert agent._off_plan_exit("MtMoon_1F", "mtmoon_1f", "exit") == ""
+    assert "NOT the next step" in agent._off_plan_exit("Route3", "route3", "exit")

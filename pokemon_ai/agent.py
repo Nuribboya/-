@@ -474,6 +474,36 @@ class Agent:
         m = re.search(r"go_to (" + re.escape(target.strip()) + r" at x=\d+, y=\d+)", text, re.I)
         return m.group(1) if m else target
 
+    OFF_PLAN_ALLOW = 3  # 공략과 다른 출구를 이만큼 연달아 고집하면 보내 준다 (공략이 틀렸을 수도 있으니)
+
+    def _off_plan_exit(self, target: str, key: str, kind: str) -> str:
+        """공략의 RIGHT NOW 줄이 있는데 거기 나오지 않는 출구(맵 이름)로 가려 하면 막는다.
+        피드백: 달맞이산 B2F 에서 공략은 '화석을 가져가라' 인데 모델이 'go_to MtMoon_B1F' -> 가장 가까운 사다리로
+        올라갔다 내려오기를 반복. Route4 에서 공략은 '달맞이산 입구로' 인데 'go_to Route3' 로 되돌아간 것도 같은 문제."""
+        if kind != "exit" or " at x=" in target:
+            self._off_plan = None
+            return ""
+        try:
+            from .guide import goal_text
+            text = goal_text(self.mem.state())
+        except Exception:
+            return ""
+        now = next((ln for ln in text.splitlines() if ln.startswith("RIGHT NOW")), "")
+        if not now:
+            return ""
+        simple = lambda v: "".join(ch for ch in v.lower() if ch.isalnum())
+        names = {simple(key), simple(target)}
+        if any(n and n in simple(now) for n in names) or "goto" not in simple(now):
+            self._off_plan = None
+            return ""
+        last, count = getattr(self, "_off_plan", None) or (None, 0)
+        count = count + 1 if last == simple(key) else 1
+        self._off_plan = (simple(key), count)
+        if count >= self.OFF_PLAN_ALLOW:
+            self._off_plan = None
+            return ""
+        return f"go_to {target}: that is NOT the next step, it leads away from the goal. Do this instead -> {now}"
+
     def do_go_to(self, target: str) -> str:
         """Nearby 목록의 목표까지 계산된 경로를 끝까지 걷는다 (작은 모델이 여러 단계 경로를 못 따라가서).
         사람/NPC 가 길을 막으면 경로를 다시 계산한다."""
@@ -488,6 +518,9 @@ class Agent:
                     f"again from there." if exits else "")
             return f"go_to: no route to '{target}' from here.{hint} Known targets: {names or 'none'}"
         kind, path = route
+        off_plan = self._off_plan_exit(target, key, kind)
+        if off_plan:
+            return off_plan
         start = self._position()
         walked, replans, log = 0, 0, []
         while path and walked < self.GO_TO_MAX_STEPS:
