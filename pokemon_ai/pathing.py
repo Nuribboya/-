@@ -120,12 +120,16 @@ class MapGrid:
             return None
         return nx, ny, (z if t in (0, 15) else t)
 
-    def routes(self, sx: int, sy: int, blocked: set, limit: int = 4000) -> dict[tuple[int, int], list[str]]:
-        """시작점에서 걸어서 닿는 모든 칸 -> 방향 목록."""
+    def routes(self, sx: int, sy: int, blocked: set, limit: int = 4000,
+               start_z: int | None = None) -> dict[tuple[int, int], list[str]]:
+        """시작점에서 걸어서 닿는 모든 칸 -> 방향 목록. start_z: 게임이 기억하는 플레이어 높이.
+        피드백: 달맞이산 B2F (31,13) 사다리 칸(높이 0)에 서 있으면 실제 높이를 몰라 3 으로 가정 ->
+        지도로는 'UP 2' 인데 높이가 달라 못 감 -> go_to 를 40번 반복."""
         if not self.inside(sx, sy):
             return {}
         z = self.elevation(sx, sy)
-        z = 3 if z in (0, 15) else z
+        if z in (0, 15):
+            z = start_z if start_z not in (None, 0, 15) else 3
         start = (sx, sy, z)
         prev: dict[tuple, tuple | None] = {start: None}
         q = deque([start])

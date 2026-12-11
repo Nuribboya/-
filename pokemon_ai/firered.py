@@ -303,6 +303,7 @@ class FireRedMemory:
         self._species_cache: dict[int, str] = {}
         self._move_cache: dict[int, tuple[str, int, int, int]] = {}
         self._grid_cache: dict = {}
+        self.bad_tiles: dict = {}  # (group, num) -> 지도상 비었는데 실제로 못 들어간 칸들 (go_to 가 채움)
         self.routes: dict = {}  # go_to 목표 이름(소문자) -> (종류, 방향 목록). surroundings() 가 채움
         self._type_cache: dict[int, str] = {}
 
@@ -432,6 +433,7 @@ class FireRedMemory:
         objs: list[tuple[int, int, int, str]] = []
         edges: list[str] = []
         facing = ""
+        player_z = None
         live_ids: set[int] = set()
         raw = self.r.read(G_OBJECT_EVENTS, OBJECT_EVENT_SIZE * OBJECT_EVENT_COUNT)
         for i in range(OBJECT_EVENT_COUNT):
@@ -440,6 +442,7 @@ class FireRedMemory:
                 continue
             if o[2] & 1:              # isPlayer
                 facing = DIR_NAMES.get(o[0x18] & 0xF, "")
+                player_z = o[0x0B] & 0xF  # currentElevation (pret struct ObjectEvent +0x0B, 낮은 4비트)
                 continue
             if o[9] != num or o[10] != group:
                 continue
@@ -464,7 +467,8 @@ class FireRedMemory:
         try:
             grid = MapGrid.read(self.r, G_MAP_HEADER, self._grid_cache)
             if grid is not None:
-                reach = grid.routes(px, py, {(o[0], o[1]) for o in objs})
+                blocked = {(o[0], o[1]) for o in objs} | getattr(self, "bad_tiles", {}).get((group, num), set())
+                reach = grid.routes(px, py, blocked, start_z=player_z)
                 self.reach, self.reach_from = reach, (px, py)
         except Exception:
             grid = reach = None

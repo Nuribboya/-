@@ -494,7 +494,31 @@ class Agent:
                 log.append(out.split("stopped: ")[1].split(".")[0])
                 break
             if "IGNORED" in out:
-                return f"go_to {key}: stopped, a text box is open. Press A/B first. ({', '.join(log)})"
+                # 피드백: 달맞이산 B2F 에서 같은 go_to 가 'text box is open' 으로 40번 멈춤. B 로 안 닫히면 A 로도 넘겨
+                # 보고, 그래도 그 칸에 못 들어가면 '지도엔 비었지만 못 가는 칸'으로 기억하고 다른 길을 찾는다
+                for _ in range(2):
+                    self.bridge.press("A", hold=6, wait=24)
+                out = self.do_walk(d, 1)
+                if "moved 1/" in out:
+                    walked += 1
+                    log.append(f"pressed A, {d} 1")
+                    _, route = self._find_route(key)
+                    if route is None:
+                        break
+                    kind, path = route
+                    continue
+                st = self.mem.state()
+                dx, dy = {"UP": (0, -1), "DOWN": (0, 1), "LEFT": (-1, 0), "RIGHT": (1, 0)}[d]
+                bad = getattr(self.mem, "bad_tiles", None)
+                if isinstance(bad, dict):
+                    bad.setdefault((st.map_group, st.map_num), set()).add((st.x + dx, st.y + dy))
+                replans += 1
+                _, route = self._find_route(key) if replans <= 3 else (None, None)
+                if route is None:
+                    return (f"go_to {key}: the tile {d} of you looks open but you cannot step on it (no text box "
+                            f"closed with A/B). Pick a DIFFERENT exit or target from Nearby. ({', '.join(log)})")
+                kind, path = route
+                continue
             if moved < min(n, 15):  # 막힘 (움직이는 사람 등) -> 다시 계산
                 replans += 1
                 if replans > 3:

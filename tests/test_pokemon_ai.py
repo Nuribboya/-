@@ -1717,6 +1717,33 @@ def test_go_to_replans_when_someone_steps_in_the_way(tmp_path, monkeypatch):
     assert struct.unpack("<hhbb", mem.read(sb1, 6))[2:] == (3, 19)
 
 
+def test_go_to_routes_around_a_tile_it_cannot_enter(tmp_path, monkeypatch):
+    """피드백(game1 STUCK): 달맞이산 B2F (31,13) 에서 지도상 'UP 2' 인데 못 올라가서 go_to 가 'text box is open' 으로
+    40번 멈춤. B/A 로도 안 되면 그 칸을 못 가는 칸으로 기억하고 다른 길로 간다."""
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "test")
+    from pokemon_ai.agent import Agent
+    mem, sb1 = build_world()
+    mem.write(sb1, struct.pack("<hhbb", 16, 17, 3, 0))
+    _put_layout(mem, PALLET)
+    _put_object(mem, 0, 0, 16, 17, 3, 0, player=True, facing=2)
+    bridge = GridBridge(mem, sb1, PALLET, blocked={(12, 10)})   # 지도엔 비었지만 들어갈 수 없는 칸
+    agent = Agent(bridge, workdir=tmp_path / "game1")
+    out = agent.execute("go_to", {"target": "NORTH"})
+    assert "arrived" in out and "[map changed]" in out, out
+    assert "A" in bridge.pressed
+    assert (12, 10) in agent.mem.bad_tiles[(3, 0)]
+
+
+def test_routes_use_the_players_real_elevation():
+    from pokemon_ai.pathing import MapGrid
+    g = MapGrid.__new__(MapGrid)
+    g.w, g.h = 1, 3
+    g.blocks = [4 << 12, 0, 4 << 12]   # 높이 4 / 사다리(0) / 높이 4
+    g.behavior_of = {}
+    assert (0, 0) not in g.routes(0, 1, set())          # 모르면 3 으로 가정 -> 못 감
+    assert g.routes(0, 1, set(), start_z=4)[(0, 0)] == ["UP"]
+
+
 def test_local_model_can_answer_go_to():
     from pokemon_ai.hybrid import parse_action, clean_args
     resp = {"message": {"content": json.dumps({"thought": "Head north to Route 1.", "tool": "go_to", "target": "NORTH",
