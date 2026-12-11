@@ -3195,3 +3195,12 @@ def test_go_to_tree_answers_yes_to_cut(tmp_path, monkeypatch):
     monkeypatch.setattr(agent, "do_go_to", lambda t: "go_to small tree (needs cut): arrived (UP 1, faced UP and pressed A)")
     out = agent.execute("go_to", {"target": "small tree"})
     assert "Answered YES" in out and bridge.pressed[-3:] == ["A", "A", "A"]
+
+
+def test_erika_stage_route9_tree():
+    from pokemon_ai import guide
+    class S:
+        map_name, x, y = "Route9", 1, 8
+        party = [_mon(46, 25, [15])]
+        nearby = ["MAP EDGE EAST -> Route10: no walkable path from here"]
+    assert "go_to small tree" in guide.now_line("erika", S())

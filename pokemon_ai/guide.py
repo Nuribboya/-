@@ -431,6 +431,14 @@ def _route11_back(st):
             "by its west door, then go_to WEST (Vermilion City).")
 
 
+def _route9(st):
+    # pret Route9 object_events: Cut 나무 (2,8) 가 블루시티 쪽 입구를 막는다 (피드백 game2/3: (1,8)(1,9) 에서 맴돎)
+    if _edge_open(st, "EAST"):
+        return "go_to EAST (Route 10). Trainers here will battle you."
+    return ("the small tree at x=2, y=8 blocks the way: go_to small tree, press A and answer YES to cut it, then "
+            "go_to EAST (Route 10).")
+
+
 def _route10(st):
     if getattr(st, "y", 0) >= 45:   # 바위터널을 나온 남쪽 (출구 (8,57))
         return "you are through Rock Tunnel: go_to SOUTH (Lavender Town)."
@@ -453,7 +461,7 @@ STAGE_NOW.setdefault("erika", {}).update({
     "Route5": "go_to NORTH (Cerulean City).",
     "CeruleanCity": _cerulean_east,
     "CeruleanCity_House2": "go_to CeruleanCity at x=4, y=1 (the hole in the back wall, at the top of the room).",
-    "Route9": "go_to EAST (Route 10). Trainers here will battle you.",
+    "Route9": _route9,
     "Route10": _route10,
     "RockTunnel_1F": _rock_tunnel("1F"),
     "RockTunnel_B1F": _rock_tunnel("B1F"),
