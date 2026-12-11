@@ -569,6 +569,25 @@ class Agent:
             return ""
         return f"go_to {target}: that is NOT the next step, it leads away from the goal. Do this instead -> {now}"
 
+    def _guide_alias(self, word: str) -> str:
+        try:
+            from .guide import goal_text
+            text = goal_text(self.mem.state())
+        except Exception:
+            return ""
+        now = next((ln for ln in text.splitlines() if ln.startswith("RIGHT NOW")), "")
+        w = word.strip().lower()
+        i = now.lower().find(w) if len(w) >= 3 else -1
+        if i < 0:
+            return ""
+        best = ""
+        for m in re.finditer(r"go_to ((?:[A-Za-z][\w.']*(?: [A-Za-z][\w.']*)*) at x=\d+, y=\d+|[A-Za-z][\w.']*)", now):
+            if m.start() > i:
+                break
+            if self._find_route(m.group(1))[1] is not None:
+                best = m.group(1)
+        return best
+
     def _guide_target(self, text: str) -> str:
         """공략 문장의 첫 번째 'go_to X' 중 지금 경로가 있는 것"""
         for m in re.finditer(r"go_to ((?:[A-Za-z][\w.']*(?: [A-Za-z][\w.']*)*) at x=\d+, y=\d+|[A-Za-z][\w.']*)", text):
@@ -582,6 +601,13 @@ class Agent:
         사람/NPC 가 길을 막으면 경로를 다시 계산한다."""
         target = self._guide_exit(target)
         key, route = self._find_route(target)
+        if route is None:
+            # 피드백(game2 STUCK): 공략은 'go_to person at x=13, y=11 (the scientist...)' 인데 모델이 'go_to scientist'
+            # -> 목록 이름은 'person' 이라 no route 40번. 공략 문장에 그 낱말이 나오면 바로 앞의 go_to 목표로 간다
+            alias = self._guide_alias(target)
+            if alias:
+                target = alias
+                key, route = self._find_route(target)
         if route is None:
             routes = getattr(self.mem, "routes", {}) or {}
             names = ", ".join(sorted(routes)[:12])

@@ -2617,6 +2617,14 @@ def test_go_to_an_exit_off_the_guide_plan_is_refused_twice(tmp_path, monkeypatch
     agent._find_route = lambda t: ("fossil at x=13, y=7", ("talk", ["UP"])) if "Fossil" in t else (None, None)
     assert agent._guide_target(now) == "Fossil at x=13, y=7"
     assert agent._guide_target("go_to Nowhere and wait") == ""
+    # 'go_to scientist': 목록 이름은 'person' -> 공략에서 그 낱말 바로 앞의 go_to 목표
+    plan = ("RIGHT NOW (MtMoon_B2F): go_to person at x=13, y=11 (the scientist) and press A. Then go_to Fossil at "
+            "x=13, y=7.")
+    monkeypatch.setattr(guide, "goal_text", lambda st: plan)
+    agent._find_route = lambda t: ("x", ("talk", ["UP"])) if " at x=" in t else (None, None)
+    assert agent._guide_alias("scientist") == "person at x=13, y=11"
+    assert agent._guide_alias("Fossil") == "Fossil at x=13, y=7"
+    assert agent._guide_alias("Nurse") == ""
     assert agent._off_plan_exit("Fossil", "fossil at x=13, y=7", "talk") == ""   # 출구가 아닌 목표는 그대로
     monkeypatch.setattr(guide, "goal_text", lambda st: "RIGHT NOW (Route4): use go_to MtMoon_1F (the cave).")
     assert agent._off_plan_exit("MtMoon_1F", "mtmoon_1f", "exit") == ""
