@@ -735,8 +735,8 @@ class Agent:
         if not (st.in_battle and foe and foe.hp == 0 and me and me.hp > 0):
             return None
         if self._pending_move(st)[0] is not None:
-            return ("The foe fainted and your Pokemon wants to learn a new move: use the learn tool "
-                    "(forget BEST or NONE).")
+            # 피드백(game2): 'use the learn tool' 안내를 무시하고 fight 만 반복 -> 바로 learn BEST 로 답한다
+            return "The foe fainted and your Pokemon wants to learn a new move: " + self.do_learn("BEST")
         for _ in range(3):
             self.bridge.press("B", hold=6, wait=40)
         return ("The foe fainted, so there is nothing to attack: pressed B to read the text (and answered NO "
