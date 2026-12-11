@@ -12,6 +12,7 @@ from __future__ import annotations
 import re
 
 import struct
+import time
 from dataclasses import dataclass, field
 from typing import Protocol
 
@@ -476,7 +477,9 @@ class FireRedMemory:
         try:
             grid = MapGrid.read(self.r, G_MAP_HEADER, self._grid_cache)
             if grid is not None:
-                blocked = {(o[0], o[1]) for o in objs} | getattr(self, "bad_tiles", {}).get((group, num), set())
+                now = time.time()
+                bad = getattr(self, "bad_tiles", {}).get((group, num), {})
+                blocked = {(o[0], o[1]) for o in objs} | {t for t, until in bad.items() if until > now}
                 reach = grid.routes(px, py, blocked, start_z=player_z)
                 self.reach, self.reach_from = reach, (px, py)
         except Exception:

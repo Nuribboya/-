@@ -1739,6 +1739,14 @@ def test_go_to_routes_around_a_tile_it_cannot_enter(tmp_path, monkeypatch):
     assert "arrived" in out and "[map changed]" in out, out
     assert "A" in bridge.pressed
     assert (12, 10) in agent.mem.bad_tiles[(3, 0)]
+    # 피드백: 영구히 피하면 트레이너 대사로 막혔던 좁은 통로가 계속 '길 없음' -> 잠깐(2분)만 피한다
+    mem.write(sb1, struct.pack("<hhbb", 12, 11, 3, 0))
+    _put_object(mem, 0, 0, 12, 11, 3, 0, player=True, facing=2)
+    agent.mem.state()
+    assert (12, 10) not in agent.mem.reach
+    agent.mem.bad_tiles[(3, 0)][(12, 10)] = time.time() - 1
+    agent.mem.state()
+    assert (12, 10) in agent.mem.reach
 
 
 def test_routes_use_the_players_real_elevation():

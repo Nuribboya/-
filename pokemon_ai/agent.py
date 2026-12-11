@@ -446,6 +446,7 @@ class Agent:
 
     # 피드백: 달맞이산 B2F (31,13) -> (5,10) 사다리는 113걸음. 80 에서 끊기면 다음 턴에 모델이 다른 곳으로 감
     GO_TO_MAX_STEPS = 200
+    BAD_TILE_SECONDS = 120
 
     def _find_route(self, target: str):
         self.mem.state()  # surroundings() 가 경로를 다시 계산
@@ -526,8 +527,10 @@ class Agent:
                 st = self.mem.state()
                 dx, dy = {"UP": (0, -1), "DOWN": (0, 1), "LEFT": (-1, 0), "RIGHT": (1, 0)}[d]
                 bad = getattr(self.mem, "bad_tiles", None)
-                if isinstance(bad, dict):
-                    bad.setdefault((st.map_group, st.map_num), set()).add((st.x + dx, st.y + dy))
+                if isinstance(bad, dict) and not st.in_battle:
+                    # 잠깐만 피한다 (BAD_TILE_SECONDS). 피드백: 트레이너가 말을 걸어 입력이 막힌 칸까지 영구히 '못 가는 칸'
+                    # 으로 기억해서, 달맞이산 B2F 의 좁은 통로가 막혀 (5,10) 사다리가 '길 없음'이 됨
+                    bad.setdefault((st.map_group, st.map_num), {})[(st.x + dx, st.y + dy)] = time.time() + self.BAD_TILE_SECONDS
                 replans += 1
                 _, route = self._find_route(key) if replans <= 3 else (None, None)
                 if route is None:
