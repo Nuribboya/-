@@ -730,6 +730,10 @@ class Agent:
             return ("The battle has not started yet (text is showing), so A was pressed to advance the text. "
                     "Keep pressing A until the battle starts, then use fight.")
         me = st.battle_player
+        if me and me.hp == 0 and any(m.hp > 0 for m in st.party):
+            # 피드백(game4 STUCK): 싸우던 포켓몬이 기절(HP 0) -> 게임은 '다음 포켓몬 고르기' 화면인데 'fight LEECH LIFE'
+            # 만 수십 번. 기술은 고를 수 없으니 살아 있는 포켓몬으로 바꾼다
+            return "Your Pokemon fainted, so a move cannot be used: " + self.do_switch("BEST")
         moves = me.moves if me else []
         simple = lambda v: "".join(ch for ch in v.upper() if ch.isalnum())
         slot = next((i for i, m in enumerate(moves) if simple(m.name) == simple(move)), None)
@@ -883,8 +887,9 @@ class Agent:
             raise ValueError("switch works only in battle")
         me = st.battle_player
         simple = lambda v: "".join(ch for ch in v.upper() if ch.isalnum())
-        alive = [(i, m) for i, m in enumerate(st.party) if m.hp > 0
-                 and not (me and m.species_id == me.species_id and m.level == me.level)]
+        same = [i for i, m in enumerate(st.party) if me and m.species_id == me.species_id and m.level == me.level]
+        active = next((i for i in same if st.party[i].hp == me.hp), same[0] if same else 0)
+        alive = [(i, m) for i, m in enumerate(st.party) if m.hp > 0 and not (same and i == active)]
         if not alive:
             raise ValueError("you have no other Pokemon that can fight")
         # 피드백(game2/game4): 'ZUBAT Lv11' 처럼 레벨까지 붙여 보냄 -> 이름만 비교하고, 같은 종이 여럿이면 레벨로 고른다
@@ -906,8 +911,6 @@ class Agent:
             pick = max(alive, key=score)
         idx, mon = pick
         # 배틀 중 파티 화면은 지금 싸우는 포켓몬이 첫 칸 (나머지는 그 자리와 맞바꾼 순서)
-        active = next((i for i, m in enumerate(st.party) if me and m.species_id == me.species_id
-                       and m.level == me.level), 0)
         order = list(range(len(st.party)))
         order[0], order[active] = order[active], order[0]
         pos = order.index(idx)

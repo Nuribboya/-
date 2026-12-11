@@ -2809,3 +2809,18 @@ def test_cerulean_south_goes_through_the_robbed_house():
     assert "go_to SOUTH" in guide.now_line("ssanne", S())
     S.map_name = "CeruleanCity_House2"
     assert "x=4, y=1" in guide.now_line("ssanne", S())
+
+
+def test_fight_with_a_fainted_active_mon_switches_instead(tmp_path, monkeypatch):
+    """피드백(game4 STUCK): 트레이너전에서 ZUBAT 기절(HP 0) 인데 'fight LEECH LIFE' 만 반복.
+    같은 종·레벨 ZUBAT 이 둘이면 HP 로 지금 싸우던 쪽을 골라 다른 ZUBAT 을 내보낸다"""
+    dead = _mon(41, 11, [141], hp=0, max_hp=28)
+    ivy = _mon(2, 16, [22], hp=0, max_hp=68)
+    alive = _mon(41, 11, [141], hp=6, max_hp=28)
+    party = [ivy, dead, alive]
+    st = _battle_state(party, kind="trainer", active=dead)
+    agent, bridge = _scripted_agent(tmp_path, monkeypatch, [st, st, _battle_state(party, kind="trainer", active=alive)])
+    out = agent.execute("fight", {"move": "LEECH LIFE"})
+    assert out.startswith("Your Pokemon fainted") and "Switched to ZUBAT Lv11" in out
+    # 파티 화면: 지금 싸우던 ZUBAT(2번 칸)이 첫 칸과 맞바뀜 -> [ZUBAT(0HP), IVYSAUR, ZUBAT(6HP)] -> 2칸 아래
+    assert bridge.pressed == ["DOWN", "DOWN", "A", "A"]
