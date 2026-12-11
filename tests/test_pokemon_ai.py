@@ -2537,3 +2537,25 @@ def test_damage_uses_the_real_gen3_formula_and_prefers_a_sure_knockout(tmp_path,
     bridge = FakeBridge(mem, sb1)
     out = Agent(bridge, workdir=tmp_path).execute("fight", {"move": "TACKLE"})
     assert "EMBER (move 2)" in out and "was used instead" in out
+
+
+def test_far_exits_stay_in_nearby_even_with_many_people_close(tmp_path):
+    """피드백(스크린샷): 4판이 달맞이산 B2F 같은 자리에 모임. 진짜 길인 먼 사다리가 가까운 사람 10명에 밀려 목록에서
+    빠지면, 공략이 '목록에서 사다리를 찾아라' 로 바뀌고 방금 내려온 사다리로 되돌아감."""
+    mem, sb1 = build_world()
+    group, num = 4, 0
+    mem.write(sb1, struct.pack("<hhbb", 1, 3, group, num))
+    _put_layout(mem, HOUSE_1F, behaviors={7: 0x65, 8: 0x6C})
+    _put_object(mem, 0, 0, 1, 3, group, num, player=True, facing=1)
+    spots = [(1, 4), (2, 4), (3, 4), (4, 4), (5, 4), (1, 5), (2, 5), (3, 5), (1, 6), (2, 6), (3, 6), (1, 7)]
+    for i, (x, y) in enumerate(spots):          # 출구보다 가까운 사람 12명
+        _put_object(mem, i + 1, 92, x, y, group, num)
+    mem.region(0x08350000, 0x100)
+    events, warps = 0x08350000, 0x08350040
+    mem.write(fr.G_MAP_HEADER + 4, struct.pack("<I", events))
+    mem.write(events, struct.pack("<BBBBIIII", 0, 2, 0, 0, 0, warps, 0, 0))
+    for i, (wx, wy, gnum) in enumerate(((4, 8, 0), (10, 2, 1))):
+        mem.write(warps + 8 * i, struct.pack("<hhBBBB", wx, wy, 3, 0, gnum, 3 if gnum == 0 else 4))
+    st = fr.FireRedMemory(mem).state()
+    assert any("-> PalletTown " in n for n in st.nearby)
+    assert any("-> PalletTown_PlayersHouse_2F" in n for n in st.nearby)

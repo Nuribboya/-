@@ -444,7 +444,8 @@ class Agent:
         return (f"walk {direction}: moved {moved}/{steps} tiles, stopped: {reason}{note}. "
                 f"Position ({start[2]},{start[3]}) -> ({end[2]},{end[3]})")
 
-    GO_TO_MAX_STEPS = 80
+    # 피드백: 달맞이산 B2F (31,13) -> (5,10) 사다리는 113걸음. 80 에서 끊기면 다음 턴에 모델이 다른 곳으로 감
+    GO_TO_MAX_STEPS = 200
 
     def _find_route(self, target: str):
         self.mem.state()  # surroundings() 가 경로를 다시 계산

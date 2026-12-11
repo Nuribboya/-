@@ -622,7 +622,12 @@ class FireRedMemory:
                     last[0] = path
                     remember("exit", direction, f"MAP EDGE {direction}", dest)
         found.sort(key=lambda t: t[0])
-        return facing, [t[1] for t in found[:limit]] + edges
+        # 출구는 멀어도 전부 남긴다. 피드백(스크린샷): 달맞이산 B2F (31,13) 에서 진짜 길인 (5,10) 사다리가 26칸 떨어져
+        # 가까운 사람/아이템 10개에 밀려 목록에서 빠짐 -> 공략이 '목록에서 사다리를 찾아라' 로 바뀌고, 가장 가까운
+        # (방금 내려온) 사다리로 올라가 B1F (17,5) <-> B2F (31,11) 를 4판이 같이 맴돎
+        exits = [t for t in found if t[1].startswith(("EXIT", "You are standing ON"))]
+        others = [t for t in found if t not in exits][:max(limit - len(exits), 4)]
+        return facing, [t[1] for t in sorted(exits + others, key=lambda t: t[0])] + edges
 
     # --- 전체 상태 ---
     MISREAD_RETRIES = 3  # 오프닝/이상한 위치로 읽히면 몇 번 더 읽어 보나
