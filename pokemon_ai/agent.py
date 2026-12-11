@@ -1474,7 +1474,16 @@ class Agent:
             if self.mem.state().in_battle:  # 피드백: 배틀 중 'go to PalletTown' -> 방향키가 배틀 메뉴 커서만 움직임
                 raise ValueError("you are in a BATTLE: go_to does not work here. Use fight (move BEST) or, in a "
                                  "wild battle, run_away")
-            return self.do_go_to(args["target"])
+            out = self.do_go_to(args["target"])
+            if "small tree" in out.lower() and "pressed A" in out:
+                # 피드백(game2/3): 나무 앞에서 A 를 누른 뒤 'Would you like to CUT it?' YES/NO 에서 멈추고 'fight CUT' 등을
+                # 반복. YES 가 기본 커서라 A 로 답하고 자르는 장면을 넘긴다 (나무 밖에서 A 는 아무 일도 안 함)
+                st = self.mem.state()
+                if any(mv.id == self.CUT_ID for m in st.party for mv in m.moves):
+                    for _ in range(3):
+                        self.bridge.press("A", hold=6, wait=60)
+                    out += " Answered YES to CUT the tree (pressed A x3)."
+            return out
         if name == "fight":
             return self.do_fight(str(args.get("move", "BEST")))
         if name == "run_away":

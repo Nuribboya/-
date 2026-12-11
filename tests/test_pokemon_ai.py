@@ -3173,3 +3173,25 @@ def test_wild_battle_sends_out_a_weak_pokemon_to_train(tmp_path, monkeypatch):
     assert calls == ["ZUBAT Lv10"]
     out = agent.execute("fight", {"move": "BEST"})     # 같은 배틀에서는 다시 바꾸지 않는다
     assert calls == ["ZUBAT Lv10"] and "FIGHT" in out
+
+
+def test_erika_stage_vermilion_tree_and_route11_gate():
+    """피드백(game3): 체육관 앞 나무 구역에서 'go_to Route6' no route. 피드백(game4): 11번도로 관문 동쪽에서 no route"""
+    from pokemon_ai import guide
+    class S:
+        map_name, x, y = "VermilionCity", 14, 27
+        party = [_mon(46, 25, [15])]
+        nearby = ["MAP EDGE NORTH -> Route6: no walkable path from here"]
+    assert "go_to small tree" in guide.now_line("erika", S())
+    S.nearby = ["MAP EDGE NORTH -> Route6; walk: UP 20"]
+    assert "go_to NORTH" in guide.now_line("erika", S())
+    S.map_name, S.x, S.y = "Route11", 66, 10
+    S.nearby = ["MAP EDGE WEST -> VermilionCity: no walkable path from here"]
+    assert "go_to Route11_EastEntrance_1F" in guide.now_line("erika", S())
+
+
+def test_go_to_tree_answers_yes_to_cut(tmp_path, monkeypatch):
+    agent, bridge = _scripted_agent(tmp_path, monkeypatch, [_overworld([_mon(46, 25, [15])], map_name="VermilionCity")])
+    monkeypatch.setattr(agent, "do_go_to", lambda t: "go_to small tree (needs cut): arrived (UP 1, faced UP and pressed A)")
+    out = agent.execute("go_to", {"target": "small tree"})
+    assert "Answered YES" in out and bridge.pressed[-3:] == ["A", "A", "A"]

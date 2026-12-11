@@ -414,6 +414,23 @@ def _cerulean_east(st):
             "press A and answer YES to cut it, then go_to EAST.")
 
 
+def _vermilion_north(st):
+    # 피드백(game3): 체육관 앞 (14,27) 은 Cut 나무 (19,24) 로 막힌 구역. 맵에 다시 들어오면 나무가 다시 생긴다 (pret)
+    if _edge_open(st, "NORTH"):
+        return "go_to NORTH (Route 6)."
+    return ("the small tree at x=19, y=24 closes this area again: go_to small tree, press A and answer YES to cut "
+            "it, then go_to NORTH (Route 6).")
+
+
+def _route11_back(st):
+    # pret Route11: 관문 Route11_EastEntrance_1F 문 (58,10)(65,10). 관문 동쪽에서는 서쪽 가장자리로 바로 못 간다
+    # (피드백 game4: (66,10) 에서 'go_to VermilionCity' no route 반복)
+    if _edge_open(st, "WEST"):
+        return "this is the wrong way: go_to WEST (Vermilion City), then NORTH to Route 6."
+    return ("this is the wrong way: go_to Route11_EastEntrance_1F (the gate building), walk through it and leave "
+            "by its west door, then go_to WEST (Vermilion City).")
+
+
 def _route10(st):
     if getattr(st, "y", 0) >= 45:   # 바위터널을 나온 남쪽 (출구 (8,57))
         return "you are through Rock Tunnel: go_to SOUTH (Lavender Town)."
@@ -426,7 +443,7 @@ def _route10(st):
 # 8번도로 지하통로 -> 7번도로 -> 무지개시티. 피드백(game3/4): 서지를 이긴 뒤 8단계 안내가 지도별로 없었다
 STAGE_NOW.setdefault("erika", {}).update({
     "VermilionCity_Gym": "you have the Thunder Badge: leave with go_to VermilionCity.",
-    "VermilionCity": "go_to NORTH (Route 6).",
+    "VermilionCity": _vermilion_north,
     "Route6": "go_to UndergroundPath_SouthEntrance (the small building at x=19, y=13). The gate north is closed.",
     "UndergroundPath_SouthEntrance": "go_to UndergroundPath_NorthSouthTunnel (the stairs at x=7, y=4: stand on "
                                      "them and walk LEFT).",
@@ -451,7 +468,7 @@ STAGE_NOW.setdefault("erika", {}).update({
     "CeladonCity": _town_with_gym("CeladonCity_PokemonCenter_1F", "CeladonCity_Gym (the door at x=11, y=30)"),
     "CeladonCity_Gym": _gym("CeladonCity", "Erika"),
     # 피드백(game4): 갈색시티 동쪽 11번도로 관문 2층 (10,9) 계단에서 1층<->2층 왕복. 이 길은 무지개시티로 안 간다
-    "Route11": "this is the wrong way: go_to WEST (Vermilion City), then NORTH to Route 6.",
+    "Route11": _route11_back,
     "Route11_EastEntrance_1F": "this gate is the wrong way: go_to Route11 at x=1, y=6 (the west door), then WEST.",
     "Route11_EastEntrance_2F": "go_to Route11_EastEntrance_1F (the stairs), then leave by the west door.",
     "DiglettsCave_SouthEntrance": "this cave is the wrong way: go_to Route11, then WEST to Vermilion City.",
