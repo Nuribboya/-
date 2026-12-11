@@ -25,6 +25,11 @@ CONNECTION_DIRS = {1: "SOUTH", 2: "NORTH", 3: "WEST", 4: "EAST"}
 
 ARROW_WARPS = {0x62: "RIGHT", 0x63: "LEFT", 0x64: "UP", 0x65: "DOWN"}
 # 밟으면 이동하는 출구: 동굴 입구, 사다리, 일반 워프, 문, 에스컬레이터, 계단, 구멍 등 (metatile_behaviors.h)
+# pret metatile_behaviors.h MB_IMPASSABLE_* -> 그 칸의 막힌 면 (event_object_movement.c IsMetatileDirectionallyImpassable:
+# 지금 칸의 나가는 면, 또는 들어갈 칸의 들어오는 면이 막혀 있으면 못 감). 피드백: 달맞이산 B2F 14번째 줄은 전부
+# IMPASSABLE_NORTH 라 위에서 못 내려가는데, 이걸 몰라 'DOWN' 경로를 안내 -> 동쪽 구간을 몇 시간 맴돎
+BLOCKED_SIDES = {0x30: {(1, 0)}, 0x31: {(-1, 0)}, 0x32: {(0, -1)}, 0x33: {(0, 1)},
+                 0x34: {(0, -1), (1, 0)}, 0x35: {(0, -1), (-1, 0)}, 0x36: {(0, 1), (1, 0)}, 0x37: {(0, 1), (-1, 0)}}
 STEP_WARPS = set(range(0x60, 0x70)) - set(ARROW_WARPS) | {0x71, 0x9C}
 
 
@@ -106,6 +111,8 @@ class MapGrid:
         if not self.inside(nx, ny) or (nx, ny) in blocked:
             return None
         b = self.behavior(nx, ny)
+        if (dx, dy) in BLOCKED_SIDES.get(self.behavior(x, y), ()) or (-dx, -dy) in BLOCKED_SIDES.get(b, ()):
+            return None
         if b in MB_JUMP:  # 턱: 그 방향으로만 넘어서 두 칸 이동
             if MB_JUMP[b] != (dx, dy):
                 return None

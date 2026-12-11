@@ -891,6 +891,10 @@ class Agent:
         order[0], order[active] = order[active], order[0]
         pos = order.index(idx)
         fainted = bool(me and me.hp == 0)
+        # 피드백(game1): switch IVYSAUR -> PARAS -> IVYSAUR ... 교체만 반복하며 턴을 버림. 방금 바꿨으면 싸운다
+        last = (list(getattr(self, "recent", None) or self.learn.progress.recent)[-1:] or [""])[0]
+        if not fainted and str(last).startswith("switch"):
+            raise ValueError("you just switched. Switching again wastes the turn: use fight (move BEST) now.")
         if fainted:
             if "wild" in st.battle_kind:    # 'Use next POKeMON?' -> YES
                 self.bridge.press("A", hold=6, wait=60)

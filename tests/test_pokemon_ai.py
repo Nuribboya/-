@@ -2586,14 +2586,23 @@ def test_mt_moon_fossils_block_the_way_until_one_is_taken():
                   "EXIT (door/stairs/mat) at x=5, y=10 -> MtMoon_B1F (8 LEFT, 4 UP; no walkable path from here)"]
     out = _mt_moon_b2f(S())
     assert "Fossil at x=13, y=7" in out and "person at x=13, y=11" in out
-    # 동쪽 (40,13): 화석은 목록에 안 보이고 가까운 사다리 (31,11) 만 열려 있어도 화석 쪽으로 보낸다
+    # 동쪽 (40,13): 14번째 줄이 '북쪽에서 못 들어감' 이라 (31,11) 사다리로만 이어진 막다른 곳 -> 되돌아가기
     S.nearby = ["EXIT (door/stairs/mat) at x=31, y=11 -> MtMoon_B1F (9 LEFT, 2 UP; walk: LEFT 9, UP 2)",
                 "EXIT (door/stairs/mat) at x=5, y=10 -> MtMoon_B1F (35 LEFT, 3 UP; no walkable path from here)"]
     out = _mt_moon_b2f(S())
-    assert "go_to person at x=13, y=11" in out and "Do NOT climb" in out
+    assert "DEAD END" in out and "go_to MtMoon_B1F at x=31, y=11" in out and "x=22, y=18" in out
+    # (25,21) 구역(진짜 길)에서는 화석 쪽으로
+    S.nearby = ["EXIT (door/stairs/mat) at x=25, y=21 -> MtMoon_B1F (walk: UP 2)",
+                "EXIT (door/stairs/mat) at x=5, y=10 -> MtMoon_B1F (no walkable path from here)"]
+    assert "go_to person at x=13, y=11" in _mt_moon_b2f(S())
+    # B1F (17,5)/(25,4) 구역도 막다른 곳으로 이어짐 -> 1F 로 올라가 왼쪽 위 사다리
+    from pokemon_ai.guide import _mt_moon_b1f
+    S.nearby = ["EXIT (door/stairs/mat) at x=25, y=4 -> MtMoon_1F (walk: RIGHT 8)",
+                "EXIT (door/stairs/mat) at x=17, y=5 -> MtMoon_B2F (walk: DOWN 1)"]
+    assert "go_to MtMoon_1F at x=25, y=4" in _mt_moon_b1f(S())
     # (17,31) 막다른 곳에서는 되돌아가기
     S.nearby = ["EXIT (door/stairs/mat) at x=17, y=31 -> MtMoon_B1F (2 DOWN; walk: DOWN 2)"]
-    assert "dead end" in _mt_moon_b2f(S())
+    assert "dead end" in _mt_moon_b2f(S()).lower()
     S.nearby = ["EXIT (door/stairs/mat) at x=5, y=10 -> MtMoon_B1F (8 LEFT, 4 UP; walk: UP 8, LEFT 9, DOWN 4, RIGHT 1)"]
     assert "x=5, y=10" in _mt_moon_b2f(S()) and "FOSSIL" not in _mt_moon_b2f(S())
     assert fr.gfx_name(98) == "Fossil"
@@ -2753,3 +2762,18 @@ def test_new_tools_parse_from_the_local_model_and_advice_names_them():
     st.money = 2000
     st.nearby = ["EXIT to CeruleanCity_Mart at x=29, y=19 (walk: UP 3)"]
     assert any("go_to CeruleanCity_Mart, then use buy" in t for t in advisor.overworld_tips(st))
+
+
+def test_one_way_blocked_tiles_are_respected():
+    """pret MB_IMPASSABLE_NORTH(0x32): 북쪽에서 들어갈 수 없는 칸. 피드백: 달맞이산 B2F 14번째 줄이 전부 이것이라
+    동쪽 구역에서 남쪽으로 못 내려가는데 'DOWN' 경로를 안내 -> 몇 시간 맴돎."""
+    from pokemon_ai.pathing import MapGrid
+    w, h = 3, 4
+    blocks = [3 << 12] * (w * h)
+    blocks[1 * w + 1] = (3 << 12) | 5          # (1,1) = 메타타일 5 = IMPASSABLE_NORTH
+    g = MapGrid(w, h, blocks, {0: 0, 5: 0x32})
+    r = g.routes(1, 0, set(), start_z=3)
+    assert len(r[(1, 2)]) == 4                 # 바로 아래로는 못 가고 옆으로 돌아감
+    r = g.routes(1, 3, set(), start_z=3)
+    assert r[(1, 1)] == ["UP", "UP"]           # 남쪽에서 들어가는 건 됨
+    assert len(r[(1, 0)]) == 5                 # 그 칸에서 북쪽으로 나가는 것도 막힘 (pret: 지금 칸의 막힌 면)

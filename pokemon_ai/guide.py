@@ -175,11 +175,13 @@ def _exit_open(state: GameState, x: int, y: int) -> bool:
 # 달맞이산: pret 맵 데이터로 사다리 연결과 각 층의 이어진 구역을 계산해 둔 길
 # 1F (5,6) -> B1F (3,3) 구역 -> (22,18) -> B2F (25,21) 구역 -> (5,10) -> B1F (39,4) 구역 -> (45,4) Route4 동쪽
 def _mt_moon_b1f(st):
+    # pret 지도 + 타일 동작(한쪽 방향 막힘 포함)으로 다시 계산: B1F (17,5) 사다리는 B2F 동쪽 막다른 곳 (31,11) 로,
+    # (26,36) 은 B2F (17,31) 막다른 곳으로 간다. 진짜 길은 1F (5,6) -> B1F (3,3) 구역의 (22,18) 뿐
+    back = " to climb back to 1F, then go_to MtMoon_B1F at x=5, y=6 (the ladder in the top-left of 1F)."
     for (x, y, how) in ((45, 4, "go_to Route4 at x=45, y=4: the way OUT to Route 4 and Cerulean City."),
-                        (22, 18, "go_to MtMoon_B2F at x=22, y=18 (ladder down)."),
-                        (17, 5, "go_to MtMoon_B2F at x=17, y=5 (ladder down)."),
-                        (43, 21, "this part is a dead end: go_to MtMoon_1F at x=43, y=21 to climb back, then take "
-                                 "the ladder at x=5, y=6.")):
+                        (22, 18, "go_to MtMoon_B2F at x=22, y=18 (ladder down; the right way to the fossils)."),
+                        (25, 4, "this part only leads to a dead end below. go_to MtMoon_1F at x=25, y=4" + back),
+                        (43, 21, "this part only leads to a dead end below. go_to MtMoon_1F at x=43, y=21" + back)):
         if _exit_open(st, x, y):
             return how
     return "find a ladder in the Nearby list and use go_to with it."
@@ -189,16 +191,18 @@ def _mt_moon_b2f(st):
     if _exit_open(st, 5, 10):
         return ("go_to MtMoon_B1F at x=5, y=10 (ladder on the far left; it leads to the exit). A Super Nerd guards "
                 "two fossils on the way: beat him and take one fossil.")
-    if _exit_open(st, 17, 31) and not _exit_open(st, 31, 11):
-        return "this part is a dead end: go_to MtMoon_B1F at x=17, y=31 to go back up."
+    # 피드백(스크린샷): 동쪽 (31,11) 구역은 14번째 줄이 '북쪽에서 못 들어감' 이라 남쪽으로 못 내려간다 = 막다른 곳.
+    # 화석 쪽은 B1F (22,18) 사다리로 내려온 (25,21) 구역에서만 갈 수 있다
+    for (x, y) in ((31, 11), (17, 31)):
+        if _exit_open(st, x, y) and not _exit_open(st, 25, 21):
+            return (f"this part is a DEAD END (it does not connect to the fossils or the exit). go_to MtMoon_B1F at "
+                    f"x={x}, y={y} to climb back, go up to 1F, take the top-left ladder (x=5, y=6) down to B1F and then "
+                    "the ladder at x=22, y=18 down to here.")
     # 피드백(game3 STUCK, B2F (13,14)): 화석 두 개가 북쪽 통로 (13,7)(14,7) 를 막고 있다 (pret MtMoon_B2F).
-    # 과학자(미구엘)를 이기고 화석 하나를 가져가야 길이 열린다. 피드백(스크린샷): 동쪽 (40,13) 에서는 화석이 목록에
-    # 안 보여서 '목록의 사다리로' 안내 -> 가까운 (31,11) 로 B1F 에 올라갔다 내려오기를 반복. (5,10) 이 막혀 있으면
-    # 어디서든 화석 쪽으로 보낸다 (동쪽에서는 남쪽으로 크게 돌아 88걸음)
-    return ("two FOSSILS block the only path to the exit. go_to person at x=13, y=11 (the scientist; the route is long, "
-            "around the south, keep using go_to with that target) and press A through his battle (skip if already "
-            "beaten). Then go_to Fossil at x=13, y=7, press A and answer YES (A) to take it. Do NOT climb the other "
-            "ladders: the exit ladder (x=5, y=10) opens after you take a fossil.")
+    # 과학자(미구엘)를 이기고 화석 하나를 가져가야 길이 열린다
+    return ("two FOSSILS block the only path to the exit. go_to person at x=13, y=11 (the scientist) and press A "
+            "through his battle (skip if already beaten). Then go_to Fossil at x=13, y=7, press A and answer YES (A) "
+            "to take it. Do NOT climb the ladder: the exit ladder (x=5, y=10) opens after you take a fossil.")
 
 
 def _hurt(st) -> bool:
