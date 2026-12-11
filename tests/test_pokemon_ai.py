@@ -3010,3 +3010,21 @@ def test_learn_with_nothing_to_learn_follows_the_plan(tmp_path, monkeypatch):
     monkeypatch.setattr(agent, "do_go_to", lambda t: f"go_to {t}: arrived")
     out = agent.execute("learn", {"forget": "CUT"})
     assert "nothing to learn right now" in out and out.endswith("go_to sign at x=3, y=12: arrived")
+
+
+def test_far_sign_still_has_a_go_to_route():
+    """피드백(game1~4): 갈색 체육관 스위치 쓰레기통이 입구에서 9칸 넘게 떨어져 목록에서 빠지고 go_to 도 no route"""
+    mem, sb1 = build_world()
+    group, num = 4, 0
+    mem.write(sb1, struct.pack("<hhbb", 1, 3, group, num))
+    _put_layout(mem, HOUSE_1F, behaviors={7: 0x65, 8: 0x60})
+    _put_object(mem, 0, 0, 1, 3, group, num, player=True, facing=1)
+    mem.region(0x08350000, 0x100)
+    events, bgs = 0x08350000, 0x08350040
+    mem.write(fr.G_MAP_HEADER + 4, struct.pack("<I", events))
+    mem.write(events, struct.pack("<BBBBIIII", 0, 0, 0, 1, 0, 0, 0, bgs))
+    mem.write(bgs, struct.pack("<hhBBhI", 11, 8, 0, 0, 0, 0))     # (11,8): 10+5 = 15칸
+    m = fr.FireRedMemory(mem)
+    st = m.state()
+    assert not any("x=11, y=8" in n for n in st.nearby)
+    assert "sign or machine at x=11, y=8" in m.routes

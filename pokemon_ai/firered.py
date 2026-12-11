@@ -601,10 +601,14 @@ class FireRedMemory:
                     for j in range(bg_count):
                         bx, by, _bz, bkind = struct.unpack_from("<hhBB", braw, j * 12)
                         dist = abs(bx - px) + abs(by - py)
-                        if bkind > 4 or dist > 8:   # 5 이상 = 숨은 도구/비밀기지
+                        if bkind > 4:   # 5 이상 = 숨은 도구/비밀기지
                             continue
-                        found.append((dist, f"sign or machine at x={bx}, y={by} ({relative(bx - px, by - py)}"
-                                            f"{way(talk_spots(bx, by), near=True)})"))
+                        desc = (f"sign or machine at x={bx}, y={by} ({relative(bx - px, by - py)}"
+                                f"{way(talk_spots(bx, by), near=True)})")
+                        if dist <= 8:
+                            found.append((dist, desc))
+                        # 먼 것도 go_to 경로는 남긴다. 피드백(game1~4): 갈색 체육관 스위치 쓰레기통이 9칸 이상
+                        # 떨어져 있어 공략의 'go_to sign or machine at x=9, y=12' 가 no route -> 입구에서 맴돔
                         remember("talk", f"sign or machine at x={bx}, y={by}", f"sign at x={bx}, y={by}")
         except Exception:
             pass
