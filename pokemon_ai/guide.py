@@ -64,8 +64,8 @@ STAGES: list[Stage] = [
           "Route 6, then SOUTH to Vermilion City. Go to the harbor at the south, show the ticket and board the "
           "S.S. Anne. Find the Captain's room upstairs at the far end and talk to him to get HM01 CUT."),
     Stage("surge", "Beat Lt. Surge (Vermilion City)", _badge("Thunder"),
-          "Teach CUT: press START, BAG, find HM01 (TM Case), USE it on a Pokemon. A small tree blocks the gym: face "
-          "it, press A and choose CUT. Lt. Surge uses Electric types: Ground types (Diglett, from Diglett's Cave east "
+          "Teach CUT: use the learn tool (outside battle it teaches HM01 CUT for you). A small tree blocks the gym: "
+          "go_to the small tree, press A and answer YES to cut it. Lt. Surge uses Electric types: Ground types (Diglett, from Diglett's Cave east "
           "of Vermilion) are immune. In the gym, search the trash cans with A to find two hidden switches.", 24),
     Stage("erika", "Beat Erika (Celadon City)", _badge("Rainbow"),
           "Go back to Cerulean City and go EAST onto Route 9 (cut the small tree). Follow Route 10 SOUTH to Rock "

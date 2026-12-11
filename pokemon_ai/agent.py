@@ -16,7 +16,8 @@ import anthropic
 from PIL import Image
 
 from .bridge import MGBABridge
-from .firered import FireRedMemory, GameState, G_MAIN_IN_BATTLE_BYTE, G_SAVE_BLOCK1_PTR
+from .firered import FireRedMemory, GameState, G_MAIN, G_MAIN_IN_BATTLE_BYTE, G_SAVE_BLOCK1_PTR
+G_MAIN_CB2 = G_MAIN + 4   # pret include/main.h struct Main: callback1, callback2
 from . import journal
 from .costs import Ledger, call_cost
 from .learning import Learner
@@ -168,7 +169,8 @@ TOOLS = [
     {
         "name": "learn",
         "description": "When the game asks 'Delete a move to make room for X?': answers it for you. forget = the move "
-                       "to delete, BEST (the Advice decides) or NONE (keep the old moves, do not learn).",
+                       "to delete, BEST (the Advice decides) or NONE (keep the old moves, do not learn). Outside "
+                       "battle with HM01 in the bag: teaches CUT to a Pokemon for you.",
         "strict": True,
         "input_schema": {
             "type": "object",
@@ -1040,6 +1042,99 @@ class Agent:
                     return mon, mid
         return None, None
 
+    # pret src/data/pokemon/tmhm_learnsets.h 에서 TMHM(HM01_CUT) 이 있는 종 (내부 번호)
+    CUT_SPECIES = frozenset([1, 2, 3, 4, 5, 6, 15, 19, 20, 27, 28, 29, 30, 31, 32, 33, 34, 43, 44, 45, 46, 47, 50, 51,
+                             52, 53, 69, 70, 71, 72, 73, 83, 98, 99, 108, 112, 114, 115, 123, 127, 141, 149, 151, 152,
+                             153, 154, 155, 156, 157, 158, 159, 160, 161, 162, 182, 190, 191, 192, 196, 197, 207, 208,
+                             212, 214, 215, 216, 217, 227, 243, 244, 245, 248, 251])
+    CUT_ID = 15
+    START_MENU_CURSOR = 0x020370F4   # sStartMenuCursorPos (FireRed US 1.0 심볼표, gBattleMons/gPlayerParty 와 같은 판)
+
+    def _cut_to_teach(self, st) -> bool:
+        tms = [n for n, q in st.bag.get("TMs & HMs", []) if q > 0]
+        knows = any(mv.id == self.CUT_ID for m in st.party for mv in m.moves)
+        return "HM01" in tms and not knows and any(m.species_id in self.CUT_SPECIES for m in st.party)
+
+    def do_teach_cut(self, forget: str = "BEST") -> str:
+        """HM01 CUT 를 가방(TM CASE)에서 가르친다. 메뉴 순서는 pret pokefirered 기준:
+        start_menu.c (POKeDEX, POKeMON, BAG ... / 커서는 sStartMenuCursorPos 에 남고 끝에서 돌아감),
+        item_menu.c (Key Items 의 메뉴: USE, REGISTER, CANCEL), tm_case.c (HM 이 맨 위, 메뉴: USE, GIVE, EXIT),
+        party_menu.c (기술 4개면 'Delete an older move?' YES -> 요약 화면에서 지울 기술 선택 -> 그때 RAM 에 기술이 써짐)."""
+        st = self.mem.state()
+        if st.in_battle:
+            raise ValueError("teach CUT outside of battle")
+        cands = [(i, m) for i, m in enumerate(st.party) if m.species_id in self.CUT_SPECIES]
+        if not cands:
+            raise ValueError("none of your Pokemon can learn CUT")
+        simple = lambda v: "".join(ch for ch in v.upper() if ch.isalnum())
+        named = [(i, m) for i, m in cands if simple(m.species) == simple(forget) or simple(m.nickname) == simple(forget)]
+        # 기술이 4개 미만인 포켓몬이 가장 쉽다 (지울 기술 고르기 없음). 아니면 레벨이 가장 높은 포켓몬
+        slot, mon = (named or sorted(cands, key=lambda im: (len(im[1].moves) >= 4, -im[1].level)))[0]
+        drop = None
+        if len(mon.moves) >= 4:
+            want = next((k for k, mv in enumerate(mon.moves) if simple(mv.name) == simple(forget)), None)
+            # 위력이 가장 낮은 기술 (변화기 먼저). CUT(위력 50) 보다 약한 기술이 지워진다
+            drop = want if want is not None else min(range(len(mon.moves)), key=lambda k: (mon.moves[k].power, k))
+        keys = [n for n, q in st.bag.get("Key Items", [])]
+        if "TM CASE" not in keys:
+            raise ValueError("the TM CASE is not in the Key Items pocket")
+        case_idx = keys.index("TM CASE")
+        n_tms = len(st.bag.get("TMs & HMs", []))
+        press = lambda b, w: self.bridge.press(b, hold=6, wait=w)
+        for _ in range(2):
+            press("B", 20)
+        cur = self.mem.u8(self.START_MENU_CURSOR)
+        press("START", 40)
+        bag_pos = 2                                         # POKeDEX, POKeMON, BAG
+        for _ in range(abs(bag_pos - cur)):
+            press("UP" if cur > bag_pos else "DOWN", 10)
+        press("A", 150)                                     # 가방 (화면 전환)
+        for _ in range(3):
+            press("LEFT", 12)                               # 주머니는 끝에서 돌지 않음 -> Items
+        press("RIGHT", 20)                                  # Key Items
+        for _ in range(len(keys) + 1):
+            press("UP", 6)
+        for _ in range(case_idx):
+            press("DOWN", 8)
+        press("A", 30)                                      # USE / REGISTER / CANCEL
+        press("A", 150)                                     # USE -> TM CASE
+        for _ in range(n_tms + 1):
+            press("UP", 6)                                  # HM 이 맨 위
+        press("A", 30)                                      # USE / GIVE / EXIT
+        press("A", 60)                                      # USE -> 'Booted up an HM.'
+        before_cb = None
+        for _ in range(4):                                  # 대사 -> 'Teach CUT to a POKeMON?' YES -> 파티 화면
+            press("A", 70)
+        before_cb = self.mem.u32(G_MAIN_CB2)
+        for _ in range(slot):
+            press("DOWN", 12)
+        press("A", 60)                                      # 이 포켓몬에게
+        learned = lambda: any(mv.id == self.CUT_ID for mv in self.mem.state().party[slot].moves)
+        if drop is not None:
+            # 'wants to learn CUT ... Delete an older move?' 대사 -> YES -> 'Which move should be forgotten?' -> 요약 화면.
+            # 화면(gMain.callback2)이 바뀔 때까지만 A 를 누른다 (요약 화면에서 A 를 잘못 누르면 첫 기술이 지워짐)
+            for _ in range(8):
+                if self.mem.u32(G_MAIN_CB2) != before_cb:
+                    break
+                press("A", 60)
+            self.bridge.wait(90)
+            if self.mem.u32(G_MAIN_CB2) != before_cb:
+                for _ in range(drop):
+                    press("DOWN", 12)
+                press("A", 120)
+        for _ in range(6):
+            if learned():
+                break
+            press("A", 60)
+        ok = learned()
+        for _ in range(5):
+            press("B", 40)                                  # 대사 / TM CASE / 가방 / 메뉴 닫기
+        if ok:
+            gone = f" (forgot {mon.moves[drop].name})" if drop is not None else ""
+            return (f"Taught CUT to {mon.species}{gone}. To cut a small tree: face it and press A, then choose YES.")
+        return ("Tried to teach CUT from the bag but it is not confirmed. Press B until the map shows, then try learn "
+                "again.")
+
     def do_learn(self, forget: str) -> str:
         from .advisor import _forget_choice, next_gym
         from .gamedata import MOVES
@@ -1050,6 +1145,9 @@ class Agent:
             # 상대를 쓰러뜨릴 때마다 learn 버튼을 누름 -> 한 번 답한 (종, 레벨, 기술) 은 다시 묻지 않는다
             self._learn_answered.add((mon.species_id, mon.level, mid))
         if mon is None:
+            if not st.in_battle and self._cut_to_teach(st):
+                # 피드백(game4): HM01 을 받은 뒤 'learn forget CUT' -> 가르칠 도구가 없어 반복. 가방에서 대신 가르친다
+                return self.do_teach_cut(forget)
             raise ValueError("no Pokemon is waiting to learn a new move right now. Press A to read the text.")
         new = MOVES[mid][0]
         simple = lambda v: "".join(ch for ch in v.upper() if ch.isalnum())

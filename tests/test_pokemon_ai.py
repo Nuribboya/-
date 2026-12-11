@@ -2929,3 +2929,19 @@ def test_heal_and_switch_dead_ends_fight_instead(tmp_path, monkeypatch):
     assert agent.execute("switch", {"pokemon": "ZUBAT"}).startswith("No other Pokemon can fight, so you fight")
     agent, _ = _scripted_agent(tmp_path, monkeypatch, [st])
     assert agent.execute("heal", {"item": "BEST"}).startswith("You have no healing items, so you fight")
+
+
+def test_learn_outside_battle_teaches_cut_from_the_bag(tmp_path, monkeypatch):
+    """피드백(game4): HM01 을 받은 뒤 'learn forget CUT' 반복 -> 가방 TM CASE 에서 가르친다 (pret 메뉴 순서)"""
+    ivy = _mon(2, 31, [22, 45, 73, 75])                 # VINE WHIP, GROWL, LEECH SEED, RAZOR LEAF
+    zubat = _mon(41, 12, [141])
+    bag = {"Key Items": [("BICYCLE", 1), ("TM CASE", 1)], "TMs & HMs": [("HM01", 1)]}
+    before = _overworld([zubat, ivy], bag=bag)
+    taught = _mon(2, 31, [22, 15, 73, 75])               # GROWL(위력 0) 자리에 CUT
+    after = _overworld([zubat, taught], bag=bag)
+    agent, bridge = _scripted_agent(tmp_path, monkeypatch, [before, before, before, after])
+    out = agent.execute("learn", {"forget": "BEST"})
+    assert out.startswith("Taught CUT to IVYSAUR (forgot GROWL)"), out
+    p = [b for b in bridge.pressed if b != "WAIT"]
+    i = p.index("START")
+    assert p[i + 1:i + 4] == ["DOWN", "DOWN", "A"]     # 시작 메뉴 커서 0 -> BAG(2)
