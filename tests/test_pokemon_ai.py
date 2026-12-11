@@ -2465,3 +2465,21 @@ def test_local_model_prompt_is_shrunk_when_context_overflows(monkeypatch):
     assert "[Game state]" in sent[1] and "Call exactly one tool now." in sent[1] and "[Advice" not in sent[1]
     lm.chat("sys", prompt, None)          # 다음 턴은 처음부터 줄여서 보낸다
     assert len(sent) == 3 and len(sent[2]) <= 3000
+
+
+def test_feedback_never_posts_an_empty_comment_or_repeats_after_a_failed_save(tmp_path, monkeypatch):
+    """피드백: 07:05~07:06 제목만 있는 빈 댓글이 15~30초마다 4번 올라감. 상황표 파일을 못 읽었고(빈 내용),
+    상태 파일 저장도 실패해서 '방금 올렸다'를 잊어버림."""
+    from pokemon_ai import feedback
+    posted = []
+    p = feedback.Poster(tmp_path, post=lambda root, body: posted.append(body))
+    assert p.tick(now=10_000) is False and posted == []      # 상황표도 없고 새 소식도 없음 -> 안 올림
+    feedback.write_status(tmp_path, "game1", location="MtMoon_B2F", x=31, y=13)
+    real_replace = Path.replace
+    monkeypatch.setattr(Path, "replace", lambda self, target: (_ for _ in ()).throw(PermissionError("locked"))
+                        if self.name.startswith("poster_state") else real_replace(self, target))
+    monkeypatch.setattr(feedback.time, "sleep", lambda s: None)
+    assert p.tick(now=20_000) is True and "MtMoon_B2F" in posted[-1]
+    for t in (20_015, 20_030, 20_045):                         # 저장은 계속 실패해도 다시 올리지 않는다
+        assert p.tick(now=t) is False
+    assert len(posted) == 1

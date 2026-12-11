@@ -189,10 +189,12 @@ class Poster:
             st = json.loads(self.state_path.read_text(encoding="utf-8"))
         except (OSError, ValueError):
             st = {}
-        self.offset = st.get("offset", 0)
-        self.last_post = st.get("last_post", 0.0)
-        self.last_status = st.get("last_status", 0.0)
-        self.seen_stuck: dict[str, float] = st.get("seen_stuck", {})
+        # 파일 저장이 한 번 실패해도(윈도우에서 다른 프로그램이 파일을 잡고 있음) 메모리 값으로 되돌아가지 않게
+        # 큰 쪽을 쓴다. 피드백: 저장 실패 -> 15초마다 같은 내용을 다시 올림 (07:05~07:06 빈 댓글 4개)
+        self.offset = max(st.get("offset", 0), getattr(self, "offset", 0))
+        self.last_post = max(st.get("last_post", 0.0), getattr(self, "last_post", 0.0))
+        self.last_status = max(st.get("last_status", 0.0), getattr(self, "last_status", 0.0))
+        self.seen_stuck = {**st.get("seen_stuck", {}), **getattr(self, "seen_stuck", {})}
 
     def _claim(self, now: float) -> bool:
         """피드백 창이 여러 개 떠 있어도 한 창만 올린다 (피드백이 두 번씩 올라간 문제).
@@ -212,9 +214,17 @@ class Poster:
         return True
 
     def _save(self) -> None:
-        self.state_path.write_text(json.dumps({"offset": self.offset, "last_post": self.last_post,
-                                               "last_status": self.last_status, "seen_stuck": self.seen_stuck}),
-                                   encoding="utf-8")
+        data = json.dumps({"offset": self.offset, "last_post": self.last_post,
+                           "last_status": self.last_status, "seen_stuck": self.seen_stuck})
+        for attempt in range(3):
+            try:
+                tmp = self.state_path.with_suffix(f".{os.getpid()}.tmp")
+                tmp.write_text(data, encoding="utf-8")
+                tmp.replace(self.state_path)
+                return
+            except OSError:
+                time.sleep(0.5 * (attempt + 1))
+        print("  [피드백] 상태 파일 저장 실패 (다른 프로그램이 파일을 잡고 있음). 다음에 다시 저장합니다.")
 
     def _pending(self) -> tuple[list[dict], int]:
         q = fdir(self.root) / "queue.jsonl"
@@ -236,10 +246,12 @@ class Poster:
     def _statuses(self) -> dict[str, dict]:
         out = {}
         for p in fdir(self.root).glob("status_*.json"):
-            try:
-                out[p.stem[7:]] = json.loads(p.read_text(encoding="utf-8"))
-            except (OSError, ValueError):
-                pass
+            for attempt in range(3):  # AI 가 같은 순간에 파일을 바꾸고 있으면 잠깐 뒤 다시
+                try:
+                    out[p.stem[7:]] = json.loads(p.read_text(encoding="utf-8"))
+                    break
+                except (OSError, ValueError):
+                    time.sleep(0.2)
         return out
 
     def tick(self, now: float | None = None) -> bool:
@@ -270,7 +282,13 @@ class Poster:
             self.offset = new_offset
             self._save()
             return False
-        body = render(keep, self._statuses(), with_status=status_due or bool(keep), root=self.root)
+        statuses = self._statuses()
+        if not keep and not statuses:
+            # 올릴 내용이 하나도 없음 (상황표 파일도 못 읽음): 제목만 있는 빈 댓글을 올리지 않는다
+            self.offset = new_offset
+            self._save()
+            return False
+        body = render(keep, statuses, with_status=status_due or bool(keep), root=self.root)
         self.post(self.root, body)
         self.offset = new_offset
         self.last_post = now
