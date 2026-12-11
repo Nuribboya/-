@@ -3028,3 +3028,26 @@ def test_far_sign_still_has_a_go_to_route():
     st = m.state()
     assert not any("x=11, y=8" in n for n in st.nearby)
     assert "sign or machine at x=11, y=8" in m.routes
+
+
+def test_no_damaging_move_left_switches_to_an_attacker(tmp_path, monkeypatch):
+    """피드백(game1): VENUSAUR 공격기 PP 0 -> BEST 가 SWEET SCENT 만 반복. 칠 수 있는 포켓몬으로 바꾼다"""
+    venu = _mon(3, 40, [230, 45, 22])
+    venu.moves[2].pp = 0
+    paras = _mon(46, 25, [10, 15])
+    st = _battle_state([venu, paras], kind="trainer", enemy=_mon(100, 20, [33], hp=30, max_hp=40))
+    agent, _ = _scripted_agent(tmp_path, monkeypatch, [st])
+    calls = []
+    monkeypatch.setattr(agent, "do_switch", lambda p: calls.append(p) or "Switched to PARAS")
+    out = agent.execute("fight", {"move": "BEST"})
+    assert calls == ["BEST"] and "no move that does damage" in out
+
+
+def test_go_to_the_map_you_are_in_follows_the_plan(tmp_path, monkeypatch):
+    """피드백(game2/3/4): 체육관 안에서 'go_to VermilionCity_Gym' -> 출구 VermilionCity 로 나갔다 들어오기 반복"""
+    agent, _ = _scripted_agent(tmp_path, monkeypatch, [_overworld([_mon(46, 20, [15])], map_name="VermilionCity_Gym")])
+    monkeypatch.setattr(agent, "_guided_now", lambda: "sign or machine at x=9, y=12")
+    real = agent.do_go_to
+    monkeypatch.setattr(agent, "do_go_to", lambda t: real(t) if t == "VermilionCity_Gym" else f"go_to {t}: arrived")
+    out = agent.execute("go_to", {"target": "VermilionCity_Gym"})
+    assert "already in VermilionCity_Gym" in out and out.endswith("go_to sign or machine at x=9, y=12: arrived")

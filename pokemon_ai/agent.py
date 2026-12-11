@@ -631,6 +631,15 @@ class Agent:
                 # 나무 앞에선 CUT 이 있어야 하니 먼저 가방에서 가르친다
                 return "Nobody knows CUT yet, so CUT was taught first: " + self.do_teach_cut("BEST")
         target = self._guide_exit(target)
+        here = self.mem.state().map_name
+        simple = lambda v: "".join(ch for ch in v.lower() if ch.isalnum())
+        if simple(target) and simple(target) == simple(here):
+            # 피드백(game2/3/4): 체육관 안에서 'go_to VermilionCity_Gym' -> 이름이 비슷한 출구 VermilionCity 로 나감
+            # -> 다시 들어옴 반복. 이미 그 맵이면 공략의 RIGHT NOW 목표로 간다
+            guided = self._guided_now()
+            if guided and simple(guided) != simple(here):
+                return f"(you are already in {here}, so went to {guided} as the plan says) " + self.do_go_to(guided)
+            raise ValueError(f"you are already in {here}. Pick a target from the Nearby list.")
         key, route = self._find_route(target)
         fallback = ""
         if route is None:
@@ -822,6 +831,19 @@ class Agent:
             if mine is None or mine[0] < best[0] * 0.7:
                 note = f" ({moves[slot].name} was weaker here, so the strongest move {best[2]} was used instead)"
                 slot = best[1]
+        if best is not None and best[0] <= 0 and not getattr(self, "_no_dmg_switching", False):
+            # 피드백(game1): VENUSAUR 의 공격기 PP 가 다 떨어져 BEST = SWEET SCENT/GROWL 만 반복 (데미지 0).
+            # 데미지를 줄 수 있는 다른 포켓몬이 있으면 바꾼다
+            ft = types_of(st.battle_enemy)
+            others = [m for m in st.party if m.hp > 0 and not (me and m.species_id == me.species_id
+                                                              and m.level == me.level)]
+            if any(max((x[0] for x in _move_scores(m, ft)), default=0) > 0 for m in others):
+                self._no_dmg_switching = True
+                try:
+                    return ("Your Pokemon has no move that does damage here (no PP left or status moves only), "
+                            "so a Pokemon that can attack was sent out: " + self.do_switch("BEST"))
+                finally:
+                    self._no_dmg_switching = False
         if moves and moves[slot].pp == 0:
             # 피드백(game1): VINE WHIP 의 PP 가 0 -> 첫 칸 SWEET SCENT(데미지 0)로 바뀜. PP 남은 것 중 가장 센 기술로
             left = [x for x in scores if moves[x[1]].pp > 0]
