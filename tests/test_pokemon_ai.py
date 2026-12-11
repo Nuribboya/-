@@ -2845,3 +2845,16 @@ def test_center_guide_in_any_stage_and_no_pp_picks_strongest(tmp_path, monkeypat
     agent, bridge = _scripted_agent(tmp_path, monkeypatch, [_battle_state([ivy], enemy=_mon(74, 10, [33]))])
     out = agent.execute("fight", {"move": "VINE WHIP"})
     assert out.startswith("FIGHT -> TACKLE")          # PP 0 인 기술은 점수 0 -> 남은 것 중 가장 센 기술
+
+
+def test_ssanne_route_guide_covers_every_map():
+    """피드백(game3): 지하통로 입구에서 위아래만 걸음 -> 블루시티 남쪽~선장실까지 맵마다 할 일 (pret warp 좌표)"""
+    from pokemon_ai import guide
+    for name, want in [("Route5", "UndergroundPath_NorthEntrance"), ("UndergroundPath_NorthEntrance", "NorthSouthTunnel"),
+                       ("UndergroundPath_NorthSouthTunnel", "SouthEntrance"), ("UndergroundPath_SouthEntrance", "Route6"),
+                       ("VermilionCity", "SSAnne_Exterior"), ("SSAnne_2F_Corridor", "CaptainsOffice"),
+                       ("SSAnne_CaptainsOffice", "Captain")]:
+        class S:
+            map_name = name
+            party = []
+        assert want in guide.now_line("ssanne", S()), name

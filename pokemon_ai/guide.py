@@ -282,6 +282,22 @@ def _cerulean_south(st):
 STAGE_NOW.setdefault("ssanne", {}).update({
     "CeruleanCity": _cerulean_south,
     "CeruleanCity_House2": "go_to CeruleanCity at x=4, y=1 (the hole in the back wall, at the top of the room).",
+    # 피드백(game3): 지하통로 입구에서 위아래로 걷기만 함. 좌표는 pret data/maps/*/map.json 의 warp_events
+    "Route5": "go_to UndergroundPath_NorthEntrance (the small building at x=31, y=31). The gate straight south is "
+              "closed, so take the Underground Path.",
+    "UndergroundPath_NorthEntrance": "go_to UndergroundPath_NorthSouthTunnel (the stairs at x=7, y=4).",
+    "UndergroundPath_NorthSouthTunnel": "go_to UndergroundPath_SouthEntrance (the stairs at the far south end, "
+                                        "x=3, y=60). It is one long tunnel: keep going down.",
+    "UndergroundPath_SouthEntrance": "go_to Route6 (the door at the bottom, y=8).",
+    "Route6": "go_to SOUTH (Vermilion City).",
+    "VermilionCity": "go_to SSAnne_Exterior at x=23, y=34 (the harbor at the bottom; the sailor checks your "
+                     "S.S. TICKET, press A through the text).",
+    "SSAnne_Exterior": "go_to SSAnne_1F_Corridor (the ship's door).",
+    "SSAnne_1F_Corridor": "go_to SSAnne_2F_Corridor at x=3, y=8 (the stairs on the left).",
+    "SSAnne_2F_Corridor": "go_to SSAnne_CaptainsOffice at x=30, y=2 (the door at the far right end). Your rival "
+                          "may stop you for a battle first.",
+    "SSAnne_CaptainsOffice": "go_to person at x=5, y=4 (the Captain) and press A through all the text: he gives "
+                             "you HM01 CUT.",
 })
 
 
