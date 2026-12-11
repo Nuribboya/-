@@ -2985,7 +2985,7 @@ def test_vermilion_gym_points_at_the_switch_can():
     class S:
         map_name = "VermilionCity_Gym"
         puzzle = {"switch1": 7, "switch2": 8, "found_first": False, "found_both": False}
-    assert "go_to sign at x=3, y=12" in guide.now_line("surge", S())
+    assert "go_to sign or machine at x=3, y=12" in guide.now_line("surge", S())
     S.puzzle = {"switch1": 7, "switch2": 12, "found_first": True, "found_both": False}
     assert "second" in guide.now_line("surge", S()) and "x=3, y=14" in guide.now_line("surge", S())
     S.puzzle = {"switch1": 7, "switch2": 12, "found_first": True, "found_both": True}

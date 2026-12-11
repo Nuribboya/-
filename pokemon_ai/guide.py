@@ -349,7 +349,7 @@ def _vermilion_gym(st):
         return "search the trash cans (sign or machine) with A to find the hidden switches."
     x, y = _trash_can_xy(n)
     which = "second" if key == "switch2" else "first"
-    return (f"the {which} hidden switch is in the trash can at x={x}, y={y}: go_to sign at x={x}, y={y} and press "
+    return (f"the {which} hidden switch is in the trash can at x={x}, y={y}: go_to sign or machine at x={x}, y={y} and press "
             "A. (Checking a wrong can after the first switch resets the locks.)")
 
 
