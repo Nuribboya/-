@@ -66,6 +66,7 @@ def main(argv: list[str] | None = None) -> int:
     au.add_argument("--coach-model", default="claude-haiku-5-5")
     au.add_argument("--max-actions", type=int, default=1000)
     au.add_argument("--workdir", default="pokemon_ai_run")
+    au.add_argument("--many-windows", action="store_true", help="예전처럼 AI 마다 창을 따로 연다 (기본: 창 하나)")
     au.add_argument("play_args", nargs=argparse.REMAINDER, help="-- 뒤에 각 AI 의 play 옵션 추가")
     sub.add_parser("update", help="GitHub 에서 새 버전을 받아 pokemon_ai 폴더에 적용")
     fb = sub.add_parser("feedback", help="막힘/오류를 모아서 GitHub 피드백 스레드에 올림 (켜 두기)")
@@ -173,7 +174,7 @@ def main(argv: list[str] | None = None) -> int:
         return run_autostart(mode=args.mode, count=args.count, base_port=args.port, emu=args.emu,
                              emu_args=args.emu_args, local_model=args.local_model, local_ctx=args.local_ctx,
                              coach_model=args.coach_model, max_actions=args.max_actions,
-                             workdir_root=args.workdir, extra=extra)
+                             workdir_root=args.workdir, extra=extra, one_window=not args.many_windows)
     if args.cmd == "multi":
         from .multi import DEFAULT_EMU, run_multi
         play_args = args.play_args[1:] if args.play_args[:1] == ["--"] else args.play_args

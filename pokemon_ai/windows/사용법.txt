@@ -6,6 +6,10 @@
 [한 번에 시작 (추천)]
 START_ALL.bat 하나만 더블클릭하면:
   Ollama 확인 -> 에뮬레이터 실행(방송 모드 + AI 연결, 지난 게임 이어서) -> 게임마다 AI 창이 열립니다.
+이제 창은 두 개뿐입니다: 게임 화면(에뮬레이터)과 START_ALL 검은 창 하나. AI 4개, 피드백, Streamlabs 가 모두
+그 한 창에서 [AI1] [AI2] [Feedback] 같은 머리표를 달고 돌아갑니다. 하나가 오류로 꺼지면 1분 뒤 저절로 다시 켜집니다.
+전부 멈추려면 그 창에서 Ctrl+C (또는 창 닫기). 예전처럼 AI 마다 창을 따로 열고 싶으면 START_ALL.bat 의
+autostart 줄 끝에 --many-windows 를 붙이세요. 에뮬레이터의 출력은 pokemon_ai_run\emulator.log 에 남습니다.
 에뮬레이터가 이미 켜져 있으면 AI 만 붙입니다. 에뮬레이터 위치는 처음에 바탕 화면/다운로드에서 찾아 기억합니다.
 설정은 START_ALL.bat 을 메모장으로 열어 맨 위에서 바꿉니다 (MODE=free/hybrid/claude, COUNT, 배속 등).
 바탕 화면에서 누르고 싶으면 START_ALL.bat 을 오른쪽 클릭 -> "바로 가기 만들기" -> 그 바로 가기를 바탕 화면으로 옮기세요.

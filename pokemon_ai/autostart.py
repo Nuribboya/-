@@ -152,6 +152,74 @@ def agent_command(port: int, game: int, workdir_root: str, max_actions: int, ext
             "--workdir", str(Path(workdir_root) / f"game{game}"), "--max-actions", str(max_actions)] + extra
 
 
+# ---- 창 하나로 (기본) ----------------------------------------------------------
+# 피드백: "exe(창)가 너무 많다" -> AI 4개 + 피드백 + Streamlabs 를 START_ALL 창 하나에서 돌리고,
+# 줄마다 [AI1] 같은 머리표를 붙인다. 이 창을 닫거나 Ctrl+C 하면 모두 같이 멈춘다 (진행은 저장됨).
+RESTART_WAIT = 60  # 초: 하위 프로그램이 오류로 끝나면 이만큼 쉬고 다시 띄운다
+
+
+class OneWindow:
+    def __init__(self) -> None:
+        import threading
+        self.procs: list[list] = []      # [이름, 명령, Popen]
+        self.lock = threading.Lock()
+        try:
+            sys.stdout.reconfigure(errors="replace")
+        except Exception:
+            pass
+
+    def _env(self) -> dict:
+        env = dict(os.environ)
+        env["PYTHONIOENCODING"] = "utf-8"   # 한글/기호가 파이프에서 깨지거나 오류 나지 않게
+        env["PYTHONUNBUFFERED"] = "1"       # 줄이 바로바로 보이게
+        return env
+
+    def start(self, name: str, cmd: list[str]) -> None:
+        import threading
+        p = subprocess.Popen(cmd, cwd=BASE, env=self._env(), stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                             stdin=subprocess.DEVNULL)
+        entry = [name, cmd, p]
+        self.procs.append(entry)
+        threading.Thread(target=self._pipe, args=(entry, p), daemon=True).start()
+
+    def _pipe(self, entry, p) -> None:
+        tag = f"[{entry[0]}]"
+        for raw in iter(p.stdout.readline, b""):
+            line = raw.decode("utf-8", errors="replace").rstrip()
+            with self.lock:
+                print(f"{tag} {line}", flush=True)
+
+    def wait_forever(self) -> int:
+        """하위 프로그램을 지켜보다가 오류로 끝나면 잠시 뒤 다시 띄운다. Ctrl+C 면 모두 정리."""
+        print("\n모든 AI 가 이 창 하나에서 돌아갑니다. 멈추려면 이 창에서 Ctrl+C (또는 창 닫기).\n", flush=True)
+        dead: dict[int, float] = {}
+        try:
+            while True:
+                time.sleep(2)
+                for i, (name, cmd, p) in enumerate(self.procs):
+                    rc = p.poll()
+                    if rc is None:
+                        continue
+                    if i not in dead:
+                        dead[i] = time.time()
+                        with self.lock:
+                            print(f"[{name}] 끝남 (코드 {rc}). {RESTART_WAIT}초 뒤 다시 시작합니다.", flush=True)
+                    elif time.time() - dead[i] >= RESTART_WAIT:
+                        del dead[i]
+                        self.procs[i] = [name, cmd, None]
+                        self.procs.pop(i)
+                        self.start(name, cmd)
+                        break
+        except KeyboardInterrupt:
+            print("\n멈추는 중: 각 AI 가 저장하고 끝날 때까지 기다립니다...", flush=True)
+            for _, _, p in self.procs:
+                try:
+                    p.wait(timeout=20)
+                except Exception:
+                    p.terminate()
+            return 0
+
+
 def open_agent_window(cmd: list[str], title: str) -> subprocess.Popen:
     if sys.platform == "win32":
         # 새 콘솔 창: 오류가 나도 창이 남도록 cmd /k
@@ -164,7 +232,8 @@ def open_agent_window(cmd: list[str], title: str) -> subprocess.Popen:
 def run_autostart(mode: str = "free", count: int = 0, base_port: int = 8888, emu: str | None = None,
                   emu_args: str = "--stream --ai", local_model: str = "qwen3-vl:4b-instruct", local_ctx: int = 4096,
                   coach_model: str = "claude-haiku-5-5", max_actions: int = 1000, workdir_root: str = "pokemon_ai_run",
-                  ollama_url: str = "http://127.0.0.1:11434", extra: list[str] | None = None) -> int:
+                  ollama_url: str = "http://127.0.0.1:11434", extra: list[str] | None = None,
+                  one_window: bool = True) -> int:
     extra = extra or []
     if mode in ("hybrid", "claude") and not os.environ.get("ANTHROPIC_API_KEY"):
         print(f"{mode} 모드는 Claude API 키가 필요합니다. setx ANTHROPIC_API_KEY \"키\" 후 창을 다시 여세요.\n"
@@ -190,9 +259,15 @@ def run_autostart(mode: str = "free", count: int = 0, base_port: int = 8888, emu
         cfg["emulator"] = str(path)
         save_config(cfg)
         print(f"에뮬레이터 실행: {path}")
-        flags = getattr(subprocess, "CREATE_NEW_CONSOLE", 0)
-        subprocess.Popen([str(path)] + shlex.split(emu_args, posix=sys.platform != "win32"),
-                         cwd=str(path.parent), creationflags=flags)
+        emu_cmd = [str(path)] + shlex.split(emu_args, posix=sys.platform != "win32")
+        if one_window:  # 에뮬레이터는 게임 창만 (검은 콘솔 창 없이). 출력은 기록 파일로
+            log_dir = BASE / "pokemon_ai_run"
+            log_dir.mkdir(parents=True, exist_ok=True)
+            log = open(log_dir / "emulator.log", "ab")
+            subprocess.Popen(emu_cmd, cwd=str(path.parent), stdout=log, stderr=subprocess.STDOUT,
+                             stdin=subprocess.DEVNULL, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        else:
+            subprocess.Popen(emu_cmd, cwd=str(path.parent), creationflags=getattr(subprocess, "CREATE_NEW_CONSOLE", 0))
         if not wait_port(base_port, 30):
             print("에뮬레이터가 AI 포트를 열지 않았습니다. 게임이 하나도 없으면(빈 창) ROM 을 끌어다 놓은 뒤 다시 실행하세요.")
             return 1
@@ -204,20 +279,24 @@ def run_autostart(mode: str = "free", count: int = 0, base_port: int = 8888, emu
 
     # 3) 게임마다 AI 창
     margs = mode_args(mode, local_model, local_ctx, coach_model) + extra
+    box = OneWindow() if one_window else None
+    launch = (lambda cmd, title: box.start(title.replace(" ", ""), cmd)) if box else open_agent_window
     for i in range(n):
         cmd = agent_command(base_port + i, i + 1, workdir_root, max_actions, margs)
-        open_agent_window(cmd, f"AI {i + 1}")
+        launch(cmd, f"AI {i + 1}")
         time.sleep(0.5)
     # 4) Streamlabs 토큰이 있으면 후원 자동 반영 창도 연다
     from .streamlabs import load_token
     if load_token(Path(workdir_root) if Path(workdir_root).is_absolute() else BASE / workdir_root):
-        open_agent_window([sys.executable, "-m", "pokemon_ai", "streamlabs", "--root", str(workdir_root)], "Streamlabs")
+        launch([sys.executable, "-m", "pokemon_ai", "streamlabs", "--root", str(workdir_root)], "Streamlabs")
         print("Streamlabs 후원 자동 반영 창도 열었습니다.")
     # 5) GitHub 토큰이 있으면 실시간 피드백 창도 연다
     from . import feedback
     froot = Path(workdir_root) if Path(workdir_root).is_absolute() else BASE / workdir_root
     if feedback.load_token(froot) and feedback.thread_number(froot):
-        open_agent_window([sys.executable, "-m", "pokemon_ai", "feedback", "--root", str(workdir_root)], "Feedback")
+        launch([sys.executable, "-m", "pokemon_ai", "feedback", "--root", str(workdir_root)], "Feedback")
         print("실시간 피드백 창도 열었습니다.")
+    if box:
+        return box.wait_forever()
     print("시작했습니다. AI 창을 닫으면 그 AI 만 멈춥니다 (진행과 일지는 저장됨).")
     return 0

@@ -760,13 +760,34 @@ def test_autostart_counts_games_and_opens_agents(tmp_path, monkeypatch):
     opened = []
     monkeypatch.setattr(au, "open_agent_window", lambda cmd, title: opened.append((title, cmd)))
     monkeypatch.setattr(au, "ensure_ollama", lambda url: True)
-    assert au.run_autostart(mode="free", base_port=base, workdir_root=str(tmp_path)) == 0
+    assert au.run_autostart(mode="free", base_port=base, workdir_root=str(tmp_path), one_window=False) == 0
     assert [t for t, _ in opened] == ["AI 1", "AI 2", "AI 3"]
     cmd = opened[2][1]
     assert cmd[cmd.index("--port") + 1] == str(base + 2) and "--local-only" in cmd
     assert cmd[cmd.index("--workdir") + 1].endswith("game3")
     for s in socks:
         s.close()
+
+
+def test_one_window_runs_everything_with_prefixes_and_restarts(monkeypatch, capsys):
+    """피드백: 창이 너무 많다 -> AI 들을 한 창에서 [AI1] 머리표를 붙여 돌리고, 오류로 끝나면 다시 띄운다."""
+    import sys as _sys
+    monkeypatch.setattr(au, "RESTART_WAIT", 0)
+    box = au.OneWindow()
+    box.start("AI1", [_sys.executable, "-c", "print('안녕 walk UP')"])
+    box.start("AI2", [_sys.executable, "-c", "import sys; print('crash'); sys.exit(3)"])
+    starts = []
+    real_start = box.start
+    def counting(name, cmd):
+        starts.append(name)
+        if len(starts) >= 2:
+            raise KeyboardInterrupt   # 두 번 다시 띄운 걸 보고 끝냄
+        real_start(name, cmd)
+    box.start = counting
+    assert box.wait_forever() == 0
+    out = capsys.readouterr().out
+    assert "[AI1] 안녕 walk UP" in out and "[AI2] crash" in out and "끝남 (코드 3)" in out
+    assert starts and set(starts) <= {"AI1", "AI2"}
 
 
 def test_autostart_modes_and_key_check(monkeypatch):
