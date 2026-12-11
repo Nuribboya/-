@@ -80,8 +80,69 @@ def bag_count(state, names) -> int:
     return sum(q for pocket in state.bag.values() for (n, q) in pocket if n in names)
 
 
-def _move_scores(user, enemy_types):
-    """[(점수, 번호, 이름, 배율, 설명)] 위력 0 인 변화기는 점수 0"""
+# ---- 실제 데미지 계산 (pret src/pokemon.c CalculateBaseDamage, src/battle_script_commands.c) ----
+# 3세대는 기술 '타입'으로 물리/특수가 정해진다
+PHYSICAL = {"NORMAL", "FIGHT", "FLYING", "POISON", "GROUND", "ROCK", "BUG", "GHOST", "STEEL"}
+STAGE_RATIO = [(10, 40), (10, 35), (10, 30), (10, 25), (10, 20), (10, 15), (10, 10),
+               (15, 10), (20, 10), (25, 10), (30, 10), (35, 10), (40, 10)]          # gStatStageRatios
+ACC_RATIO = [(33, 100), (36, 100), (43, 100), (50, 100), (60, 100), (75, 100), (1, 1),
+             (133, 100), (166, 100), (2, 1), (233, 100), (133, 50), (3, 1)]          # sAccuracyStageRatios
+ABILITY_LEVITATE, ABILITY_WONDER_GUARD = 26, 25
+FIXED = {"SONICBOOM": 20, "DRAGON RAGE": 40}
+LEVEL_DAMAGE = {"SEISMIC TOSS", "NIGHT SHADE"}
+MULTI_HIT = {"DOUBLESLAP": 3, "COMET PUNCH": 3, "FURY ATTACK": 3, "PIN MISSILE": 3, "SPIKE CANNON": 3,
+             "BARRAGE": 3, "FURY SWIPES": 3, "BONE RUSH": 3, "ARM THRUST": 3, "BULLET SEED": 3,
+             "ICICLE SPEAR": 3, "ROCK BLAST": 3, "DOUBLE KICK": 2, "TWINEEDLE": 2, "BONEMERANG": 2}
+TWO_TURN = {"SOLARBEAM", "SKY ATTACK", "RAZOR WIND", "SKULL BASH", "HYPER BEAM", "BLAST BURN",
+            "HYDRO CANNON", "FRENZY PLANT"}   # 한 턴을 더 쓰므로 턴당 절반으로 본다
+
+
+def _stage(value: int, stage: int) -> int:
+    n, d = STAGE_RATIO[max(0, min(12, stage))]
+    return value * n // d
+
+
+def damage(user, foe, mv) -> tuple[int, int, float] | None:
+    """(최소, 최대 데미지, 명중 확률). 능력치를 못 읽었으면 None."""
+    if not getattr(user, "stats", ()) or not getattr(foe, "stats", ()) or not user.stats[0] or not foe.stats[1]:
+        return None
+    ft = types_of(foe)
+    m = mult(mv.type, ft)
+    if (mv.type == "GROUND" and foe.ability == ABILITY_LEVITATE) or (foe.ability == ABILITY_WONDER_GUARD and m < 2):
+        m = 0.0
+    name = mv.name.upper()
+    st_u = user.stages or (6,) * 8
+    st_f = foe.stages or (6,) * 8
+    acc_stage = max(0, min(12, st_u[6] + 6 - st_f[7]))
+    an, ad = ACC_RATIO[acc_stage]
+    hit = 1.0 if mv.accuracy == 0 else min(1.0, mv.accuracy * an / ad / 100)
+    if m == 0:
+        return 0, 0, hit
+    if name in FIXED:
+        return FIXED[name], FIXED[name], hit
+    if name in LEVEL_DAMAGE:
+        return user.level, user.level, hit
+    if name == "SUPER FANG":
+        return max(1, foe.hp // 2), max(1, foe.hp // 2), hit
+    phys = mv.type in PHYSICAL
+    atk_i, def_i = (0, 1) if phys else (3, 4)
+    a = _stage(user.stats[atk_i], st_u[1 if phys else 4])
+    d = max(1, _stage(foe.stats[def_i], st_f[2 if phys else 5]))
+    if phys and "BRN" in (user.status or ""):
+        a //= 2
+    base = (2 * user.level // 5 + 2) * mv.power * a // d // 50 + 2
+    if mv.type in types_of(user):
+        base = base * 15 // 10
+    base = int(base * m)
+    hits = MULTI_HIT.get(name, 1)
+    hi = max(1, base) * hits
+    lo = max(1, base * 85 // 100) * hits
+    return lo, hi, hit
+
+
+def _move_scores(user, enemy_types, foe=None):
+    """[(점수, 번호, 이름, 배율, 설명)] 위력 0 인 변화기는 점수 0.
+    상대 능력치를 읽을 수 있으면 점수 = 한 턴 기대 데미지 (명중률 반영), 상대를 쓰러뜨릴 수 있으면 크게 가산."""
     utypes = types_of(user)
     out = []
     for i, mv in enumerate(user.moves):
@@ -89,10 +150,22 @@ def _move_scores(user, enemy_types):
             continue
         m = mult(mv.type, enemy_types)
         stab = 1.5 if mv.type in utypes else 1.0
+        dmg = damage(user, foe, mv) if foe is not None and mv.power else None
         if mv.pp == 0:
             out.append((-1, i, mv.name, m, "no PP left"))
         elif mv.power == 0:
             out.append((0, i, mv.name, m, "status move, no damage"))
+        elif dmg is not None:
+            lo, hi, hit = dmg
+            per_turn = 0.5 if mv.name.upper() in TWO_TURN else 1.0
+            score = (lo + hi) / 2 * hit * per_turn
+            ko = foe.hp and lo >= foe.hp
+            if ko:
+                score += 1000 * hit   # 확실히 쓰러뜨리는 기술 중에서는 잘 맞는 것
+            pct = f"{lo * 100 // max(foe.max_hp, 1)}-{hi * 100 // max(foe.max_hp, 1)}% of its max HP"
+            desc = (f"{word(m)}" + (", same-type bonus" if stab > 1 else "") + f", {lo}-{hi} damage ({pct})"
+                    + (f", {round(hit * 100)}% to hit" if hit < 1 else "") + (", KNOCKS IT OUT" if ko else ""))
+            out.append((score, i, mv.name, m, desc))
         else:
             out.append((mv.power * m * stab, i, mv.name, m, word(m) + (", same-type bonus" if stab > 1 else "")))
     return out
@@ -104,7 +177,7 @@ def battle_tips(state) -> list[str]:
         return []
     ft = types_of(foe)
     tips = []
-    scores = _move_scores(me, ft)
+    scores = _move_scores(me, ft, foe)
     if scores:
         parts = [f"{name} = {desc}" for _, _, name, _, desc in scores]
         tips.append(f"Your moves vs {foe.species} <{'/'.join(ft)}>: " + "; ".join(parts))

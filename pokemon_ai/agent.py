@@ -576,10 +576,19 @@ class Agent:
             names = ", ".join(m.name for m in moves) or "?"
             raise ValueError(f"'{move}' is not one of your moves ({names}). Use one of them or BEST. For other "
                              "questions or text use press_buttons (A = yes/next, B = no).")
+        from .advisor import _move_scores, types_of
+        scores = _move_scores(me, types_of(st.battle_enemy), st.battle_enemy) if me and st.battle_enemy else []
+        best = max(scores) if scores else None
+        note = ""
         if slot is None:  # BEST: 조언의 최선 기술
-            from .advisor import _move_scores, types_of
-            scores = _move_scores(me, types_of(st.battle_enemy)) if me and st.battle_enemy else []
-            slot = max(scores)[1] if scores and max(scores)[0] > 0 else 0
+            slot = best[1] if best and best[0] > 0 else 0
+        elif best and best[0] > 0:
+            # 사용자 요청: 지금 포켓몬이 상대에게 낼 수 있는 최대 데미지를 쓰게. 고른 기술이 최선보다 확실히 약하면
+            # (기대 데미지 70% 미만, 또는 최선은 쓰러뜨리는데 이건 못 함) 최선으로 바꾼다
+            mine = next((x for x in scores if x[1] == slot), None)
+            if mine is None or mine[0] < best[0] * 0.7:
+                note = f" ({moves[slot].name} was weaker here, so the strongest move {best[2]} was used instead)"
+                slot = best[1]
         if moves and moves[slot].pp == 0:
             usable = [i for i, m in enumerate(moves) if m.pp > 0]
             if usable:
@@ -594,7 +603,7 @@ class Agent:
             self.bridge.press("DOWN", hold=4, wait=8)
         self.bridge.press("A", hold=6, wait=60)
         name = moves[slot].name if slot < len(moves) else f"move {slot + 1}"
-        return f"FIGHT -> {name} (move {slot + 1}). Press A to read the battle text."
+        return f"FIGHT -> {name} (move {slot + 1}){note}. Press A to read the battle text."
 
     def do_run(self) -> str:
         st = self.mem.state()

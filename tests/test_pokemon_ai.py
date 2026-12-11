@@ -1780,9 +1780,11 @@ def test_route_respects_ledges_and_reports_no_path():
 
 
 # ---- 상성 / 도구 / 포획 조언 ---------------------------------------------------
-def _battle_mon(species, moves, pps, hp, level, max_hp, t1, t2, name):
+def _battle_mon(species, moves, pps, hp, level, max_hp, t1, t2, name, stats=(0, 0, 0, 0, 0)):
     raw = bytearray(fr.BATTLE_MON_SIZE)
     struct.pack_into("<H", raw, 0, species)
+    struct.pack_into("<5H", raw, 0x02, *stats)
+    raw[0x18:0x20] = bytes([6] * 8)
     struct.pack_into("<4H", raw, 0x0C, *(moves + [0] * (4 - len(moves))))
     raw[0x21], raw[0x22] = t1, t2
     raw[0x24:0x24 + len(pps)] = bytes(pps)
@@ -1808,8 +1810,9 @@ def test_fight_tool_moves_the_cursor_itself(tmp_path, monkeypatch):
     assert "EMBER (move 2)" in out
     assert bridge.pressed == ["B", "UP", "LEFT", "A", "UP", "LEFT", "RIGHT", "A"]
     bridge.pressed.clear()
-    agent.execute("fight", {"move": "scratch"})
-    assert bridge.pressed == ["B", "UP", "LEFT", "A", "UP", "LEFT", "A"]
+    out = agent.execute("fight", {"move": "scratch"})            # 풀 상대에게 SCRATCH 는 확실히 약함 -> EMBER 로
+    assert bridge.pressed == ["B", "UP", "LEFT", "A", "UP", "LEFT", "RIGHT", "A"]
+    assert "strongest move EMBER was used instead" in out
     with pytest.raises(ValueError, match="TRAINER"):              # 트레이너 배틀에서는 도망 못 감
         agent.execute("run_away", {})
     bridge.pressed.clear()   # 피드백: 배틀 중 Yes/No 질문에 'fight Yes' -> A
@@ -2505,3 +2508,32 @@ def test_go_to_bare_map_name_uses_the_ladder_the_guide_names(tmp_path, monkeypat
     assert agent._guide_exit("mtmoon_b1f") == "MtMoon_B1F at x=5, y=10"
     assert agent._guide_exit("MtMoon_B1F at x=31, y=11") == "MtMoon_B1F at x=31, y=11"   # 직접 짚으면 그대로
     assert agent._guide_exit("Route4") == "Route4"
+
+
+def test_damage_uses_the_real_gen3_formula_and_prefers_a_sure_knockout(tmp_path, monkeypatch):
+    """사용자 요청: 지금 포켓몬이 상대에게 낼 수 있는 최대 데미지를 계산해서 쓰게.
+    Lv10 공격 20 / 특공 18 vs 방어 15 / 특방 14, 남은 HP 20:
+    TACKLE (노말 35, 명중 95) = 6*35*20//15//50+2 = 7 (최소 5)
+    EMBER  (불꽃 40, 자속, 풀에 2배) = (6*40*18//14//50+2)*1.5*2 = 24 (최소 20) -> 확실히 쓰러뜨림"""
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "test")
+    from pokemon_ai.agent import Agent
+    mem, sb1 = build_world(in_battle=True)
+    mem.write(fr.G_MOVE_NAMES + 13 * 33, enc_text("TACKLE", 13))
+    mem.write(fr.G_BATTLE_MOVES + 12 * 33, bytes([0, 35, 0, 95, 35]))
+    mem.write(fr.G_MOVE_NAMES + 13 * 52, enc_text("EMBER", 13))
+    mem.write(fr.G_BATTLE_MOVES + 12 * 52, bytes([0, 40, 10, 100, 25]))
+    mem.write(fr.G_TYPE_NAMES + 7 * 0, enc_text("NORMAL", 7))
+    mem.write(fr.G_TYPE_NAMES + 7 * 10, enc_text("FIRE", 7))
+    mem.write(fr.G_TYPE_NAMES + 7 * 12, enc_text("GRASS", 7))
+    mem.write(fr.G_BATTLE_MONS, _battle_mon(4, [33, 52], [35, 25], 25, 10, 30, 10, 10, "CHARMANDER",
+                                            stats=(20, 15, 18, 18, 16)))
+    mem.write(fr.G_BATTLE_MONS + fr.BATTLE_MON_SIZE, _battle_mon(1, [33], [35], 20, 10, 30, 12, 12, "BULBASAUR",
+                                                               stats=(16, 15, 14, 17, 14)))
+    st = fr.FireRedMemory(mem).state()
+    text = "\n".join(st.advice)
+    assert "TACKLE = 1x, 5-7 damage" in text and "95% to hit" in text
+    assert "EMBER = 2x super effective, same-type bonus, 20-24 damage" in text and "KNOCKS IT OUT" in text
+    assert any(a.startswith("BEST MOVE: EMBER") for a in st.advice)
+    bridge = FakeBridge(mem, sb1)
+    out = Agent(bridge, workdir=tmp_path).execute("fight", {"move": "TACKLE"})
+    assert "EMBER (move 2)" in out and "was used instead" in out

@@ -176,6 +176,7 @@ class Move:
     pp: int
     power: int = 0
     type: str = ""
+    accuracy: int = 100   # 0 = 반드시 맞음 (pret gBattleMoves.accuracy)
 
 
 @dataclass
@@ -189,6 +190,10 @@ class Mon:
     status: str
     moves: list[Move] = field(default_factory=list)
     types: list[str] = field(default_factory=list)
+    # 전투 중에만: 실제 능력치 (atk, def, spe, spa, spd), 능력 변화 단계 (0~12, 6=보통), 특성 번호
+    stats: tuple = ()
+    stages: tuple = ()
+    ability: int = 0
 
     def line(self) -> str:
         st = f" [{self.status}]" if self.status else ""
@@ -302,6 +307,7 @@ class FireRedMemory:
         self.r = reader
         self._species_cache: dict[int, str] = {}
         self._move_cache: dict[int, tuple[str, int, int, int]] = {}
+        self._acc_cache: dict[int, int] = {}
         self._grid_cache: dict = {}
         self.bad_tiles: dict = {}  # (group, num) -> 지도상 비었는데 실제로 못 들어간 칸들 (go_to 가 채움)
         self.routes: dict = {}  # go_to 목표 이름(소문자) -> (종류, 방향 목록). surroundings() 가 채움
@@ -334,11 +340,12 @@ class FireRedMemory:
                 name = decode_text(self.r.read(G_MOVE_NAMES + 13 * mid, 13))
                 d = self.r.read(G_BATTLE_MOVES + 12 * mid, 12)
                 self._move_cache[mid] = (name, d[1], d[2], d[4])
+                self._acc_cache[mid] = d[3]
         return self._move_cache[mid]
 
     def _move(self, mid: int, pp: int) -> Move:
         name, power, tid, _ = self.move_info(mid)
-        return Move(mid, name, pp, power, self.type_name(tid))
+        return Move(mid, name, pp, power, self.type_name(tid), getattr(self, "_acc_cache", {}).get(mid, 100))
 
     # --- 포켓몬 ---
     def decode_party_mon(self, raw: bytes) -> Mon | None:
@@ -383,6 +390,8 @@ class FireRedMemory:
             nickname=decode_text(raw[0x30:0x3B]), level=level, hp=hp, max_hp=max_hp,
             status=status_text(status), moves=[self._move(m, p) for m, p in zip(moves_ids, pps) if m],
             types=types,
+            # pret struct BattlePokemon: +0x02 attack, defense, speed, spAttack, spDefense / +0x18 statStages[8] / +0x20 ability
+            stats=struct.unpack_from("<5H", raw, 0x02), stages=tuple(raw[0x18:0x20]), ability=raw[0x20],
         )
 
     def flag(self, sb1: int, flag_id: int) -> bool:
