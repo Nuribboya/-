@@ -524,6 +524,16 @@ class Agent:
     # (맵, x, y, 방향) -> 대신 갈 목표. 나오자마자 그 방향으로 걸으면 방금 나온 문으로 되돌아가는 자리 (pret 워프 좌표)
     BACK_DOORS = {("CeruleanCity", 31, 8, "DOWN"): "SOUTH"}
 
+    def _guided_now(self) -> str:
+        """공략의 RIGHT NOW 줄이 짚는 go_to 목표 (없으면 '')."""
+        try:
+            from .guide import goal_text
+            now = next((ln for ln in goal_text(self.mem.state()).splitlines()
+                        if ln.startswith("RIGHT NOW")), "")
+        except Exception:
+            now = ""
+        return self._guide_target(now) if now else ""
+
     @property
     def _learn_answered(self) -> set:
         return self.__dict__.setdefault("_learn_answered_set", set())   # 게임(에이전트)마다 따로
@@ -1187,9 +1197,14 @@ class Agent:
                 tms = [n for n, q in st.bag.get("TMs & HMs", [])]
                 knows = [m.species for m in st.party if any(mv.id == self.CUT_ID for mv in m.moves)]
                 can = [m.species for m in st.party if m.species_id in self.CUT_SPECIES]
-                raise ValueError(f"nothing to learn right now (bag TMs/HMs: {', '.join(tms) or 'none'}; knows CUT: "
-                                 f"{', '.join(knows) or 'nobody'}; can learn CUT: {', '.join(can) or 'nobody'}). "
-                                 "Only HM01 CUT can be taught with this tool.")
+                why = (f"nothing to learn right now (bag TMs/HMs: {', '.join(tms) or 'none'}; knows CUT: "
+                       f"{', '.join(knows) or 'nobody'}; can learn CUT: {', '.join(can) or 'nobody'})")
+                # 피드백(game1): PARAS 가 이미 CUT 을 아는데 쓰레기통 체육관에서 'learn forget CUT' 만 6번 반복.
+                # 배울 게 없으면 공략의 RIGHT NOW 목표로 대신 간다 (막힌 walk 와 같은 방식)
+                guided = self._guided_now()
+                if guided:
+                    return f"({why}, so went to {guided} as the plan says) " + self.do_go_to(guided)
+                raise ValueError(why + ". Only HM01 CUT can be taught with this tool.")
             raise ValueError("no Pokemon is waiting to learn a new move right now. Press A to read the text.")
         new = MOVES[mid][0]
         simple = lambda v: "".join(ch for ch in v.upper() if ch.isalnum())
@@ -1307,13 +1322,7 @@ class Agent:
                 # 같은 자리에서 같은 방향이 두 번 막히면 공략의 RIGHT NOW 가 짚은 목표로 대신 간다
                 here = (self._position(), args["direction"])
                 if getattr(self, "_walk_blocked", None) == here:
-                    try:
-                        from .guide import goal_text
-                        now = next((ln for ln in goal_text(self.mem.state()).splitlines()
-                                    if ln.startswith("RIGHT NOW")), "")
-                    except Exception:
-                        now = ""
-                    guided = self._guide_target(now) if now else ""
+                    guided = self._guided_now()
                     if guided:
                         self._walk_blocked = None
                         return (f"(walking {args['direction']} is blocked here, so went to {guided} as the plan "

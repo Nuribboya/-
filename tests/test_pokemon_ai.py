@@ -3001,3 +3001,12 @@ def test_repeated_fight_tries_another_move(tmp_path, monkeypatch):
     assert "VINE WHIP" in first
     second = agent.execute("fight", {"move": "VINE WHIP"})
     assert second.startswith("FIGHT -> TACKLE") and "DISABLED" in second
+
+
+def test_learn_with_nothing_to_learn_follows_the_plan(tmp_path, monkeypatch):
+    """피드백(game1): PARAS 가 CUT 을 이미 아는데 체육관에서 'learn forget CUT' 6번 -> 공략 목표로 대신 간다"""
+    agent, _ = _scripted_agent(tmp_path, monkeypatch, [_overworld([_mon(46, 20, [15, 10])])])
+    monkeypatch.setattr(agent, "_guided_now", lambda: "sign at x=3, y=12")
+    monkeypatch.setattr(agent, "do_go_to", lambda t: f"go_to {t}: arrived")
+    out = agent.execute("learn", {"forget": "CUT"})
+    assert "nothing to learn right now" in out and out.endswith("go_to sign at x=3, y=12: arrived")
