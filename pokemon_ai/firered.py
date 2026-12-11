@@ -85,6 +85,7 @@ SB1_POS = 0x0000
 SB1_LOCATION = 0x0004
 SB1_MONEY = 0x0290
 SB1_FLAGS = 0x0EE0
+SB1_VARS = 0x1000   # pret include/global.h SaveBlock1 /*0x1000*/ u16 vars[] (VAR_0x4000 부터)
 BAG_POCKETS = (("Items", 0x310, 42), ("Key Items", 0x3B8, 30), ("Poke Balls", 0x430, 13),
                ("TMs & HMs", 0x464, 58), ("Berries", 0x54C, 43))
 # SaveBlock2 오프셋
@@ -277,6 +278,7 @@ class GameState:
     nearby: list = field(default_factory=list)  # 주변 사람/물건/출구 설명 (가까운 순)
     bag: dict = field(default_factory=dict)     # 주머니 이름 -> [(도구 이름, 개수)]
     advice: list = field(default_factory=list)  # advisor 가 계산한 상성/도구/포획 조언
+    puzzle: dict = field(default_factory=dict)  # 맵 퍼즐 상태 (예: 갈색 체육관 쓰레기통 스위치)
 
     def summary(self) -> str:
         if self.in_intro:
@@ -744,6 +746,17 @@ class FireRedMemory:
             story={} if in_intro or not all_flags else
             {k: bool(all_flags[f // 8] >> (f % 8) & 1) for k, f in STORY_FLAGS.items()},
         )
+        if st.map_name == "VermilionCity_Gym" and all_flags:
+            # pret data/maps/VermilionCity_Gym/scripts.inc: 스위치 번호는 VAR_TEMP_0/1 (SaveBlock1 vars[0], vars[1],
+            # include/global.h /*0x1000*/), 첫 스위치를 찾으면 FLAG_TEMP_1, 둘 다 찾으면 FLAG 0x264.
+            # 쓰레기통 번호 1..15 의 위치는 bg_events: x = 1,3,5,7,9 / y = 10,12,14 (번호 순서대로 줄마다 5개)
+            try:
+                sw1, sw2 = struct.unpack("<HH", self.r.read(sb1 + SB1_VARS, 4))
+                st.puzzle = {"switch1": sw1, "switch2": sw2,
+                             "found_first": bool(all_flags[0] >> 1 & 1),
+                             "found_both": bool(all_flags[0x264 // 8] >> (0x264 % 8) & 1)}
+            except Exception:
+                pass
         if not in_intro and not in_battle:
             try:
                 st.facing, st.nearby = self.surroundings(group, num, x, y)

@@ -2977,3 +2977,27 @@ def test_vermilion_goes_to_the_gym_when_the_way_is_open():
         party = [_mon(2, 31, [22, 45, 73, 75])]
         nearby = ["EXIT (door/stairs/mat) at x=14, y=25 -> VermilionCity_Gym (5 LEFT; walk: DOWN 1, LEFT 5, UP 1)"]
     assert "go_to VermilionCity_Gym" in guide.now_line("surge", S())
+
+
+def test_vermilion_gym_points_at_the_switch_can():
+    """피드백(game1): 체육관에서 238번 헤맴. 스위치 번호(VAR_TEMP_0/1)로 쓰레기통 위치를 짚는다 (pret)"""
+    from pokemon_ai import guide
+    class S:
+        map_name = "VermilionCity_Gym"
+        puzzle = {"switch1": 7, "switch2": 8, "found_first": False, "found_both": False}
+    assert "go_to sign at x=3, y=12" in guide.now_line("surge", S())
+    S.puzzle = {"switch1": 7, "switch2": 12, "found_first": True, "found_both": False}
+    assert "second" in guide.now_line("surge", S()) and "x=3, y=14" in guide.now_line("surge", S())
+    S.puzzle = {"switch1": 7, "switch2": 12, "found_first": True, "found_both": True}
+    assert "Lt. Surge" in guide.now_line("surge", S())
+
+
+def test_repeated_fight_tries_another_move(tmp_path, monkeypatch):
+    """피드백(game3): KADABRA 의 DISABLE 로 VINE WHIP 이 묶여 같은 상태 반복 -> 두 번째엔 다른 기술"""
+    ivy = _mon(2, 34, [33, 45, 73, 22])                 # TACKLE, GROWL, LEECH SEED, VINE WHIP
+    st = _battle_state([ivy], kind="trainer", enemy=_mon(64, 18, [93], hp=10, max_hp=43))
+    agent, _ = _scripted_agent(tmp_path, monkeypatch, [st])
+    first = agent.execute("fight", {"move": "VINE WHIP"})
+    assert "VINE WHIP" in first
+    second = agent.execute("fight", {"move": "VINE WHIP"})
+    assert second.startswith("FIGHT -> TACKLE") and "DISABLED" in second

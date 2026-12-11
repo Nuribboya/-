@@ -334,7 +334,27 @@ def _vermilion_surge(st):
             "VermilionCity_Gym (the door at x=14, y=25).")
 
 
+def _trash_can_xy(n: int) -> tuple[int, int]:
+    """pret VermilionCity_Gym map.json bg_events: TrashCan1..15 = (1,10),(3,10)..(9,10),(1,12)..(9,14)"""
+    return 1 + 2 * ((n - 1) % 5), 10 + 2 * ((n - 1) // 5)
+
+
+def _vermilion_gym(st):
+    pz = getattr(st, "puzzle", {}) or {}
+    if pz.get("found_both") or not pz:
+        return "the locks are open: go_to Lt. Surge (at the top of the gym) and beat him."
+    key = "switch2" if pz.get("found_first") else "switch1"
+    n = pz.get(key, 0)
+    if not 1 <= n <= 15:
+        return "search the trash cans (sign or machine) with A to find the hidden switches."
+    x, y = _trash_can_xy(n)
+    which = "second" if key == "switch2" else "first"
+    return (f"the {which} hidden switch is in the trash can at x={x}, y={y}: go_to sign at x={x}, y={y} and press "
+            "A. (Checking a wrong can after the first switch resets the locks.)")
+
+
 STAGE_NOW.setdefault("surge", {}).update({
+    "VermilionCity_Gym": _vermilion_gym,
     "VermilionCity": _vermilion_surge,
     "SSAnne_CaptainsOffice": "you have HM01: leave the ship (go_to SSAnne_2F_Corridor, then down to the exit).",
     "SSAnne_2F_Corridor": "go_to SSAnne_1F_Corridor at x=2, y=2 (the stairs at the far left).",

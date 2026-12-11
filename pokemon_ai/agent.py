@@ -826,7 +826,17 @@ class Agent:
             # 파티 화면이나 질문 창이 열려 있으면 FIGHT 를 못 누름 -> B 로 닫고 기다린 뒤 다시
             for _ in range(4):
                 self.bridge.press("B", hold=6, wait=40)
+            # 피드백(game3): 상대 KADABRA 의 DISABLE 로 VINE WHIP 이 묶여 'is disabled!' -> 기술 화면으로 되돌아감.
+            # 묶인 기술은 gBattleMons 에 안 나오니, 같은 상태가 되풀이되면 방금 고른 기술 말고 다른 기술을 쓴다
+            last = getattr(self, "_fight_slot", None)
+            others = [x for x in scores if x[1] != last and moves[x[1]].pp > 0]
+            alt = [i for i, m in enumerate(moves) if i != last and m.pp > 0]
+            if last == slot and (others or alt):
+                old = moves[slot].name
+                slot = max(others)[1] if others and max(others)[0] > 0 else alt[0]
+                note = f" ({old} did not work last time (maybe DISABLED), so {moves[slot].name} was used instead)"
         self._fight_sig = sig
+        self._fight_slot = slot
         self._battle_menu_reset()
         self.bridge.press("A", hold=6, wait=30)            # FIGHT
         self.bridge.press("UP", hold=4, wait=8)
