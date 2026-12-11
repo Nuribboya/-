@@ -324,6 +324,9 @@ def _knows_cut(st) -> bool:
 
 def _vermilion_surge(st):
     # pret VermilionCity map.json: 체육관 문 (14,25), 풀베기 나무 (19,24)
+    # 피드백(game4): 체육관 문까지 이미 길이 있는데 나무 앞에서 A 만 반복 -> 길이 있으면 체육관부터
+    if any("-> VermilionCity_Gym" in n and "walk:" in n for n in getattr(st, "nearby", []) or []):
+        return "go_to VermilionCity_Gym (the door at x=14, y=25). The way is open."
     if not _knows_cut(st):
         return ("none of your Pokemon knows CUT yet: use the learn tool now (outside battle it teaches HM01 CUT "
                 "from your bag).")

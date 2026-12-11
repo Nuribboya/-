@@ -2968,3 +2968,12 @@ def test_surge_stage_teaches_cut_before_the_tree():
     assert "use the learn tool" in guide.now_line("surge", S())
     S.party = [_mon(2, 31, [22, 15, 73, 75])]
     assert "small tree (needs CUT) at x=19, y=24" in guide.now_line("surge", S())
+
+
+def test_vermilion_goes_to_the_gym_when_the_way_is_open():
+    from pokemon_ai import guide
+    class S:
+        map_name = "VermilionCity"
+        party = [_mon(2, 31, [22, 45, 73, 75])]
+        nearby = ["EXIT (door/stairs/mat) at x=14, y=25 -> VermilionCity_Gym (5 LEFT; walk: DOWN 1, LEFT 5, UP 1)"]
+    assert "go_to VermilionCity_Gym" in guide.now_line("surge", S())
