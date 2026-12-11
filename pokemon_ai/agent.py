@@ -1703,9 +1703,20 @@ class Agent:
                 self.log(event="notes", notes=b.input["notes"])
 
 
+_STARTED_VERSION: str | None = None
+
+
 def _version() -> str:
-    try:
-        from .updater import local_version
-        return (local_version() or "")[:7]
-    except Exception:
-        return ""
+    """이 프로세스가 '시작할 때' 의 버전. VERSION 파일은 다른 AI 가 업데이트를 받으면 바로 바뀌어서, 아직 옛 코드로
+    돌고 있는 AI 도 새 버전으로 보고했다 (피드백 판단을 헷갈리게 함)"""
+    global _STARTED_VERSION
+    if _STARTED_VERSION is None:
+        try:
+            from .updater import local_version
+            _STARTED_VERSION = (local_version() or "")[:7]
+        except Exception:
+            _STARTED_VERSION = ""
+    return _STARTED_VERSION
+
+
+_version()
