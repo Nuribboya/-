@@ -760,9 +760,12 @@ class Agent:
                 note = f" ({moves[slot].name} was weaker here, so the strongest move {best[2]} was used instead)"
                 slot = best[1]
         if moves and moves[slot].pp == 0:
+            # 피드백(game1): VINE WHIP 의 PP 가 0 -> 첫 칸 SWEET SCENT(데미지 0)로 바뀜. PP 남은 것 중 가장 센 기술로
+            left = [x for x in scores if moves[x[1]].pp > 0]
             usable = [i for i, m in enumerate(moves) if m.pp > 0]
             if usable:
-                slot = usable[0]
+                old, slot = moves[slot].name, (max(left)[1] if left and max(left)[0] > 0 else usable[0])
+                note = f" ({old} has no PP left, so {moves[slot].name} was used instead)"
         self._battle_menu_reset()
         self.bridge.press("A", hold=6, wait=30)            # FIGHT
         self.bridge.press("UP", hold=4, wait=8)

@@ -289,6 +289,9 @@ def now_line(stage_key: str, state: GameState) -> str:
     now = STAGE_NOW.get(stage_key, {}).get(state.map_name)
     if callable(now):
         now = now(state)
+    if now is None and state.map_name.endswith("_PokemonCenter_1F"):
+        # 피드백(game3): 배표 단계에서 블루시티 센터 안 안내가 없어 들어갔다 나왔다 반복 -> 어느 단계든 센터 안 할 일
+        now = _center(state.map_name[:-len("_PokemonCenter_1F")])(state)
     if now is None and state.map_name.startswith("PalletTown_") and stage_key == "brock":
         now = "leave this building: go_to PalletTown."
     return f"RIGHT NOW ({state.map_name}): {now}" if now else ""

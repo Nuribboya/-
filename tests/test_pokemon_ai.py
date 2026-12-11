@@ -2828,3 +2828,20 @@ def test_fight_with_a_fainted_active_mon_switches_instead(tmp_path, monkeypatch)
     # 교체가 안 됐는데 같은 종(ZUBAT)이라 'Switched' 라고 착각하면 안 됨 (game4: 'Switched to ZUBAT' 후에도 HP 0)
     agent, bridge = _scripted_agent(tmp_path, monkeypatch, [st])
     assert "Switched" not in agent.execute("switch", {"pokemon": "BEST"})
+
+
+def test_center_guide_in_any_stage_and_no_pp_picks_strongest(tmp_path, monkeypatch):
+    """피드백(game3): 배표 단계 블루시티 센터 안에서 안내 없음 -> 들락날락.
+    피드백(game1): VINE WHIP PP 0 -> SWEET SCENT 로 바뀜"""
+    from pokemon_ai import guide
+    class S:
+        map_name = "CeruleanCity_PokemonCenter_1F"
+        party = [_mon(2, 16, [22], hp=10, max_hp=50)]
+    assert "go_to Nurse" in guide.now_line("ssanne", S())
+    S.party = [_mon(2, 16, [22], hp=50, max_hp=50)]
+    assert "go_to CeruleanCity" in guide.now_line("bill", S())
+    ivy = _mon(2, 16, [230, 22, 33])           # SWEET SCENT, VINE WHIP, TACKLE
+    ivy.moves[1].pp = 0
+    agent, bridge = _scripted_agent(tmp_path, monkeypatch, [_battle_state([ivy], enemy=_mon(74, 10, [33]))])
+    out = agent.execute("fight", {"move": "VINE WHIP"})
+    assert "TACKLE" in out and "no PP" in out
