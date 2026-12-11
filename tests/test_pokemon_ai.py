@@ -2796,3 +2796,16 @@ def test_sea_cottage_steps_and_switch_name_with_level(tmp_path, monkeypatch):
     agent, bridge = _scripted_agent(tmp_path, monkeypatch, [st, _battle_state([_mon(4, 12, [10, 52]), z1, z2], active=z2)])
     assert "Switched to ZUBAT Lv11" in agent.execute("switch", {"pokemon": "ZUBAT Lv11"})
     assert bridge.pressed.count("DOWN") == 3          # POKeMON 1번 + 3번째 칸까지 2번
+
+
+def test_cerulean_south_goes_through_the_robbed_house():
+    """pret CeruleanCity: 남쪽은 Cut 나무가 막음 -> House2 를 지나 뒷문으로. 피드백(game3): 'go_to Route5' 반복."""
+    from pokemon_ai import guide
+    class S:
+        map_name, party = "CeruleanCity", []
+        nearby = ["MAP EDGE SOUTH -> Route5: no walkable path from here"]
+    assert "go_to CeruleanCity_House2 at x=30, y=11" in guide.now_line("ssanne", S())
+    S.nearby = ["MAP EDGE SOUTH -> Route5; walk: DOWN 9, LEFT 3"]
+    assert "go_to SOUTH" in guide.now_line("ssanne", S())
+    S.map_name = "CeruleanCity_House2"
+    assert "x=4, y=1" in guide.now_line("ssanne", S())

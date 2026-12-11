@@ -639,7 +639,9 @@ class Agent:
         off_plan = self._off_plan_exit(target, key, kind)
         if off_plan:
             # 피드백(스크린샷): 막아도 작은 모델이 같은 출구를 계속 고집 -> 공략의 RIGHT NOW 가 짚은 목표로 대신 간다
-            guided = self._guide_target(off_plan)
+            # 거절 문장 앞부분에는 모델이 고른 출구('go_to MtMoon_B1F: that is NOT...') 가 있다 -> 공략 부분만 본다
+            # (피드백 game1: 거절한 출구로 그대로 가 버림 - 'went to MtMoon_B1F instead')
+            guided = self._guide_target(off_plan.split("Do this instead ->", 1)[-1])
             if not guided:
                 return off_plan
             target = guided

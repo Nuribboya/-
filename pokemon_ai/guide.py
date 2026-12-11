@@ -263,6 +263,28 @@ def _sea_cottage(st):
 STAGE_NOW.setdefault("bill", {})["Route25_SeaCottage"] = _sea_cottage
 
 
+def _edge_open(st, direction: str) -> bool:
+    return any(n.startswith(f"MAP EDGE {direction}") and "walk:" in n for n in getattr(st, "nearby", []) or [])
+
+
+# pret data/maps/CeruleanCity: 남쪽 길(Route 5)은 (26,32) Cut 나무가 막고 있고, 도둑맞은 집(House2, 문 (30,11))을
+# 지나 뒷문 (31,8) 로 나가 동쪽 가장자리(x=39~40)로 내려가야 이어진다. 피드백(game3): 'go_to Route5' no route 반복
+def _cerulean_south(st):
+    if _edge_open(st, "SOUTH"):
+        return "go_to SOUTH (Route 5), then keep going south to Route 5 and the Underground Path building."
+    if _hurt(st):
+        return "your Pokemon are hurt: go_to CeruleanCity_PokemonCenter_1F and talk to the Nurse first."
+    return ("the direct way south is blocked by a small tree. go_to CeruleanCity_House2 at x=30, y=11 (the house "
+            "with the police officer in front), walk through it and leave by the hole in its back wall (top). "
+            "Behind the house, beat the Team Rocket member, then the way SOUTH is down the east side.")
+
+
+STAGE_NOW.setdefault("ssanne", {}).update({
+    "CeruleanCity": _cerulean_south,
+    "CeruleanCity_House2": "go_to CeruleanCity at x=4, y=1 (the hole in the back wall, at the top of the room).",
+})
+
+
 def now_line(stage_key: str, state: GameState) -> str:
     now = STAGE_NOW.get(stage_key, {}).get(state.map_name)
     if callable(now):
