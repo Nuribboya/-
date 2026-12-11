@@ -49,6 +49,25 @@ STEPS = (("UP", 0, -1), ("DOWN", 0, 1), ("LEFT", -1, 0), ("RIGHT", 1, 0))
 MAX_TILES = 200 * 200
 
 
+VMAP = 0x03005040     # pret fieldmap.c COMMON_DATA struct BackupMapLayout VMap {s32 Xsize, Ysize; u16 *map} (BPRE)
+VMAP_PAD = 7          # MAP_OFFSET: VMap 은 맵 둘레에 7칸씩 (Xsize = w + 15, Ysize = h + 14)
+
+
+def _live_blocks(r, w: int, h: int) -> list[int] | None:
+    try:
+        xs, ys, mp = struct.unpack("<iiI", r.read(VMAP, 12))
+        if xs != w + 2 * VMAP_PAD + 1 or ys != h + 2 * VMAP_PAD or not 0x02000000 <= mp < 0x02040000:
+            return None
+        raw = r.read(mp + 2 * (VMAP_PAD * xs), 2 * xs * h)
+        rows = struct.unpack(f"<{xs * h}H", raw)
+        out = []
+        for y in range(h):
+            out.extend(rows[y * xs + VMAP_PAD:y * xs + VMAP_PAD + w])
+        return out if any(out) else None
+    except Exception:
+        return None
+
+
 def _rom(p: int) -> bool:
     return 0x08000000 <= p < 0x0A000000
 
@@ -61,37 +80,38 @@ class MapGrid:
 
     @classmethod
     def read(cls, r, header_addr: int, cache: dict | None = None) -> "MapGrid | None":
-        """r: read(addr, n) 를 가진 객체. 읽을 수 없으면 None."""
+        """r: read(addr, n) 를 가진 객체. 읽을 수 없으면 None.
+        칸 정보는 게임이 실제로 쓰는 VMap(RAM) 을 먼저 읽는다: 스크립트의 setmetatile 로 바뀐 칸(갈색 체육관 전기 문,
+        pret VermilionCity_Gym SetBeamsOff)은 ROM 레이아웃에는 그대로 '막힘' 이라, 스위치를 다 찾아도 서지까지 길이
+        없다고 계산됐다 (피드백 game1~4: 'go_to Lt. Surge' no route)."""
         u32 = lambda a: struct.unpack("<I", r.read(a, 4))[0]
         layout = u32(header_addr)
         if not _rom(layout):
             return None
         if cache is not None and layout in cache:
-            return cache[layout]
-        w, h, _border, mp, prim, sec = struct.unpack("<iiIIII", r.read(layout, 0x18))
-        if not (0 < w and 0 < h and w * h <= MAX_TILES and _rom(mp)):
-            return None
-        raw = r.read(mp, w * h * 2)
-        blocks = list(struct.unpack(f"<{w * h}H", raw))
-        behavior: dict[int, int] = {}
-        for ts, base, count in ((prim, 0, NUM_METATILES_IN_PRIMARY),
-                                (sec, NUM_METATILES_IN_PRIMARY, NUM_METATILES_TOTAL - NUM_METATILES_IN_PRIMARY)):
-            if not _rom(ts):
-                continue
-            attrs = u32(ts + 0x14)
-            if not _rom(attrs):
-                continue
-            ids = sorted({b & 0x3FF for b in blocks if base <= (b & 0x3FF) < base + count})
+            w, h, rom_blocks, behavior, attrs_of = cache[layout]
+        else:
+            w, h, _border, mp, prim, sec = struct.unpack("<iiIIII", r.read(layout, 0x18))
+            if not (0 < w and 0 < h and w * h <= MAX_TILES and _rom(mp)):
+                return None
+            rom_blocks = list(struct.unpack(f"<{w * h}H", r.read(mp, w * h * 2)))
+            behavior, attrs_of = {}, []
+            for ts, base, count in ((prim, 0, NUM_METATILES_IN_PRIMARY),
+                                    (sec, NUM_METATILES_IN_PRIMARY, NUM_METATILES_TOTAL - NUM_METATILES_IN_PRIMARY)):
+                if _rom(ts) and _rom(attrs := u32(ts + 0x14)):
+                    attrs_of.append((attrs, base, count))
+            if cache is not None:
+                cache[layout] = (w, h, rom_blocks, behavior, attrs_of)
+        blocks = _live_blocks(r, w, h) or rom_blocks
+        for attrs, base, count in attrs_of:   # 처음 보는 메타타일만 behavior 를 읽는다
+            ids = sorted({b & 0x3FF for b in blocks if base <= (b & 0x3FF) < base + count} - behavior.keys())
             if not ids:
                 continue
-            hi = ids[-1] - base + 1
-            data = r.read(attrs, 4 * hi)
+            lo, hi = ids[0] - base, ids[-1] - base + 1
+            data = r.read(attrs + 4 * lo, 4 * (hi - lo))
             for mid in ids:
-                behavior[mid] = struct.unpack_from("<I", data, 4 * (mid - base))[0] & 0x1FF
-        grid = cls(w, h, blocks, behavior)
-        if cache is not None:
-            cache[layout] = grid
-        return grid
+                behavior[mid] = struct.unpack_from("<I", data, 4 * (mid - base - lo))[0] & 0x1FF
+        return cls(w, h, blocks, behavior)
 
     def inside(self, x: int, y: int) -> bool:
         return 0 <= x < self.w and 0 <= y < self.h

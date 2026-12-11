@@ -3086,3 +3086,32 @@ def test_far_live_person_still_has_a_go_to_route():
     st = m.state()
     assert not any("Lt. Surge" in n for n in st.nearby)
     assert "lt. surge" in m.routes
+
+
+def test_map_grid_uses_the_live_vmap_tiles():
+    """피드백(game1~4): 갈색 체육관 전기 문을 스위치로 꺼도 ROM 레이아웃은 '막힘' -> 서지까지 no route.
+    pret fieldmap.c: 게임은 VMap(RAM, 둘레 7칸 패딩)을 쓰고 setmetatile 은 거기를 바꾼다"""
+    from pokemon_ai import pathing
+    w, h = 3, 2
+    rom = [0x0C01] * (w * h)                       # 전부 막힌 칸
+    xs, ys = w + 15, h + 14
+    live = [0] * (xs * ys)
+    for y in range(h):
+        for x in range(w):
+            live[(y + 7) * xs + x + 7] = 0x0C01
+    live[(0 + 7) * xs + 1 + 7] = 0x0001            # (1,0) 이 열림
+    mem = {0x02000000: struct.pack("<I", 0x08001000),
+           0x08001000: struct.pack("<iiIIII", w, h, 0, 0x08002000, 0, 0),
+           0x08002000: struct.pack(f"<{w * h}H", *rom),
+           pathing.VMAP: struct.pack("<iiI", xs, ys, 0x02020000),
+           0x02020000: struct.pack(f"<{xs * ys}H", *live)}
+    class R:
+        def read(self, a, n):
+            for base, data in mem.items():
+                if base <= a and a + n <= base + len(data):
+                    return data[a - base:a - base + n]
+            raise ValueError(hex(a))
+    g = pathing.MapGrid.read(R(), 0x02000000, {})
+    assert not g.solid(1, 0) and g.solid(0, 0) and g.solid(2, 1)
+    del mem[pathing.VMAP]                          # VMap 을 못 읽으면 ROM 그대로
+    assert pathing.MapGrid.read(R(), 0x02000000, {}).solid(1, 0)
