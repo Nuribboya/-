@@ -901,11 +901,13 @@ class Agent:
         else:
             self._battle_menu_reset()
             self.bridge.press("DOWN", hold=4, wait=8)    # POKeMON (왼쪽 아래)
-            self.bridge.press("A", hold=6, wait=60)
+            # 피드백(game1): 'Chose IVYSAUR' 만 반복되고 교체가 안 됨. 파티 화면이 열리는 페이드가 1초보다 길어
+            # 그동안 누른 DOWN 이 사라졌을 가능성 -> 충분히 기다린다
+            self.bridge.press("A", hold=6, wait=120)
         for _ in range(pos):
-            self.bridge.press("DOWN", hold=4, wait=8)
-        self.bridge.press("A", hold=6, wait=20)          # 포켓몬 선택 -> SHIFT / SUMMARY / CANCEL
-        self.bridge.press("A", hold=6, wait=90)          # SHIFT
+            self.bridge.press("DOWN", hold=4, wait=12)
+        self.bridge.press("A", hold=6, wait=40)          # 포켓몬 선택 -> SHIFT / SUMMARY / CANCEL
+        self.bridge.press("A", hold=6, wait=150)         # SHIFT
         after = self.mem.state()
         now = after.battle_player
         if now and now.species_id == mon.species_id:
