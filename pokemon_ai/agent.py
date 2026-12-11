@@ -873,8 +873,11 @@ class Agent:
                  and not (me and m.species_id == me.species_id and m.level == me.level)]
         if not alive:
             raise ValueError("you have no other Pokemon that can fight")
-        want = simple(pokemon)
-        pick = next(((i, m) for i, m in alive if want in (simple(m.species), simple(m.nickname))), None)
+        # 피드백(game2/game4): 'ZUBAT Lv11' 처럼 레벨까지 붙여 보냄 -> 이름만 비교하고, 같은 종이 여럿이면 레벨로 고른다
+        lv = re.search(r"\bL[Vv]\.?\s*(\d+)", pokemon)
+        want = simple(re.sub(r"\bL[Vv]\.?\s*\d+", "", pokemon))
+        named = [(i, m) for i, m in alive if want in (simple(m.species), simple(m.nickname))]
+        pick = next(((i, m) for i, m in named if lv and m.level == int(lv.group(1))), named[0] if named else None)
         if pick is None:
             if want not in ("BEST", ""):
                 names = ", ".join(m.species for _, m in alive)

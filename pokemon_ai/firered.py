@@ -578,6 +578,25 @@ class FireRedMemory:
             found.append((dist, f"{name} at x={ox}, y={oy} ({relative(ox - px, oy - py)}"
                                 f"{way(talk_spots(ox, oy), near=True)})"))
             remember("talk", name, f"{name} at x={ox}, y={oy}")
+        # 표지판/PC/기계 (pret BgEvent, 12바이트: x, y, elevation, kind). 피드백(game3): 빌의 집에서 '기계(PC)를
+        # 쓰라' 는데 PC 가 목록에 없어 위아래만 왕복 -> 가까운 것은 말 걸 수 있는 목표로 넣는다
+        try:
+            events = self.u32(G_MAP_HEADER + 4)
+            if 0x08000000 <= events < 0x0A000000:
+                ev = self.r.read(events, 0x14)
+                bg_count, bg_ptr = ev[3], struct.unpack_from("<I", ev, 0x10)[0]
+                if 0 < bg_count <= 64 and 0x08000000 <= bg_ptr < 0x0A000000:
+                    braw = self.r.read(bg_ptr, 12 * bg_count)
+                    for j in range(bg_count):
+                        bx, by, _bz, bkind = struct.unpack_from("<hhBB", braw, j * 12)
+                        dist = abs(bx - px) + abs(by - py)
+                        if bkind > 4 or dist > 8:   # 5 이상 = 숨은 도구/비밀기지
+                            continue
+                        found.append((dist, f"sign or machine at x={bx}, y={by} ({relative(bx - px, by - py)}"
+                                            f"{way(talk_spots(bx, by), near=True)})"))
+                        remember("talk", f"sign or machine at x={bx}, y={by}", f"sign at x={bx}, y={by}")
+        except Exception:
+            pass
 
         events = self.u32(G_MAP_HEADER + 4)
         if 0x08000000 <= events < 0x0A000000:

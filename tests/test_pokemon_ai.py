@@ -2777,3 +2777,22 @@ def test_one_way_blocked_tiles_are_respected():
     r = g.routes(1, 3, set(), start_z=3)
     assert r[(1, 1)] == ["UP", "UP"]           # 남쪽에서 들어가는 건 됨
     assert len(r[(1, 0)]) == 5                 # 그 칸에서 북쪽으로 나가는 것도 막힘 (pret: 지금 칸의 막힌 면)
+
+
+def test_sea_cottage_steps_and_switch_name_with_level(tmp_path, monkeypatch):
+    """피드백(game3): 빌의 집에서 'go_to Bill' 실패 + 위아래 왕복 (빌은 픽시 모습, PC 는 목록에 없음).
+    피드백(game2/4): 'switch ZUBAT Lv11' -> cannot be sent out."""
+    from pokemon_ai import guide
+    class S:
+        map_name = "Route25_SeaCottage"
+        nearby = ["Pokemon at x=10, y=6 (1 UP; to talk: then face UP and press A)"]
+    assert "go_to Pokemon at x=10, y=6" in guide.now_line("bill", S())
+    S.nearby = ["sign or machine at x=4, y=5 (6 LEFT, 2 UP; to talk: LEFT 6, UP 1, then face UP and press A)"]
+    assert "go_to sign at x=4, y=5" in guide.now_line("bill", S())
+    S.nearby = ["Bill at x=7, y=5 (1 UP)"]
+    assert "S.S. TICKET" in guide.now_line("bill", S())
+    z1, z2 = _mon(41, 10, [141]), _mon(41, 11, [141])
+    st = _battle_state([_mon(4, 12, [10, 52]), z1, z2])
+    agent, bridge = _scripted_agent(tmp_path, monkeypatch, [st, _battle_state([_mon(4, 12, [10, 52]), z1, z2], active=z2)])
+    assert "Switched to ZUBAT Lv11" in agent.execute("switch", {"pokemon": "ZUBAT Lv11"})
+    assert bridge.pressed.count("DOWN") == 3          # POKeMON 1번 + 3번째 칸까지 2번

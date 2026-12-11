@@ -247,6 +247,22 @@ STAGE_NOW["misty"] = {
 }
 
 
+# pret data/maps/Route25_SeaCottage: 빌은 처음에 픽시(포켓몬 모습, (10,6))로 있다. 말 걸고 YES -> 빌이 전송기로 들어감
+# -> PC (표지판 이벤트 (4,5), 위를 보고 A) 로 분리 실행 -> 사람 빌이 나옴 -> 다시 말 걸면 배표
+def _sea_cottage(st):
+    near = getattr(st, "nearby", []) or []
+    if any(n.startswith("Pokemon at x=10, y=6") for n in near):
+        return ("the Pokemon at x=10, y=6 IS Bill (he turned into a Pokemon). go_to Pokemon at x=10, y=6, press A "
+                "through his talk and answer YES (A).")
+    if any(n.startswith("Bill at") for n in near):
+        return "go_to Bill and press A through his text: he gives you the S.S. TICKET."
+    return ("Bill went into the machine. go_to sign at x=4, y=5 (Bill's PC on the left wall), press A and keep pressing "
+            "A through the text to run the separation. Then talk to Bill when he comes out.")
+
+
+STAGE_NOW.setdefault("bill", {})["Route25_SeaCottage"] = _sea_cottage
+
+
 def now_line(stage_key: str, state: GameState) -> str:
     now = STAGE_NOW.get(stage_key, {}).get(state.map_name)
     if callable(now):
