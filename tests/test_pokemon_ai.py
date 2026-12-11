@@ -2897,3 +2897,14 @@ def test_battle_tools_press_a_when_the_whole_party_fainted(tmp_path, monkeypatch
     agent, bridge = _scripted_agent(tmp_path, monkeypatch, [_battle_state(party, kind="trainer")])
     assert agent.execute("switch", {"pokemon": "ZUBAT"}).startswith("All your Pokemon fainted")
     assert bridge.pressed == ["A", "A", "A"]
+
+
+def test_declined_move_is_not_asked_again(tmp_path, monkeypatch):
+    """피드백(game2): SWEET SCENT 거절 후에도 같은 레벨이라 상대를 쓰러뜨릴 때마다 learn 을 다시 누름"""
+    from pokemon_ai.gamedata import LEARNSET
+    sid, (lv, mid) = 2, next((l, m) for l, m in LEARNSET[2] if l > 10)
+    ivy = _mon(sid, lv, [22, 33, 45, 75])
+    agent, _ = _scripted_agent(tmp_path, monkeypatch, [_battle_state([ivy])])
+    assert agent._pending_move(_battle_state([ivy]))[0] is not None
+    agent._learn_answered.update((sid, l, m) for l, m in LEARNSET[sid] if l == lv)
+    assert agent._pending_move(_battle_state([ivy]))[0] is None

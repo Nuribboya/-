@@ -520,6 +520,10 @@ class Agent:
     GO_TO_MAX_STEPS = 200
     BAD_TILE_SECONDS = 120
 
+    @property
+    def _learn_answered(self) -> set:
+        return self.__dict__.setdefault("_learn_answered_set", set())   # 게임(에이전트)마다 따로
+
     def _find_route(self, target: str):
         self.mem.state()  # surroundings() 가 경로를 다시 계산
         routes = getattr(self.mem, "routes", {}) or {}
@@ -1019,6 +1023,8 @@ class Agent:
         for mon in mons:
             known = {mv.id for mv in mon.moves}
             for lv, mid in LEARNSET.get(mon.species_id, []):
+                if (mon.species_id, lv, mid) in self._learn_answered:
+                    continue
                 if lv == mon.level and mid not in known and mid in MOVES and len(mon.moves) >= 4:
                     return mon, mid
         return None, None
@@ -1028,6 +1034,10 @@ class Agent:
         from .gamedata import MOVES
         st = self.mem.state()
         mon, mid = self._pending_move(st)
+        if mon is not None:
+            # 피드백(game2): IVYSAUR Lv29 가 SWEET SCENT 를 거절한 뒤에도 레벨이 그대로라 계속 '배우려는 중' 으로 보여
+            # 상대를 쓰러뜨릴 때마다 learn 버튼을 누름 -> 한 번 답한 (종, 레벨, 기술) 은 다시 묻지 않는다
+            self._learn_answered.add((mon.species_id, mon.level, mid))
         if mon is None:
             raise ValueError("no Pokemon is waiting to learn a new move right now. Press A to read the text.")
         new = MOVES[mid][0]
