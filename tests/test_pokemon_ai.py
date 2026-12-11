@@ -2671,7 +2671,11 @@ def test_catch_tool_opens_the_ball_pocket_and_checks_the_count(tmp_path, monkeyp
     assert "Threw a POKE BALL" in out and "4 left" in out          # 마스터볼은 아낀다
     p = [b for b in bridge.pressed if b != "WAIT"]
     assert p == (["B", "UP", "LEFT", "RIGHT", "A"] + ["LEFT"] * 5 + ["RIGHT"] * 2 + ["UP"] * 3 + ["DOWN"]
-                 + ["A", "A"])
+                 + ["A", "A"] + ["B"] * 10)                       # 별명 질문은 B (= 아니오) 로 넘긴다
+    assert "broke free" in out
+    caught = _overworld(party + [_mon(16, 5, [33])], bag=after.bag)
+    agent, bridge = _scripted_agent(tmp_path, monkeypatch, [before, after, after, caught])
+    assert "PIDGEY was CAUGHT" in agent.execute("catch", {})
     # 볼이 줄지 않았으면 실패로 알리고 B 로 빠져나온다
     agent, bridge = _scripted_agent(tmp_path, monkeypatch, [before, before])
     assert "NOT thrown" in agent.execute("catch", {}) and bridge.pressed[-3:] == ["B", "B", "B"]
@@ -3140,3 +3144,32 @@ def test_erika_stage_guides_through_rock_tunnel():
     assert "SOUTH" in guide.now_line("erika", S())
     S.map_name = "Route8"
     assert "UndergroundPath_EastEntrance" in guide.now_line("erika", S())
+
+
+def test_wild_battle_catches_new_pokemon_for_a_small_team(tmp_path, monkeypatch):
+    """사용자 요청: 한 마리로는 못 민다. 팀이 4마리 미만이면 처음 보는 야생 포켓몬은 도망 대신 잡는다"""
+    ivy = _mon(2, 30, [22, 45])
+    balls = {"Poke Balls": [("POKE BALL", 5)]}
+    st = _battle_state([ivy], bag=balls, enemy=_mon(16, 5, [33], hp=8, max_hp=20))     # PIDGEY, 체력 절반 이하
+    agent, _ = _scripted_agent(tmp_path, monkeypatch, [st])
+    monkeypatch.setattr(agent, "do_catch", lambda: "Threw a POKE BALL")
+    assert "CATCH this PIDGEY" in agent.execute("run_away", {})
+    assert "CATCH this PIDGEY" in agent.execute("fight", {"move": "BEST"})
+    # 이미 있는 종류는 잡지 않는다
+    st2 = _battle_state([ivy, _mon(16, 5, [33])], bag=balls, enemy=_mon(16, 5, [33], hp=8, max_hp=20))
+    agent, _ = _scripted_agent(tmp_path, monkeypatch, [st2])
+    assert not agent._want_catch(st2)
+
+
+def test_wild_battle_sends_out_a_weak_pokemon_to_train(tmp_path, monkeypatch):
+    """사용자 요청: 약한 포켓몬도 키운다. 센 포켓몬이 나와 있으면 약한 포켓몬으로 바꿔 경험치를 먹인다 (배틀당 한 번)"""
+    ivy, zubat = _mon(2, 30, [22, 45]), _mon(41, 10, [141])
+    party = [ivy, zubat, _mon(46, 12, [10]), _mon(74, 12, [33])]
+    st = _battle_state(party, enemy=_mon(19, 8, [33], hp=20, max_hp=20))    # RATTATA Lv8
+    agent, _ = _scripted_agent(tmp_path, monkeypatch, [st])
+    calls = []
+    monkeypatch.setattr(agent, "do_switch", lambda p: calls.append(p) or "Switched")
+    assert agent.execute("fight", {"move": "BEST"}).startswith("Training: ZUBAT Lv10")
+    assert calls == ["ZUBAT Lv10"]
+    out = agent.execute("fight", {"move": "BEST"})     # 같은 배틀에서는 다시 바꾸지 않는다
+    assert calls == ["ZUBAT Lv10"] and "FIGHT" in out

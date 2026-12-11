@@ -408,6 +408,9 @@ class Agent:
                               stuck_alerts=self.learn.runlog.run.get("stuck_alerts", 0),
                               reply_s=round(self.last_reply_s, 1) if self.last_reply_s else "",
                               battle=state.in_battle, last=self._doing[0][:60], version=_version(),
+                              # 사용자 요청: 잡아서 키우는지 보이게 (종류+레벨, 기절은 x)
+                              party=" ".join(f"{m.species.title()}{m.level}" + ("x" if m.hp == 0 else "")
+                                             for m in state.party),
                               # 피드백 진단: 상태표만으로는 같은 구간을 맴도는 이유(go_to 가 어디서 멈추는지)가 안 보임
                               recent=[str(r)[:160] for r in list(getattr(self, "recent", None)
                                                                   or self.learn.progress.recent)[-3:]])
@@ -538,6 +541,84 @@ class Agent:
             self._guided_dbg = (f"no plan target (routes {len(getattr(self.mem, 'routes', {}) or {})}; "
                                 f"plan: {now[:70] or 'none'})")
         return got
+
+    # ---- 사용자 요청: 한 마리로는 못 민다. 야생에서 잡고, 약한 포켓몬도 키운다 ------------------------------------
+    TEAM_TARGET = 4          # 이 수보다 적으면 처음 보는 종류는 잡는다
+    TRAIN_GAP = 6            # 가장 센 포켓몬보다 이만큼 이상 낮으면 '키울 포켓몬'
+
+    def _want_catch(self, st) -> bool:
+        from .advisor import BALLS, WEAK_BST, bag_count, catch_value
+        from .gamedata import SPECIES
+        foe = st.battle_enemy
+        if not st.in_battle or "wild" not in st.battle_kind or not foe or foe.hp == 0:
+            return False
+        if len(st.party) >= 6 or not bag_count(st, BALLS):
+            return False
+        if foe.species_id in {m.species_id for m in st.party}:
+            return False
+        if SPECIES.get(foe.species_id, (None, None, None, 0))[3] < WEAK_BST and len(st.party) >= 2:
+            return False
+        me = st.battle_player
+        if me and me.max_hp and me.hp < me.max_hp * 0.25:
+            return False   # 내 포켓몬이 위험하면 잡기보다 살기
+        return len(st.party) < self.TEAM_TARGET or catch_value(st, foe.species_id)[0] >= 1
+
+    def _trainees(self, st, foe) -> list:
+        """경험치를 먹일 약한 포켓몬 (살아 있고, 체력 절반 이상, 데미지 기술 있음, 상대가 너무 세지 않음)"""
+        if not st.party:
+            return []
+        top = max(m.level for m in st.party)
+        me = st.battle_player
+        out = []
+        for m in st.party:
+            if me and m.species_id == me.species_id and m.level == me.level:
+                continue
+            if m.hp < m.max_hp * 0.5 or m.level > top - self.TRAIN_GAP:
+                continue
+            if not any(mv.power and mv.pp > 0 for mv in m.moves):
+                continue
+            if foe and foe.level > m.level + 4:
+                continue
+            out.append(m)
+        return sorted(out, key=lambda m: m.level)
+
+    def _wild_plan(self, st, scores, moves):
+        """야생 배틀에서 잡기/키우기. (응답 문자열 또는 None, 쓸 기술 칸 또는 None)"""
+        foe, me = st.battle_enemy, st.battle_player
+        if not foe or not me:
+            return None, None
+        if self._want_catch(st):
+            # 체력이 절반 이하이거나, 쓰러뜨리지 않고 깎을 기술이 없으면 바로 던진다
+            safe = [x for x in scores if moves[x[1]].pp > 0 and moves[x[1]].power and x[0] > 0
+                    and self._max_damage(me, foe, moves[x[1]]) < foe.hp]
+            if foe.hp <= foe.max_hp * 0.5 or not safe:
+                return (f"Your team needs more Pokemon, so you try to CATCH this {foe.species}: "
+                        + self.do_catch()), None
+            best_safe = max(safe)
+            return None, (best_safe[1], f" (weakening {foe.species} without knocking it out, to catch it next)")
+        key = (foe.species_id, foe.level, foe.max_hp)
+        top = max(m.level for m in st.party)
+        if me.level <= top - self.TRAIN_GAP and me.hp < me.max_hp * 0.35:
+            strong = next((m for m in st.party if m.level == top and m.hp > 0), None)
+            if strong and getattr(self, "_train_back", None) != key:
+                self._train_back = key
+                return (f"{me.species} is training but its HP is low, so the strong {strong.species} comes back: "
+                        + self.do_switch(f"{strong.species} Lv{strong.level}")), None
+        if me.level >= top - 2 and getattr(self, "_train_key", None) != key:
+            t = self._trainees(st, foe)
+            if t:
+                self._train_key = key
+                return (f"Training: {t[0].species} Lv{t[0].level} is far behind, so it fights this wild "
+                        f"{foe.species} to get EXP: " + self.do_switch(f"{t[0].species} Lv{t[0].level}")), None
+        return None, None
+
+    @staticmethod
+    def _max_damage(me, foe, mv) -> int:
+        from .advisor import damage
+        try:
+            return damage(me, foe, mv)[1]
+        except Exception:
+            return 10 ** 6
 
     @property
     def _learn_answered(self) -> set:
@@ -836,6 +917,12 @@ class Agent:
             if mine is None or mine[0] < best[0] * 0.7:
                 note = f" ({moves[slot].name} was weaker here, so the strongest move {best[2]} was used instead)"
                 slot = best[1]
+        if "wild" in st.battle_kind and not getattr(self, "_no_dmg_switching", False):
+            done, pick = self._wild_plan(st, scores, moves)
+            if done:
+                return done
+            if pick:
+                slot, note = pick
         if best is not None and best[0] <= 0 and not getattr(self, "_no_dmg_switching", False):
             # 피드백(game1): VENUSAUR 의 공격기 PP 가 다 떨어져 BEST = SWEET SCENT/GROWL 만 반복 (데미지 0).
             # 데미지를 줄 수 있는 다른 포켓몬이 있으면 바꾼다
@@ -907,6 +994,9 @@ class Agent:
             raise ValueError("not in a battle")
         if st.battle_kind.startswith("trainer"):
             raise ValueError("you cannot run from a TRAINER battle: use fight")
+        if self._want_catch(st):
+            # 사용자 요청: 잡아서 키워야 한다. 처음 보는 포켓몬이면 도망 대신 잡는다
+            return "Not running: this Pokemon is worth catching. " + self.do_fight("BEST")
         self._battle_menu_reset()
         self.bridge.press("DOWN", hold=4, wait=8)
         self.bridge.press("RIGHT", hold=4, wait=8)
@@ -967,7 +1057,26 @@ class Agent:
             return (f"catch: the {name} was NOT thrown (the bag menu did not go as expected). Pressed B to go "
                     "back. Use fight or run_away instead, or try catch once more.")
         hp = f" Its HP was {foe.hp}/{foe.max_hp}." if foe else ""
-        return f"Threw a {name}{note} ({left} left).{hp} Press A to read the text and see if it was caught."
+        # pret battle_scripts_2.s BattleScript_SuccessBallThrow: 'Gotcha' -> (새 종류면 도감 화면) -> '별명을 붙일까요?'
+        # YES/NO. A 로 넘기면 이름 입력 화면이 열리므로 B 로 넘긴다 (B = 아니오). 실패하면 배틀 메뉴로 돌아오고, 그때
+        # B 는 아무 일도 안 한다. 내 포켓몬이 쓰러지면 (야생 'Use next?' 에서 B = 도망) 멈춘다
+        self.bridge.wait(240)
+        before_ids = {m.species_id for m in st.party}
+        for _ in range(10):
+            s2 = self.mem.state()
+            if not s2.in_battle:
+                break
+            if s2.battle_player and s2.battle_player.hp == 0:
+                break
+            self.bridge.press("B", hold=6, wait=45)
+        s3 = self.mem.state()
+        if foe and not s3.in_battle and (foe.species_id in {m.species_id for m in s3.party} - before_ids
+                                         or len(s3.party) == len(st.party) == 6):
+            return f"Threw a {name}{note}: {foe.species} was CAUGHT! ({left} balls left)"
+        if s3.in_battle:
+            return (f"Threw a {name}{note} ({left} left).{hp} It broke free: keep weakening it (fight) or throw "
+                    "again (catch).")
+        return f"Threw a {name}{note} ({left} left).{hp} The battle is over."
 
     def do_heal(self, item: str) -> str:
         from .advisor import HEAL_HP, CURES

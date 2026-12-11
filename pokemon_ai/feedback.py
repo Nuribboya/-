@@ -147,12 +147,13 @@ def render(items: list[dict], statuses: dict[str, dict], with_status: bool, root
         rest = {k: v for k, v in x.items() if k not in ("t", "kind", "game")}
         lines.append(f"- {x['kind']} {x['game']} at {_fmt_time(x['t'])}: {scrub(json.dumps(rest, ensure_ascii=False))[:500]}")
     if with_status and statuses:
-        lines += ["", "| game | style | goal | where | actions | stuck alerts | local reply | last action |",
-                  "|---|---|---|---|---|---|---|---|"]
+        lines += ["", "| game | style | goal | where | party | actions | stuck alerts | local reply | last action |",
+                  "|---|---|---|---|---|---|---|---|---|"]
         for g, s in sorted(statuses.items()):
             age = time.time() - s.get("t", 0)
             where = f"{s.get('location', '?')} ({s.get('x')},{s.get('y')})" + ((_stale_note(root, g) if root else " **(no update for 10+ min)**") if age > 600 else "")
-            lines.append(f"| {g} | {s.get('persona', '')} | {s.get('goal', '')} | {where} | {s.get('actions', '')} | "
+            lines.append(f"| {g} | {s.get('persona', '')} | {s.get('goal', '')} | {where} | "
+                         f"{scrub(str(s.get('party', ''))).replace('|', '/')[:80]} | {s.get('actions', '')} | "
                          f"{s.get('stuck_alerts', '')} | {s.get('reply_s', '')}s | "
                          f"{'(battle) ' if s.get('battle') else ''}{scrub(str(s.get('last', ''))).replace('|', '/')[:60]} |")
         detail = [(g, s.get("recent"), s.get("version", "")) for g, s in sorted(statuses.items()) if s.get("recent")]
