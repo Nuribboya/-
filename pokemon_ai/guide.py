@@ -189,15 +189,16 @@ def _mt_moon_b2f(st):
     if _exit_open(st, 5, 10):
         return ("go_to MtMoon_B1F at x=5, y=10 (ladder on the far left; it leads to the exit). A Super Nerd guards "
                 "two fossils on the way: beat him and take one fossil.")
-    if any(n.startswith("Fossil at") for n in getattr(st, "nearby", []) or []):
-        # 피드백(game3 STUCK, B2F (13,14)): 화석 두 개가 북쪽 통로 (13,7)(14,7) 를 막고 있다 (pret MtMoon_B2F).
-        # 과학자(미구엘)를 이기고 화석 하나를 가져가야 길이 열린다. 안 그러면 (5,10) 이 '길 없음'이라 맴돎
-        return ("two FOSSILS block the only path north. First go_to person at x=13, y=11 (the scientist) and press A through "
-                "his battle (if you already beat him, skip this). Then go_to Fossil at x=13, y=7, press A and "
-                "answer YES (A) to take it. The way to the exit ladder (x=5, y=10) opens after that.")
-    if _exit_open(st, 17, 31):
+    if _exit_open(st, 17, 31) and not _exit_open(st, 31, 11):
         return "this part is a dead end: go_to MtMoon_B1F at x=17, y=31 to go back up."
-    return "find a ladder in the Nearby list and use go_to with it."
+    # 피드백(game3 STUCK, B2F (13,14)): 화석 두 개가 북쪽 통로 (13,7)(14,7) 를 막고 있다 (pret MtMoon_B2F).
+    # 과학자(미구엘)를 이기고 화석 하나를 가져가야 길이 열린다. 피드백(스크린샷): 동쪽 (40,13) 에서는 화석이 목록에
+    # 안 보여서 '목록의 사다리로' 안내 -> 가까운 (31,11) 로 B1F 에 올라갔다 내려오기를 반복. (5,10) 이 막혀 있으면
+    # 어디서든 화석 쪽으로 보낸다 (동쪽에서는 남쪽으로 크게 돌아 88걸음)
+    return ("two FOSSILS block the only path to the exit. go_to person at x=13, y=11 (the scientist; the route is long, "
+            "around the south, keep using go_to with that target) and press A through his battle (skip if already "
+            "beaten). Then go_to Fossil at x=13, y=7, press A and answer YES (A) to take it. Do NOT climb the other "
+            "ladders: the exit ladder (x=5, y=10) opens after you take a fossil.")
 
 
 def _hurt(st) -> bool:

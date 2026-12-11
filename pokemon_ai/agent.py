@@ -539,7 +539,7 @@ class Agent:
         m = re.search(r"go_to (" + re.escape(target.strip()) + r" at x=\d+, y=\d+)", text, re.I)
         return m.group(1) if m else target
 
-    OFF_PLAN_ALLOW = 3  # 공략과 다른 출구를 이만큼 연달아 고집하면 보내 준다 (공략이 틀렸을 수도 있으니)
+    OFF_PLAN_ALLOW = 6  # 공략과 다른 출구를 이만큼 연달아 고집하면 보내 준다 (공략이 틀렸을 수도 있으니)
 
     def _off_plan_exit(self, target: str, key: str, kind: str) -> str:
         """공략의 RIGHT NOW 줄이 있는데 거기 나오지 않는 출구(맵 이름)로 가려 하면 막는다.
@@ -569,6 +569,14 @@ class Agent:
             return ""
         return f"go_to {target}: that is NOT the next step, it leads away from the goal. Do this instead -> {now}"
 
+    def _guide_target(self, text: str) -> str:
+        """공략 문장의 첫 번째 'go_to X' 중 지금 경로가 있는 것"""
+        for m in re.finditer(r"go_to ((?:[A-Za-z][\w.']*(?: [A-Za-z][\w.']*)*) at x=\d+, y=\d+|[A-Za-z][\w.']*)", text):
+            t = m.group(1)
+            if self._find_route(t)[1] is not None:
+                return t
+        return ""
+
     def do_go_to(self, target: str) -> str:
         """Nearby 목록의 목표까지 계산된 경로를 끝까지 걷는다 (작은 모델이 여러 단계 경로를 못 따라가서).
         사람/NPC 가 길을 막으면 경로를 다시 계산한다."""
@@ -585,7 +593,16 @@ class Agent:
         kind, path = route
         off_plan = self._off_plan_exit(target, key, kind)
         if off_plan:
-            return off_plan
+            # 피드백(스크린샷): 막아도 작은 모델이 같은 출구를 계속 고집 -> 공략의 RIGHT NOW 가 짚은 목표로 대신 간다
+            guided = self._guide_target(off_plan)
+            if not guided:
+                return off_plan
+            target = guided
+            key, route = self._find_route(target)
+            kind, path = route
+            prefix = f"({key} would lead away from the goal, so went to {guided} instead, as the plan says) "
+        else:
+            prefix = ""
         start = self._position()
         walked, replans, log = 0, 0, []
         while path and walked < self.GO_TO_MAX_STEPS:
@@ -648,7 +665,7 @@ class Agent:
             path = path[moved:] if self._position()[:2] == before[:2] else []
         end = self._position()
         done = "arrived" if not path else "stopped before the end"
-        return (f"go_to {key}: {done} ({', '.join(log)}). "
+        return prefix + (f"go_to {key}: {done} ({', '.join(log)}). "
                 f"Position ({start[2]},{start[3]}) -> ({end[2]},{end[3]})" + (" [map changed]" if end[:2] != start[:2] else ""))
 
     # 피드백(스크린샷): 커서가 BAG 에 있는데 'FIGHT 에서 A' 라고 생각하고 A -> 가방이 열림. 작은 모델은 커서

@@ -55,6 +55,10 @@ GFX_NAMES = {
 }
 
 
+# pret include/constants/event_object_movement.h: NONE, LOOK_AROUND, FACE_UP..FACE_RIGHT, FACE_* 조합, ROTATE_*
+STATIC_MOVEMENT = {0, 1, 7, 8, 9, 10} | set(range(13, 27))
+
+
 def gfx_name(gfx: int) -> str:
     if gfx in GFX_NAMES:
         return GFX_NAMES[gfx]
@@ -434,7 +438,10 @@ class FireRedMemory:
             if flag and flag // 8 < len(flags) and flags[flag // 8] >> (flag % 8) & 1:
                 continue  # 숨김 플래그가 켜져 있음 = 지금은 없는 사람/물건
             dist = abs(x - px) + abs(y - py)
-            if dist <= radius:
+            # 피드백(스크린샷): 달맞이산 B2F 동쪽 (40,13) 에서 화석(13,7)이 14칸 밖이라 막힘으로 안 쳐서 (5,10) 사다리가
+            # '열림' 으로 보임 -> 그쪽으로 가다 화석이 보이면 길이 사라지고 가까운 사다리로 올라가 맴돎. 제자리에 서 있는
+            # 사람/물건(움직이지 않는 movementType)은 멀어도 길 계산에 넣는다
+            if dist <= radius or t[9] in STATIC_MOVEMENT:
                 out.append((x, y, dist, gfx_name(gfx)))
         return out
 

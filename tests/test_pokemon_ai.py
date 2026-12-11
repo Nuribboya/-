@@ -1584,6 +1584,14 @@ def test_offscreen_oak_is_still_listed_and_reachable():
     assert sum(n.startswith("person at x=11, y=10") for n in st.nearby) == 1
     kind, path = m.routes["professor oak"]
     assert kind == "talk" and path[-1] == "UP"
+    # 피드백(스크린샷): 달맞이산 B2F 동쪽에서 먼 화석이 길 계산에서 빠짐 -> 제자리 인물은 반경 밖이어도 넣는다
+    t = bytearray(mem.read(objs + 0x18, 0x18))
+    t[9] = 2                                   # 오크를 '돌아다님' 으로: 반경 밖이면 빠진다
+    _, near = m.surroundings(group, num, 11, 11, radius=2)
+    assert any(n.startswith("Professor Oak at x=6") for n in near)
+    mem.write(objs + 0x18, bytes(t))
+    _, near = m.surroundings(group, num, 11, 11, radius=2)
+    assert not any(n.startswith("Professor Oak at x=6") for n in near)
 
 
 def test_talk_to_nurse_across_the_counter():
@@ -2578,6 +2586,14 @@ def test_mt_moon_fossils_block_the_way_until_one_is_taken():
                   "EXIT (door/stairs/mat) at x=5, y=10 -> MtMoon_B1F (8 LEFT, 4 UP; no walkable path from here)"]
     out = _mt_moon_b2f(S())
     assert "Fossil at x=13, y=7" in out and "person at x=13, y=11" in out
+    # 동쪽 (40,13): 화석은 목록에 안 보이고 가까운 사다리 (31,11) 만 열려 있어도 화석 쪽으로 보낸다
+    S.nearby = ["EXIT (door/stairs/mat) at x=31, y=11 -> MtMoon_B1F (9 LEFT, 2 UP; walk: LEFT 9, UP 2)",
+                "EXIT (door/stairs/mat) at x=5, y=10 -> MtMoon_B1F (35 LEFT, 3 UP; no walkable path from here)"]
+    out = _mt_moon_b2f(S())
+    assert "go_to person at x=13, y=11" in out and "Do NOT climb" in out
+    # (17,31) 막다른 곳에서는 되돌아가기
+    S.nearby = ["EXIT (door/stairs/mat) at x=17, y=31 -> MtMoon_B1F (2 DOWN; walk: DOWN 2)"]
+    assert "dead end" in _mt_moon_b2f(S())
     S.nearby = ["EXIT (door/stairs/mat) at x=5, y=10 -> MtMoon_B1F (8 LEFT, 4 UP; walk: UP 8, LEFT 9, DOWN 4, RIGHT 1)"]
     assert "x=5, y=10" in _mt_moon_b2f(S()) and "FOSSIL" not in _mt_moon_b2f(S())
     assert fr.gfx_name(98) == "Fossil"
@@ -2594,8 +2610,13 @@ def test_go_to_an_exit_off_the_guide_plan_is_refused_twice(tmp_path, monkeypatch
     monkeypatch.setattr(guide, "goal_text", lambda st: now + "\nWhole plan: beat Misty")
     out = agent._off_plan_exit("MtMoon_B1F", "mtmoon_b1f", "exit")
     assert "NOT the next step" in out and "Fossil at x=13, y=7" in out
-    assert agent._off_plan_exit("MtMoon_B1F", "mtmoon_b1f", "exit")       # 두 번째도 막음
-    assert agent._off_plan_exit("MtMoon_B1F", "mtmoon_b1f", "exit") == ""  # 세 번 고집하면 보내 줌
+    for _ in range(agent.OFF_PLAN_ALLOW - 2):                              # 여러 번 고집해도 막음
+        assert agent._off_plan_exit("MtMoon_B1F", "mtmoon_b1f", "exit")
+    assert agent._off_plan_exit("MtMoon_B1F", "mtmoon_b1f", "exit") == ""  # 계속 고집하면 보내 줌 (공략이 틀렸을 수도)
+    # 막을 때는 공략이 짚은 목표로 대신 간다 (경로가 있는 첫 go_to)
+    agent._find_route = lambda t: ("fossil at x=13, y=7", ("talk", ["UP"])) if "Fossil" in t else (None, None)
+    assert agent._guide_target(now) == "Fossil at x=13, y=7"
+    assert agent._guide_target("go_to Nowhere and wait") == ""
     assert agent._off_plan_exit("Fossil", "fossil at x=13, y=7", "talk") == ""   # 출구가 아닌 목표는 그대로
     monkeypatch.setattr(guide, "goal_text", lambda st: "RIGHT NOW (Route4): use go_to MtMoon_1F (the cave).")
     assert agent._off_plan_exit("MtMoon_1F", "mtmoon_1f", "exit") == ""
