@@ -2858,3 +2858,18 @@ def test_ssanne_route_guide_covers_every_map():
             map_name = name
             party = []
         assert want in guide.now_line("ssanne", S()), name
+
+
+def test_switch_reads_the_open_party_screen_order_and_turns_a_repeat_into_fight(tmp_path, monkeypatch):
+    """피드백(game1): 한 배틀에서 여러 번 바꾼 뒤 파티 화면 순서가 달라 'Chose IVYSAUR' 만 되고 안 나옴.
+    거절('you just switched') 후에도 switch 만 반복 -> 그때는 바로 싸운다"""
+    paras, zubat, ivy = _mon(46, 10, [10]), _mon(41, 9, [141], hp=0, max_hp=24), _mon(2, 29, [22], hp=56, max_hp=78)
+    st = _battle_state([paras, zubat, ivy], kind="trainer", enemy=_mon(23, 14, [35], hp=1, max_hp=33))
+    shown = _battle_state([paras, ivy, zubat], kind="trainer")          # 파티 화면이 열린 동안의 순서
+    agent, bridge = _scripted_agent(tmp_path, monkeypatch, [st, shown, _battle_state([paras, zubat, ivy], active=ivy)])
+    assert "Switched to IVYSAUR" in agent.execute("switch", {"pokemon": "IVYSAUR"})
+    p = bridge.pressed
+    assert p[p.index("A") + 1:] == ["DOWN", "A", "A"]                    # 열린 화면에선 1칸 아래
+    agent, bridge = _scripted_agent(tmp_path, monkeypatch, [st])
+    agent.recent = ['switch {"pokemon": "IVYSAUR"} -> Chose IVYSAUR']
+    assert agent.execute("switch", {"pokemon": "IVYSAUR"}).startswith("You just switched, so this turn you fight")

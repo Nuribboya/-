@@ -933,7 +933,8 @@ class Agent:
         # 피드백(game1): switch IVYSAUR -> PARAS -> IVYSAUR ... 교체만 반복하며 턴을 버림. 방금 바꿨으면 싸운다
         last = (list(getattr(self, "recent", None) or self.learn.progress.recent)[-1:] or [""])[0]
         if not fainted and str(last).startswith("switch"):
-            raise ValueError("you just switched. Switching again wastes the turn: use fight (move BEST) now.")
+            # 피드백(game1): 거절 메시지를 무시하고 'switch IVYSAUR' 만 반복 (상대 EKANS HP 1). 거절 대신 바로 싸운다
+            return "You just switched, so this turn you fight instead: " + self.do_fight("BEST")
         if fainted:
             if "wild" in st.battle_kind:    # 'Use next POKeMON?' -> YES
                 self.bridge.press("A", hold=6, wait=90)
@@ -951,6 +952,17 @@ class Agent:
             # 피드백(game1): 'Chose IVYSAUR' 만 반복되고 교체가 안 됨. 파티 화면이 열리는 페이드가 1초보다 길어
             # 그동안 누른 DOWN 이 사라졌을 가능성 -> 충분히 기다린다
             self.bridge.press("A", hold=6, wait=120)
+        # 피드백(game1): 한 배틀에서 여러 번 바꾸면 파티 화면 순서가 '0번과 맞바꾼 순서' 가 아니게 됨 (pret
+        # UpdatePartyToBattleOrder: 파티 화면이 열려 있는 동안 gPlayerParty 자체가 배틀 순서로 바뀜). 열린 화면의 순서를
+        # 그대로 읽어 칸을 찾는다
+        try:
+            shown = self.mem.state().party
+            key = (mon.species_id, mon.level, mon.hp, mon.max_hp)
+            hit = [i for i, m in enumerate(shown) if (m.species_id, m.level, m.hp, m.max_hp) == key]
+            if len(hit) == 1:
+                pos = hit[0]
+        except Exception:
+            pass
         for _ in range(pos):
             self.bridge.press("DOWN", hold=4, wait=12)
         self.bridge.press("A", hold=6, wait=40)          # 포켓몬 선택 -> SHIFT / SUMMARY / CANCEL
