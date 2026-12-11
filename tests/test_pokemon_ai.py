@@ -1645,6 +1645,13 @@ def test_exit_mat_uses_only_the_tile_that_really_works():
     mem.write(sb1, struct.pack("<hhbb", 4, 8, group, num))
     st = fr.FireRedMemory(mem).state()
     assert st.nearby[0] == "You are standing ON the EXIT to PalletTown: walk DOWN 1 more step to go through it"
+    # 피드백(스크린샷): 사다리/계단처럼 밟으면 이동하는 칸 위에 도착해 있으면 'DOWN 0' 반복 -> 내려섰다 다시 밟기
+    mem.write(sb1, struct.pack("<hhbb", 10, 2, group, num))
+    m = fr.FireRedMemory(mem)
+    st = m.state()
+    assert st.nearby[0].startswith("You are standing ON the EXIT to PalletTown_PlayersHouse_2F")
+    assert "walk DOWN 1, then UP 1" in st.nearby[0]
+    assert m.routes["pallettown_playershouse_2f"] == ("exit", ["DOWN", "UP"])
 
 
 class GridBridge(FakeBridge):

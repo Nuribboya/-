@@ -573,6 +573,18 @@ class FireRedMemory:
                     dist = abs(nx - px) + abs(wy - py)
                     where = f"x={xs[0]}" if len(xs) == 1 else f"x={xs[0]}..{xs[-1]}"
                     here = kinds.get((px, py)) if (px, py) in tiles else None
+                    if dist == 0 and here == "step" and reach:
+                        # 피드백(스크린샷): 달맞이산 B1F 사다리 (17,5)(22,18) 위에 도착한 채로 go_to -> 'DOWN 0' 반복.
+                        # 사다리/구멍처럼 밟으면 이동하는 칸은 위에 서 있어서는 작동하지 않는다: 내려섰다가 다시 밟는다
+                        back = {"UP": "DOWN", "DOWN": "UP", "LEFT": "RIGHT", "RIGHT": "LEFT"}
+                        off = next((d for d, dx, dy in (("DOWN", 0, 1), ("UP", 0, -1), ("LEFT", -1, 0), ("RIGHT", 1, 0))
+                                    if reach.get((px + dx, py + dy)) == [d]), None)
+                        if off:
+                            found.append((-1, f"You are standing ON the EXIT to {dest} (a ladder/hole works only when you "
+                                              f"step onto it): walk {off} 1, then {back[off]} 1 to use it"))
+                            last[0] = [off, back[off]]
+                            remember("exit", dest)
+                            continue
                     if dist == 0 and (not trust or here):  # 출구 매트: 올라선 뒤 화살표 방향으로 한 번 더
                         d = here if here in ("UP", "DOWN", "LEFT", "RIGHT") else "DOWN"
                         found.append((-1, f"You are standing ON the EXIT to {dest}: walk {d} 1 more step to go through it"
