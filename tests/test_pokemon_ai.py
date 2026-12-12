@@ -3174,6 +3174,19 @@ def test_wild_battle_catches_new_pokemon_for_a_small_team(tmp_path, monkeypatch)
     assert not agent._want_catch(st2)
 
 
+def test_ball_that_will_not_go_twice_stops_the_catch_loop(tmp_path, monkeypatch):
+    """피드백(game2): MEOWTH 에 'POKE BALL was NOT thrown' 만 반복 -> 두 번 실패하면 그 배틀은 싸운다"""
+    ivy = _mon(2, 30, [22, 45])
+    st = _battle_state([ivy], bag={"Poke Balls": [("POKE BALL", 5)]}, enemy=_mon(52, 10, [10], hp=8, max_hp=30))
+    agent, _ = _scripted_agent(tmp_path, monkeypatch, [st])
+    calls = []
+    monkeypatch.setattr(agent, "do_catch", lambda: calls.append(1) or "catch: the POKE BALL was NOT thrown")
+    assert "CATCH" in agent.execute("fight", {"move": "BEST"})
+    assert "fight instead" in agent.execute("fight", {"move": "BEST"})
+    out = agent.execute("fight", {"move": "BEST"})
+    assert len(calls) == 2 and "CATCH" not in out
+
+
 def test_wild_battle_sends_out_a_weak_pokemon_to_train(tmp_path, monkeypatch):
     """사용자 요청: 약한 포켓몬도 키운다. 센 포켓몬이 나와 있으면 약한 포켓몬으로 바꿔 경험치를 먹인다 (배틀당 한 번)"""
     ivy, zubat = _mon(2, 30, [22, 45]), _mon(41, 10, [141])

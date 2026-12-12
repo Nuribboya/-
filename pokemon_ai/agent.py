@@ -587,16 +587,24 @@ class Agent:
         foe, me = st.battle_enemy, st.battle_player
         if not foe or not me:
             return None, None
-        if self._want_catch(st):
+        key = (foe.species_id, foe.level, foe.max_hp)
+        fails = getattr(self, "_catch_fails", {})
+        self._catch_fails = fails
+        # 피드백(game2): MEOWTH 에 'POKE BALL was NOT thrown' 만 20분 넘게 반복 (재시도해도 같음). 같은 상대에게 두 번
+        # 안 던져지면 이 배틀은 잡기를 그만두고 싸운다
+        if self._want_catch(st) and fails.get(key, 0) < 2:
             # 체력이 절반 이하이거나, 쓰러뜨리지 않고 깎을 기술이 없으면 바로 던진다
             safe = [x for x in scores if moves[x[1]].pp > 0 and moves[x[1]].power and x[0] > 0
                     and self._max_damage(me, foe, moves[x[1]]) < foe.hp]
             if foe.hp <= foe.max_hp * 0.5 or not safe:
-                return (f"Your team needs more Pokemon, so you try to CATCH this {foe.species}: "
-                        + self.do_catch()), None
+                out = self.do_catch()
+                if "NOT thrown" in out:
+                    fails[key] = fails.get(key, 0) + 1
+                    if fails[key] >= 2:
+                        out += " The ball did not go twice, so this battle you fight instead."
+                return f"Your team needs more Pokemon, so you try to CATCH this {foe.species}: " + out, None
             best_safe = max(safe)
             return None, (best_safe[1], f" (weakening {foe.species} without knocking it out, to catch it next)")
-        key = (foe.species_id, foe.level, foe.max_hp)
         top = max(m.level for m in st.party)
         if me.level <= top - self.TRAIN_GAP and me.hp < me.max_hp * 0.35:
             strong = next((m for m in st.party if m.level == top and m.hp > 0), None)
