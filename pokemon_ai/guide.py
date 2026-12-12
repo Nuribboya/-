@@ -947,7 +947,9 @@ def _needs_return(st) -> bool:
 
 def _gate12_2f(st):
     if not _s(st, "tm27"):
-        return "go_to person at x=7, y=5 (the girl) and press A through her text: she gives you TM27 RETURN for free."
+        # 피드백(game1): pret 상 이 소녀는 MOVEMENT_TYPE_WANDER_AROUND (반경 1) 라 (8,4) 등으로 움직임 -> 좌표 없이
+        return ("go_to person (the girl walking around in this room; she moves, so do not use x/y) and press A "
+                "through her text: she gives you TM27 RETURN for free.")
     return "you have TM27: go_to Route12_NorthEntrance_1F at x=10, y=9 (the stairs down)."
 
 

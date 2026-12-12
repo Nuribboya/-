@@ -4218,7 +4218,7 @@ def test_koga_detour_for_tm27_return_when_the_strong_mon_has_no_neutral_move():
     st.map_name = "Route12_NorthEntrance_1F"
     assert "Route12_NorthEntrance_2F at x=8, y=10" in guide.now_line("koga", st)
     st.map_name = "Route12_NorthEntrance_2F"
-    assert "x=7, y=5" in guide.now_line("koga", st)
+    assert "go_to person (the girl" in guide.now_line("koga", st)      # 돌아다녀서 좌표를 쓰지 않음
     st.story["tm27"] = True                                          # 받은 뒤: 내려가서 다시 남쪽
     assert "x=10, y=9" in guide.now_line("koga", st)
     st.map_name = "Route12_NorthEntrance_1F"
@@ -4238,3 +4238,13 @@ def test_koga_detour_for_tm27_return_when_the_strong_mon_has_no_neutral_move():
     st.bag = {"TMs & HMs": [("TM27", 1)]}
     venu.moves[1] = fr.Move(id=74, name="GROWTH", pp=40, power=0, type="NORMAL")
     assert a._tm_to_teach(st) == "RETURN"
+
+
+def test_go_to_a_person_who_walked_away_from_the_given_spot(tmp_path, monkeypatch):
+    """피드백(game1): 관문 소녀가 (7,5) -> (8,4) 로 돌아다녀 'person at x=7, y=5' 가 no route 반복"""
+    st = _overworld([_mon(3, 54, [22])], map_name="Route12_NorthEntrance_2F")
+    agent, _ = _scripted_agent(tmp_path, monkeypatch, [st])
+    agent.mem.routes = {"person": ("talk", ["RIGHT"]), "person at x=8, y=4": ("talk", ["RIGHT"]),
+                        "route12_northentrance_1f at x=10, y=9": ("exit", ["DOWN"])}
+    assert agent._find_route("person at x=7, y=5")[0] == "person at x=8, y=4"
+    assert agent._find_route("sign at x=7, y=5") == (None, None)     # 표지판은 그대로 (움직이지 않음)

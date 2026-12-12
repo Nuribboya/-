@@ -1058,6 +1058,12 @@ class Agent:
             plain = plain[:-3].strip() if plain.endswith(" at") else plain
             if plain in routes and routes[plain][0] == "exit":
                 return plain, routes[plain]
+            # 피드백(game1): 12번도로 관문 소녀는 돌아다님 (pret WANDER_AROUND) -> 'person at x=7, y=5' 가 (8,4) 로 옮겨
+            # no route 반복. 사람이면 좌표가 달라도 같은 이름의 사람 (주변 목록 순서 = 가까운 순) 으로
+            if plain == "person" or plain.startswith("person "):
+                for k, v in routes.items():
+                    if k.startswith("person at ") and v[0] != "exit":
+                        return k, v
             return None, None
         for k, v in routes.items():  # 'viridian city' -> 'viridiancity', 'oak' -> 'professor oak'
             if simple(t) and (simple(t) in simple(k) or simple(k) in simple(t)):
