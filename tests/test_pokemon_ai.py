@@ -4371,3 +4371,30 @@ def test_go_to_a_talk_target_does_not_loop_forever_when_walking_moves_zero(tmp_p
     t.join(10)
     assert done, "go_to never returned"
     assert len(walks) <= 5
+
+
+def test_escape_menus_leaves_the_delete_move_and_stop_learning_loop():
+    """피드백(game1): STRENGTH 가르치기 실패 뒤 'Delete a move?' / 'Stop learning?' 이 B 로 서로를 다시 불러 갇힘"""
+    from pokemon_ai.agent import Agent, G_MAIN_CB2
+    OW, PARTY, SUMMARY = 0x100, 0x200, 0x300
+    for start in ("delete", "stop"):
+        screen = {"s": start}
+
+        class Mem:
+            overworld_cb2 = OW
+
+            def u32(self, addr):
+                assert addr == G_MAIN_CB2
+                return {"ow": OW, "summary": SUMMARY}.get(screen["s"], PARTY)
+
+        class Bridge:
+            def press(self, key, hold=0, wait=0):
+                s = screen["s"]
+                nxt = {("delete", "B"): "stop", ("stop", "B"): "delete", ("delete", "A"): "summary",
+                       ("summary", "B"): "stop", ("summary", "A"): "forgot!", ("stop", "A"): "ow"}
+                screen["s"] = nxt.get((s, key), s)
+
+        agent = Agent.__new__(Agent)
+        agent.mem, agent.bridge = Mem(), Bridge()
+        assert agent._escape_menus() is True
+        assert screen["s"] == "ow"

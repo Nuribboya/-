@@ -604,6 +604,9 @@ class Agent:
                     after = self._position()
                     if after != before or not self._blocked_by_text(direction):
                         break
+                if after == before and self._blocked_by_text(direction) and self._escape_menus():
+                    self.bridge.press(direction, hold=16, wait=2)
+                    after = self._position()
                 if after == before and self._blocked_by_text(direction):
                     reason = ("your input was IGNORED: a text box or cutscene is open (not a wall). "
                               "Press A (or B) until the text is gone, then walk again")
@@ -614,6 +617,10 @@ class Agent:
                 reason = "blocked (wall/NPC/ledge, or a dialog is open)"
                 break
             moved += 1
+            try:
+                self.mem.overworld_cb2 = self.mem.u32(G_MAIN_CB2)   # 걸어졌다 = 필드 화면 (_escape_menus 기준)
+            except Exception:
+                pass
             if after[:2] != before[:2]:
                 reason = "map changed"
                 break
@@ -2108,6 +2115,7 @@ class Agent:
         ok = learned()
         for _ in range(5):
             press("B", 40)                                  # 대사 / TM CASE / 가방 / 메뉴 닫기
+        self._escape_menus()                                # 아직 메뉴 안이면 (YES/NO 가 서로 부르는 곳) 빠져나온다
         if ok:
             gone = f" (forgot {mon.moves[drop].name})" if drop is not None else ""
             use = {"CUT": "To cut a small tree: face it and press A, then choose YES.",
@@ -2237,6 +2245,29 @@ class Agent:
             return f"Bought {got} {name.title()}s (${st.money} -> ${after.money}). Now leave the Mart."
         return (f"buy: no {name} was added. The clerk may not sell it yet (Poke Balls need the Pokedex first), or "
                 "the menu went differently. Press B to close menus.")
+
+    # B 와 A 를 번갈아 (A 두 번 연속은 없음). pret party_menu.c: 'Delete a move?' 와 'Stop learning X?' 는 둘 다 B = NO
+    # 라 서로를 다시 부른다 -> B 만 누르면 영원히 못 나옴. B 다음 A 면 어느 쪽에서 시작해도 'Stop learning? YES' 로 끝난다
+    ESCAPE_KEYS = ("B", "A", "B", "A", "B", "B", "B", "A", "B", "B", "B", "B")
+
+    def _escape_menus(self) -> bool:
+        """피드백(game1): 13번 목표 중 STRENGTH 가르치기가 실패한 뒤 파티 메뉴의 YES/NO 가 열린 채 남아 8번도로 (8,10)
+        에서 'LEFT 칸이 비었는데 못 감' 만 반복. 필드 화면(gMain.callback2, 걸어졌을 때 기억)이 아니면 빠져나온다"""
+        ow = getattr(self.mem, "overworld_cb2", None)
+        if not isinstance(ow, int) or not ow:
+            return False
+        try:
+            if self.mem.u32(G_MAIN_CB2) == ow:
+                return False
+            for key in self.ESCAPE_KEYS:
+                self.bridge.press(key, hold=6, wait=40)
+                if self.mem.u32(G_MAIN_CB2) == ow:
+                    for _ in range(2):
+                        self.bridge.press("B", hold=6, wait=24)   # 다시 열린 START 메뉴 / 남은 글상자
+                    return True
+        except Exception:
+            return False
+        return False
 
     def _blocked_by_text(self, direction: str) -> bool:
         """못 움직였는데 벽 때문이 아닌 경우: 몸이 안 돌았거나(대화창), 지도상 그 칸이 비어 있는데도 못 감.
