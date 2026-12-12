@@ -544,8 +544,10 @@ def _game_corner(st):
            if not n.startswith("EXIT")):
         return ("a Team Rocket member stands at x=11, y=2: go_to Team Rocket member, press A and beat "
                 "him. Then go_to sign or machine at x=11, y=1 (the poster) and press A.")
-    return ("go_to sign or machine at x=11, y=1 (the poster at the back wall) and press A: the stairs at x=15, y=2 "
-            "open. Then go_to RocketHideout_B1F.")
+    # 사람이 많아 Nearby 목록에서 로켓단원이 빠질 수 있다 (피드백 game3) -> 둘 다 적는다
+    return ("if a Team Rocket member stands at x=11, y=2, go_to Team Rocket member, press A and beat him first. "
+            "Then go_to sign or machine at x=11, y=1 (the poster at the back wall) and press A: the stairs at "
+            "x=15, y=2 open. Then go_to RocketHideout_B1F.")
 
 
 STAGE_NOW["hideout"] = {

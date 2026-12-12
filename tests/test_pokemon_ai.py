@@ -3104,6 +3104,16 @@ def test_lead_with_one_attack_gets_cut_even_if_paras_knows_it(tmp_path, monkeypa
     assert agent._cut_for_lead(st) is None
 
 
+def test_go_to_with_coordinates_matches_them_exactly(tmp_path, monkeypatch):
+    """피드백(game3): 'sign or machine at x=11, y=1' (포스터) 이 'x=11, y=10' (슬롯머신) 으로 감"""
+    agent, _ = _scripted_agent(tmp_path, monkeypatch, [_overworld([_mon(3, 43, [22])], map_name="CeladonCity_GameCorner")])
+    agent.mem.routes = {"sign or machine at x=11, y=10": ("talk", ["UP"]), "sign or machine at x=11, y=1": ("talk", ["UP", "UP"])}
+    monkeypatch.setattr(agent.mem, "state", lambda: _overworld([_mon(3, 43, [22])], map_name="CeladonCity_GameCorner"))
+    assert agent._find_route("sign or machine at x=11, y=1")[0] == "sign or machine at x=11, y=1"
+    del agent.mem.routes["sign or machine at x=11, y=1"]
+    assert agent._find_route("sign or machine at x=11, y=1") == (None, None)
+
+
 def test_go_to_the_map_you_are_in_follows_the_plan(tmp_path, monkeypatch):
     """피드백(game2/3/4): 체육관 안에서 'go_to VermilionCity_Gym' -> 출구 VermilionCity 로 나갔다 들어오기 반복"""
     agent, _ = _scripted_agent(tmp_path, monkeypatch, [_overworld([_mon(46, 20, [15])], map_name="VermilionCity_Gym")])

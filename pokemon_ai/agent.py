@@ -639,6 +639,19 @@ class Agent:
         if t in routes:
             return t, routes[t]
         simple = lambda v: "".join(ch for ch in v if ch.isalnum())
+        # 피드백(game3): 'sign or machine at x=11, y=1' (포스터) 가 글자 포함 비교로 'x=11, y=10' (슬롯머신) 에 걸림.
+        # 좌표가 있으면 좌표가 똑같은 것만
+        xy = re.search(r"x=(\d+), *y=(\d+)", t)
+        if xy:
+            same = lambda k: (m := re.search(r"x=(\d+), *y=(\d+)", k)) and m.groups() == xy.groups()
+            name = simple(t[:xy.start()].replace(" at ", " "))
+            for k, v in routes.items():
+                if same(k) and (not name or name in simple(k) or simple(k[:k.find("x=")]) in name):
+                    return k, v
+            for k, v in routes.items():
+                if same(k):
+                    return k, v
+            return None, None
         for k, v in routes.items():  # 'viridian city' -> 'viridiancity', 'oak' -> 'professor oak'
             if simple(t) and (simple(t) in simple(k) or simple(k) in simple(t)):
                 return k, v
