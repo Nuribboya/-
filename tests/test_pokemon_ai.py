@@ -3800,3 +3800,17 @@ def test_run_fights_snorlax_and_gives_up_after_three_failed_runs():
     Foe.species, Foe.species_id = "RATTATA", 19
     outs = [a.do_run() for _ in range(4)]
     assert outs[:3] == ["RUN chosen. Press A to read the text."] * 3 and outs[3].endswith("FOUGHT")
+
+
+def test_walk_on_arrival_door_goes_to_the_planned_door_instead():
+    from pokemon_ai.agent import Agent
+    a = Agent.__new__(Agent)
+    class S:
+        map_name, x, y = "Route15_WestEntrance_1F", 11, 6
+    a.mem = type("M", (), {"routes": {"route15 at x=11, y=6": ("exit", ["RIGHT"]),
+                                      "route15 at x=1, y=6": ("exit", ["LEFT"] * 10)}})()
+    a._guided_now = lambda: "Route15 at x=1, y=6"
+    a.do_go_to = lambda t: f"WENT {t}"
+    assert a._walk_out_wrong_door(S()).endswith("WENT Route15 at x=1, y=6")
+    S.x = 5                                       # 출구 위가 아니면 그대로 걷는다
+    assert a._walk_out_wrong_door(S()) == ""

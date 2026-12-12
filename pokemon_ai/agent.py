@@ -614,6 +614,24 @@ class Agent:
     # (맵, x, y, 방향) -> 대신 갈 목표. 나오자마자 그 방향으로 걸으면 방금 나온 문으로 되돌아가는 자리 (pret 워프 좌표)
     BACK_DOORS = {("CeruleanCity", 31, 8, "DOWN"): "SOUTH"}
 
+    def _walk_out_wrong_door(self, st) -> str:
+        """피드백(game1): 15번도로 관문 동쪽 문 (11,6) 에 도착 -> Nearby 의 '출구 위에 서 있음: RIGHT 1 더' 를 보고
+        walk RIGHT -> 방금 들어온 문으로 나감 -> 다시 들어옴 반복 (공략은 서쪽 문 x=1, y=6). 출구 칸 위에서 걷는데
+        공략의 RIGHT NOW 목표가 다른 칸의 출구면 그 목표로 간다"""
+        try:
+            routes = getattr(self.mem, "routes", {}) or {}
+            here = f" at x={st.x}, y={st.y}"
+            on_exit = any(k.endswith(here) and kind == "exit" for k, (kind, _) in routes.items())
+            if not on_exit:
+                return ""
+            guided = self._guided_now()
+            if not guided or " at x=" not in guided or guided.lower().endswith(here):
+                return ""
+            return (f"(you are standing on the door you came in by; walking would go back out, so went to {guided} "
+                    f"as the plan says) " + self.do_go_to(guided))
+        except Exception:
+            return ""
+
     def _guided_now(self) -> str:
         """공략의 RIGHT NOW 줄이 짚는 go_to 목표 (없으면 '')."""
         try:
@@ -1907,6 +1925,9 @@ class Agent:
                 # 피드백(game1/2): 블루시티 경찰 집 뒷문 (31,8) 에서 'walk DOWN' -> 다시 집 안 -> 'go_to CeruleanCity' 왕복
                 return (f"(walking {args['direction']} here goes back through the door you just came out of, so "
                         f"went to {back} as the plan says) " + self.do_go_to(back))
+            redirect = self._walk_out_wrong_door(st)
+            if redirect:
+                return redirect
             out = self.do_walk(args["direction"], args["steps"])
             if " moved 0/" in out:
                 # 피드백(game3): 6번도로 (19,29) 에서 막힌 'walk DOWN 9' 만 6번+ (공략은 go_to SOUTH, 경로도 있음).
