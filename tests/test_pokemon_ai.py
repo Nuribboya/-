@@ -4043,3 +4043,29 @@ def test_fight_uses_a_potion_first_when_the_strong_mon_is_low_in_a_trainer_battl
     for _ in range(a.BATTLE_HEAL_MAX):
         a._battle_heal(st)
     assert a._battle_heal(st) == ""                            # 끝없이 회복만 하지 않음
+
+
+def test_safari_entrance_walks_onto_the_counter_row_and_answers_yes_with_a():
+    """피드백(game3): 입구 (4,4) 에서 go_to SafariZone_Center 가 no walkable path 반복 (B 로 NO -> 밀려남)"""
+    from pokemon_ai.agent import Agent
+    a = Agent.__new__(Agent)
+    world = {"map": "FuchsiaCity_SafariZone_Entrance", "a": 0, "money": 3000}
+    class Mem:
+        bad_tiles = {(1, 2): {(4, 3): 9e9}}
+        def state(self):
+            return SimpleNamespace(map_name=world["map"], x=4, y=4, money=world["money"], map_group=1, map_num=2)
+    class Bridge:
+        pressed = []
+        def press(self, b, hold=6, wait=20):
+            self.pressed.append(b)
+            if b == "A":
+                world["a"] += 1
+                if world["a"] == 6:
+                    world["map"] = "SafariZone_Center"
+    a.mem, a.bridge = Mem(), Bridge()
+    a.do_walk = lambda d, n: f"walk {d}: moved {n}/{n}"
+    out = a._enter_safari()
+    assert out.startswith("Paid $500") and a.bridge.pressed[0] == "UP" and "B" not in a.bridge.pressed
+    assert a.mem.bad_tiles == {}
+    world.update(map="FuchsiaCity_SafariZone_Entrance", money=300)
+    assert "costs $500" in a._enter_safari()

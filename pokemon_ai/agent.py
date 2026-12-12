@@ -635,6 +635,36 @@ class Agent:
         except Exception:
             return ""
 
+    def _enter_safari(self) -> str:
+        """피드백(game3): 사파리존 입구 (4,4) 에서 'go_to SafariZone_Center' -> no walkable path 반복. pret
+        FuchsiaCity_SafariZone_Entrance: y=3 줄을 밟으면 '$500 에 할래?' YES/NO -> go_to 가 글을 B 로 닫아 NO ->
+        한 칸 뒤로 밀림 (ForcePlayerBack) -> 그 칸들을 '못 가는 칸'으로 기억해 길이 끊김. 직접 걸어 올라가 A 로 YES."""
+        st = self.mem.state()
+        if st.money < 500:
+            return (f"The Safari Zone costs $500 and you have ${st.money}. Win trainer battles first (or sell items), "
+                    "then come back.")
+        bad = getattr(self.mem, "bad_tiles", None)
+        if isinstance(bad, dict):
+            bad.pop((st.map_group, st.map_num), None)    # 밀려나며 기억한 '못 가는 칸' 을 지운다
+        if st.y > 4:
+            out = self.do_walk("UP", st.y - 4)
+            if "moved" not in out:
+                return out
+        st = self.mem.state()
+        if st.x not in (3, 4, 5):
+            self.do_walk("LEFT" if st.x > 4 else "RIGHT", abs(st.x - 4))
+        self.bridge.press("UP", hold=8, wait=40)         # 트리거 줄 (x 3~5, y 3)
+        for _ in range(14):                              # 글 -> YES (기본 커서) -> 사파리볼 받음 -> 안으로
+            self.bridge.press("A", hold=6, wait=50)
+            if self.mem.state().map_name != "FuchsiaCity_SafariZone_Entrance":
+                break
+        after = self.mem.state()
+        if after.map_name != "FuchsiaCity_SafariZone_Entrance":
+            return (f"Paid $500 and entered the Safari Zone ({after.map_name}). You have limited steps: follow the "
+                    "plan straight to the goal.")
+        return (f"Tried to enter the Safari Zone (pressed A to answer YES) but you are still at the entrance "
+                f"({after.x},{after.y}). Money ${after.money}. Press A if text is showing.")
+
     def _victory_road_hook(self) -> str:
         try:
             st = self.mem.state()
@@ -1075,6 +1105,8 @@ class Agent:
         if lead_note:
             return lead_note + self.do_go_to(target)
         here = self.mem.state().map_name
+        if here == "FuchsiaCity_SafariZone_Entrance" and "safari" in target.lower():
+            return self._enter_safari()
         if here == "RocketHideout_Elevator" and not getattr(self, "_riding", False):
             # 피드백(4게임 모두): 패널에서 A 뒤 층 메뉴를 못 다뤄 'go_to EXIT' -> 다시 패널 반복. 타기/내리기를 대신 한다
             from .guide import _key, current
