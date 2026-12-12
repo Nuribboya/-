@@ -498,27 +498,45 @@ class Agent:
 
     # pret RocketHideout_Elevator/scripts.inc: 메뉴 B1F, B2F, B4F, EXIT (4개라 커서가 돈다, script_menu.c count>3),
     # 커서는 지금 층에서 시작 (multichoicedefault 0/1/2). 문은 (1,5)/(2,5) 의 MAP_DYNAMIC, (2,5) 가 화살표 출구
-    ELEVATOR_DOWNS = {"RocketHideout_B1F": 2, "RocketHideout_B2F": 1}
+    ELEVATOR_FLOORS = ["RocketHideout_B1F", "RocketHideout_B2F", "RocketHideout_B4F", "EXIT"]
 
     def _ride_hideout_elevator(self) -> str:
         self._riding = True
         try:
+            from .guide import _badly_hurt
             done = []
-            to = (getattr(self.mem.state(), "puzzle", {}) or {}).get("elevator_to", "")
-            if to != "RocketHideout_B4F":
-                downs = self.ELEVATOR_DOWNS.get(to, 1)
-                out = self.do_go_to("sign or machine at x=0, y=2")  # 도착하면 위를 보고 A -> "Which floor?"
-                if "arrived" not in out:
-                    return "elevator: could not reach the floor panel: " + out
-                self.bridge.wait(90)
-                for _ in range(downs):
-                    self.bridge.press("DOWN", hold=6, wait=20)
-                self.bridge.press("A", hold=6, wait=30)
-                self.bridge.wait(240)  # 엘리베이터 흔들림
-                to = (getattr(self.mem.state(), "puzzle", {}) or {}).get("elevator_to", "")
-                done.append(f"rode the elevator (DOWN x{downs}, A) -> door now leads to {to or '?'}")
-                if to != "RocketHideout_B4F":
-                    return "elevator: " + "; ".join(done) + ". The floor did not change to B4F: try again."
+            st = self.mem.state()
+            # 많이 다쳤으면 B1F 로 올라가 치료하러 (아니면 B4F 에서 '치료하러 가라' -> 엘리베이터 -> 다시 B4F 반복)
+            want = "RocketHideout_B1F" if _badly_hurt(st) else "RocketHideout_B4F"
+            to = (getattr(st, "puzzle", {}) or {}).get("elevator_to", "")
+            if to != want:
+                cur = self.ELEVATOR_FLOORS.index(to) if to in self.ELEVATOR_FLOORS else 1
+                downs = (self.ELEVATOR_FLOORS.index(want) - cur) % 4
+                for attempt in range(2):
+                    out = self.do_go_to("sign or machine at x=0, y=2")  # 도착하면 위를 보고 A -> "Which floor?"
+                    if "arrived" not in out:
+                        return "elevator: could not reach the floor panel: " + out
+                    # 피드백(game1, B1F 에서 탐): 메뉴가 뜨기 전에 DOWN 이 눌려 몸이 (0,5) 로 내려감 -> 넉넉히 기다리고,
+                    # DOWN 에 몸이 움직이면 메뉴가 안 열린 것 -> 다시 패널로
+                    self.bridge.wait(180 + 180 * attempt)
+                    p0 = self._position()
+                    opened = True
+                    for _ in range(downs):
+                        self.bridge.press("DOWN", hold=6, wait=20)
+                        if self._position() != p0:
+                            opened = False
+                            break
+                    if not opened:
+                        done.append("the floor menu was not open yet (moved instead)")
+                        continue
+                    self.bridge.press("A", hold=6, wait=30)
+                    self.bridge.wait(240)  # 엘리베이터 흔들림
+                    to = (getattr(self.mem.state(), "puzzle", {}) or {}).get("elevator_to", "")
+                    done.append(f"rode the elevator (DOWN x{downs}, A) -> door now leads to {to or '?'}")
+                    if to == want:
+                        break
+                if to != want:
+                    return "elevator: " + "; ".join(done) + f". The floor did not change to {want[-3:]}: try again."
             x, y = self._position()[2:4]
             if x != 2:
                 self.do_walk("RIGHT" if x < 2 else "LEFT", abs(2 - x))

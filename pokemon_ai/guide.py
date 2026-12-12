@@ -616,7 +616,14 @@ def _hideout(floor: str):
                     "He stays there after the battle, but a Poke Ball (the LIFT KEY) appears at x=3, y=2: pick it "
                     "up with go_to Poke Ball at x=3, y=2 and press A.")
         if _badly_hurt(st):
-            return "your Pokemon are badly hurt: go back up and heal at the Celadon Pokemon Center first."
+            return ("your Pokemon are badly hurt: go_to RocketHideout_Elevator at x=20, y=23 (it takes you up to "
+                    "B1F for you), then heal at the Celadon Pokemon Center.")
+        pz = getattr(st, "puzzle", {}) or {}
+        for spot in ("16_14", "19_14"):
+            if pz.get(f"door_grunt_{spot}") is False:
+                x, y = spot.split("_")
+                return (f"a barrier blocks the way to Giovanni until both Rockets at the door are beaten: beat the "
+                        f"Team Rocket member at x={x}, y={y} (go_to Team Rocket member at x={x}, y={y} and press A).")
         return ("go_to Giovanni (x=19, y=4) and beat him (fight with the BEST MOVE). Beat the Rockets in the way. "
                 "Then pick up the SILPH SCOPE: go_to Poke Ball at x=20, y=5.")
     return now
@@ -626,6 +633,9 @@ def _hideout_elevator(st):
     if not _key(st, "LIFT KEY"):
         return "the elevator needs the LIFT KEY (from a Rocket on B4F, by the stairs): leave and take the stairs."
     to = (getattr(st, "puzzle", {}) or {}).get("elevator_to", "")
+    if _badly_hurt(st):
+        return ("your Pokemon are badly hurt: go_to sign or machine at x=0, y=2 (the floor panel): the ride up to "
+                "B1F and walking out are done for you. Then heal at the Celadon Pokemon Center.")
     if to == "RocketHideout_B4F":
         return ("the elevator is set to B4F: go_to sign or machine at x=0, y=2 (this walks you out of the door "
                 "to B4F for you).")

@@ -3387,6 +3387,7 @@ def test_hideout_elevator_rides_to_b4f_and_walks_out():
         map_name = "RocketHideout_Elevator"
         puzzle = {"elevator_to": "RocketHideout_B2F"}
         bag = {"Key Items": [("LIFT KEY", 1)]}
+        party = [_mon(3, 43, [22])]
     st = St()
     a = PokemonAgent.__new__(PokemonAgent)
     a.mem = type("M", (), {"state": lambda self: st})()
@@ -3415,3 +3416,21 @@ def test_hideout_elevator_rides_to_b4f_and_walks_out():
     out = a.do_go_to("EXIT")
     assert pressed == ["DOWN", "A"] and walks == [("RIGHT", 2), ("DOWN", 3)]
     assert "RocketHideout_B4F" in out
+
+
+def test_hideout_b4f_door_grunts_then_giovanni_and_hurt_rides_up():
+    """pret RocketHideout_B4F: 문 앞 단원 (16,14)/(19,14) 둘 다 이겨야 바리케이드가 열림. 다치면 엘리베이터로 B1F"""
+    from pokemon_ai import guide
+    class S:
+        map_name, x, y = "RocketHideout_B4F", 20, 24
+        party = [_mon(3, 43, [22])]
+        nearby = ["EXIT (door/stairs/mat) at x=20, y=23 -> RocketHideout_Elevator (walk: UP 1)"]
+        bag = {"Key Items": [("LIFT KEY", 1)]}
+        puzzle = {"door_grunt_16_14": True, "door_grunt_19_14": False, "giovanni": False}
+    assert "x=19, y=14" in guide.now_line("hideout", S())
+    S.puzzle = {"door_grunt_16_14": True, "door_grunt_19_14": True}
+    assert "Giovanni" in guide.now_line("hideout", S())
+    S.party = [_mon(3, 43, [22], hp=5)]
+    assert "RocketHideout_Elevator at x=20, y=23" in guide.now_line("hideout", S())
+    S.map_name = "RocketHideout_Elevator"
+    assert "up to B1F" in guide.now_line("hideout", S())
