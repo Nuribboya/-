@@ -118,9 +118,19 @@ def ollama_up(url: str) -> bool:
         return False
 
 
-def ensure_ollama(url: str) -> bool:
+def ensure_ollama(url: str, wait_existing: float = 30.0) -> bool:
     if ollama_up(url):
         return True
+    # 피드백(사용자 스크린샷): 부팅 직후 Ollama 앱(트레이)이 뜨기 전에 여기서 'ollama serve' 를 따로 켜면, 앱의 서버가
+    # 'bind: Only one usage of each socket address' 로 계속 실패하고 모델이 '100% CPU' 로 돌았다.
+    # 앱이 실행 중이면 그 서버가 뜰 때까지 먼저 기다린다
+    if _ollama_app_running():
+        print("Ollama 앱이 켜지는 중입니다. 기다립니다...")
+        end = time.time() + wait_existing
+        while time.time() < end:
+            if ollama_up(url):
+                return True
+            time.sleep(1)
     print("Ollama 가 꺼져 있어서 켭니다...")
     try:
         flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
@@ -134,6 +144,47 @@ def ensure_ollama(url: str) -> bool:
             return True
     print("Ollama 가 응답하지 않습니다. 시작 메뉴에서 Ollama 를 직접 실행해 보세요.")
     return False
+
+
+def _ollama_app_running() -> bool:
+    if os.name != "nt":
+        return False
+    try:
+        out = subprocess.run(["tasklist", "/FI", "IMAGENAME eq ollama app.exe"], capture_output=True, text=True,
+                             timeout=10).stdout
+        return "ollama app.exe" in out.lower()
+    except Exception:
+        return False
+
+
+def warn_if_cpu(url: str, model: str) -> None:
+    """모델을 한 번 불러 본 뒤 /api/ps 의 size_vram 으로 GPU 에 올라갔는지 본다 (CPU 면 응답이 수십 배 느림)"""
+    base = url.rstrip("/")
+    try:
+        req = urllib.request.Request(base + "/api/generate", method="POST",
+                                     data=json.dumps({"model": model, "prompt": "hi", "stream": False,
+                                                      "options": {"num_predict": 1}}).encode(),
+                                     headers={"Content-Type": "application/json"})
+        with urllib.request.urlopen(req, timeout=180):
+            pass
+        with urllib.request.urlopen(base + "/api/ps", timeout=10) as r:
+            models = json.loads(r.read()).get("models", [])
+    except Exception as e:
+        print(f"(GPU 확인을 건너뜁니다: {e})")
+        return
+    m = next((m for m in models if m.get("name", "").startswith(model.split(":")[0])), None)
+    if not m or not m.get("size"):
+        return
+    gpu = m.get("size_vram", 0) / m["size"]
+    if gpu < 0.95:
+        print("=" * 60)
+        print(f"경고: 모델이 GPU 에 {gpu:.0%} 만 올라갔습니다 (나머지는 CPU). AI 응답이 매우 느려집니다.")
+        print("  1) AI 창을 모두 닫고  2) 트레이의 Ollama 를 Quit  3) 작업관리자에서 ollama.exe 가 남아 있으면 끝내기")
+        print("  4) Ollama 를 다시 실행한 뒤 START_ALL.bat 을 다시 실행하세요.")
+        print("  그래도 같으면 그래픽 메모리를 쓰는 다른 프로그램을 닫거나 LOCAL_CTX 를 3072 로 줄이세요.")
+        print("=" * 60)
+    else:
+        print(f"모델이 GPU 에 올라갔습니다 ({gpu:.0%}).")
 
 
 # ---- 모드별 AI 옵션 -----------------------------------------------------------
@@ -241,6 +292,8 @@ def run_autostart(mode: str = "free", count: int = 0, base_port: int = 8888, emu
         return 1
     if mode in ("free", "hybrid") and not ensure_ollama(ollama_url):
         return 1
+    if mode in ("free", "hybrid"):
+        warn_if_cpu(ollama_url, local_model)
 
     # 1) 에뮬레이터
     if port_open(base_port):
