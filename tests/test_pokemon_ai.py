@@ -4248,3 +4248,38 @@ def test_go_to_a_person_who_walked_away_from_the_given_spot(tmp_path, monkeypatc
                         "route12_northentrance_1f at x=10, y=9": ("exit", ["DOWN"])}
     assert agent._find_route("person at x=7, y=5")[0] == "person at x=8, y=4"
     assert agent._find_route("sign at x=7, y=5") == (None, None)     # 표지판은 그대로 (움직이지 않음)
+
+
+def test_tm_teach_stops_pressing_a_once_the_party_screen_opens(tmp_path, monkeypatch):
+    """피드백(game2): TM27 RETURN 이 VENUSAUR Lv52 가 아니라 맨 앞 MACHOP Lv22 에게 감. 정해 놓은 A 4번 중 마지막 A 가
+    먼저 열린 파티 화면에서 맨 앞 포켓몬을 골랐다 -> 화면이 바뀌면 A 를 멈추고 DOWN 으로 VENUSAUR 칸까지"""
+    venu = _mon(3, 52, [15, 74, 73, 22])
+    machop = _mon(66, 22, [67, 116, 2])
+    bag = {"Key Items": [("TM CASE", 1)], "TMs & HMs": [("HM01", 1), ("TM27", 1)]}
+    before = _overworld([machop, venu], bag=bag)
+    taught = _mon(3, 52, [15, 216, 73, 22])
+    after = _overworld([machop, taught], bag=bag)
+    agent, bridge = _scripted_agent(tmp_path, monkeypatch, [before, before, before, after])
+    assert agent._tm_to_teach(before) == "RETURN"
+    real_press = bridge.press
+    count = {"a": None}
+    def press(b, **kw):
+        real_press(b, **kw)
+        if count["a"] is not None and b == "A":
+            count["a"] += 1
+    bridge.press = press
+    cb = {"v": 1}
+    from pokemon_ai import agent as agent_mod
+    orig_u32 = agent.mem.u32
+    def u32(addr):
+        if addr == agent_mod.G_MAIN_CB2:
+            if count["a"] is None:
+                count["a"] = 0                       # TM CASE 화면에서 처음 읽음
+            return 1 if count["a"] < 3 else 2        # USE 다음 A 두 번째에 파티 화면 (예전 코드는 A 를 2번 더 누름)
+        return orig_u32(addr)
+    agent.mem.u32 = u32
+    out = agent.do_teach_hm("RETURN")
+    assert out.startswith("Taught RETURN to VENUSAUR (forgot GROWTH)"), out
+    p = [b for b in bridge.pressed if b != "WAIT"]
+    k = len(p) - 1 - p[::-1].index("DOWN")                         # 파티에서 VENUSAUR (2번째) 로 DOWN 1번
+    assert p[k - 3:k] == ["A", "A", "A"] and p[k + 1] == "A", p

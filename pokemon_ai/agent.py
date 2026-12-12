@@ -2050,10 +2050,16 @@ class Agent:
         for _ in range(index):
             press("DOWN", 8)
         press("A", 30)                                      # USE / GIVE / EXIT
+        case_cb = self.mem.u32(G_MAIN_CB2)                  # TM CASE 화면
         press("A", 60)                                      # USE -> 'Booted up an HM.'
-        before_cb = None
-        for _ in range(4):                                  # 대사 -> 'Teach CUT to a POKeMON?' YES -> 파티 화면
+        # 대사 -> 'Teach CUT to a POKeMON?' YES -> 파티 화면. 피드백(game2): A 4번을 정해 놓고 누르면 파티 화면이 먼저
+        # 열렸을 때 마지막 A 가 맨 앞 포켓몬 (훈련용 MACHOP Lv22) 을 골라 TM27 RETURN 이 그쪽으로 감.
+        # 화면(gMain.callback2)이 바뀌면 바로 멈춘다
+        for _ in range(4):
+            if self.mem.u32(G_MAIN_CB2) != case_cb:
+                break
             press("A", 70)
+        self.bridge.wait(40)
         before_cb = self.mem.u32(G_MAIN_CB2)
         for _ in range(slot):
             press("DOWN", 12)
