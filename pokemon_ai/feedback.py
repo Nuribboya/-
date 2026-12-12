@@ -31,7 +31,7 @@ REPO = "Nuribboya/-"
 THREAD = 8               # 피드백을 올릴 PR 번호 (Nuribboya/-#8, 병합하지 않는 피드백 채널)
 API = "https://api.github.com"
 POST_EVERY = 600         # 초: 평소엔 10분마다 모아서 한 번
-STATUS_EVERY = 600       # 초: 10분마다 전체 상황표 (사용자 요청: 30분은 고친 게 먹혔는지 보기에 너무 늦음)
+STATUS_EVERY = 1800      # 초: 30분마다 전체 상황표 (사용자 요청: 한도 절약. 막힘/크래시 알림은 따로 빨리 옴)
 MAX_COMMENT = 60000
 STUCK_REPEAT = 3600      # 같은 자리 막힘은 1시간에 한 번만
 
