@@ -3434,3 +3434,22 @@ def test_hideout_b4f_door_grunts_then_giovanni_and_hurt_rides_up():
     assert "RocketHideout_Elevator at x=20, y=23" in guide.now_line("hideout", S())
     S.map_name = "RocketHideout_Elevator"
     assert "up to B1F" in guide.now_line("hideout", S())
+
+
+def test_after_giovanni_leave_the_hideout_and_b1f_barrier_grunt():
+    from pokemon_ai import guide
+    class S:
+        map_name, x, y = "RocketHideout_B4F", 19, 5
+        party = [_mon(3, 43, [22])]
+        nearby = []
+        bag = {"Key Items": [("LIFT KEY", 1), ("SILPH SCOPE", 1)]}
+        puzzle = {}
+    assert "go_to RocketHideout_Elevator at x=20, y=23" in guide.now_line("tower", S())
+    S.map_name = "RocketHideout_Elevator"
+    assert "B1F" in guide.now_line("tower", S())
+    S.map_name, S.puzzle = "RocketHideout_B1F", {"grunt_21_27": False}
+    assert "x=21, y=27" in guide.now_line("tower", S())
+    S.party = [_mon(3, 43, [22], hp=5)]
+    assert "x=21, y=27" in guide.now_line("hideout", S())
+    S.nearby = ["EXIT (door/stairs/mat) at x=12, y=2 -> CeladonCity_GameCorner (walk: UP 3)"]
+    assert "CeladonCity_GameCorner at x=12, y=2" in guide.now_line("hideout", S())

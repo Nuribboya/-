@@ -572,12 +572,22 @@ def _badly_hurt(st) -> bool:
     return top.hp < top.max_hp * 0.4 or lead_low_attacks(st)
 
 
+def _b1f_out(st, why: str, then: str) -> str:
+    """B1F 에서 게임 코너로 나가는 길. 엘리베이터 쪽에 있으면 (21,27) 단원을 이겨야 바리케이드가 열린다
+    (피드백 game3/4: 다쳐서 엘리베이터로 B1F 에 올라왔는데 게임 코너 출구 no route)"""
+    pz = getattr(st, "puzzle", {}) or {}
+    if not _exit_walkable(st, "x=12, y=2", "CeladonCity_GameCorner") and pz.get("grunt_21_27") is False:
+        return (f"{why} a barrier blocks the way from the elevator to the stairs until you beat the Team Rocket "
+                f"member at x=21, y=27: go_to Team Rocket member at x=21, y=27 and press A.")
+    return f"{why} go_to CeladonCity_GameCorner at x=12, y=2 (the stairs up), {then}"
+
+
 def _hideout(floor: str):
     def now(st):
         if _badly_hurt(st) and floor != "B4F":
-            heal = ("your Pokemon are hurt: go back up (go_to CeladonCity_GameCorner from B1F) and heal at the "
-                    "Celadon Pokemon Center first.")
-            return heal if floor == "B1F" else "your Pokemon are hurt: go back up toward B1F and heal first."
+            if floor == "B1F":
+                return _b1f_out(st, "your Pokemon are hurt:", "then heal at the Celadon Pokemon Center first.")
+            return "your Pokemon are hurt: go back up toward B1F and heal first."
         key = _key(st, "LIFT KEY")
         # pret: B1F 엘리베이터 통로 (20~21, 19~20) 는 바리케이드 (OnLoad SetBarrier, 엘리베이터 쪽 단원 (21,27) 을 이기기
         # 전까지). B2F 엘리베이터 (28,16) 는 화살표 길 끝의 아이템 볼 (2,5) 이 막고 있어, 볼을 (2,4) 에서 아래를 보고
@@ -656,8 +666,16 @@ STAGE_NOW["hideout"] = {
 # 비주기를 이기면 바로 다음 단계(tower). 실프스코프를 아직 안 주웠으면 줍는다
 STAGE_NOW.setdefault("tower", {})["RocketHideout_B4F"] = lambda st: (
     "you beat Giovanni: pick up the SILPH SCOPE first (go_to Poke Ball at x=20, y=5 and press A)."
-    if not _key(st, "SILPH SCOPE") else "you have the SILPH SCOPE: leave the hideout (elevator to B1F, then the "
-    "stairs up to the Game Corner) and go to Lavender Town.")
+    if not _key(st, "SILPH SCOPE") else "you have the SILPH SCOPE: leave the hideout. go_to RocketHideout_Elevator "
+    "at x=20, y=23 (the ride up to B1F is done for you), then go to Lavender Town.")
+# 피드백(game2): 비주기 뒤 B4F 에서 'go_to RocketHideout_Elevator' 가 '목표에서 멀어짐' 으로 막힘 -> 나가는 길 안내
+STAGE_NOW["tower"]["RocketHideout_Elevator"] = (
+    "go_to sign or machine at x=0, y=2 (the floor panel): the ride up to B1F and walking out are done for you.")
+STAGE_NOW["tower"]["RocketHideout_B1F"] = lambda st: _b1f_out(st, "you have the SILPH SCOPE:",
+                                                               "then leave the Game Corner and go to Lavender Town.")
+STAGE_NOW["tower"]["RocketHideout_B2F"] = "go up: go_to RocketHideout_B1F at x=28, y=2."
+STAGE_NOW["tower"]["RocketHideout_B3F"] = "go up: go_to RocketHideout_B2F at x=18, y=2."
+STAGE_NOW["tower"].setdefault("CeladonCity_GameCorner", "go_to CeladonCity, then head east to Lavender Town.")
 
 
 def now_line(stage_key: str, state: GameState) -> str:

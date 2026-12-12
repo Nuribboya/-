@@ -776,6 +776,10 @@ class FireRedMemory:
             beaten = lambda f: bool(all_flags[f // 8] >> (f % 8) & 1)
             st.puzzle = {"door_grunt_16_14": beaten(0x500 + 366), "door_grunt_19_14": beaten(0x500 + 367),
                          "giovanni": beaten(0x500 + 348)}
+        if st.map_name == "RocketHideout_B1F" and all_flags:
+            # pret RocketHideout_B1F OnLoad: GRUNT_12 (21,27) 을 이기기 전까지 엘리베이터 쪽과 계단 쪽 사이 바리케이드
+            f = 0x500 + 362
+            st.puzzle = {"grunt_21_27": bool(all_flags[f // 8] >> (f % 8) & 1)}
         if st.map_name.endswith("_Elevator") and not in_intro:
             # pret include/global.h: SaveBlock1 /*0x14*/ dynamicWarp (mapGroup, mapNum, ...). 엘리베이터 문은 MAP_DYNAMIC
             # 이라, 탄 층(field_control_avatar.c SetupWarp) 또는 고른 층(setdynamicwarp)이 여기 남는다 -> 내리면 갈 곳

@@ -503,11 +503,15 @@ class Agent:
     def _ride_hideout_elevator(self) -> str:
         self._riding = True
         try:
-            from .guide import _badly_hurt
+            from .guide import _badly_hurt, current
             done = []
             st = self.mem.state()
-            # 많이 다쳤으면 B1F 로 올라가 치료하러 (아니면 B4F 에서 '치료하러 가라' -> 엘리베이터 -> 다시 B4F 반복)
-            want = "RocketHideout_B1F" if _badly_hurt(st) else "RocketHideout_B4F"
+            try:
+                after_giovanni = current(st)[1].key == "tower"
+            except Exception:
+                after_giovanni = False
+            # 많이 다쳤거나 비주기를 이겼으면 B1F 로 (아니면 B4F 에서 '치료하러 가라' -> 엘리베이터 -> 다시 B4F 반복)
+            want = "RocketHideout_B1F" if after_giovanni or _badly_hurt(st) else "RocketHideout_B4F"
             to = (getattr(st, "puzzle", {}) or {}).get("elevator_to", "")
             if to != want:
                 cur = self.ELEVATOR_FLOORS.index(to) if to in self.ELEVATOR_FLOORS else 1
@@ -827,7 +831,7 @@ class Agent:
             except Exception:
                 stage = None
             # 비주기 전(hideout 단계)에만: 그 뒤엔 B4F 가 아니라 위층으로 나가야 한다
-            if _key(st0, "LIFT KEY") and (stage is None or stage.key == "hideout"):
+            if _key(st0, "LIFT KEY") and (stage is None or stage.key in ("hideout", "tower")):
                 return self._ride_hideout_elevator()
         simple = lambda v: "".join(ch for ch in v.lower() if ch.isalnum())
         if simple(target) and simple(target) == simple(here):
