@@ -3777,3 +3777,26 @@ def test_tower_stage_without_scope_goes_back_west_consistently():
     assert "EAST" in now()
     S.map_name = "LavenderTown"
     assert "PokemonTower_1F" in now()
+
+
+def test_run_fights_snorlax_and_gives_up_after_three_failed_runs():
+    from pokemon_ai.agent import Agent
+    a = Agent.__new__(Agent)
+    class Foe:
+        species, species_id, level, max_hp, hp = "SNORLAX", 143, 30, 150, 150
+    class S:
+        in_battle, battle_kind, map_name = True, "wild", "Route12"
+        battle_enemy = Foe()
+        party = []
+    a.mem = type("M", (), {"state": lambda self: S()})()
+    a._foe_down = lambda st: ""
+    a._safari_run = lambda st: ""
+    a._want_catch = lambda st: False
+    a.do_fight = lambda m: "FOUGHT"
+    presses = []
+    a.bridge = type("B", (), {"press": lambda self, *x, **k: presses.append(x[0])})()
+    a._battle_menu_reset = lambda: None
+    assert a.do_run().endswith("FOUGHT")
+    Foe.species, Foe.species_id = "RATTATA", 19
+    outs = [a.do_run() for _ in range(4)]
+    assert outs[:3] == ["RUN chosen. Press A to read the text."] * 3 and outs[3].endswith("FOUGHT")

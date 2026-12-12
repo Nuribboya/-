@@ -1345,6 +1345,17 @@ class Agent:
         if self._want_catch(st):
             # 사용자 요청: 잡아서 키워야 한다. 처음 보는 포켓몬이면 도망 대신 잡는다
             return "Not running: this Pokemon is worth catching. " + self.do_fight("BEST")
+        foe = getattr(st, "battle_enemy", None)
+        key = (foe.species_id, foe.level, foe.max_hp, foe.hp) if foe else None
+        if foe is not None and foe.species_id == 143:
+            # 피드백(game2): 12번도로 잠만보 (피리로 깨운 특별 야생 배틀) 에서 run_away 100번 넘게 반복, 배틀이 안 끝남.
+            # 공략대로 싸운다 (잠만보 Lv30, 우리 대표는 40 중반)
+            return "Not running: fight the SNORLAX (it blocks the road until the battle ends). " + self.do_fight("BEST")
+        runs = getattr(self, "_run_tries", {}).get(key, 0) if key == getattr(self, "_run_key", None) else 0
+        self._run_key, self._run_tries = key, {key: runs + 1}
+        if runs >= 3:
+            # 같은 상대 (HP 도 그대로) 에게 도망을 3번 골랐는데 배틀이 그대로 -> 도망이 안 되는 배틀로 보고 싸운다
+            return (f"RUN did not end this battle after {runs} tries, so fighting instead. " + self.do_fight("BEST"))
         self._battle_menu_reset()
         self.bridge.press("DOWN", hold=4, wait=8)
         self.bridge.press("RIGHT", hold=4, wait=8)
