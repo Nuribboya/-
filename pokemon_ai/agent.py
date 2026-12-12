@@ -1825,10 +1825,13 @@ class Agent:
         want = simple(re.sub(r"\bL[Vv]\.?\s*\d+", "", pokemon))
         named = [(i, m) for i, m in alive if want in (simple(m.species), simple(m.nickname))]
         pick = next(((i, m) for i, m in named if lv and m.level == int(lv.group(1))), named[0] if named else None)
+        note = ""
         if pick is None:
             if want not in ("BEST", ""):
+                # 피드백(game2): 쓰러진 VENUSAUR 로 'switch' 6번 (오류에 고를 수 있는 이름이 나와도 같은 요청) -> 막힘.
+                # 내보낼 수 없는 포켓몬이면 가장 나은 포켓몬을 대신 고른다
                 names = ", ".join(m.species for _, m in alive)
-                raise ValueError(f"'{pokemon}' cannot be sent out. Choose one of: {names} (or BEST)")
+                note = f"'{pokemon}' cannot be sent out (fainted or not in the party), so the best of {names} was chosen: "
             from .advisor import _move_scores, mult, types_of
             ft = types_of(st.battle_enemy) if st.battle_enemy else ()
             def score(im):
@@ -1885,8 +1888,8 @@ class Agent:
         now = after.battle_player
         if now and now.species_id == mon.species_id and now.hp > 0 and (
                 not me or now.species_id != me.species_id or (now.level, now.hp) != (me.level, me.hp)):
-            return f"Switched to {mon.species} Lv{mon.level}. Press A to read the text."
-        return (f"Chose {mon.species} in the POKeMON menu. It comes out when the turn runs: press A to read the "
+            return note + f"Switched to {mon.species} Lv{mon.level}. Press A to read the text."
+        return note + (f"Chose {mon.species} in the POKeMON menu. It comes out when the turn runs: press A to read the "
                 "text. If a menu is still open, press B.")
 
     def _pending_move(self, st):

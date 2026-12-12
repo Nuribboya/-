@@ -2704,8 +2704,10 @@ def test_heal_and_switch_tools(tmp_path, monkeypatch):
     agent, bridge = _scripted_agent(tmp_path, monkeypatch, [st, _battle_state([char, squirt], active=squirt)])
     assert "Switched to SQUIRTLE" in agent.execute("switch", {"pokemon": "BEST"})
     assert bridge.pressed == ["B", "UP", "LEFT", "DOWN", "A", "DOWN", "A", "A"]
-    with pytest.raises(ValueError, match="cannot be sent out"):
-        agent.execute("switch", {"pokemon": "MEWTWO"})
+    # 피드백(game2): 내보낼 수 없는 포켓몬 (쓰러짐/없음) 이면 오류 대신 가장 나은 포켓몬으로
+    agent, bridge = _scripted_agent(tmp_path, monkeypatch, [st, _battle_state([char, squirt], active=squirt)])
+    out = agent.execute("switch", {"pokemon": "MEWTWO"})
+    assert "cannot be sent out" in out and "Switched to SQUIRTLE" in out, out
     with pytest.raises(ValueError, match="heal works in battle"):
         agent, _ = _scripted_agent(tmp_path, monkeypatch, [_overworld([char])])
         agent.execute("heal", {"item": "POTION"})
