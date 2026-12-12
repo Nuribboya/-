@@ -3519,3 +3519,27 @@ def test_trainee_goes_first_and_swaps_out_against_strong_foes():
     assert a._swap_out_trainee(st) is None         # 같은 상대에는 한 번만
     st.battle_enemy = _mon(19, 22, [33])            # 비슷한 레벨이면 그대로 싸운다
     assert a._swap_out_trainee(st) is None
+
+
+def test_koga_stage_route_flute_snorlax_and_gates():
+    from pokemon_ai import guide
+    class S:
+        map_name, x, y = "LavenderTown", 10, 12
+        party = [_mon(3, 45, [22], hp=100, max_hp=100)]
+        nearby = []
+        bag = {"Key Items": []}
+        story = {"fuji": True}
+        puzzle = {}
+    assert "Mr. Fuji" in guide.now_line("koga", S())
+    S.story = {"fuji": True, "poke_flute": True}
+    assert "SOUTH" in guide.now_line("koga", S())
+    S.map_name, S.y = "Route12", 3
+    assert "Route12_NorthEntrance_1F at x=14, y=15" in guide.now_line("koga", S())
+    S.y = 40
+    assert "Snorlax" in guide.now_line("koga", S())
+    S.story = dict(S.story, snorlax12=True)
+    assert "SOUTH" in guide.now_line("koga", S())
+    S.map_name, S.x, S.y = "Route15", 40, 12
+    assert "Route15_WestEntrance_1F" in guide.now_line("koga", S())
+    S.map_name = "FuchsiaCity_Gym"
+    assert "Koga" in guide.now_line("koga", S())

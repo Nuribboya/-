@@ -817,3 +817,63 @@ def goal_text(state: GameState) -> str:
         else:
             lines.append(f"Level check: your strongest is Lv{best}, the strongest enemy here is about Lv{stage.level}.")
     return "\n".join(lines)
+
+
+# ---- 11단계 (독수) : pret map.json + map.bin + 오브젝트까지 넣은 BFS 로 확인한 길 ----------------------------------
+# 보라타운 남쪽 -> Route12: 북쪽 관문 건물 (14,15) 로 들어가 아래 문 (14,21) 로 나옴 -> 잠만보 (14,70) 가 유일한 길을
+# 막음 (위 (14,69) 에서 아래를 보고 A, 포켓몬 피리 YES). CUT 나무 (11,100)(12,111) 는 없어도 아래 끝 (14,119) 에 닿음.
+# Route13 (위 x=62) -> 서쪽 끝 -> Route14 -> 서쪽 끝 (y 47~59) -> Route15 -> 서쪽 관문 건물 (16,11) 을 지나 (9,11) ->
+# 서쪽 끝 -> 연분홍시티. 체육관의 '보이지 않는 벽' 은 충돌 데이터라 go_to 가 피해 간다 (문 (7,20) 에서 독수 앞까지 닿음)
+def _flute_first(st):
+    return not _s(st, "poke_flute")
+
+
+def _lavender_koga(st):
+    if _flute_first(st):
+        return ("get the POKE FLUTE from Mr. Fuji first: go_to LavenderTown_VolunteerPokemonHouse (the house at x=10, "
+                "y=11), then go_to Mr. Fuji and press A.")
+    if _hurt(st):
+        return "heal first: go_to LavenderTown_PokemonCenter_1F (x=6, y=5) and talk to the Nurse."
+    return "go_to SOUTH (Route 12), on the way to Fuchsia City."
+
+
+def _route12(st):
+    if _flute_first(st):
+        return "you need the POKE FLUTE from Mr. Fuji in Lavender Town first: go_to NORTH (Lavender Town)."
+    if st.y <= 15:
+        return ("go_to Route12_NorthEntrance_1F at x=14, y=15 (the gate building on the road) and walk through it: "
+                "you come out below it.")
+    if not _s(st, "snorlax12") and st.y < 70:
+        return ("a sleeping Snorlax blocks the road at x=14, y=70: go_to Snorlax, press A and answer YES (press A) "
+                "to play the POKE FLUTE. Then battle it (catching it is great: it is strong).")
+    return "go_to SOUTH (Route 13)."
+
+
+def _route15(st):
+    if st.x >= 16:
+        return ("go_to Route15_WestEntrance_1F at x=16, y=11 (the gate building) and walk through it, then leave by "
+                "its west door.")
+    return "go_to WEST (Fuchsia City)."
+
+
+STAGE_NOW["koga"] = {
+    "PokemonTower_7F": "go_to PokemonTower_6F (the stairs), then go down and leave the tower.",
+    "LavenderTown_VolunteerPokemonHouse": lambda st: (
+        "go_to Mr. Fuji and press A: he gives you the POKE FLUTE." if _flute_first(st)
+        else "you have the POKE FLUTE: leave with go_to LavenderTown."),
+    "LavenderTown": _lavender_koga,
+    "LavenderTown_PokemonCenter_1F": _center("LavenderTown"),
+    "Route12": _route12,
+    "Route12_NorthEntrance_1F": "go_to Route12 at x=5, y=11 (the door at the bottom).",
+    "Route13": "go_to WEST (Route 14). Trainers here will battle you.",
+    "Route14": "go_to WEST (Route 15).",
+    "Route15": _route15,
+    "Route15_WestEntrance_1F": "go_to Route15 at x=1, y=6 (the west door), then WEST to Fuchsia City.",
+    "FuchsiaCity": _town_with_gym("FuchsiaCity_PokemonCenter_1F", "FuchsiaCity_Gym"),
+    "FuchsiaCity_PokemonCenter_1F": _center("FuchsiaCity"),
+    "FuchsiaCity_Gym": lambda st: (
+        _gym("FuchsiaCity", "Koga")(st) + " The gym has invisible walls: go_to finds the way around them."),
+}
+for _n in range(1, 7):
+    STAGE_NOW["koga"][f"PokemonTower_{_n}F"] = (f"go_to PokemonTower_{_n - 1}F (the stairs down) and leave the tower."
+                                                if _n > 1 else "go_to LavenderTown (the door at the bottom).")
