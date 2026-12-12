@@ -917,6 +917,16 @@ class Agent:
                 # 피드백(game4): 풀베기를 아무도 모르는데 'go_to small tree' + A 만 반복 (공략의 'learn 도구' 안내 무시).
                 # 나무 앞에선 CUT 이 있어야 하니 먼저 가방에서 가르친다
                 return "Nobody knows CUT yet, so CUT was taught first: " + self.do_teach_cut("BEST")
+        try:
+            st_hm = self.mem.state()
+            hm = "" if st_hm.in_battle else self._hm_to_teach(st_hm)
+        except Exception:
+            hm = ""
+        if hm:
+            try:
+                return f"{hm} was in the bag but nobody knew it, so it was taught first: " + self.do_teach_hm(hm)
+            except ValueError:
+                pass
         target = self._guide_exit(target)
         lead_note = ""
         try:
@@ -1012,6 +1022,16 @@ class Agent:
                 log.append(f"faced {d} and pressed A")
                 path = []
                 break
+            if d.startswith("SURF_"):
+                # 땅 -> 물: 물을 바라보고 A -> 'Would you like to SURF?' YES (pret EventScript_UseSurf). 올라타면 한 칸 이동
+                log.append(self._start_surf(d[5:]))
+                if not getattr(self.mem, "surfing", False):
+                    break
+                _, route = self._find_route(key)
+                if route is None:
+                    break
+                kind, path = route
+                continue
             before = self._position()
             out = self.do_walk(d, min(n, 15))
             moved = int(re.search(r"moved (\d+)/", out).group(1))
@@ -1092,6 +1112,17 @@ class Agent:
         self.bridge.press("A", hold=6, wait=60)
         return ("Safari Zone battle (menu: BALL, BAIT, ROCK, RUN): RUN was chosen to save steps for the HMs. "
                 "Press A to read the text.")
+
+    def _start_surf(self, face: str) -> str:
+        self.bridge.press(face, hold=6, wait=12)
+        self.bridge.press("A", hold=6, wait=90)
+        for _ in range(4):
+            self.mem.state()                       # surroundings() 가 surfing 을 새로 읽는다
+            if getattr(self.mem, "surfing", False):
+                return f"started SURF facing {face}"
+            self.bridge.press("A", hold=6, wait=90)
+        self.mem.state()
+        return f"SURF {face}: " + ("started" if getattr(self.mem, "surfing", False) else "did not start")
 
     def _battle_menu_reset(self) -> None:
         self.bridge.press("B", hold=6, wait=20)   # 기술 목록/가방이 열려 있으면 행동 메뉴로
@@ -1589,25 +1620,59 @@ class Agent:
                 return i, m
         return None
 
+    # pret src/data/pokemon/tmhm_learnsets.h TMHM(HM03_SURF) / TMHM(HM04_STRENGTH) 가 있는 종 (내부 번호)
+    SURF_SPECIES = frozenset([7, 8, 9, 31, 34, 54, 55, 60, 61, 62, 72, 73, 79, 80, 86, 87, 90, 91, 98, 99, 108, 112,
+                              115, 116, 117, 118, 119, 120, 121, 128, 130, 131, 134, 138, 139, 140, 141, 143, 147, 148,
+                              149, 151, 158, 159, 160, 161, 162, 170, 171, 183, 184, 186, 194, 195, 199, 211, 215, 222,
+                              223, 224, 226, 230, 241, 245, 248, 249])
+    STRENGTH_SPECIES = frozenset([1, 2, 3, 4, 5, 6, 7, 8, 9, 20, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35,
+                                  36, 39, 40, 54, 55, 56, 57, 58, 59, 61, 62, 66, 67, 68, 74, 75, 76, 77, 78, 79, 80,
+                                  89, 94, 95, 98, 99, 102, 103, 104, 105, 106, 107, 108, 111, 112, 113, 115, 125, 126,
+                                  127, 128, 130, 131, 142, 143, 149, 150, 151, 153, 154, 156, 157, 159, 160, 162, 180,
+                                  181, 183, 184, 185, 186, 190, 195, 199, 203, 204, 205, 206, 207, 208, 209, 210, 212,
+                                  213, 214, 215, 216, 217, 219, 220, 221, 222, 229, 231, 232, 236, 237, 241, 242, 243,
+                                  244, 248, 249, 250])
+    SURF_ID, STRENGTH_ID = 57, 70
+    HMS = {"CUT": ("HM01", 15), "SURF": ("HM03", 57), "STRENGTH": ("HM04", 70)}
+
+    def _hm_to_teach(self, st) -> str:
+        """가방에 있는데 아무도 모르는 SURF / STRENGTH (배울 수 있는 포켓몬이 있을 때). 13단계 이후 파도타기/괴력이 길에
+        필요하다 (pret: 홍련섬은 물길, 챔피언로드는 바위 밀기)"""
+        tms = [n for n, q in st.bag.get("TMs & HMs", []) if q > 0]
+        for move, (hm, mid), species in (("SURF", self.HMS["SURF"], self.SURF_SPECIES),
+                                         ("STRENGTH", self.HMS["STRENGTH"], self.STRENGTH_SPECIES)):
+            if (hm in tms and not any(mv.id == mid for m in st.party for mv in m.moves)
+                    and any(m.species_id in species for m in st.party)):
+                return move
+        return ""
+
     def do_teach_cut(self, forget: str = "BEST") -> str:
-        """HM01 CUT 를 가방(TM CASE)에서 가르친다. 메뉴 순서는 pret pokefirered 기준:
+        return self.do_teach_hm("CUT", forget)
+
+    def do_teach_hm(self, move: str = "CUT", forget: str = "BEST") -> str:
+        """HM01 CUT / HM03 SURF / HM04 STRENGTH 를 가방(TM CASE)에서 가르친다. 메뉴 순서는 pret pokefirered 기준:
         start_menu.c (POKeDEX, POKeMON, BAG ... / 커서는 sStartMenuCursorPos 에 남고 끝에서 돌아감),
         item_menu.c (Key Items 의 메뉴: USE, REGISTER, CANCEL), tm_case.c (HM 이 맨 위, 메뉴: USE, GIVE, EXIT),
         party_menu.c (기술 4개면 'Delete an older move?' YES -> 요약 화면에서 지울 기술 선택 -> 그때 RAM 에 기술이 써짐)."""
         st = self.mem.state()
+        hm, move_id = self.HMS[move]
+        species = {"CUT": self.CUT_SPECIES, "SURF": self.SURF_SPECIES, "STRENGTH": self.STRENGTH_SPECIES}[move]
         if st.in_battle:
-            raise ValueError("teach CUT outside of battle")
-        cands = [(i, m) for i, m in enumerate(st.party) if m.species_id in self.CUT_SPECIES]
+            raise ValueError(f"teach {move} outside of battle")
+        cands = [(i, m) for i, m in enumerate(st.party) if m.species_id in species]
         if not cands:
-            raise ValueError("none of your Pokemon can learn CUT")
+            raise ValueError(f"none of your Pokemon can learn {move}")
         simple = lambda v: "".join(ch for ch in v.upper() if ch.isalnum())
         named = [(i, m) for i, m in cands if simple(m.species) == simple(forget) or simple(m.nickname) == simple(forget)]
         # 기술이 4개 미만인 포켓몬이 가장 쉽다 (지울 기술 고르기 없음). 아니면 레벨이 가장 높은 포켓몬
-        lead = self._cut_for_lead(st)
+        lead = self._cut_for_lead(st) if move == "CUT" else None
         if named:
             slot, mon = named[0]
         elif lead is not None:
             slot, mon = lead
+        elif move != "CUT":
+            # SURF(90)/STRENGTH(80) 은 약한 포켓몬에게 오히려 좋은 공격기: 빈 칸이 있는 쪽, 그다음 레벨이 낮은 쪽
+            slot, mon = sorted(cands, key=lambda im: (len(im[1].moves) >= 4, im[1].level))[0]
         else:
             slot, mon = sorted(cands, key=lambda im: (len(im[1].moves) >= 4, -im[1].level))[0]
         drop = None
@@ -1640,6 +1705,10 @@ class Agent:
         press("A", 150)                                     # USE -> TM CASE
         for _ in range(n_tms + 1):
             press("UP", 6)                                  # HM 이 맨 위
+        # pret item_menu.c SortPocketAndPlaceHMsFirst: HM 이 번호 순서로 먼저, 그다음 TM
+        hms = sorted(n for n, q in st.bag.get("TMs & HMs", []) if n.startswith("HM"))
+        for _ in range(hms.index(hm) if hm in hms else 0):
+            press("DOWN", 8)
         press("A", 30)                                      # USE / GIVE / EXIT
         press("A", 60)                                      # USE -> 'Booted up an HM.'
         before_cb = None
@@ -1649,7 +1718,7 @@ class Agent:
         for _ in range(slot):
             press("DOWN", 12)
         press("A", 60)                                      # 이 포켓몬에게
-        learned = lambda: any(mv.id == self.CUT_ID for mv in self.mem.state().party[slot].moves)
+        learned = lambda: any(mv.id == move_id for mv in self.mem.state().party[slot].moves)
         if drop is not None:
             # 'wants to learn CUT ... Delete an older move?' 대사 -> YES -> 'Which move should be forgotten?' -> 요약 화면.
             # 화면(gMain.callback2)이 바뀔 때까지만 A 를 누른다 (요약 화면에서 A 를 잘못 누르면 첫 기술이 지워짐)
@@ -1671,9 +1740,12 @@ class Agent:
             press("B", 40)                                  # 대사 / TM CASE / 가방 / 메뉴 닫기
         if ok:
             gone = f" (forgot {mon.moves[drop].name})" if drop is not None else ""
-            return (f"Taught CUT to {mon.species}{gone}. To cut a small tree: face it and press A, then choose YES.")
-        return ("Tried to teach CUT from the bag but it is not confirmed. Press B until the map shows, then try learn "
-                "again.")
+            use = {"CUT": "To cut a small tree: face it and press A, then choose YES.",
+                   "SURF": "go_to now crosses water by itself (it starts SURF at the shore).",
+                   "STRENGTH": "To push a boulder: face it, press A, choose YES, then walk into it."}[move]
+            return f"Taught {move} to {mon.species}{gone}. {use}"
+        return (f"Tried to teach {move} from the bag but it is not confirmed. Press B until the map shows, then try "
+                "learn again.")
 
     def do_learn(self, forget: str) -> str:
         from .advisor import _forget_choice, next_gym
@@ -1688,6 +1760,8 @@ class Agent:
             if not st.in_battle and self._cut_to_teach(st):
                 # 피드백(game4): HM01 을 받은 뒤 'learn forget CUT' -> 가르칠 도구가 없어 반복. 가방에서 대신 가르친다
                 return self.do_teach_cut(forget)
+            if not st.in_battle and (hm := self._hm_to_teach(st)):
+                return self.do_teach_hm(hm, forget)
             if not st.in_battle:
                 # 피드백(game4): HM01 을 받았는데 'learn' 이 'no Pokemon is waiting' -> 왜 안 되는지 피드백에 남긴다
                 tms = [n for n, q in st.bag.get("TMs & HMs", [])]

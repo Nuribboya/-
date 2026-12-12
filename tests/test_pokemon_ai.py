@@ -3662,3 +3662,47 @@ def test_sabrina_gym_warp_maze_room_by_room():
     assert "Sabrina" in now() and "warp" not in now()
     S.map_name, S.x, S.y = "SilphCo_11F", 6, 14
     assert "SilphCo_7F at x=2, y=5" in now()
+
+
+def test_surf_routes_enter_water_only_with_surf_and_land_on_height_3():
+    from pokemon_ai.pathing import MapGrid
+    # 3x1: 땅(높이3) | 물(높이1, behavior 0x10) | 땅(높이3)
+    land, water = (3 << 12) | 1, (1 << 12) | 2
+    g = MapGrid(3, 1, [land, water, land], {1: 0, 2: 0x10})
+    assert (1, 0) not in g.routes(0, 0, set())
+    g.can_surf = True
+    r = g.routes(0, 0, set())
+    assert r[(1, 0)] == ["SURF_RIGHT"] and r[(2, 0)] == ["SURF_RIGHT", "RIGHT"]
+    # 파도타기 중(물 위에서 시작)이면 SURF 없이도 물로 가고 땅에 내린다
+    g.can_surf = False
+    assert g.routes(1, 0, set())[(2, 0)] == ["RIGHT"]
+
+
+def test_silph_7f_gives_lapras_before_leaving():
+    from pokemon_ai import guide
+    class S:
+        map_name, x, y = "SilphCo_7F", 5, 8
+        party = [_mon(3, 45, [22], hp=100, max_hp=100)]
+        nearby = []
+        bag = {"Key Items": []}
+        story = {}
+        puzzle = {}
+    assert "x=0, y=7" in guide.now_line("sabrina", S()) and "LAPRAS" in guide.now_line("sabrina", S())
+    S.story = {"lapras": True}
+    assert "SilphCo_3F at x=5, y=4" in guide.now_line("sabrina", S())
+
+
+def test_learn_teaches_surf_to_lapras_picking_hm03_below_hm01(tmp_path, monkeypatch):
+    lapras = _mon(131, 25, [55, 45, 47, 54])             # WATER GUN, GROWL, SING, MIST
+    venu = _mon(3, 46, [22, 75, 15, 79])                 # CUT 이미 앎
+    bag = {"Key Items": [("TM CASE", 1)], "TMs & HMs": [("HM04", 1), ("HM01", 1), ("HM03", 1)]}
+    before = _overworld([venu, lapras], bag=bag)
+    taught = _mon(131, 25, [55, 57, 47, 54])
+    after = _overworld([venu, taught], bag=bag)
+    agent, bridge = _scripted_agent(tmp_path, monkeypatch, [before, before, before, after])
+    out = agent.do_teach_hm("SURF")
+    assert out.startswith("Taught SURF to LAPRAS (forgot GROWL)"), out
+    p = [b for b in bridge.pressed if b != "WAIT"]
+    # TM CASE 안: 맨 위로 UP 4번 -> HM01, HM03, HM04 순서라 DOWN 1번 -> A
+    j = max(k for k in range(len(p) - 4) if p[k:k + 4] == ["UP"] * 4)
+    assert p[j + 4:j + 6] == ["DOWN", "A"], p[j:j + 8]

@@ -82,6 +82,7 @@ class MapGrid:
         self.w, self.h = width, height
         self.blocks = blocks
         self.behavior_of = behavior  # 메타타일 ID -> behavior
+        self.can_surf = False        # SURF 를 아는 포켓몬 + Soul 배지: 땅(높이 3)에서 물로 들어갈 수 있음
 
     @classmethod
     def read(cls, r, header_addr: int, cache: dict | None = None) -> "MapGrid | None":
@@ -164,8 +165,17 @@ class MapGrid:
             if not self.inside(nx, ny) or (nx, ny) in blocked or self.solid(nx, ny):
                 return None
             return nx, ny, z
-        if self.solid(nx, ny) or b in WATER:
+        if self.solid(nx, ny):
             return None
+        # pret field_player_avatar.c: 물 위(파도타기 중)에서는 물로만 가고, 높이 3 인 땅으로만 내린다 (CanStopSurfing).
+        # 땅에서 물로는 SURF 가 있을 때 높이 3 에서만 (IsPlayerFacingSurfableFishableWater). 물 칸 높이는 1
+        on_water = self.behavior(x, y) in WATER
+        if b in WATER:
+            if on_water:
+                return nx, ny, 1
+            return (nx, ny, 1) if self.can_surf and z == 3 else None
+        if on_water:
+            return (nx, ny, 3) if self.elevation(nx, ny) == 3 else None
         t = self.elevation(nx, ny)
         if z not in (0, 15) and t not in (0, 15) and t != z:  # 높이가 다르면 못 감 (다리/절벽)
             return None
@@ -192,7 +202,9 @@ class MapGrid:
             for name, dx, dy in STEPS:
                 nxt = self.step(*cur, dx, dy, blocked)
                 if nxt and nxt not in prev:
-                    prev[nxt] = (cur, name)
+                    # 땅 -> 물 한 걸음은 'SURF_<방향>': go_to 가 물을 보고 A, YES 로 파도타기를 시작한다
+                    surf = (self.behavior(nxt[0], nxt[1]) in WATER and self.behavior(cur[0], cur[1]) not in WATER)
+                    prev[nxt] = (cur, "SURF_" + name if surf else name)
                     q.append(nxt)
         out: dict[tuple[int, int], list[str]] = {}
         for node in prev:

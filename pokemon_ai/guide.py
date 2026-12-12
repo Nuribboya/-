@@ -1125,7 +1125,12 @@ def _saffron_gym(st):
 
 STAGE_NOW["sabrina"] = {
     "SilphCo_11F": "Silph Co. is free. go_to SilphCo_7F at x=2, y=5 (the warp tile at the top left) to go down.",
-    "SilphCo_7F": "go_to SilphCo_3F at x=5, y=4 (the warp tile at the top left).",
+    # pret SilphCo_7F LaprasGuy (0,7): givemon LAPRAS Lv25. 우리 팀에는 SURF 를 배울 포켓몬이 없다 (이상해꽃/주뱃/
+    # 꼬마돌/알통몬/파라스는 tmhm_learnsets 에 HM03 이 없음) -> 홍련섬 가는 물길에 필요
+    "SilphCo_7F": lambda st: (
+        "go_to person at x=0, y=7 (the Silph worker on the far left) and press A through his text: he gives you "
+        "LAPRAS, which can learn SURF (needed later to reach Cinnabar Island)." if not _s(st, "lapras") else
+        "go_to SilphCo_3F at x=5, y=4 (the warp tile at the top left)."),
     "SilphCo_3F": "go_to SilphCo_2F at x=28, y=2 (the stairs down at the top right).",
     "SilphCo_2F": "go_to SilphCo_1F at x=30, y=2 (the stairs down).",
     "SilphCo_1F": "go_to SaffronCity (the door at the bottom), then the gym.",

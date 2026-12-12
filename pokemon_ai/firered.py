@@ -111,8 +111,12 @@ STORY_FLAGS = {
     "silph_freed": 0x053,       # FLAG_HIDE_SILPH_ROCKETS: 실프 11층 지오반니를 이기면 사라짐
     "secret_key": 0x1A8,        # FLAG_HIDE_POKEMON_MANSION_B1F_SECRET_KEY: 열쇠를 주우면 설정
     "snorlax12": 0x054,         # FLAG_HIDE_ROUTE_12_SNORLAX
+    "lapras": 0x246,            # FLAG_GOT_LAPRAS_FROM_SILPH (실프 7층 직원)
 }
 BADGE_NAMES = ["Boulder", "Cascade", "Thunder", "Rainbow", "Soul", "Marsh", "Volcano", "Earth"]
+
+SURF_ID = 57                   # MOVE_SURF
+SURF_GFX = (2, 9)
 
 BATTLE_TYPE_DOUBLE = 1 << 0
 BATTLE_TYPE_TRAINER = 1 << 3
@@ -479,6 +483,7 @@ class FireRedMemory:
                 continue
             if o[2] & 1:              # isPlayer
                 facing = DIR_NAMES.get(o[0x18] & 0xF, "")
+                self.surfing = o[5] in SURF_GFX  # event_objects.h OBJ_EVENT_GFX_RED_SURF 2 / GREEN_SURF 9
                 player_z = o[0x0B] & 0xF  # currentElevation (pret struct ObjectEvent +0x0B, 낮은 4비트)
                 continue
             if o[9] != num or o[10] != group:
@@ -507,6 +512,7 @@ class FireRedMemory:
         try:
             grid = MapGrid.read(self.r, G_MAP_HEADER, self._grid_cache)
             if grid is not None:
+                grid.can_surf = bool(getattr(self, "can_surf", False))
                 now = time.time()
                 bad = getattr(self, "bad_tiles", {}).get((group, num), {})
                 blocked = {(o[0], o[1]) for o in objs + far_live} | {t for t, until in bad.items() if until > now}
@@ -796,6 +802,8 @@ class FireRedMemory:
                 pass
         if not in_intro and not in_battle:
             try:
+                # pret field_control_avatar.c / fldeff: 파도타기는 SURF 를 아는 포켓몬 + 핑크배지(Soul) 가 있어야 한다
+                self.can_surf = "Soul" in badges and any(mv.id == SURF_ID for m in party for mv in m.moves)
                 st.facing, st.nearby = self.surroundings(group, num, x, y)
             except Exception:  # 맵 정보를 못 읽어도 나머지 상태는 쓸 수 있게
                 pass
