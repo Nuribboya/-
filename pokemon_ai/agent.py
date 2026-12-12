@@ -823,6 +823,14 @@ class Agent:
                 replans += 1
                 if replans > 3:
                     break
+                st = self.mem.state()
+                bad = getattr(self.mem, "bad_tiles", None)
+                if isinstance(bad, dict) and not st.in_battle and self._position()[:2] == before[:2]:
+                    # 피드백(game1/2/4): 9번도로 (11,10) 아래 턱 (11,11) 에서 'DOWN 0' 만 반복 (지도엔 넘을 수 있는 턱인데
+                    # 게임은 안 넘어감). 같은 길로 다시 계산하지 않게 막힌 칸을 잠깐 피하고 다른 길을 찾는다
+                    dx, dy = {"UP": (0, -1), "DOWN": (0, 1), "LEFT": (-1, 0), "RIGHT": (1, 0)}[d]
+                    bad.setdefault((st.map_group, st.map_num), {})[(st.x + dx, st.y + dy)] = \
+                        time.time() + self.BAD_TILE_SECONDS
                 _, route = self._find_route(key)
                 if route is None:
                     break
