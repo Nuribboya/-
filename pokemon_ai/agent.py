@@ -839,12 +839,17 @@ class Agent:
         return (f"Training: {me.species} Lv{me.level} came out first to share the EXP, now the strong "
                 f"{strong.species} takes over: " + self.do_switch(f"{strong.species} Lv{strong.level}"))
 
-    def _ensure_trainee_lead(self) -> str:
-        """길을 걷기 전에 키울 포켓몬을 맨 앞으로 (START -> POKeMON -> 그 포켓몬 -> SWITCH -> 첫 칸)."""
+    def _ensure_trainee_lead(self, strongest: bool = False) -> str:
+        """길을 걷기 전에 키울 포켓몬을 맨 앞으로 (START -> POKeMON -> 그 포켓몬 -> SWITCH -> 첫 칸).
+        strongest: 관장/사천왕에게 갈 때는 가장 센 포켓몬을 맨 앞으로 (피드백(game4): 독수전에 GEODUDE Lv23 이 선두)"""
         st = self.mem.state()
         if st.in_battle or st.map_name.startswith("SafariZone") or not st.party:
             return ""
-        slot = self._trainee_slot(st)
+        if strongest:
+            alive = [(i, m) for i, m in enumerate(st.party) if m.hp > 0]
+            slot = max(alive, key=lambda im: (im[1].level, -im[0]))[0] if alive else None
+        else:
+            slot = self._trainee_slot(st)
         if not slot:      # None 이거나 이미 맨 앞(0)
             return ""
         if self.actions < getattr(self, "_lead_retry_at", 0):
@@ -875,7 +880,8 @@ class Agent:
         if not ok:
             self._lead_retry_at = self.actions + 50
             return ""
-        return f"({mon.species} Lv{mon.level} was put first in the party to share battle EXP) "
+        why = "for the leader battle" if strongest else "to share battle EXP"
+        return f"({mon.species} Lv{mon.level} was put first in the party {why}) "
 
     def _wild_plan(self, st, scores, moves):
         """야생 배틀에서 잡기/키우기. (응답 문자열 또는 None, 쓸 기술 칸 또는 None)"""
@@ -1063,7 +1069,7 @@ class Agent:
             # 피드백(game1/2/4): 독수 앞에서 'switch VENUSAUR' (배틀 밖이라 에러) 반복, game2 는 독수에게 짐. 훈련용으로
             # 약한 포켓몬을 맨 앞에 세운 채 관장에게 가면 첫 턴을 교체에 쓰고 센 포켓몬이 공짜로 맞는다
             boss = any(b in target.lower() for b in self.BOSSES)
-            lead_note = "" if boss else self._ensure_trainee_lead()
+            lead_note = self._ensure_trainee_lead(strongest=boss)
         except Exception:
             lead_note = ""
         if lead_note:

@@ -3969,13 +3969,13 @@ def test_no_trainee_lead_when_walking_to_a_gym_leader(tmp_path):
     mem, sb1 = build_world()
     agent = Agent(FakeBridge(mem, sb1), workdir=tmp_path / "game1")
     calls = []
-    agent._ensure_trainee_lead = lambda: calls.append(1) or ""
+    agent._ensure_trainee_lead = lambda strongest=False: calls.append(strongest) or ""
     agent._find_route = lambda t: ("koga", ("talk", ["DOWN"]))
     agent.do_go_to("Koga")
-    assert calls == []
+    assert calls == [True]                   # 관장 앞: 가장 센 포켓몬을 맨 앞으로
     agent._find_route = lambda t: ("nurse", ("talk", ["UP"]))
     agent.do_go_to("Nurse")
-    assert calls == [1]
+    assert calls == [True, False]
 
 
 def test_giga_drain_tm_goes_to_the_strongest_grass_mon_without_dropping_cut(tmp_path, monkeypatch):
