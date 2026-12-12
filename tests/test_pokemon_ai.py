@@ -3074,6 +3074,17 @@ def test_no_attacks_left_and_nobody_else_runs_and_heals(tmp_path, monkeypatch):
     assert any("no PP left for attacking" in t for t in advisor.overworld_tips(st))
 
 
+def test_trainer_battle_without_attack_pp_uses_leech_seed_then_burns_pp(tmp_path, monkeypatch):
+    """피드백(game1): 트레이너 배틀, VENUSAUR 공격기 PP 0 -> GROWL 만. LEECH SEED 를 먼저, 그다음 PP 적은 기술"""
+    venu = _mon(3, 35, [230, 45, 73, 22])          # SWEET SCENT, GROWL, LEECH SEED, VINE WHIP
+    venu.moves[3].pp = 0
+    venu.moves[1].pp = 3
+    st = _battle_state([venu], kind="trainer", enemy=_mon(74, 15, [33], hp=30, max_hp=30))
+    agent, _ = _scripted_agent(tmp_path, monkeypatch, [st])
+    assert "LEECH SEED" in agent.execute("fight", {"move": "BEST"})
+    assert "GROWL (move 2)" in agent.execute("fight", {"move": "BEST"})
+
+
 def test_go_to_the_map_you_are_in_follows_the_plan(tmp_path, monkeypatch):
     """피드백(game2/3/4): 체육관 안에서 'go_to VermilionCity_Gym' -> 출구 VermilionCity 로 나갔다 들어오기 반복"""
     agent, _ = _scripted_agent(tmp_path, monkeypatch, [_overworld([_mon(46, 20, [15])], map_name="VermilionCity_Gym")])

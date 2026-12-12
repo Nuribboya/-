@@ -963,6 +963,30 @@ class Agent:
                 self.bridge.press("A", hold=6, wait=60)
                 return ("Your Pokemon has no move that does damage (no PP left) and no other Pokemon can attack, so "
                         "RUN was chosen. Heal at a Pokemon Center (it restores PP). Press A to read the text.")
+        if best is not None and best[0] <= 0 and moves and simple(move) in ("BEST", ""):
+            # 피드백(game1): 트레이너 배틀에서 VENUSAUR 공격기 PP 0 -> GROWL 만 씀. 도망칠 수 없으니 시간이 지나며 데미지를
+            # 주는 기술(LEECH SEED: 풀 타입엔 안 통함, POISONPOWDER/TOXIC: 독/강철엔 안 통함)을 먼저 쓰고, 없으면 PP 가
+            # 가장 적은 기술로 PP 를 빨리 다 써서 STRUGGLE(모든 PP 0 이면 나오는 공격)이 나오게 한다
+            ft = types_of(st.battle_enemy) if st.battle_enemy else ()
+            def ok(m):
+                n = simple(m.name)
+                if n == "LEECHSEED":
+                    return "Grass" not in ft
+                if n in ("POISONPOWDER", "TOXIC", "POISONGAS"):
+                    return "Poison" not in ft and "Steel" not in ft
+                return False
+            live = [i for i, m in enumerate(moves) if m.pp > 0]
+            dot = [i for i in live if ok(moves[i])]
+            tried = getattr(self, "_dot_used", None)
+            key = (st.battle_enemy.species_id, st.battle_enemy.max_hp) if st.battle_enemy else None
+            if dot and tried != key:
+                self._dot_used = key
+                slot = dot[0]
+                note = f" (no attacking move has PP left, so {moves[slot].name} was used: it hurts the foe every turn)"
+            elif live:
+                slot = min(live, key=lambda i: moves[i].pp)
+                note = (f" (no attacking move has PP left, so {moves[slot].name} was used to run out of PP: when every "
+                        "move is at 0 PP your Pokemon uses STRUGGLE, which does damage)")
         if moves and moves[slot].pp == 0:
             # 피드백(game1): VINE WHIP 의 PP 가 0 -> 첫 칸 SWEET SCENT(데미지 0)로 바뀜. PP 남은 것 중 가장 센 기술로
             left = [x for x in scores if moves[x[1]].pp > 0]
