@@ -3734,7 +3734,7 @@ def test_blaine_stage_route_mansion_switch_and_gym_quiz():
     S.map_name = "PalletTown"
     assert "SOUTH" in now() and "SURF" in now()
     S.party = [_mon(3, 46, [22], hp=100, max_hp=100)]
-    assert "Lapras" in now()
+    assert "LAPRAS" in now().upper()
     S.map_name = "CinnabarIsland"
     assert "PokemonMansion_1F" in now()
     # 저택 1F 입구 구역: 스위치 꺼짐 -> 석상, 켜짐 -> 계단
@@ -4559,3 +4559,86 @@ def test_after_sabrina_the_guide_leads_back_through_the_pads():
     for key in ("zapdos", "blaine"):
         line = guide.STAGE_NOW[key]["SaffronCity_Gym"](st)
         assert "x=18, y=15" in line, line
+
+
+def test_read_boxes_decodes_species_from_encrypted_box_mons():
+    """pret PokemonStorage: currentBox, boxes 는 +4 부터 80바이트씩. 종 번호는 암호화된 성장 서브구조 첫 u16"""
+    from pokemon_ai.firered import (FireRedMemory, G_POKEMON_STORAGE_PTR, SUBSTRUCT_POSITIONS, BOX_MON_SIZE,
+                                    IN_BOX)
+    base = 0x02029314
+    blob = bytearray(4 + 14 * IN_BOX * BOX_MON_SIZE)
+    blob[0] = 0                                                   # 지금 박스 0
+    p, ot, species = 0x12345677, 0xABCD0001, 131                 # LAPRAS
+    off = 4 + (1 * IN_BOX + 7) * BOX_MON_SIZE                    # 박스 1, 칸 7
+    struct.pack_into("<II", blob, off, p, ot)
+    g = SUBSTRUCT_POSITIONS[p % 24][0] * 12
+    struct.pack_into("<I", blob, off + 0x20 + g, species ^ (p ^ ot))
+
+    class R:
+        def read(self, addr, n):
+            if addr == G_POKEMON_STORAGE_PTR:
+                return struct.pack("<I", base)[:n]
+            assert addr == base
+            return bytes(blob[:n])
+    mem = FireRedMemory.__new__(FireRedMemory)
+    mem.r = R()
+    mem.u32 = lambda a: struct.unpack("<I", mem.r.read(a, 4))[0]
+    assert mem.read_boxes() == (0, [(1, 7, 131)])
+
+
+def test_pc_swap_deposits_the_weakest_and_withdraws_lapras_from_another_box(tmp_path, monkeypatch):
+    """사용자 승인: 파티 6마리에 서핑 포켓몬이 없으면 센터 PC 에서 약한 포켓몬을 맡기고 LAPRAS 를 꺼낸다"""
+    from pokemon_ai.agent import Agent
+    party = [_mon(74, 22, [33]), _mon(41, 20, [44]), _mon(3, 54, [15, 22]), _mon(92, 19, [122]),
+             _mon(93, 25, [122]), _mon(104, 18, [125])]
+    bag = {"TMs & HMs": [("HM01", 1), ("HM03", 1)], "Key Items": [("TM CASE", 1)]}
+    st = _overworld(party, bag=bag, map_name="Route10_PokemonCenter_1F")
+    st.x, st.y = 7, 8
+    after = _overworld(party[:5] + [_mon(131, 25, [55, 45, 47, 54])], bag=bag, map_name="Route10_PokemonCenter_1F")
+    agent = Agent.__new__(Agent)
+    pressed = []
+    box = {"cur": 0}
+
+    class Bridge:
+        def press(self, b, hold=0, wait=0):
+            pressed.append(b)
+            if b == "RIGHT" and hold == 4:
+                box["cur"] += 1
+
+        def wait(self, n):
+            pass
+
+    class Mem:
+        reach = {(11, 2): ["UP"] * 6 + ["RIGHT"] * 4}
+        overworld_cb2 = None
+
+        def __init__(self):
+            self.n = 0
+
+        def state(self):
+            return after if pressed.count("A") >= 11 else st
+
+        def u32(self, a):
+            return 0x200 if 5 <= pressed.count("A") <= 11 else 0x100
+
+        def read_boxes(self):
+            return box["cur"], [(1, 7, 131)]
+
+        def species_name(self, sp):
+            return "LAPRAS"
+    agent.mem, agent.bridge = Mem(), Bridge()
+    walked = []
+    agent.do_walk = lambda d, n: walked.append((d, n)) or "ok"
+    agent._position = lambda: (1, 1, 11, 2)
+    agent._escape_menus = lambda: False
+    agent.do_teach_hm = lambda move, forget="BEST": f"Taught {move} to {forget}."
+    out = agent._pc_hook(st)
+    assert walked == [("UP", 6), ("RIGHT", 4)]
+    assert "put CUBONE Lv18 in the PC box" in out and "took LAPRAS out" in out and "Taught SURF to LAPRAS" in out, out
+    # 맡기기: 메뉴 처음 커서 WITHDRAW -> UP 4번 (돌아서) DEPOSIT, 파티 칸 5 (CUBONE) 까지 DOWN 5
+    i = pressed.index("UP", 1)
+    assert pressed[i:i + 5] == ["UP"] * 4 + ["A"]
+    assert pressed[i + 5:i + 10] == ["DOWN"] * 5
+    # 꺼내기: 박스 0 -> 제목 (UP) -> RIGHT 1번 -> DOWN (칸 2) -> 칸 7 = 1줄 아래, 1칸 왼쪽
+    j = pressed.index("RIGHT", i)
+    assert pressed[j - 1] == "UP" and pressed[j + 1:j + 4] == ["DOWN", "DOWN", "LEFT"], pressed

@@ -22,6 +22,11 @@ from .pathing import MapGrid, compress, edge_tiles, neighbours, read_connections
 # ---- 전역 변수 주소 (pokefirered.sym) ------------------------------------
 G_SAVE_BLOCK1_PTR = 0x03005008
 G_SAVE_BLOCK2_PTR = 0x0300500C
+# pret load_save.c COMMON_DATA: gSaveBlock1Ptr, gSaveBlock2Ptr, gPokemonStoragePtr 순서 (4바이트씩).
+# pokemon_storage_system.h struct PokemonStorage: currentBox (u8), boxes[14][30] BoxPokemon(80) - boxNames 가 0x8344
+# 이므로 boxes 는 정렬 때문에 +4 에서 시작 (4 + 14*30*80 = 0x8344)
+G_POKEMON_STORAGE_PTR = 0x03005010
+BOXES, IN_BOX, BOX_MON_SIZE = 14, 30, 80
 G_MAIN = 0x030030F0
 G_MAIN_IN_BATTLE_BYTE = G_MAIN + 0x439  # bit1 = inBattle
 G_PLAYER_PARTY_COUNT = 0x02024029
@@ -389,6 +394,31 @@ class FireRedMemory:
         return Move(mid, name, pp, power, self.type_name(tid), getattr(self, "_acc_cache", {}).get(mid, 100))
 
     # --- 포켓몬 ---
+    @staticmethod
+    def box_species(raw: bytes) -> int:
+        """BoxPokemon(80바이트) 의 종 번호 (0 = 빈 칸). 성장 서브구조의 첫 u16"""
+        personality, ot_id = struct.unpack_from("<II", raw, 0)
+        if personality == 0 and ot_id == 0:
+            return 0
+        key = personality ^ ot_id
+        g = SUBSTRUCT_POSITIONS[personality % 24][0] * 12
+        return (struct.unpack_from("<I", raw, 0x20 + g)[0] ^ key) & 0xFFFF
+
+    def read_boxes(self) -> tuple[int, list]:
+        """(지금 박스 번호, [(박스, 칸, 종 번호)]) - 빈 칸은 뺀다"""
+        base = self.u32(G_POKEMON_STORAGE_PTR)
+        if not (0x02000000 <= base < 0x02040000):
+            return 0, []
+        raw = self.r.read(base, 4 + BOXES * IN_BOX * BOX_MON_SIZE)
+        out = []
+        for b in range(BOXES):
+            for i in range(IN_BOX):
+                off = 4 + (b * IN_BOX + i) * BOX_MON_SIZE
+                sp = self.box_species(raw[off:off + BOX_MON_SIZE])
+                if 0 < sp < 440:
+                    out.append((b, i, sp))
+        return raw[0], out
+
     def decode_party_mon(self, raw: bytes) -> Mon | None:
         personality, ot_id = struct.unpack_from("<II", raw, 0)
         if personality == 0 and ot_id == 0:

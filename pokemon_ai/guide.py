@@ -816,7 +816,46 @@ STAGE_NOW["tower"]["CeladonCity_DepartmentStore_Elevator"] = (
     "walk DOWN out of the elevator door (walk DOWN 2), take the stairs down and leave the store.")
 
 
+# 피드백(game3): 파티 6마리 중 SURF 를 쓸 포켓몬이 없는데 'go_to PowerPlant (surf down the river)' -> no route 46번.
+# 실프 7층 LAPRAS (파티가 꽉 차면 PC 로 감) 를 포켓몬센터 PC 에서 꺼낸다 (agent._pc_hook 이 센터 안에서 자동으로)
+SURF_STAGES = ("zapdos", "blaine")
+CENTER_TOWNS = ("PalletTown", "ViridianCity", "PewterCity", "CeruleanCity", "VermilionCity", "LavenderTown",
+                "CeladonCity", "FuchsiaCity", "SaffronCity", "CinnabarIsland", "Route4", "Route10")
+
+
+def _no_surfer(st) -> bool:
+    from .agent import Agent
+    if not getattr(st, "party", None):
+        return False
+    return not any(m.species_id in Agent.SURF_SPECIES or any(mv.id == Agent.SURF_ID for mv in m.moves)
+                   for m in st.party)
+
+
+AFTER_SURF = ("CinnabarIsland", "PokemonMansion", "Route21", "Route20", "Route19", "SeafoamIslands", "PowerPlant")
+
+
+def _surfer_line(st) -> str | None:
+    if st.map_name.startswith(AFTER_SURF) or not _no_surfer(st):
+        return None
+    if not _s(st, "lapras"):
+        return ("none of your Pokemon can SURF. Get LAPRAS first: go back to Silph Co. in Saffron City, take the "
+                "warp tiles to 7F and talk to the worker at x=0, y=7 (the far left).")
+    if st.map_name.endswith("_PokemonCenter_1F"):
+        return ("none of your Pokemon in the party can SURF, but LAPRAS is in the PC box. Stay in this Pokemon "
+                "Center (talk to the Nurse): after your next action the PC takes LAPRAS out of the box by itself.")
+    town = next((t for t in CENTER_TOWNS if st.map_name == t), None)
+    if town:
+        return (f"none of your Pokemon in the party can SURF, but LAPRAS is in the PC box: go_to "
+                f"{town}_PokemonCenter_1F; at its PC LAPRAS is taken out of the box by itself.")
+    return ("none of your Pokemon in the party can SURF, but LAPRAS is in the PC box: walk to the nearest "
+            "Pokemon Center (go_to the nearest town); at its PC LAPRAS is taken out of the box by itself.")
+
+
 def now_line(stage_key: str, state: GameState) -> str:
+    if stage_key in SURF_STAGES and not getattr(state, "in_battle", False):
+        surf = _surfer_line(state)
+        if surf:
+            return f"RIGHT NOW ({state.map_name}): {surf}"
     now = STAGE_NOW.get(stage_key, {}).get(state.map_name)
     if callable(now):
         now = now(state)

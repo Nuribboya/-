@@ -2377,6 +2377,150 @@ class Agent:
         self.notes_path.write_text(notes, encoding="utf-8")
         return "Notes saved."
 
+    # ---- 포켓몬센터 PC: 서핑 포켓몬을 박스에서 꺼낸다 (사용자 승인) ------------------------------------------------
+    # 피드백(game3): 파티 6마리 중 SURF 를 배울 포켓몬이 없어 무인발전소/홍련섬에 못 감. 실프 7층 LAPRAS 는 파티가
+    # 꽉 차 PC 로 갔다. pret: pc.inc (booted up -> Which PC? -> someone's PC -> Storage opened), pss_menu.c
+    # (WITHDRAW, DEPOSIT, MOVE, ITEMS, SEE YA; 처음 커서 = 지난번 고른 것), pss_data.c (맡기기: 파티 칸 0 부터 DOWN,
+    # 메뉴 첫 줄 STORE / 꺼내기: 박스 칸 0 부터 6열, 메뉴 첫 줄 WITHDRAW, 제목에서 LEFT/RIGHT = 박스 넘김, DOWN = 칸 2),
+    # pss_tasks.c (B -> 'Continue Box operations?' YES/NO, B = 나가기)
+    PC_SPOT = (11, 2)            # LAYOUT_POKEMON_CENTER_1F: PC (11,1) (MB_PC 0x83) 바로 아래에서 위를 보고 A
+    PC_TRIES = 2
+
+    def _needs_surfer(self, st) -> bool:
+        if not st.party or st.in_battle:
+            return False
+        if any(m.species_id in self.SURF_SPECIES or any(mv.id == self.SURF_ID for mv in m.moves) for m in st.party):
+            return False
+        return any(n == "HM03" for n, _q in st.bag.get("TMs & HMs", []))
+
+    def _pc_hook(self, st) -> str:
+        """after_action 에서: 센터 안이고 파티에 서핑 포켓몬이 없으면 PC 에서 꺼낸다"""
+        try:
+            if (getattr(st, "in_battle", True) or not str(getattr(st, "map_name", "")).endswith("_PokemonCenter_1F")
+                    or not self._needs_surfer(st)):
+                return ""
+            tries = getattr(self, "_pc_tries", {})
+            self._pc_tries = tries
+            if tries.get(st.map_name, 0) >= self.PC_TRIES:
+                return ""
+            _box, mons = self.mem.read_boxes()
+            pick = next(((b, i, sp) for b, i, sp in mons if sp in self.SURF_SPECIES), None)
+            if pick is None:
+                return ""
+            tries[st.map_name] = tries.get(st.map_name, 0) + 1
+            return self.do_pc_swap(pick)
+        except Exception:
+            return ""
+
+    def _deposit_slot(self, st):
+        """맡길 포켓몬: HM 기술이 없고 가장 레벨이 낮은 포켓몬 (가장 센 포켓몬은 빼고). 같으면 뒤쪽"""
+        top = max(m.level for m in st.party)
+        cands = [(m.level, -i, i) for i, m in enumerate(st.party)
+                 if not any(mv.id in self.HM_MOVE_IDS for mv in m.moves) and m.level < top]
+        return min(cands)[2] if cands else None
+
+    def do_pc_swap(self, pick) -> str:
+        st = self.mem.state()
+        box, pos, species = pick
+        press = lambda b, w, h=6: self.bridge.press(b, hold=h, wait=w)
+        name = self.mem.species_name(species)
+        need_room = len(st.party) >= 6
+        drop = self._deposit_slot(st) if need_room else None
+        if need_room and drop is None:
+            return ""
+        # 1. PC 앞 (11,2) 까지 걷고 위를 본다
+        path = (getattr(self.mem, "reach", {}) or {}).get(self.PC_SPOT)
+        if path is None and (st.x, st.y) != self.PC_SPOT:
+            return ""
+        runs = []
+        for d in path or []:
+            if runs and runs[-1][0] == d:
+                runs[-1][1] += 1
+            else:
+                runs.append([d, 1])
+        for d, n in runs:
+            self.do_walk(d, n)
+        if self._position()[2:] != self.PC_SPOT:
+            return ""
+        press("UP", 12, 3)
+        ow = self.mem.u32(G_MAIN_CB2)
+        self.mem.overworld_cb2 = ow
+        # 2. 'booted up the PC.' -> 'Which PC?' (SOMEONE'S PC) -> 'Accessed someone's PC.' -> 'Storage System opened.'
+        for _ in range(4):
+            press("A", 150)
+        option = getattr(self, "_pc_option", 0)          # 지난번 고른 메뉴 (게임 켠 뒤 처음이면 WITHDRAW)
+
+        def enter(want: int) -> bool:
+            nonlocal option
+            for _ in range((option - want) % 5):
+                press("UP", 20)
+            press("A", 180)
+            option = want
+            self._pc_option = want
+            return self.mem.u32(G_MAIN_CB2) != ow
+
+        def leave_box():
+            press("B", 60)                                # 'Continue Box operations?'
+            press("B", 180)                               # NO -> 저장 메뉴로
+
+        log = []
+        if drop is not None:
+            dropped = st.party[drop]
+            if not enter(1):                              # DEPOSIT
+                self._escape_menus()
+                return "(tried the PC to get a Pokemon that can SURF, but the storage menu did not open)"
+            self.bridge.wait(60)
+            for _ in range(drop):
+                press("DOWN", 14)
+            press("A", 40)                                # STORE / SUMMARY / MARK / RELEASE / CANCEL
+            press("A", 90)                                # STORE -> 'Deposit in which BOX?'
+            press("A", 150)                               # 지금 박스
+            leave_box()
+            log.append(f"put {dropped.species} Lv{dropped.level} in the PC box")
+            cur, mons = self.mem.read_boxes()
+            again = next(((b, i, sp) for b, i, sp in mons if sp == species), None)
+            if again:
+                box, pos = again[0], again[1]
+        if not enter(0):                                  # WITHDRAW
+            self._escape_menus()
+            return f"(PC: {', '.join(log) or 'nothing done'}; the box did not open to take out {name})"
+        self.bridge.wait(60)
+        cur, _ = self.mem.read_boxes()
+        start = 0
+        if cur != box:
+            press("UP", 20)                               # 칸 0 -> 박스 제목
+            for _ in range(14):                           # 한 번에 한 박스씩 넘기고 메모리로 확인
+                cur, _ = self.mem.read_boxes()
+                if cur == box:
+                    break
+                press("RIGHT" if (box - cur) % 14 <= 7 else "LEFT", 70, 4)
+            press("DOWN", 20)                             # 제목 -> 칸 2
+            start = 2
+        for _ in range(pos // 6):
+            press("DOWN", 14)
+        col = pos % 6 - start % 6
+        for _ in range(abs(col)):
+            press("RIGHT" if col > 0 else "LEFT", 14)
+        press("A", 40)                                    # WITHDRAW / SUMMARY / MARK / RELEASE / CANCEL
+        press("A", 150)                                   # WITHDRAW
+        leave_box()
+        press("B", 90)                                    # 저장 메뉴 -> 'Which PC?'
+        press("B", 90)                                    # PC 끄기
+        for _ in range(2):
+            press("B", 30)
+        self._escape_menus()
+        after = self.mem.state()
+        if any(m.species_id == species for m in after.party):
+            log.append(f"took {name} out of the box")
+            out = f"(At the PC: {', '.join(log)}.) "
+            if not any(mv.id == self.SURF_ID for m in after.party for mv in m.moves):
+                try:
+                    out += self.do_teach_hm("SURF", name)
+                except Exception as e:
+                    out += f"Teach SURF with the learn tool next ({e})."
+            return out
+        return f"(PC: {', '.join(log) or 'nothing done'}; {name} is not in the party yet, will try again.)"
+
     def execute(self, name: str, args: dict) -> str:
         self.set_doing(self.describe(name, args))
         if name == "press_buttons":
@@ -2560,6 +2704,10 @@ class Agent:
         if not state.in_intro:
             self._seen_world = True
         state = self._legend_guard(state, notices)
+        pc = self._pc_hook(state)
+        if pc:
+            notices.append(pc)
+            state = self.mem.state()
         if events["checkpoint"] and not state.in_intro:
             self.bridge.save_state(self.checkpoint_slot)
             self.has_checkpoint = True
