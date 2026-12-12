@@ -423,6 +423,17 @@ def _vermilion_north(st):
             "it, then go_to NORTH (Route 6).")
 
 
+def _celadon(st):
+    # pret CeladonCity map.json + map.bin: 체육관 문 (11,30) 이 있는 남서쪽 구역은 Cut 나무 (40,35) 로만 이어짐
+    # (센터 (48,11) 에서 걸어서 닿는 칸을 구해 보면 나무 없이 체육관 앞 (11,31) 에 못 감). 나무는 (40,34) 에서 아래를 보고 자른다
+    if _hurt(st):
+        return "your Pokemon are hurt: go_to CeladonCity_PokemonCenter_1F and talk to the Nurse first."
+    if _exit_walkable(st, "x=11, y=30", "CeladonCity_Gym"):
+        return "go_to CeladonCity_Gym (the door at x=11, y=30) and battle Erika."
+    return ("the gym (door at x=11, y=30, south-west) is behind a small tree: go_to small tree (needs CUT) at "
+            "x=40, y=35, press A and answer YES to cut it, then go_to CeladonCity_Gym.")
+
+
 def _route11_back(st):
     # pret Route11: 관문 Route11_EastEntrance_1F 문 (58,10)(65,10). 관문 동쪽에서는 서쪽 가장자리로 바로 못 간다
     # (피드백 game4: (66,10) 에서 'go_to VermilionCity' no route 반복)
@@ -474,7 +485,7 @@ STAGE_NOW.setdefault("erika", {}).update({
                                       "y=4). It is one long tunnel: keep going left.",
     "UndergroundPath_WestEntrance": "go_to Route7 (the door at the bottom, y=8).",
     "Route7": "go_to WEST (Celadon City).",
-    "CeladonCity": _town_with_gym("CeladonCity_PokemonCenter_1F", "CeladonCity_Gym (the door at x=11, y=30)"),
+    "CeladonCity": lambda st: _celadon(st),
     "CeladonCity_Gym": _gym("CeladonCity", "Erika"),
     # 피드백(game4): 갈색시티 동쪽 11번도로 관문 2층 (10,9) 계단에서 1층<->2층 왕복. 이 길은 무지개시티로 안 간다
     "Route11": _route11_back,

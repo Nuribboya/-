@@ -3107,6 +3107,18 @@ def test_surge_stage_guides_back_from_cerulean():
     assert "UndergroundPath_NorthEntrance" in guide.now_line("surge", S())
 
 
+def test_celadon_gym_needs_the_cut_tree():
+    """game3 이 셀라돈 도착. pret 지도: 체육관 문 (11,30) 쪽은 (40,35) Cut 나무 너머"""
+    from pokemon_ai import guide
+    class S:
+        map_name, x, y = "CeladonCity", 48, 12
+        party = [_mon(3, 40, [22])]
+        nearby = ["x=11, y=30 -> CeladonCity_Gym (door, no route)"]
+    assert "x=40, y=35" in guide.now_line("erika", S())
+    S.nearby = ["x=11, y=30 -> CeladonCity_Gym (door, walk: LEFT 3)"]
+    assert "battle Erika" in guide.now_line("erika", S())
+
+
 def test_vermilion_gym_without_switch_data_does_not_say_open():
     from pokemon_ai import guide
     class S:
