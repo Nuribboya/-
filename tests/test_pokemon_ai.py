@@ -3755,3 +3755,25 @@ def test_blaine_stage_route_mansion_switch_and_gym_quiz():
     assert "x=13, y=10" in now() and "answer NO" in now()
     S.puzzle = {"quiz": [True] * 6}
     assert "Blaine" in now()
+
+
+def test_tower_stage_without_scope_goes_back_west_consistently():
+    from pokemon_ai import guide
+    class S:
+        map_name, x, y = "LavenderTown", 0, 9
+        party = [_mon(3, 45, [22], hp=100, max_hp=100)]
+        nearby = []
+        bag = {"Key Items": []}
+        story = {"hideout_giovanni": True}
+        puzzle = {}
+    now = lambda: guide.now_line("tower", S())
+    assert "WEST" in now()
+    S.map_name = "Route8"
+    assert "UndergroundPath_EastEntrance" in now()
+    S.map_name = "Route7"
+    assert "WEST" in now()
+    S.story = dict(S.story, silph_scope=True)     # 가방을 못 읽어도 플래그가 있으면 스코프 있음
+    S.map_name = "Route8"
+    assert "EAST" in now()
+    S.map_name = "LavenderTown"
+    assert "PokemonTower_1F" in now()

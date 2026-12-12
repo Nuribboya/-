@@ -517,6 +517,9 @@ class Agent:
             except Exception:
                 after_giovanni = False
             # 많이 다쳤거나 비주기를 이겼으면 B1F 로 (아니면 B4F 에서 '치료하러 가라' -> 엘리베이터 -> 다시 B4F 반복)
+            from .guide import _scope
+            if after_giovanni and not _scope(st):
+                after_giovanni = False   # 스코프를 안 주웠으면 B4F 로 (지오반니 자리 (20,5))
             want = "RocketHideout_B1F" if after_giovanni or _badly_hurt(st) else "RocketHideout_B4F"
             to = (getattr(st, "puzzle", {}) or {}).get("elevator_to", "")
             if to != want:

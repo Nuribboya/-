@@ -557,6 +557,12 @@ def _key(st, name: str) -> bool:
     return any(n == name for n, q in (getattr(st, "bag", {}) or {}).get("Key Items", []))
 
 
+def _scope(st) -> bool:
+    """가방 또는 줍기 플래그 (FLAG_HIDE_SILPH_SCOPE). 피드백(game3/4): 보라타운에서 '스코프 없음' -> 서쪽 <-> 8번도로
+    '동쪽' 왕복. 가방 읽기만 믿지 않고 플래그도 본다"""
+    return _key(st, "SILPH SCOPE") or _s(st, "silph_scope")
+
+
 # pret RocketHideout_B1F..B4F map.json + map.bin (화살표 바닥 MB_SPIN 포함 BFS 로 확인):
 #   B1F (17,2) -> B2F (28,2) ... B2F (21,2) -> B3F (18,2) ... B3F (15,18) -> B4F (11,15)
 #   B4F 계단 쪽: 로켓단원 (4,2) 을 이기면 LIFT KEY (3,2). 비주기 (19,4) 구역은 엘리베이터 문 (20,23) 쪽에서만 닿음
@@ -666,7 +672,7 @@ STAGE_NOW["hideout"] = {
 # 비주기를 이기면 바로 다음 단계(tower). 실프스코프를 아직 안 주웠으면 줍는다
 STAGE_NOW.setdefault("tower", {})["RocketHideout_B4F"] = lambda st: (
     "you beat Giovanni: pick up the SILPH SCOPE first (go_to Poke Ball at x=20, y=5 and press A)."
-    if not _key(st, "SILPH SCOPE") else "you have the SILPH SCOPE: leave the hideout. go_to RocketHideout_Elevator "
+    if not _scope(st) else "you have the SILPH SCOPE: leave the hideout. go_to RocketHideout_Elevator "
     "at x=20, y=23 (the ride up to B1F is done for you), then go to Lavender Town.")
 # 피드백(game2): 비주기 뒤 B4F 에서 'go_to RocketHideout_Elevator' 가 '목표에서 멀어짐' 으로 막힘 -> 나가는 길 안내
 STAGE_NOW["tower"]["RocketHideout_Elevator"] = (
@@ -700,7 +706,7 @@ def _tower(floor: int):
             6: "PokemonTower_5F", 7: "PokemonTower_6F"}
 
     def now(st):
-        if not _key(st, "SILPH SCOPE"):
+        if not _scope(st):
             return ("you need the SILPH SCOPE (from Giovanni under the Celadon Game Corner) to see the ghosts: "
                     "go back to Celadon City first.")
         if _badly_hurt(st):
@@ -724,7 +730,7 @@ def _tower(floor: int):
 
 
 def _lavender_tower(st):
-    if not _key(st, "SILPH SCOPE"):
+    if not _scope(st):
         # 피드백(game3/4): 타워에 들어갔다 바로 나와 상점으로 감. 스코프가 없으면 어디로 갈지 적는다
         return ("you do NOT have the SILPH SCOPE, so the tower ghosts cannot be beaten. Go back for it: go_to WEST "
                 "(Route 8), through the Underground Path to Celadon City, then the Game Corner stairs down to the "
@@ -1304,3 +1310,34 @@ STAGE_NOW["giovanni"] = {
 }
 for _f in ("1F", "2F", "3F", "B1F"):
     STAGE_NOW["giovanni"][f"PokemonMansion_{_f}"] = "go_to the stairs down and leave the mansion: the gym is done."
+
+
+# 피드백(game3/4): 스코프 없이 보라타운에 옴 -> 보라 '서쪽' / 8번도로 '동쪽' 왕복. 스코프가 없으면 아지트 B4F 로 되돌아가는 길
+_BACK_FOR_SCOPE = {
+    "LavenderTown": "go_to WEST (Route 8): you must go back to the Rocket Hideout for the SILPH SCOPE.",
+    "Route8": "you do NOT have the SILPH SCOPE: go_to UndergroundPath_EastEntrance (the small building at x=13, y=4) "
+              "and walk through the tunnel back to Celadon City.",
+    "UndergroundPath_EastEntrance": "go_to UndergroundPath_EastWestTunnel (the stairs at x=7, y=4).",
+    "UndergroundPath_EastWestTunnel": "go_to UndergroundPath_WestEntrance (the stairs at the far west end, x=3, y=4).",
+    "UndergroundPath_WestEntrance": "go_to Route7 (the door at the bottom, y=8), then WEST to Celadon City.",
+    "Route7": "go_to WEST (Celadon City), then the Game Corner: the SILPH SCOPE is in the hideout B4F.",
+    "CeladonCity": lambda st: _celadon_to(st, "x=34, y=21", "CeladonCity_GameCorner",
+                                          "the Game Corner, to go back down for the SILPH SCOPE"),
+    "CeladonCity_GameCorner": _game_corner,
+    "RocketHideout_B1F": STAGE_NOW["hideout"]["RocketHideout_B1F"],
+    "RocketHideout_B2F": STAGE_NOW["hideout"]["RocketHideout_B2F"],
+    "RocketHideout_B3F": STAGE_NOW["hideout"]["RocketHideout_B3F"],
+    "RocketHideout_Elevator": STAGE_NOW["hideout"]["RocketHideout_Elevator"],
+}
+
+
+def _unless_scope(back, orig):
+    def now(st):
+        if not _scope(st):
+            return back(st) if callable(back) else back
+        return orig(st) if callable(orig) else (orig or "")
+    return now
+
+
+for _m, _b in _BACK_FOR_SCOPE.items():
+    STAGE_NOW["tower"][_m] = _unless_scope(_b, STAGE_NOW["tower"].get(_m))
