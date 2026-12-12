@@ -2263,8 +2263,20 @@ class Agent:
         got = bag_count(after, (name,)) - before
         if got > 0:
             return f"Bought {got} {name.title()}s (${st.money} -> ${after.money}). Now leave the Mart."
-        return (f"buy: no {name} was added. The clerk may not sell it yet (Poke Balls need the Pokedex first), or "
-                "the menu went differently. Press B to close menus.")
+        # 피드백(game3): 노랑시티 상점에서 HYPER POTION 'buy' 가 6번 연속 실패 (원인 미확인). 진단값을 남기고,
+        # 같은 상점에서 두 번 실패하면 더 사지 말고 상점을 나간다 (안내가 계속 'buy' 를 시켜도 멈추지 않게)
+        fails = getattr(self, "_buy_fails", {})
+        self._buy_fails = fails
+        fails[st.map_name] = fails.get(st.map_name, 0) + 1
+        diag = f"(money ${st.money} -> ${after.money}, tried {quantity} x ${price}, list index {index})"
+        if fails[st.map_name] >= 2:
+            from . import guide
+            guide.MART_GAVE_UP.add(st.map_name)
+            town = st.map_name.split("_")[0]
+            return (f"buy: no {name} was added again {diag}, so gave up buying here and left: "
+                    + self.do_go_to(town))
+        return (f"buy: no {name} was added {diag}. The clerk may not sell it yet (Poke Balls need the Pokedex "
+                "first), or the menu went differently. Press B to close menus.")
 
     # B 와 A 를 번갈아 (A 두 번 연속은 없음). pret party_menu.c: 'Delete a move?' 와 'Stop learning X?' 는 둘 다 B = NO
     # 라 서로를 다시 부른다 -> B 만 누르면 영원히 못 나옴. B 다음 A 면 어느 쪽에서 시작해도 'Stop learning? YES' 로 끝난다

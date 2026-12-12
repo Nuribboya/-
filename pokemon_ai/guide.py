@@ -220,9 +220,16 @@ def _hurt(st) -> bool:
 POTIONS_BEFORE_GYM, POTIONS_TO_BUY = 4, 5
 
 
+# 피드백(game3): 노랑시티 상점에서 buy 가 계속 실패 -> agent.do_buy 가 두 번 실패한 상점을 여기 넣고, 공략은 그 상점을
+# 다시 안내하지 않는다 (상점 <-> 시내 왕복 방지)
+MART_GAVE_UP: set = set()
+
+
 def _potion_plan(st, mart: str):
     """(살 회복약 이름, 개수) 또는 None: 회복약이 적고 돈이 있을 때."""
     from .advisor import HEAL_HP, MART_ITEMS, PRICES, bag_count
+    if mart in MART_GAVE_UP:
+        return None
     item = next((n for n in ("HYPER POTION", "SUPER POTION", "POTION") if n in MART_ITEMS.get(mart, [])), None)
     if not item or bag_count(st, tuple(HEAL_HP)) >= POTIONS_BEFORE_GYM:
         return None

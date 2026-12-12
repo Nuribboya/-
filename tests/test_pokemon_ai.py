@@ -4490,3 +4490,23 @@ def test_silph_stage_fetches_the_tea_instead_of_bouncing_at_the_route8_gate():
     assert "EAST" in guide.STAGE_NOW["silph"]["CeladonCity"](st)
     assert "Route7_EastEntrance" in guide.STAGE_NOW["silph"]["Route7"](st)
     assert "Route8_WestEntrance" in guide.STAGE_NOW["silph"]["Route8"](st)
+
+
+def test_buy_gives_up_on_a_mart_after_two_failures(tmp_path, monkeypatch):
+    """피드백(game3): 노랑시티 상점에서 HYPER POTION buy 가 6번 연속 실패 -> 두 번째 실패에 나가고 공략도 다시 안 보낸다"""
+    from pokemon_ai import guide
+    party = [_mon(3, 52, [22], hp=10, max_hp=160)]
+    mart = _overworld(party, map_name="SaffronCity_Mart")
+    mart.money = 9000
+    agent, _ = _scripted_agent(tmp_path, monkeypatch, [mart] * 6)
+    went = []
+    agent.do_go_to = lambda t: (went.append(t), "go_to: arrived (faced UP and pressed A)")[1]
+    try:
+        assert guide._potion_plan(mart, "SaffronCity_Mart")
+        out = agent.execute("buy", {"quantity": 5, "item": "HYPER POTION"})
+        assert "money $9000" in out and "left" not in out
+        out = agent.execute("buy", {"quantity": 5, "item": "HYPER POTION"})
+        assert "gave up buying here" in out and went[-1] == "SaffronCity"
+        assert guide._potion_plan(mart, "SaffronCity_Mart") is None
+    finally:
+        guide.MART_GAVE_UP.clear()
