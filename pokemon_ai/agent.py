@@ -1056,12 +1056,19 @@ class Agent:
         # 마스터볼은 아껴 둔다 (다른 볼이 있으면)
         i, name, before = next((u for u in usable if u[1] != "MASTER BALL"), usable[0])
         foe = st.battle_enemy
-        self._open_bag_item("Poke Balls", i, len(balls))
-        self.bridge.wait(30)
-        after = self.mem.state()
-        left = next((q for n, q in after.bag.get("Poke Balls", []) if n == name), 0)
-        if after.in_battle and left >= before:
+        for attempt in range(2):
+            # 피드백(game2): 배틀 시작 대사('Wild MEOWTH appeared!')가 남아 있을 때 던지면 메뉴 입력이 대사에 먹혀
+            # 'NOT thrown'. 한 번 물러났다가 대사가 끝난 뒤 다시 시도한다
+            self._open_bag_item("Poke Balls", i, len(balls))
+            self.bridge.wait(30)
+            after = self.mem.state()
+            left = next((q for n, q in after.bag.get("Poke Balls", []) if n == name), 0)
+            if not (after.in_battle and left >= before):
+                break
             self._back_out()
+            if attempt == 0:
+                self.bridge.wait(90)
+        if after.in_battle and left >= before:
             return (f"catch: the {name} was NOT thrown (the bag menu did not go as expected). Pressed B to go "
                     "back. Use fight or run_away instead, or try catch once more.")
         hp = f" Its HP was {foe.hp}/{foe.max_hp}." if foe else ""
