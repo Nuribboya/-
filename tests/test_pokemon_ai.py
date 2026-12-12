@@ -3976,3 +3976,23 @@ def test_no_trainee_lead_when_walking_to_a_gym_leader(tmp_path):
     agent._find_route = lambda t: ("nurse", ("talk", ["UP"]))
     agent.do_go_to("Nurse")
     assert calls == [1]
+
+
+def test_giga_drain_tm_goes_to_the_strongest_grass_mon_without_dropping_cut(tmp_path, monkeypatch):
+    """피드백(game1/2): 독수에게 VENUSAUR 가 CUT 으로만 싸우다 짐. 가방의 TM19 GIGA DRAIN 을 가르친다 (CUT 은 HM 기술이라 못 지움)"""
+    venu = _mon(3, 50, [15, 22, 75, 79])                 # CUT, VINE WHIP, RAZOR LEAF, SLEEP POWDER
+    zubat = _mon(41, 15, [141, 48])
+    bag = {"Key Items": [("TM CASE", 1)],
+           "TMs & HMs": [("HM01", 1), ("TM28", 1), ("TM19", 1), ("TM03", 1), ("HM04", 1)]}
+    before = _overworld([zubat, venu], bag=bag)
+    taught = _mon(3, 50, [15, 22, 75, 202])
+    after = _overworld([zubat, taught], bag=bag)
+    agent, bridge = _scripted_agent(tmp_path, monkeypatch, [before, before, before, after])
+    assert agent._tm_to_teach(before) == "GIGA DRAIN"
+    out = agent.do_teach_hm("GIGA DRAIN")
+    assert out.startswith("Taught GIGA DRAIN to VENUSAUR (forgot SLEEP POWDER)"), out
+    p = [b for b in bridge.pressed if b != "WAIT"]
+    # 케이스 순서: HM01, HM04, TM03, TM19, TM28 -> TM19 는 DOWN 3번
+    j = max(k for k in range(len(p) - 6) if p[k:k + 6] == ["UP"] * 6)
+    assert p[j + 6:j + 10] == ["DOWN", "DOWN", "DOWN", "A"], p[j:j + 12]
+    assert agent._tm_to_teach(after) == ""

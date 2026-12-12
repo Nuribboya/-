@@ -1039,12 +1039,18 @@ class Agent:
                 return "Nobody knows CUT yet, so CUT was taught first: " + self.do_teach_cut("BEST")
         try:
             st_hm = self.mem.state()
-            hm = "" if st_hm.in_battle else self._hm_to_teach(st_hm)
+            hm = "" if st_hm.in_battle else (self._hm_to_teach(st_hm) or self._tm_to_teach(st_hm))
         except Exception:
             hm = ""
-        if hm:
+        tries = getattr(self, "_teach_tries", None)
+        if tries is None:
+            tries = self._teach_tries = {}
+        if hm and tries.get(hm, 0) < 2:   # 메뉴가 어긋나 못 가르치면 두 번까지만 (go_to 마다 메뉴만 여는 순환 방지)
+            tries[hm] = tries.get(hm, 0) + 1
             try:
-                return f"{hm} was in the bag but nobody knew it, so it was taught first: " + self.do_teach_hm(hm)
+                kind = "TM" if hm in self.TMS else "HM"
+                return (f"The {kind} for {hm} was in the bag but nobody knew it, so it was taught first: "
+                        + self.do_teach_hm(hm))
             except ValueError:
                 pass
         target = self._guide_exit(target)
@@ -1796,6 +1802,26 @@ class Agent:
                 return move
         return ""
 
+    # 피드백(game1/2): 독수 (pret trainer_parties.h: 또가스/질뻐기/또도가스, 연막/작아지기/녹기/자폭) 에게 VENUSAUR 가
+    # 물리기 CUT 으로만 싸우다 짐. 가방에 엘리카의 TM19 GIGA DRAIN (특수 60, 체력 흡수) 이 있는데 안 가르쳤다.
+    # 또가스 특방 45 / 방어 95 라 CUT 보다 두 배 넘게 세다. 종 목록: pret tmhm_learnsets.h TMHM(TM19_GIGA_DRAIN)
+    GIGA_DRAIN_SPECIES = frozenset([1, 2, 3, 12, 15, 23, 24, 41, 42, 43, 44, 45, 46, 47, 48, 49, 69, 70, 71, 72, 73,
+                                    88, 89, 92, 93, 94, 102, 103, 114, 140, 141, 151, 152, 153, 154, 165, 166, 167,
+                                    168, 169, 177, 178, 182, 187, 188, 189, 191, 192, 193, 204, 205, 249, 250, 251])
+    TMS = {"GIGA DRAIN": ("TM19", 202)}
+    HM_MOVE_IDS = frozenset({15, 19, 57, 70, 127, 148, 249, 291})  # 게임이 지우지 못하게 하는 HM 기술
+
+    def _tm_to_teach(self, st) -> str:
+        """가방의 좋은 TM 을 가장 센 포켓몬에게 (지금은 GIGA DRAIN)."""
+        tms = [n for n, q in st.bag.get("TMs & HMs", []) if q > 0]
+        if not st.party:
+            return ""
+        top = max(st.party, key=lambda m: m.level)
+        tm, mid = self.TMS["GIGA DRAIN"]
+        if tm in tms and top.species_id in self.GIGA_DRAIN_SPECIES and not any(mv.id == mid for mv in top.moves):
+            return "GIGA DRAIN"
+        return ""
+
     def do_teach_cut(self, forget: str = "BEST") -> str:
         return self.do_teach_hm("CUT", forget)
 
@@ -1805,8 +1831,9 @@ class Agent:
         item_menu.c (Key Items 의 메뉴: USE, REGISTER, CANCEL), tm_case.c (HM 이 맨 위, 메뉴: USE, GIVE, EXIT),
         party_menu.c (기술 4개면 'Delete an older move?' YES -> 요약 화면에서 지울 기술 선택 -> 그때 RAM 에 기술이 써짐)."""
         st = self.mem.state()
-        hm, move_id = self.HMS[move]
-        species = {"CUT": self.CUT_SPECIES, "SURF": self.SURF_SPECIES, "STRENGTH": self.STRENGTH_SPECIES}[move]
+        hm, move_id = self.HMS.get(move) or self.TMS[move]
+        species = {"CUT": self.CUT_SPECIES, "SURF": self.SURF_SPECIES, "STRENGTH": self.STRENGTH_SPECIES,
+                   "GIGA DRAIN": self.GIGA_DRAIN_SPECIES}[move]
         if st.in_battle:
             raise ValueError(f"teach {move} outside of battle")
         cands = [(i, m) for i, m in enumerate(st.party) if m.species_id in species]
@@ -1820,6 +1847,8 @@ class Agent:
             slot, mon = named[0]
         elif lead is not None:
             slot, mon = lead
+        elif move in self.TMS:   # TM 은 한 번 쓰면 없어진다: 가장 센 포켓몬에게
+            slot, mon = max(cands, key=lambda im: im[1].level)
         elif move != "CUT":
             # SURF(90)/STRENGTH(80) 은 약한 포켓몬에게 오히려 좋은 공격기: 빈 칸이 있는 쪽, 그다음 레벨이 낮은 쪽
             slot, mon = sorted(cands, key=lambda im: (len(im[1].moves) >= 4, im[1].level))[0]
@@ -1829,7 +1858,8 @@ class Agent:
         if len(mon.moves) >= 4:
             want = next((k for k, mv in enumerate(mon.moves) if simple(mv.name) == simple(forget)), None)
             # 위력이 가장 낮은 기술 (변화기 먼저). CUT(위력 50) 보다 약한 기술이 지워진다
-            drop = want if want is not None else min(range(len(mon.moves)), key=lambda k: (mon.moves[k].power, k))
+            free = [k for k, mv in enumerate(mon.moves) if mv.id not in self.HM_MOVE_IDS] or list(range(len(mon.moves)))
+            drop = want if want is not None else min(free, key=lambda k: (mon.moves[k].power, k))
         keys = [n for n, q in st.bag.get("Key Items", [])]
         if "TM CASE" not in keys:
             raise ValueError("the TM CASE is not in the Key Items pocket")
@@ -1857,7 +1887,9 @@ class Agent:
             press("UP", 6)                                  # HM 이 맨 위
         # pret item_menu.c SortPocketAndPlaceHMsFirst: HM 이 번호 순서로 먼저, 그다음 TM
         hms = sorted(n for n, q in st.bag.get("TMs & HMs", []) if n.startswith("HM"))
-        for _ in range(hms.index(hm) if hm in hms else 0):
+        tms_sorted = sorted(n for n, q in st.bag.get("TMs & HMs", []) if n.startswith("TM"))
+        index = hms.index(hm) if hm in hms else (len(hms) + tms_sorted.index(hm) if hm in tms_sorted else 0)
+        for _ in range(index):
             press("DOWN", 8)
         press("A", 30)                                      # USE / GIVE / EXIT
         press("A", 60)                                      # USE -> 'Booted up an HM.'
@@ -1892,7 +1924,8 @@ class Agent:
             gone = f" (forgot {mon.moves[drop].name})" if drop is not None else ""
             use = {"CUT": "To cut a small tree: face it and press A, then choose YES.",
                    "SURF": "go_to now crosses water by itself (it starts SURF at the shore).",
-                   "STRENGTH": "To push a boulder: face it, press A, choose YES, then walk into it."}[move]
+                   "STRENGTH": "To push a boulder: face it, press A, choose YES, then walk into it.",
+                   "GIGA DRAIN": "It is a strong special Grass move that also heals you."}[move]
             return f"Taught {move} to {mon.species}{gone}. {use}"
         return (f"Tried to teach {move} from the bag but it is not confirmed. Press B until the map shows, then try "
                 "learn again.")
@@ -1910,7 +1943,7 @@ class Agent:
             if not st.in_battle and self._cut_to_teach(st):
                 # 피드백(game4): HM01 을 받은 뒤 'learn forget CUT' -> 가르칠 도구가 없어 반복. 가방에서 대신 가르친다
                 return self.do_teach_cut(forget)
-            if not st.in_battle and (hm := self._hm_to_teach(st)):
+            if not st.in_battle and (hm := self._hm_to_teach(st) or self._tm_to_teach(st)):
                 return self.do_teach_hm(hm, forget)
             if not st.in_battle:
                 # 피드백(game4): HM01 을 받았는데 'learn' 이 'no Pokemon is waiting' -> 왜 안 되는지 피드백에 남긴다
