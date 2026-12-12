@@ -4629,10 +4629,11 @@ def test_pc_swap_deposits_the_weakest_and_withdraws_lapras_from_another_box(tmp_
     agent.mem, agent.bridge = Mem(), Bridge()
     walked = []
     agent.do_walk = lambda d, n: walked.append((d, n)) or "ok"
-    agent._position = lambda: (1, 1, 11, 2)
+    agent._position = lambda: (1, 1, 11, 2) if walked else (1, 1, 7, 8)
     agent._escape_menus = lambda: False
     agent.do_teach_hm = lambda move, forget="BEST": f"Taught {move} to {forget}."
     agent._pc_fails = 0
+    agent._pc_option = 1          # 예전 시도 값이 남아 있어도 새로 켠 PC 는 WITHDRAW 에서 시작
     out = agent._pc_hook(st)
     assert walked == [("UP", 6), ("RIGHT", 4)]
     assert "put CUBONE Lv18 in the PC box" in out and "took LAPRAS out" in out and "Taught SURF to LAPRAS" in out, out
@@ -4713,3 +4714,39 @@ def test_pc_gave_up_shows_why_and_retries_later():
         assert "could not take LAPRAS out (no Pokemon that can SURF" in line
     finally:
         guide.PC_GAVE_UP, guide.PC_WHY = False, ""
+
+
+def test_pc_swap_walks_again_when_someone_blocks_the_way():
+    """센터 안 사람이 좌우로 걸어 다녀 PC 가는 길을 막으면 길을 다시 찾아 걷는다"""
+    from pokemon_ai.agent import Agent
+    st = _overworld([_mon(3, 54, [15, 22])] * 2, bag={}, map_name="Route10_PokemonCenter_1F")
+    st.x, st.y = 7, 4
+    agent = Agent.__new__(Agent)
+    pos = [(7, 4)]
+
+    class Mem:
+        reach = {(11, 2): ["RIGHT"] * 4 + ["UP"] * 2}
+
+        def state(self):
+            return st
+
+        def species_name(self, sp):
+            return "LAPRAS"
+    agent.mem = Mem()
+    tries = []
+
+    def walk(d, n):
+        tries.append(d)
+        if len(tries) == 1:
+            return "walk RIGHT: moved 0/4 tiles, stopped: blocked"
+        if tries.count("UP"):
+            pos[0] = (11, 2)
+        return "ok"
+    agent.do_walk = walk
+    agent._position = lambda: (1, 1) + pos[0]
+    agent.bridge = type("B", (), {"press": lambda self, *a, **k: None, "wait": lambda self, n: None})()
+    agent.mem.u32 = lambda a: 0
+    agent._escape_menus = lambda: False
+    out = agent.do_pc_swap((0, 0, 131))
+    assert tries[0] == "RIGHT" and tries[1] == "RIGHT" and "UP" in tries, tries
+    assert "walked toward the PC" not in out, out

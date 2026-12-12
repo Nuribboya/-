@@ -2449,18 +2449,27 @@ class Agent:
         drop = self._deposit_slot(st) if need_room else None
         if need_room and drop is None:
             return "(no Pokemon can be left in the PC: every one knows an HM move)"
-        # 1. PC 앞 (11,2) 까지 걷고 위를 본다
-        path = (getattr(self.mem, "reach", {}) or {}).get(self.PC_SPOT)
-        if path is None and (st.x, st.y) != self.PC_SPOT:
-            return f"(no path to the PC spot x=11, y=2 from x={st.x}, y={st.y})"
-        runs = []
-        for d in path or []:
-            if runs and runs[-1][0] == d:
-                runs[-1][1] += 1
-            else:
-                runs.append([d, 1])
-        for d, n in runs:
-            self.do_walk(d, n)
+        # 1. PC 앞 (11,2) 까지 걷고 위를 본다. 센터 안 사람이 좌우로 걸어 다녀 길을 막으면 다시 길을 찾는다
+        for _attempt in range(4):
+            if tuple(self._position()[2:]) == self.PC_SPOT:
+                break
+            if _attempt:
+                st = self.mem.state()
+            path = (getattr(self.mem, "reach", {}) or {}).get(self.PC_SPOT)
+            if path is None:
+                if _attempt:
+                    self.bridge.wait(60)
+                    continue
+                return f"(no path to the PC spot x=11, y=2 from x={st.x}, y={st.y})"
+            runs = []
+            for d in path:
+                if runs and runs[-1][0] == d:
+                    runs[-1][1] += 1
+                else:
+                    runs.append([d, 1])
+            for d, n in runs:
+                if "moved 0/" in str(self.do_walk(d, n)):
+                    break
         if tuple(self._position()[2:]) != self.PC_SPOT:
             return f"(walked toward the PC but stopped at {tuple(self._position()[2:])})"
         press("UP", 12, 3)
@@ -2469,7 +2478,9 @@ class Agent:
         # 2. 'booted up the PC.' -> 'Which PC?' (SOMEONE'S PC) -> 'Accessed someone's PC.' -> 'Storage System opened.'
         for _ in range(4):
             press("A", 150)
-        option = getattr(self, "_pc_option", 0)          # 지난번 고른 메뉴 (게임 켠 뒤 처음이면 WITHDRAW)
+        # PC 를 새로 켜면 저장 메뉴 커서는 항상 WITHDRAW (pss_menu.c ShowPokemonStorageSystemPC: tSelectedOption = 0).
+        # 박스에서 돌아올 때만 방금 고른 메뉴에 커서가 있다. 예전엔 지난번 값을 기억해 두 번째 시도부터 메뉴가 어긋났다
+        option = 0
 
         def enter(want: int) -> bool:
             nonlocal option
@@ -2477,7 +2488,6 @@ class Agent:
                 press("UP", 20)
             press("A", 180)
             option = want
-            self._pc_option = want
             return self.mem.u32(G_MAIN_CB2) != ow
 
         def leave_box():
