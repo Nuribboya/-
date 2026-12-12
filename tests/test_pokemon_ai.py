@@ -3158,6 +3158,9 @@ def test_after_erika_the_tree_is_back_and_the_game_corner_is_next():
         party = [_mon(3, 43, [22])]
         nearby = []
     assert "x=40, y=35" in guide.now_line("hideout", S())
+    S.party = [_mon(3, 43, [22], hp=10, max_hp=100)]       # 다쳐도 먼저 나무 (피드백 game4: 센터 no route 30번)
+    assert "x=40, y=35" in guide.now_line("hideout", S()) and "x=40, y=35" in guide.now_line("erika", S())
+    S.party = [_mon(3, 43, [22])]
     S.x, S.y = 40, 20
     S.nearby = ["EXIT (door/stairs/mat) at x=34, y=21 -> CeladonCity_GameCorner (6 LEFT; walk: LEFT 6, DOWN 1)"]
     assert "go_to CeladonCity_GameCorner" in guide.now_line("hideout", S())

@@ -423,9 +423,21 @@ def _vermilion_north(st):
             "it, then go_to NORTH (Route 6).")
 
 
+def _celadon_sw_closed(st) -> bool:
+    """체육관 앞 남서쪽 구역 안에 있고 센터로 가는 길이 닫힘 (나무 (40,35) 가 다시 생김). 피드백(game3/4): 여기서
+    '센터부터' 안내 -> 'go_to CeladonCity_PokemonCenter_1F' no route 30번"""
+    return st.y >= 30 and st.x <= 41 and not _exit_walkable(st, "x=48, y=11", "CeladonCity_PokemonCenter_1F")
+
+
 def _celadon(st):
     # pret CeladonCity map.json + map.bin: 체육관 문 (11,30) 이 있는 남서쪽 구역은 Cut 나무 (40,35) 로만 이어짐
     # (센터 (48,11) 에서 걸어서 닿는 칸을 구해 보면 나무 없이 체육관 앞 (11,31) 에 못 감). 나무는 (40,34) 에서 아래를 보고 자른다
+    if _celadon_sw_closed(st):
+        if _hurt(st):
+            return ("you are in the closed south-west corner: go_to small tree (needs CUT) at x=40, y=35, press A and "
+                    "answer YES to cut it, then go_to CeladonCity_PokemonCenter_1F to heal.")
+        if _exit_walkable(st, "x=11, y=30", "CeladonCity_Gym"):
+            return "go_to CeladonCity_Gym (the door at x=11, y=30) and battle Erika."
     if _hurt(st):
         return "your Pokemon are hurt: go_to CeladonCity_PokemonCenter_1F and talk to the Nurse first."
     if _exit_walkable(st, "x=11, y=30", "CeladonCity_Gym"):
@@ -509,6 +521,10 @@ STAGE_NOW.setdefault("erika", {}).update({
 def _celadon_to(st, coords: str, dest: str, label: str) -> str:
     """셀라돈 남서쪽(체육관 앞)은 Cut 나무 (40,35) 로만 이어짐. 체육관에서 나오면 맵을 다시 읽어 나무가 다시 생긴다
     (피드백 game3: 에리카를 이긴 뒤 (11,32) 에서 'go_to CeladonCity_GameCorner' no route 반복)"""
+    if _celadon_sw_closed(st) and not _exit_walkable(st, coords, dest):
+        then = "CeladonCity_PokemonCenter_1F to heal" if _hurt(st) else f"{dest} ({label})"
+        return ("this south-west corner is closed by a small tree: go_to small tree (needs CUT) at x=40, y=35, "
+                f"press A and answer YES to cut it, then go_to {then}.")
     if _hurt(st):
         return "your Pokemon are hurt: go_to CeladonCity_PokemonCenter_1F and talk to the Nurse first."
     if _exit_walkable(st, coords, dest):
