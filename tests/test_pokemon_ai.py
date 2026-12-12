@@ -4352,3 +4352,22 @@ def test_only_the_newest_agent_writes_the_heartbeat(tmp_path, monkeypatch):
     a.set_doing("old")
     b.set_doing("new")
     assert Agent._beat_owner[b.workdir.name] is b
+
+
+def test_go_to_a_talk_target_does_not_loop_forever_when_walking_moves_zero(tmp_path, monkeypatch):
+    """피드백(game3/4): 실프 5층 (10,20) 에서 'go_to Poke Ball at x=22, y=21' 이 몇 시간 끝나지 않음. 마지막 한 방향
+    (RIGHT 12) 을 걸을 때 0 칸 (옆 로켓단이 말을 거는 중) 이면 같은 길을 끝없이 다시 계산했다"""
+    st = _overworld([_mon(3, 50, [22])], map_name="SilphCo_5F")
+    agent, bridge = _scripted_agent(tmp_path, monkeypatch, [st])
+    agent._guide_exit = lambda t: t
+    agent._position = lambda: (1, 1, 10, 21)
+    agent._find_route = lambda t: ("poke ball at x=22, y=21", ("talk", ["RIGHT"] * 12))
+    walks = []
+    agent.do_walk = lambda d, n: (walks.append((d, n)), f"walk {d}: moved 0/{n}. stopped: blocked.")[1]
+    import threading
+    done = []
+    t = threading.Thread(target=lambda: done.append(agent.do_go_to("Poke Ball at x=22, y=21")), daemon=True)
+    t.start()
+    t.join(10)
+    assert done, "go_to never returned"
+    assert len(walks) <= 5

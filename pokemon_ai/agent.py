@@ -1149,6 +1149,8 @@ class Agent:
                 return t
         return ""
 
+    GO_TO_MAX_LOOPS = 40
+
     def do_go_to(self, target: str) -> str:
         """Nearby 목록의 목표까지 계산된 경로를 끝까지 걷는다 (작은 모델이 여러 단계 경로를 못 따라가서).
         사람/NPC 가 길을 막으면 경로를 다시 계산한다."""
@@ -1264,7 +1266,14 @@ class Agent:
         start = self._position()
         walked, replans, log = 0, 0, []
         spin = self._spin_map()
+        loops = 0
         while path and walked < self.GO_TO_MAX_STEPS:
+            # 피드백(game3/4): 실프 5층 (10,20) 에서 몇 시간 멈춤 - 아래 'continue' 중 걸음이 0 이면 walked 가 안 늘어
+            # 같은 길을 끝없이 다시 계산했다. 반복 횟수 자체에 한도를 둔다
+            loops += 1
+            if loops > self.GO_TO_MAX_LOOPS:
+                log.append("gave up (too many retries)")
+                break
             d = path[0]
             n = 1
             while n < len(path) and path[n] == d and not spin:
@@ -1280,6 +1289,9 @@ class Agent:
                     if moved < n - 1:
                         if "battle started" in out or "map changed" in out:
                             path = []
+                            break
+                        replans += 1                  # 트레이너 대사 등으로 0 칸: 몇 번만 다시 계산
+                        if replans > 3:
                             break
                         _, route = self._find_route(key)
                         if route is None:
