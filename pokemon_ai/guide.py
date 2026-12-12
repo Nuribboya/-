@@ -1141,3 +1141,163 @@ STAGE_NOW["sabrina"] = {
     "SaffronCity_PokemonCenter_1F": _center("SaffronCity"),
     "SaffronCity_Gym": _saffron_gym,
 }
+
+
+# ---- 15단계 (블레인) : pret 지도 BFS ------------------------------------------------------------------------------
+# 노랑시티 남쪽 관문 (34,46) -> Route6 -> 갈색시티 동쪽 -> Route11 디그다굴 (6,7) -> B1F (82,71)->(3,3) -> Route2 동쪽
+# (17,11): CUT 나무 (18,26) -> 동쪽 건물 (18,41) 위 문 -> 아래 문 -> Route2 (18,46) -> CUT 나무 (16,62) -> 서쪽 길 남쪽 끝
+# -> 상록시티 -> Route1 -> 태초마을 -> Route21 (파도타기, 북쪽 y=10 부터 물) -> 홍련섬.
+# 포켓몬 저택: 석상 스위치 하나가 모든 층의 벽을 바꾼다 (상태 포함 4층 BFS). 1F 입구 구역: 스위치 꺼짐 -> 석상 (5,5),
+# 켜짐 -> 계단 (10,13) -> 2F (27,17) [꺼짐이면 (9,3)] -> 3F 구멍 (18..20,18) -> 1F 동쪽 -> B1F (25,27) -> B1F: 꺼짐이면
+# 석상 (27,5), 켜짐이면 석상 (24,29) -> 열쇠 (5,7). 나올 때: 열쇠 구역 석상 (27,5) -> 계단 구역 꺼짐이면 석상 (24,29) ->
+# 켜짐에서 계단 (34,29) -> 1F 동쪽 출구 (34,33).
+# 체육관: 퀴즈 1~6 이 차례로 문을 연다. 정답 YES, NO, NO, NO, YES, NO (pret CinnabarIsland_Gym/scripts.inc). 틀리면
+# 트레이너와 싸우고 그래도 문이 열린다
+CINNABAR_QUIZ = [((22, 10), "YES"), ((15, 2), "NO"), ((13, 10), "NO"), ((13, 17), "NO"), ((1, 18), "YES"),
+                 ((1, 10), "NO")]
+
+
+def _surfer(st) -> bool:
+    from .agent import Agent
+    return any(m.species_id in Agent.SURF_SPECIES or any(mv.id == 57 for mv in m.moves)
+               for m in getattr(st, "party", []) or [])
+
+
+def _route2_south(st):
+    if st.y < 41 and st.x >= 13:
+        if _exit_open(st, 18, 41):
+            return ("go_to Route2_EastBuilding at x=18, y=41 (the small building on this path) and walk through it "
+                    "to its bottom door.")
+        return ("a small tree blocks this path: go_to small tree at x=18, y=26, press A and answer YES to CUT it. "
+                "Then go_to Route2_EastBuilding at x=18, y=41.")
+    if st.x >= 16 and st.y >= 46:
+        if _edge_open(st, "SOUTH"):
+            return "go_to SOUTH (Viridian City)."
+        return ("a small tree blocks the way west: go_to small tree at x=16, y=62, press A and answer YES to CUT "
+                "it. Then go_to SOUTH (Viridian City).")
+    return "go_to SOUTH (Viridian City)."
+
+
+def _mansion(floor: str):
+    def now(st):
+        on = bool((getattr(st, "puzzle", {}) or {}).get("switch"))
+        key = _key(st, "SECRET KEY") or _s(st, "secret_key")
+        sw = lambda x, y: (f"go_to sign or machine at x={x}, y={y} (the statue), press A and answer YES: it is a "
+                           "secret switch that opens other walls.")
+        if floor == "1F":
+            if key:
+                if _exit_open(st, 34, 33):
+                    return "you have the SECRET KEY: go_to CinnabarIsland at x=34, y=33 (the side door) and then the gym."
+                if _exit_open(st, 25, 27):
+                    return "go_to PokemonMansion_B1F at x=25, y=27 (stairs down) and press the switch there to get out."
+                return "you have the SECRET KEY: go_to CinnabarIsland (the door at the bottom), then the gym."
+            if _exit_open(st, 25, 27):
+                return "go_to PokemonMansion_B1F at x=25, y=27 (the stairs down). The SECRET KEY is in the basement."
+            if not on:
+                return sw(5, 5)
+            return "go_to PokemonMansion_2F at x=10, y=13 (the stairs up)."
+        if floor == "2F":
+            for x, y in ((27, 17), (34, 22), (9, 3)):
+                if _exit_open(st, x, y):
+                    return f"go_to PokemonMansion_3F at x={x}, y={y} (stairs up)."
+            return sw(2, 16)
+        if floor == "3F":
+            for x in (18, 19, 20):
+                if _exit_open(st, x, 18):
+                    return (f"go_to PokemonMansion_1F at x={x}, y=18 (the hole in the floor): you fall to the part "
+                            "of 1F with the stairs to the basement.")
+            if _exit_open(st, 11, 11) and not _exit_open(st, 8, 3):
+                return "this room is a dead end: go_to PokemonMansion_2F at x=11, y=11 (stairs down)."
+            return sw(12, 5)
+        if floor == "B1F":
+            up = _exit_open(st, 34, 29)
+            if not key:
+                if not up:
+                    return ("go_to Poke Ball at x=5, y=7 and press A: it is the SECRET KEY (it opens the Cinnabar Gym).")
+                return sw(24, 29) if on else sw(27, 5)
+            if not up:
+                return sw(27, 5)
+            if not on:
+                return sw(24, 29)
+            return "you have the SECRET KEY: go_to PokemonMansion_1F at x=34, y=29 (the stairs up)."
+        return "go back down to 1F."
+    return now
+
+
+def _cinnabar_gym(st):
+    if _hurt(st):
+        return "your Pokemon are hurt: leave (go_to CinnabarIsland) and heal at the Pokemon Center first."
+    quiz = (getattr(st, "puzzle", {}) or {}).get("quiz") or []
+    for i, ((x, y), ans) in enumerate(CINNABAR_QUIZ):
+        if i < len(quiz) and not quiz[i]:
+            return (f"a quiz machine opens the next door: go_to sign or machine at x={x}, y={y}, press A and answer "
+                    f"{ans} (quiz {i + 1} of 6). A wrong answer starts a trainer battle; the door opens after it.")
+    return "go_to Blaine and battle (use fight with the BEST MOVE). Water and Ground moves are strong."
+
+
+def _pallet_south(st):
+    if not _surfer(st):
+        return ("you need a Pokemon that can learn SURF to cross the sea to Cinnabar Island (Lapras from the Silph "
+                "worker on Silph Co. 7F). Get it, then come back.")
+    return "go_to SOUTH: it crosses the water by itself with SURF (Route 21) to Cinnabar Island."
+
+
+def _cinnabar(st):
+    if _hurt(st):
+        return "your Pokemon are hurt: go_to CinnabarIsland_PokemonCenter_1F (x=14, y=11) and talk to the Nurse."
+    if not (_key(st, "SECRET KEY") or _s(st, "secret_key")):
+        return ("the gym is locked. go_to PokemonMansion_1F (the burned house at x=8, y=3): the SECRET KEY is in its "
+                "basement.")
+    return "go_to CinnabarIsland_Gym (x=20, y=4): the SECRET KEY opens it."
+
+
+STAGE_NOW["blaine"] = {
+    "SaffronCity": lambda st: ("your Pokemon are hurt: go_to SaffronCity_PokemonCenter_1F and talk to the Nurse."
+                               if _hurt(st) else
+                               "go_to Route6_NorthEntrance (the gate building at the bottom, x=34, y=46), then south."),
+    "SaffronCity_PokemonCenter_1F": _center("SaffronCity"),
+    "SaffronCity_Gym": "you have the Marsh Badge: leave with go_to SaffronCity at x=14, y=23.",
+    "Route6_NorthEntrance": "go_to Route6 (the door at the bottom), then SOUTH to Vermilion City.",
+    "Route6": "go_to SOUTH (Vermilion City).",
+    "VermilionCity": lambda st: ("your Pokemon are hurt: go_to VermilionCity_PokemonCenter_1F first." if _hurt(st)
+                                 else "go_to EAST (Route 11) toward Diglett's Cave."),
+    "VermilionCity_PokemonCenter_1F": _center("VermilionCity"),
+    "Route11": "go_to DiglettsCave_SouthEntrance (the cave house at x=6, y=7).",
+    "DiglettsCave_SouthEntrance": "go_to DiglettsCave_B1F (the ladder down).",
+    "DiglettsCave_B1F": "go_to DiglettsCave_NorthEntrance (the ladder at the far top left, x=3, y=3).",
+    "DiglettsCave_NorthEntrance": "go_to Route2 (the exit).",
+    "Route2": _route2_south,
+    "Route2_EastBuilding": "go_to Route2 at x=7, y=10 (the door at the bottom).",
+    "ViridianCity": lambda st: ("your Pokemon are hurt: go_to ViridianCity_PokemonCenter_1F first." if _hurt(st)
+                                else "go_to SOUTH (Route 1), toward Pallet Town and the sea."),
+    "ViridianCity_PokemonCenter_1F": _center("ViridianCity"),
+    "Route1": "go_to SOUTH (Pallet Town).",
+    "PalletTown": _pallet_south,
+    "Route21_North": "go_to SOUTH (keep surfing to Cinnabar Island).",
+    "Route21_South": "go_to SOUTH (Cinnabar Island).",
+    "CinnabarIsland": _cinnabar,
+    "CinnabarIsland_PokemonCenter_1F": _center("CinnabarIsland"),
+    "CinnabarIsland_Gym": _cinnabar_gym,
+}
+for _f in ("1F", "2F", "3F", "B1F"):
+    STAGE_NOW["blaine"][f"PokemonMansion_{_f}"] = _mansion(_f)
+
+
+# ---- 16단계 (상록 체육관 지오반니) : 홍련섬 -> Route21 북쪽 (파도타기) -> 태초마을 -> Route1 -> 상록시티 체육관 (36,10).
+# 체육관 바닥 화살표 (MB_SPIN) 포함 BFS 로 입구 (17,21) 에서 지오반니 (2,2) 옆까지 길이 있다 (go_to 가 한 칸마다 다시 계산)
+STAGE_NOW["giovanni"] = {
+    "CinnabarIsland_Gym": "you have the Volcano Badge: leave with go_to CinnabarIsland.",
+    "CinnabarIsland": lambda st: ("your Pokemon are hurt: go_to CinnabarIsland_PokemonCenter_1F first." if _hurt(st)
+                                  else "go_to NORTH: it surfs up Route 21 to Pallet Town by itself."),
+    "CinnabarIsland_PokemonCenter_1F": _center("CinnabarIsland"),
+    "Route21_South": "go_to NORTH (keep surfing to Pallet Town).",
+    "Route21_North": "go_to NORTH (Pallet Town).",
+    "PalletTown": "go_to NORTH (Route 1), then Viridian City.",
+    "Route1": "go_to NORTH (Viridian City).",
+    "ViridianCity": _town_with_gym("ViridianCity_PokemonCenter_1F", "ViridianCity_Gym"),
+    "ViridianCity_PokemonCenter_1F": _center("ViridianCity"),
+    "ViridianCity_Gym": lambda st: (
+        _gym("ViridianCity", "Giovanni")(st) + " The arrow tiles slide you: go_to finds the way around them."),
+}
+for _f in ("1F", "2F", "3F", "B1F"):
+    STAGE_NOW["giovanni"][f"PokemonMansion_{_f}"] = "go_to the stairs down and leave the mansion: the gym is done."

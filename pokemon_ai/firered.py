@@ -788,6 +788,15 @@ class FireRedMemory:
             # 카드키로 연 문 = flags.h FLAG_SILPH_3F_DOOR_2 0x27D, 5F_DOOR_2 0x281, 11F_DOOR 0x28D
             f = {"SilphCo_3F": 0x27D, "SilphCo_5F": 0x281, "SilphCo_11F": 0x28D}[st.map_name]
             st.puzzle = {"door_open": bool(all_flags[f // 8] >> (f % 8) & 1)}
+        if st.map_name.startswith("PokemonMansion_") and all_flags:
+            # pret data/scripts/pokemon_mansion.inc: 석상 스위치 하나 (FLAG_POKEMON_MANSION_SWITCH_STATE 0x26C) 가 모든 층의
+            # 벽을 바꾼다 (OnLoad PressSwitch_<층>)
+            f = 0x26C
+            st.puzzle = {"switch": bool(all_flags[f // 8] >> (f % 8) & 1)}
+        if st.map_name == "CinnabarIsland_Gym" and all_flags:
+            # pret CinnabarIsland_Gym OnLoad: FLAG_CINNABAR_GYM_QUIZ_1..6 (0x265, 0x267..0x26B) 가 켜진 문만 열린다
+            st.puzzle = {"quiz": [bool(all_flags[f // 8] >> (f % 8) & 1)
+                                  for f in (0x265, 0x267, 0x268, 0x269, 0x26A, 0x26B)]}
         if st.map_name == "RocketHideout_B1F" and all_flags:
             # pret RocketHideout_B1F OnLoad: GRUNT_12 (21,27) 을 이기기 전까지 엘리베이터 쪽과 계단 쪽 사이 바리케이드
             f = 0x500 + 362

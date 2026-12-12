@@ -3706,3 +3706,52 @@ def test_learn_teaches_surf_to_lapras_picking_hm03_below_hm01(tmp_path, monkeypa
     # TM CASE 안: 맨 위로 UP 4번 -> HM01, HM03, HM04 순서라 DOWN 1번 -> A
     j = max(k for k in range(len(p) - 4) if p[k:k + 4] == ["UP"] * 4)
     assert p[j + 4:j + 6] == ["DOWN", "A"], p[j:j + 8]
+
+
+def _exit_line(x, y, dest):
+    return f"EXIT (door/stairs/mat) at x={x}, y={y} -> {dest} (near; walk: UP 1)"
+
+
+def test_blaine_stage_route_mansion_switch_and_gym_quiz():
+    from pokemon_ai import guide
+    class S:
+        map_name, x, y = "Route2", 17, 12
+        party = [_mon(131, 30, [57], hp=100, max_hp=100)]
+        nearby = []
+        bag = {"Key Items": []}
+        story = {}
+        puzzle = {}
+    now = lambda: guide.now_line("blaine", S())
+    assert "x=18, y=26" in now()
+    S.nearby = [_exit_line(18, 41, "Route2_EastBuilding")]
+    assert "Route2_EastBuilding at x=18, y=41" in now()
+    S.x, S.y, S.nearby = 18, 47, []
+    assert "x=16, y=62" in now()
+    S.map_name = "PalletTown"
+    assert "SOUTH" in now() and "SURF" in now()
+    S.party = [_mon(3, 46, [22], hp=100, max_hp=100)]
+    assert "Lapras" in now()
+    S.map_name = "CinnabarIsland"
+    assert "PokemonMansion_1F" in now()
+    # 저택 1F 입구 구역: 스위치 꺼짐 -> 석상, 켜짐 -> 계단
+    S.map_name, S.puzzle = "PokemonMansion_1F", {"switch": False}
+    assert "x=5, y=5" in now()
+    S.puzzle = {"switch": True}
+    assert "PokemonMansion_2F at x=10, y=13" in now()
+    S.nearby = [_exit_line(25, 27, "PokemonMansion_B1F")]
+    assert "PokemonMansion_B1F at x=25, y=27" in now()
+    S.map_name, S.nearby = "PokemonMansion_3F", [_exit_line(18, 18, "PokemonMansion_1F")]
+    assert "PokemonMansion_1F at x=18, y=18" in now()
+    S.map_name, S.nearby = "PokemonMansion_B1F", [_exit_line(34, 29, "PokemonMansion_1F")]
+    assert "x=24, y=29" in now()
+    S.puzzle = {"switch": False}
+    assert "x=27, y=5" in now()
+    S.nearby = []
+    assert "x=5, y=7" in now()
+    S.bag = {"Key Items": [("SECRET KEY", 1)]}
+    assert "x=27, y=5" in now()
+    S.map_name, S.puzzle = "CinnabarIsland_Gym", {"quiz": [True, True, False, False, False, False]}
+    S.party = [_mon(3, 46, [22], hp=100, max_hp=100)]
+    assert "x=13, y=10" in now() and "answer NO" in now()
+    S.puzzle = {"quiz": [True] * 6}
+    assert "Blaine" in now()
