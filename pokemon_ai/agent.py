@@ -955,6 +955,14 @@ class Agent:
                             "so a Pokemon that can attack was sent out: " + self.do_switch("BEST"))
                 finally:
                     self._no_dmg_switching = False
+            if "wild" in st.battle_kind:
+                # 피드백(game1): 혼자 남은 VENUSAUR 가 공격기 PP 0 으로 SWEET SCENT 만 씀 -> 야생이면 도망쳐 회복하러
+                self._battle_menu_reset()
+                self.bridge.press("DOWN", hold=4, wait=8)
+                self.bridge.press("RIGHT", hold=4, wait=8)
+                self.bridge.press("A", hold=6, wait=60)
+                return ("Your Pokemon has no move that does damage (no PP left) and no other Pokemon can attack, so "
+                        "RUN was chosen. Heal at a Pokemon Center (it restores PP). Press A to read the text.")
         if moves and moves[slot].pp == 0:
             # 피드백(game1): VINE WHIP 의 PP 가 0 -> 첫 칸 SWEET SCENT(데미지 0)로 바뀜. PP 남은 것 중 가장 센 기술로
             left = [x for x in scores if moves[x[1]].pp > 0]

@@ -206,7 +206,8 @@ def _mt_moon_b2f(st):
 
 
 def _hurt(st) -> bool:
-    return any(m.hp < m.max_hp * 0.7 for m in getattr(st, "party", []) or [])
+    from .advisor import lead_out_of_attacks
+    return any(m.hp < m.max_hp * 0.7 for m in getattr(st, "party", []) or []) or lead_out_of_attacks(st)
 
 
 def _town_with_gym(center: str, gym: str):

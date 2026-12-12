@@ -78,6 +78,21 @@ def next_gym(state):
     return None
 
 
+def out_of_attacks(mon) -> bool:
+    """공격기(위력 있는 기술) PP 가 하나도 안 남음"""
+    moves = getattr(mon, "moves", None) or []
+    return bool(moves) and mon.hp > 0 and not any(m.power and m.pp > 0 for m in moves)
+
+
+def lead_out_of_attacks(state) -> bool:
+    """가장 센 포켓몬의 공격기 PP 가 바닥 (피드백 game1: VENUSAUR 가 SWEET SCENT 만 씀) -> 센터에서 회복해야 함"""
+    party = [m for m in getattr(state, "party", []) or [] if m.hp > 0]
+    if not party:
+        return False
+    top = max(m.level for m in party)
+    return any(out_of_attacks(m) for m in party if m.level == top)
+
+
 def bag_count(state, names) -> int:
     return sum(q for pocket in state.bag.values() for (n, q) in pocket if n in names)
 
@@ -300,6 +315,9 @@ def overworld_tips(state) -> list[str]:
     if hurt and heals:
         tips.append(f"{hurt[0].species} has low HP ({hurt[0].hp}/{hurt[0].max_hp}): use {heals[0]} "
                     "(START -> BAG -> ITEMS) or heal for free at a Pokemon Center.")
+    elif lead_out_of_attacks(state):
+        tips.append("Your strongest Pokemon has no PP left for attacking moves: go heal at a Pokemon Center "
+                    "(the nurse restores PP too).")
     elif hurt or fainted:
         tips.append("Some of your Pokemon are hurt or fainted: heal for free at a Pokemon Center (red roof, talk to the nurse).")
     if state.story.get("pokedex"):  # 상점에서 몬스터볼은 도감을 받은 뒤부터 판다

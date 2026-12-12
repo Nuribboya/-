@@ -3060,6 +3060,20 @@ def test_no_damaging_move_left_switches_to_an_attacker(tmp_path, monkeypatch):
     assert calls == ["BEST"] and "no move that does damage" in out
 
 
+def test_no_attacks_left_and_nobody_else_runs_and_heals(tmp_path, monkeypatch):
+    """피드백(game1): 혼자 남은 VENUSAUR 공격기 PP 0 -> SWEET SCENT 만. 야생이면 도망, 밖에선 센터 안내"""
+    from pokemon_ai import advisor
+    venu = _mon(3, 35, [230, 22])
+    venu.moves[1].pp = 0
+    party = [venu, _mon(41, 10, [141], hp=0, max_hp=30)]
+    st = _battle_state(party, enemy=_mon(74, 15, [33], hp=30, max_hp=30))
+    agent, bridge = _scripted_agent(tmp_path, monkeypatch, [st])
+    out = agent.execute("fight", {"move": "BEST"})
+    assert "RUN was chosen" in out and bridge.pressed[-3:] == ["DOWN", "RIGHT", "A"]
+    assert advisor.lead_out_of_attacks(st)
+    assert any("no PP left for attacking" in t for t in advisor.overworld_tips(st))
+
+
 def test_go_to_the_map_you_are_in_follows_the_plan(tmp_path, monkeypatch):
     """피드백(game2/3/4): 체육관 안에서 'go_to VermilionCity_Gym' -> 출구 VermilionCity 로 나갔다 들어오기 반복"""
     agent, _ = _scripted_agent(tmp_path, monkeypatch, [_overworld([_mon(46, 20, [15])], map_name="VermilionCity_Gym")])
