@@ -4021,6 +4021,13 @@ def test_potions_before_koga_and_buy_picks_the_item_row(tmp_path, monkeypatch):
     assert out.startswith("Bought 5 Super Potions"), out
     p = [b for b in bridge.pressed if b != "WAIT"]
     assert p[:14] == ["A"] + ["UP"] * 10 + ["DOWN", "DOWN", "A"]
+    # 피드백(게임4): 모델이 item 을 빼먹으면 안내의 회복약 계획을 따른다 (ULTRA BALL 이 아니라)
+    koga = next(s for s in guide.STAGES if s.key == "koga")
+    monkeypatch.setattr(guide, "current", lambda st: (11, koga))
+    agent, bridge = _scripted_agent(tmp_path, monkeypatch, [mart, bought])
+    agent.do_go_to = lambda t: "go_to shop clerk: arrived (UP 2, faced UP and pressed A)"
+    out = agent.execute("buy", {"quantity": 5})
+    assert out.startswith("Bought 5 Super Potions"), out
     agent, _ = _scripted_agent(tmp_path, monkeypatch, [mart])
     with pytest.raises(ValueError, match="does not sell"):
         agent.do_buy(3, "MASTER BALL")

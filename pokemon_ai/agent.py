@@ -2066,6 +2066,15 @@ class Agent:
         stock = MART_ITEMS.get(st.map_name, ["POKE BALL"])
         simple = lambda v: "".join(ch for ch in v.upper() if ch.isalnum())
         want = simple(item) if item else ""
+        if not want:
+            # 피드백(게임4): 안내가 SUPER POTION 을 사라고 했는데 모델이 item 을 빼먹어 ULTRA BALL 을 골랐다.
+            # item 이 없으면 안내의 회복약 계획을 먼저 따른다
+            from . import guide
+            _i, stage = guide.current(st)
+            line = guide.now_line(stage.key, st) if stage else ""
+            plan = guide._potion_plan(st, st.map_name) if "buy with item" in line else None
+            if plan:
+                want, quantity = simple(plan[0]), plan[1]
         if not want or want in ("BALL", "BALLS", "POKEBALLS"):
             # 피드백: 연분홍 상점 목록 맨 위는 ULTRA BALL (1200). 공은 이 상점에서 가장 싼 공으로
             name = next((n for n in stock if n in BALLS), stock[0])
