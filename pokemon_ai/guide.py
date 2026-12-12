@@ -579,28 +579,34 @@ def _hideout(floor: str):
                     "Celadon Pokemon Center first.")
             return heal if floor == "B1F" else "your Pokemon are hurt: go back up toward B1F and heal first."
         key = _key(st, "LIFT KEY")
+        # pret: B1F 엘리베이터 통로 (20~21, 19~20) 는 바리케이드 (OnLoad SetBarrier, 엘리베이터 쪽 단원 (21,27) 을 이기기
+        # 전까지). B2F 엘리베이터 (28,16) 는 화살표 길 끝의 아이템 볼 (2,5) 이 막고 있어, 볼을 (2,4) 에서 아래를 보고
+        # 주우면 닿는다 (아이템 볼까지 넣은 BFS 로 확인). 피드백 game2/3/4: B1F/B2F 에서 엘리베이터 no route
         if floor == "B1F":
-            return ("you have the LIFT KEY: go_to RocketHideout_Elevator at x=24, y=25 (the elevator) and ride it "
-                    "to B4F." if key else "go_to RocketHideout_B2F at x=17, y=2 (the stairs at the top).")
+            if not key:
+                return "go_to RocketHideout_B2F at x=17, y=2 (the stairs at the top)."
+            if _exit_walkable(st, "x=24, y=25", "RocketHideout_Elevator"):
+                return "you have the LIFT KEY: go_to RocketHideout_Elevator at x=24, y=25 and ride it to B4F."
+            return ("you have the LIFT KEY, but a barrier closes the way to this floor's elevator. go_to "
+                    "RocketHideout_B2F at x=17, y=2 and take the elevator on B2F (x=28, y=16).")
         if floor == "B2F":
-            # pret 지도 + 아이템 볼(볼도 길을 막음)로 계산: 위쪽 계단 (21,2)/(28,2) 쪽에서는 B2F 엘리베이터 (28,16) 에
-            # 못 감 (피드백 game3/4: no route). B1F 엘리베이터 (24,25) 는 B1F (17,2) 에서 닿는다
             if not key:
                 return "go_to RocketHideout_B3F at x=21, y=2. The arrow tiles slide you: go_to plans the slides."
             if _exit_walkable(st, "x=28, y=16", "RocketHideout_Elevator"):
                 return "you have the LIFT KEY: go_to RocketHideout_Elevator at x=28, y=16 and ride it to B4F."
-            return ("you have the LIFT KEY. The elevator on this floor cannot be reached from here: go_to "
-                    "RocketHideout_B1F at x=28, y=2 (stairs up), then take the elevator on B1F (x=24, y=25).")
+            return ("you have the LIFT KEY. An item (Poke Ball at x=2, y=5) blocks the arrow path to the elevator: "
+                    "go_to Poke Ball at x=2, y=5 and press A to pick it up (stand above it at x=2, y=4, face DOWN). "
+                    "Then go_to RocketHideout_Elevator at x=28, y=16.")
         if floor == "B3F":
-            return ("you have the LIFT KEY: go back up with go_to RocketHideout_B2F at x=18, y=2, then up to B1F and "
-                    "take the elevator there." if key else "go_to RocketHideout_B4F at x=15, y=18 (the stairs down).")
+            return ("you have the LIFT KEY: go back up with go_to RocketHideout_B2F at x=18, y=2 and take the "
+                    "elevator on B2F." if key else "go_to RocketHideout_B4F at x=15, y=18 (the stairs down).")
         # B4F
         if _exit_walkable(st, "x=11, y=15", "RocketHideout_B3F") and not _exit_walkable(st, "x=20, y=23",
                                                                                         "RocketHideout_Elevator"):
             if key:
                 return ("you have the LIFT KEY. Giovanni's room is reached only by the elevator: go_to "
-                        "RocketHideout_B3F at x=11, y=15, go up to B2F, then B1F, and take the elevator there "
-                        "(B1F x=24, y=25) to B4F.")
+                        "RocketHideout_B3F at x=11, y=15, go up to B2F and take the elevator there (x=28, y=16) "
+                        "to B4F.")
             # pret RocketHideout_B4F_EventScript_DefeatedGrunt1: 이겨도 단원은 그 자리에 남고, LIFT KEY 볼 (3,2) 이 생긴다
             # (피드백 game3/4: 이긴 단원에게 'go_to Team Rocket member' 만 반복)
             if any(n.startswith("Poke Ball") and " at x=3, y=2 " in n for n in getattr(st, "nearby", []) or []):

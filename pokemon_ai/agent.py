@@ -807,10 +807,11 @@ class Agent:
             try:
                 dest = target.split(" at x=")[0].strip().lower()
                 line = next((n for n in self.mem.state().nearby if f"-> {dest}" in n.lower()), None)
-                seen = f" [exit seen: {line.split(' -> ', 1)[1][:70]}]" if line else " [exit not in Nearby]"
+                seen = (f" [exit seen: {line.rsplit(';', 1)[-1].strip()[:60]} | {line[:40]}]" if line
+                        else " [exit not in Nearby]")
             except Exception:
                 pass
-            return f"go_to: no route to '{target}'{seen} from here.{hint} Known targets: {names or 'none'}"
+            return f"go_to: no route{seen} to '{target}' from here.{hint} Known targets: {names or 'none'}"
         kind, path = route
         off_plan = self._off_plan_exit(target, key, kind)
         if off_plan:
