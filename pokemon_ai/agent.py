@@ -2186,9 +2186,17 @@ class Agent:
                                  "BEST (let the advice choose) or NONE (do not learn).")
             choice = (mon.moves[slot].name, slot)
         if choice is None:
-            # 'Delete a move?' NO -> 'Stop learning?' YES -> 글
-            for key in ("DOWN", "A", "A", "A"):
-                self.bridge.press(key, hold=6, wait=40)
+            # pret battle_script_commands.c Cmd_yesnoboxlearnmove / Cmd_yesnoboxstoplearningmove: 두 질문 모두 커서가
+            # YES 에서 시작하고 B = NO 라 서로를 부른다. 피드백(game4): 예전 'DOWN, A, A, A' 는 다음 질문의 글이 찍히는
+            # 동안 A 가 묻혀 'Delete?' <-> 'Stop?' 를 오가며 SYNTHESIS 에서 6번 반복. B(=NO) 다음 충분히 기다려 A(=YES):
+            # 'Delete?' 에서 시작하면 'Stop? YES' 로 끝, 'Delete?' 에 YES 가 눌려 기술 고르는 화면이 열리면 B 로 닫고
+            # (= 고르지 않음 -> 'Stop?') A
+            cb = self.mem.u32(G_MAIN_CB2)
+            self.bridge.press("B", hold=6, wait=150)
+            self.bridge.press("A", hold=6, wait=150)
+            if self.mem.u32(G_MAIN_CB2) != cb:
+                self.bridge.press("B", hold=6, wait=180)
+                self.bridge.press("A", hold=6, wait=150)
             return f"{mon.species} did not learn {new} (its current moves are better). Press A to continue."
         name, slot = choice
         self.bridge.press("A", hold=6, wait=90)          # YES -> 기술 고르는 화면

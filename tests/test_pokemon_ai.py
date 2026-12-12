@@ -2723,7 +2723,7 @@ def test_learn_tool_answers_the_delete_a_move_question(tmp_path, monkeypatch):
     assert bridge.pressed == ["A", "DOWN", "A", "A", "A", "A"]   # GROWL = 2번째 칸
     agent, bridge = _scripted_agent(tmp_path, monkeypatch, [_overworld([lv13])])
     assert "did not learn" in agent.execute("learn", {"forget": "NONE"})
-    assert bridge.pressed == ["DOWN", "A", "A", "A"]
+    assert bridge.pressed == ["B", "A"]   # 피드백(game4): B(=NO) -> 'Stop learning?' 에 A(=YES)
     agent, _ = _scripted_agent(tmp_path, monkeypatch, [_overworld([_mon(4, 12, [10, 45, 52, 39])])])
     with pytest.raises(ValueError, match="no Pokemon is waiting|nothing to learn"):
         agent.execute("learn", {"forget": "BEST"})
@@ -4463,3 +4463,15 @@ def test_hm_teach_waits_for_the_party_screen_when_the_text_is_slow(tmp_path, mon
             assert out.startswith("Taught STRENGTH to VENUSAUR"), out
         else:
             assert "did not open" in out, out
+
+
+def test_refusing_a_move_closes_the_move_list_if_delete_got_a_yes(tmp_path, monkeypatch):
+    """피드백(game4): SYNTHESIS 거절이 'Delete?' <-> 'Stop?' 를 오감. A 가 'Delete?' 에 YES 로 들어가 기술 고르는
+    화면이 열렸으면 B 로 닫고 (아무것도 안 지움 -> 'Stop learning?') A"""
+    from pokemon_ai import agent as agent_mod
+    lv13 = _mon(4, 13, [10, 45, 52, 39])
+    agent, bridge = _scripted_agent(tmp_path, monkeypatch, [_overworld([lv13])])
+    orig = agent.mem.u32
+    agent.mem.u32 = lambda a: (5 if bridge.pressed.count("A") else 4) if a == agent_mod.G_MAIN_CB2 else orig(a)
+    assert "did not learn" in agent.execute("learn", {"forget": "NONE"})
+    assert bridge.pressed == ["B", "A", "B", "A"]
