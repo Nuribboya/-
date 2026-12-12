@@ -580,17 +580,24 @@ def _hideout(floor: str):
             return ("you have the LIFT KEY: go_to RocketHideout_Elevator at x=24, y=25 (the elevator) and ride it "
                     "to B4F." if key else "go_to RocketHideout_B2F at x=17, y=2 (the stairs at the top).")
         if floor == "B2F":
-            return ("you have the LIFT KEY: go_to RocketHideout_Elevator at x=28, y=16 and ride it to B4F." if key
-                    else "go_to RocketHideout_B3F at x=21, y=2. The arrow tiles slide you: go_to plans the slides.")
+            # pret 지도 + 아이템 볼(볼도 길을 막음)로 계산: 위쪽 계단 (21,2)/(28,2) 쪽에서는 B2F 엘리베이터 (28,16) 에
+            # 못 감 (피드백 game3/4: no route). B1F 엘리베이터 (24,25) 는 B1F (17,2) 에서 닿는다
+            if not key:
+                return "go_to RocketHideout_B3F at x=21, y=2. The arrow tiles slide you: go_to plans the slides."
+            if _exit_walkable(st, "x=28, y=16", "RocketHideout_Elevator"):
+                return "you have the LIFT KEY: go_to RocketHideout_Elevator at x=28, y=16 and ride it to B4F."
+            return ("you have the LIFT KEY. The elevator on this floor cannot be reached from here: go_to "
+                    "RocketHideout_B1F at x=28, y=2 (stairs up), then take the elevator on B1F (x=24, y=25).")
         if floor == "B3F":
-            return ("you have the LIFT KEY: go back up with go_to RocketHideout_B2F at x=18, y=2, then take the "
-                    "elevator." if key else "go_to RocketHideout_B4F at x=15, y=18 (the stairs down).")
+            return ("you have the LIFT KEY: go back up with go_to RocketHideout_B2F at x=18, y=2, then up to B1F and "
+                    "take the elevator there." if key else "go_to RocketHideout_B4F at x=15, y=18 (the stairs down).")
         # B4F
         if _exit_walkable(st, "x=11, y=15", "RocketHideout_B3F") and not _exit_walkable(st, "x=20, y=23",
                                                                                         "RocketHideout_Elevator"):
             if key:
                 return ("you have the LIFT KEY. Giovanni's room is reached only by the elevator: go_to "
-                        "RocketHideout_B3F at x=11, y=15, go up to B2F and take the elevator (x=28, y=16) to B4F.")
+                        "RocketHideout_B3F at x=11, y=15, go up to B2F, then B1F, and take the elevator there "
+                        "(B1F x=24, y=25) to B4F.")
             # pret RocketHideout_B4F_EventScript_DefeatedGrunt1: 이겨도 단원은 그 자리에 남고, LIFT KEY 볼 (3,2) 이 생긴다
             # (피드백 game3/4: 이긴 단원에게 'go_to Team Rocket member' 만 반복)
             if any(n.startswith("Poke Ball") and " at x=3, y=2 " in n for n in getattr(st, "nearby", []) or []):
