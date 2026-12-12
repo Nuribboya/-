@@ -3961,3 +3961,18 @@ def test_go_to_person_straight_ahead_walks_before_facing(tmp_path, monkeypatch):
     agent._ensure_trainee_lead = lambda: ""
     out = agent.do_go_to("Nurse")
     assert walks == [("UP", 2)] and "faced UP and pressed A" in out
+
+
+def test_no_trainee_lead_when_walking_to_a_gym_leader(tmp_path):
+    """피드백: 독수 앞에서 약한 ZUBAT 이 맨 앞 -> 첫 턴 교체, 'switch VENUSAUR' 를 배틀 밖에서 반복"""
+    from pokemon_ai.agent import Agent
+    mem, sb1 = build_world()
+    agent = Agent(FakeBridge(mem, sb1), workdir=tmp_path / "game1")
+    calls = []
+    agent._ensure_trainee_lead = lambda: calls.append(1) or ""
+    agent._find_route = lambda t: ("koga", ("talk", ["DOWN"]))
+    agent.do_go_to("Koga")
+    assert calls == []
+    agent._find_route = lambda t: ("nurse", ("talk", ["UP"]))
+    agent.do_go_to("Nurse")
+    assert calls == [1]

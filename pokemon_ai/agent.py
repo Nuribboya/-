@@ -968,6 +968,9 @@ class Agent:
         m = re.search(r"go_to (" + re.escape(target.strip()) + r" at x=\d+, y=\d+)", text, re.I)
         return m.group(1) if m else target
 
+    BOSSES = ("brock", "misty", "surge", "erika", "koga", "sabrina", "blaine", "giovanni", "lorelei", "bruno",
+              "agatha", "lance", "rival")
+
     OFF_PLAN_ALLOW = 6  # 공략과 다른 출구를 이만큼 연달아 고집하면 보내 준다 (공략이 틀렸을 수도 있으니)
 
     def _off_plan_exit(self, target: str, key: str, kind: str) -> str:
@@ -1047,7 +1050,10 @@ class Agent:
         target = self._guide_exit(target)
         lead_note = ""
         try:
-            lead_note = self._ensure_trainee_lead()
+            # 피드백(game1/2/4): 독수 앞에서 'switch VENUSAUR' (배틀 밖이라 에러) 반복, game2 는 독수에게 짐. 훈련용으로
+            # 약한 포켓몬을 맨 앞에 세운 채 관장에게 가면 첫 턴을 교체에 쓰고 센 포켓몬이 공짜로 맞는다
+            boss = any(b in target.lower() for b in self.BOSSES)
+            lead_note = "" if boss else self._ensure_trainee_lead()
         except Exception:
             lead_note = ""
         if lead_note:
