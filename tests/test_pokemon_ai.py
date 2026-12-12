@@ -3187,6 +3187,9 @@ def test_after_erika_the_tree_is_back_and_the_game_corner_is_next():
     assert "go_to CeladonCity_GameCorner" in guide.now_line("hideout", S())
     S.map_name, S.nearby = "CeladonCity_GameCorner", ["Team Rocket member at x=11, y=2 (UP 10; walk: UP 9)"]
     assert "Team Rocket" in guide.now_line("hideout", S())
+    S.party = [_mon(3, 43, [22], hp=20, max_hp=100)]   # 크게 다침 -> 아지트로 내려보내지 않는다 (game2 왕복)
+    assert "heal" in guide.now_line("hideout", S()) and "RocketHideout" not in guide.now_line("hideout", S())
+    S.party = [_mon(3, 43, [22])]
 
 
 def test_spin_tiles_slide_until_a_stop_tile_or_wall():

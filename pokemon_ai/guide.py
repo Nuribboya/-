@@ -538,6 +538,9 @@ def _celadon_to(st, coords: str, dest: str, label: str) -> str:
 def _game_corner(st):
     # pret CeladonCity_GameCorner: 로켓단원 (11,2) 이 포스터 (11,1) 앞을 막음. 이기면 사라지고, 포스터를 A 로 보면
     # 계단 (15,2) -> RocketHideout_B1F 가 열린다
+    if _badly_hurt(st):
+        # 피드백(game2): 아지트는 '올라가서 회복', 게임코너는 '아지트로' -> 계단을 오르내리기만 반복
+        return "your Pokemon are badly hurt: leave (go_to CeladonCity) and heal at the Celadon Pokemon Center first."
     if _exit_walkable(st, "x=15, y=2", "RocketHideout_B1F"):
         return "go_to RocketHideout_B1F (the stairs at the back, x=15, y=2) and beat the Rockets."
     if any(n.endswith("at x=11, y=2") or " at x=11, y=2 (" in n for n in getattr(st, "nearby", []) or []
