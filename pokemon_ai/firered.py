@@ -770,6 +770,14 @@ class FireRedMemory:
                              "found_both": bool(all_flags[0x264 // 8] >> (0x264 % 8) & 1)}
             except Exception:
                 pass
+        if st.map_name.endswith("_Elevator") and not in_intro:
+            # pret include/global.h: SaveBlock1 /*0x14*/ dynamicWarp (mapGroup, mapNum, ...). 엘리베이터 문은 MAP_DYNAMIC
+            # 이라, 탄 층(field_control_avatar.c SetupWarp) 또는 고른 층(setdynamicwarp)이 여기 남는다 -> 내리면 갈 곳
+            try:
+                g, n = struct.unpack("<bb", self.r.read(sb1 + 0x14, 2))
+                st.puzzle = dict(st.puzzle or {}, elevator_to=map_name(g, n))
+            except Exception:
+                pass
         if not in_intro and not in_battle:
             try:
                 st.facing, st.nearby = self.surroundings(group, num, x, y)

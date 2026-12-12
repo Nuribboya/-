@@ -3378,3 +3378,40 @@ def test_erika_stage_route9_tree():
         party = [_mon(46, 25, [15])]
         nearby = ["MAP EDGE EAST -> Route10: no walkable path from here"]
     assert "go_to small tree" in guide.now_line("erika", S())
+
+
+def test_hideout_elevator_rides_to_b4f_and_walks_out():
+    """피드백(4게임): 패널 A 뒤 층 메뉴를 못 다뤄 패널<->EXIT 반복. pret: 메뉴 B1F,B2F,B4F,EXIT, 커서는 지금 층"""
+    from pokemon_ai.agent import Agent as PokemonAgent
+    class St:
+        map_name = "RocketHideout_Elevator"
+        puzzle = {"elevator_to": "RocketHideout_B2F"}
+        bag = {"Key Items": [("LIFT KEY", 1)]}
+    st = St()
+    a = PokemonAgent.__new__(PokemonAgent)
+    a.mem = type("M", (), {"state": lambda self: st})()
+    pressed, walks, pos = [], [], [0, 0, 0, 3]
+    class B:
+        def press(self, k, hold=6, wait=20):
+            pressed.append(k)
+            if k == "A" and pressed.count("DOWN") == 1:
+                st.puzzle = {"elevator_to": "RocketHideout_B4F"}
+        def wait(self, n):
+            pass
+    a.bridge = B()
+    a._guide_exit = lambda t: t
+    a._find_route = lambda t: ("sign or machine at x=0, y=2", ("sign", []))
+    a._position = lambda: tuple(pos)
+    real_go = PokemonAgent.do_go_to
+    a.do_go_to = lambda t: (real_go(a, t) if not getattr(a, "_riding", False) else "arrived (faced UP and pressed A)")
+    def walk(d, n):
+        walks.append((d, n))
+        if d == "RIGHT":
+            pos[2] += n
+        else:
+            st.map_name = "RocketHideout_B4F"
+        return "ok"
+    a.do_walk = walk
+    out = a.do_go_to("EXIT")
+    assert pressed == ["DOWN", "A"] and walks == [("RIGHT", 2), ("DOWN", 3)]
+    assert "RocketHideout_B4F" in out

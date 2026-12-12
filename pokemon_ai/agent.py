@@ -496,6 +496,40 @@ class Agent:
             pos = now
         return pos
 
+    # pret RocketHideout_Elevator/scripts.inc: 메뉴 B1F, B2F, B4F, EXIT (4개라 커서가 돈다, script_menu.c count>3),
+    # 커서는 지금 층에서 시작 (multichoicedefault 0/1/2). 문은 (1,5)/(2,5) 의 MAP_DYNAMIC, (2,5) 가 화살표 출구
+    ELEVATOR_DOWNS = {"RocketHideout_B1F": 2, "RocketHideout_B2F": 1}
+
+    def _ride_hideout_elevator(self) -> str:
+        self._riding = True
+        try:
+            done = []
+            to = (getattr(self.mem.state(), "puzzle", {}) or {}).get("elevator_to", "")
+            if to != "RocketHideout_B4F":
+                downs = self.ELEVATOR_DOWNS.get(to, 1)
+                out = self.do_go_to("sign or machine at x=0, y=2")  # 도착하면 위를 보고 A -> "Which floor?"
+                if "arrived" not in out:
+                    return "elevator: could not reach the floor panel: " + out
+                self.bridge.wait(90)
+                for _ in range(downs):
+                    self.bridge.press("DOWN", hold=6, wait=20)
+                self.bridge.press("A", hold=6, wait=30)
+                self.bridge.wait(240)  # 엘리베이터 흔들림
+                to = (getattr(self.mem.state(), "puzzle", {}) or {}).get("elevator_to", "")
+                done.append(f"rode the elevator (DOWN x{downs}, A) -> door now leads to {to or '?'}")
+                if to != "RocketHideout_B4F":
+                    return "elevator: " + "; ".join(done) + ". The floor did not change to B4F: try again."
+            x, y = self._position()[2:4]
+            if x != 2:
+                self.do_walk("RIGHT" if x < 2 else "LEFT", abs(2 - x))
+            x, y = self._position()[2:4]
+            self.do_walk("DOWN", max(1, 5 - y) + 1)  # (2,5) 에서 한 번 더 DOWN 이면 문으로 나간다
+            here = self.mem.state().map_name
+            done.append(f"walked out of the door -> now in {here}")
+            return "elevator: " + "; ".join(done) + "."
+        finally:
+            self._riding = False
+
     def do_walk(self, direction: str, steps: int) -> str:
         steps = max(1, min(int(steps), 15))
         moved = 0
@@ -766,6 +800,17 @@ class Agent:
                 return "Nobody knows CUT yet, so CUT was taught first: " + self.do_teach_cut("BEST")
         target = self._guide_exit(target)
         here = self.mem.state().map_name
+        if here == "RocketHideout_Elevator" and not getattr(self, "_riding", False):
+            # 피드백(4게임 모두): 패널에서 A 뒤 층 메뉴를 못 다뤄 'go_to EXIT' -> 다시 패널 반복. 타기/내리기를 대신 한다
+            from .guide import _key, current
+            st0 = self.mem.state()
+            try:
+                stage = current(st0)[1]
+            except Exception:
+                stage = None
+            # 비주기 전(hideout 단계)에만: 그 뒤엔 B4F 가 아니라 위층으로 나가야 한다
+            if _key(st0, "LIFT KEY") and (stage is None or stage.key == "hideout"):
+                return self._ride_hideout_elevator()
         simple = lambda v: "".join(ch for ch in v.lower() if ch.isalnum())
         if simple(target) and simple(target) == simple(here):
             # 피드백(game2/3/4): 체육관 안에서 'go_to VermilionCity_Gym' -> 이름이 비슷한 출구 VermilionCity 로 나감

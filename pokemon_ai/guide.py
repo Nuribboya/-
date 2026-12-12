@@ -625,8 +625,12 @@ def _hideout(floor: str):
 def _hideout_elevator(st):
     if not _key(st, "LIFT KEY"):
         return "the elevator needs the LIFT KEY (from a Rocket on B4F, by the stairs): leave and take the stairs."
-    return ("go_to sign or machine at x=0, y=2 (the floor panel) and press A. In the floor menu (B1F, B2F, B4F, "
-            "EXIT) press DOWN until B4F is picked, then A. Then walk out of the door: go_to the EXIT at the bottom.")
+    to = (getattr(st, "puzzle", {}) or {}).get("elevator_to", "")
+    if to == "RocketHideout_B4F":
+        return ("the elevator is set to B4F: go_to sign or machine at x=0, y=2 (this walks you out of the door "
+                "to B4F for you).")
+    return ("go_to sign or machine at x=0, y=2 (the floor panel): the ride to B4F and walking out of the door "
+            "are done for you. Do not press buttons in the elevator.")
 
 
 STAGE_NOW["hideout"] = {
