@@ -3114,6 +3114,15 @@ def test_go_to_with_coordinates_matches_them_exactly(tmp_path, monkeypatch):
     assert agent._find_route("sign or machine at x=11, y=1") == (None, None)
 
 
+def test_heal_outside_battle_follows_the_plan(tmp_path, monkeypatch):
+    """피드백(game2 STUCK): 아지트 B3F 에서 배틀 밖 'heal BEST' 만 반복"""
+    agent, _ = _scripted_agent(tmp_path, monkeypatch, [_overworld([_mon(3, 42, [22])], map_name="RocketHideout_B3F")])
+    monkeypatch.setattr(agent, "_guided_now", lambda: "RocketHideout_B4F at x=15, y=18")
+    monkeypatch.setattr(agent, "do_go_to", lambda t: f"go_to {t}: arrived")
+    out = agent.execute("heal", {"item": "BEST"})
+    assert out.endswith("go_to RocketHideout_B4F at x=15, y=18: arrived")
+
+
 def test_go_to_the_map_you_are_in_follows_the_plan(tmp_path, monkeypatch):
     """피드백(game2/3/4): 체육관 안에서 'go_to VermilionCity_Gym' -> 출구 VermilionCity 로 나갔다 들어오기 반복"""
     agent, _ = _scripted_agent(tmp_path, monkeypatch, [_overworld([_mon(46, 20, [15])], map_name="VermilionCity_Gym")])

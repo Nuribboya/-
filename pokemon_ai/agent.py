@@ -1191,6 +1191,11 @@ class Agent:
         if down:
             return down
         if not st.in_battle:
+            # 피드백(game2 STUCK): 아지트 B3F 에서 배틀 밖 'heal' 만 반복 -> 거절 대신 공략이 짚은 곳으로 간다
+            guided = self._guided_now()
+            if guided:
+                return ("heal works only in battle (outside battle, the Nurse at a Pokemon Center heals for free), "
+                        f"so went on with the plan: " + self.do_go_to(guided))
             raise ValueError("heal works in battle. Outside battle, heal for free at a Pokemon Center (talk to the nurse).")
         items = st.bag.get("Items", [])
         cures = {c for pair in CURES.values() for c in pair}

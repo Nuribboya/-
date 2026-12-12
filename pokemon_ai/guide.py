@@ -558,9 +558,20 @@ def _key(st, name: str) -> bool:
 #   B1F (17,2) -> B2F (28,2) ... B2F (21,2) -> B3F (18,2) ... B3F (15,18) -> B4F (11,15)
 #   B4F 계단 쪽: 로켓단원 (4,2) 을 이기면 LIFT KEY (3,2). 비주기 (19,4) 구역은 엘리베이터 문 (20,23) 쪽에서만 닿음
 #   엘리베이터: B1F (24,25), B2F (28,16). 안의 패널 (0,2) 메뉴 순서 B1F, B2F, B4F, EXIT (커서는 지금 층)
+def _badly_hurt(st) -> bool:
+    """던전 깊은 곳에서는 70% 기준이면 계속 되돌아감 (피드백 game2: 아지트 B3F 에서 'heal' 만 반복).
+    가장 센 포켓몬의 HP 가 40% 아래이거나 공격기 PP 가 바닥일 때만"""
+    from .advisor import lead_low_attacks
+    party = [m for m in getattr(st, "party", []) or [] if m.hp > 0]
+    if not party:
+        return True
+    top = max(party, key=lambda m: m.level)
+    return top.hp < top.max_hp * 0.4 or lead_low_attacks(st)
+
+
 def _hideout(floor: str):
     def now(st):
-        if _hurt(st) and floor != "B4F":
+        if _badly_hurt(st) and floor != "B4F":
             heal = ("your Pokemon are hurt: go back up (go_to CeladonCity_GameCorner from B1F) and heal at the "
                     "Celadon Pokemon Center first.")
             return heal if floor == "B1F" else "your Pokemon are hurt: go back up toward B1F and heal first."
@@ -582,8 +593,8 @@ def _hideout(floor: str):
                         "RocketHideout_B3F at x=11, y=15, go up to B2F and take the elevator (x=28, y=16) to B4F.")
             return ("beat the Team Rocket member at x=4, y=2 (go_to Team Rocket member at x=4, y=2 and press A), "
                     "then pick up the LIFT KEY: go_to Poke Ball at x=3, y=2 and press A.")
-        if _hurt(st):
-            return "your Pokemon are hurt: heal them (heal tool in battle, or go back to a Pokemon Center) first."
+        if _badly_hurt(st):
+            return "your Pokemon are badly hurt: go back up and heal at the Celadon Pokemon Center first."
         return ("go_to Giovanni (x=19, y=4) and beat him (fight with the BEST MOVE). Beat the Rockets in the way. "
                 "Then pick up the SILPH SCOPE: go_to Poke Ball at x=20, y=5.")
     return now
