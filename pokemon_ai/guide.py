@@ -1334,17 +1334,23 @@ EXIT_PADS = {(0, 0): (0, 4), (0, 1): (0, 12), (0, 2): (8, 20), (1, 0): (12, 4), 
              (2, 0): (28, 4), (2, 1): (28, 12), (2, 2): (28, 23)}
 
 
+def _leave_saffron_gym(st, why: str) -> str:
+    """피드백(game3): 사브리나를 이긴 뒤 가운데 방에서 'go_to SaffronCity at x=14, y=23' -> 길 없음 반복.
+    출구는 입구방에만 있다: 방마다 입구 쪽 워프 (EXIT_PADS)"""
+    room = (st.x // 10, st.y // 8)
+    if room == (1, 2):
+        return f"{why}: leave with go_to SaffronCity at x=14, y=23 (the door at the bottom)."
+    pad = EXIT_PADS.get(room)
+    if pad is None:
+        return f"{why}: leave the gym (the door is in the entrance room at the bottom)."
+    return (f"{why}: walk back to the entrance through the warp tiles. go_to SaffronCity_Gym at x={pad[0]}, "
+            f"y={pad[1]} (the warp tile toward the entrance room at the bottom).")
+
+
 def _saffron_gym(st):
     room = (st.x // 10, st.y // 8)
     if _hurt(st):
-        if room == (1, 2):
-            return ("your Pokemon are hurt: leave with go_to SaffronCity at x=14, y=23 (the door at the bottom) and "
-                    "heal at the Pokemon Center first.")
-        pad = EXIT_PADS.get(room)
-        if pad:
-            return (f"your Pokemon are hurt: walk back to the entrance through the warp tiles. go_to SaffronCity_Gym "
-                    f"at x={pad[0]}, y={pad[1]} (the warp tile toward the entrance room at the bottom), then leave "
-                    "and heal at the Pokemon Center.")
+        return _leave_saffron_gym(st, "your Pokemon are hurt, heal at the Pokemon Center first")
     if room == (1, 1):
         return "go_to Sabrina and battle (use fight with the BEST MOVE)."
     pad = SABRINA_PADS.get(room)
@@ -1417,7 +1423,7 @@ def _power_plant(st):
 
 STAGE_NOW["zapdos"] = {
     "SilphCo_11F": _silph_11f,
-    "SaffronCity_Gym": "you have the Marsh Badge: leave with go_to SaffronCity at x=14, y=23.",
+    "SaffronCity_Gym": lambda st: _leave_saffron_gym(st, "you have the Marsh Badge"),
     "SaffronCity": _zapdos_saffron,
     "SaffronCity_PokemonCenter_1F": _center("SaffronCity"),
     "Route5_SouthEntrance": "go_to Route5 at x=4, y=1 (the door at the top).",
@@ -1542,7 +1548,7 @@ STAGE_NOW["blaine"] = {
                                if _hurt(st) else
                                "go_to Route6_NorthEntrance (the gate building at the bottom, x=34, y=46), then south."),
     "SaffronCity_PokemonCenter_1F": _center("SaffronCity"),
-    "SaffronCity_Gym": "you have the Marsh Badge: leave with go_to SaffronCity at x=14, y=23.",
+    "SaffronCity_Gym": lambda st: _leave_saffron_gym(st, "you have the Marsh Badge"),
     "Route6_NorthEntrance": "go_to Route6 (the door at the bottom), then SOUTH to Vermilion City.",
     "Route6": "go_to SOUTH (Vermilion City).",
     "VermilionCity": lambda st: ("your Pokemon are hurt: go_to VermilionCity_PokemonCenter_1F first." if _hurt(st)

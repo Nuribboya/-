@@ -4549,3 +4549,13 @@ def test_switch_best_prefers_a_strong_pokemon_over_a_weak_neutral_one(tmp_path, 
     agent, _ = _scripted_agent(tmp_path, monkeypatch, [st])
     out = agent.execute("switch", {"pokemon": "BEST"})
     assert "VENUSAUR" in out and "CUBONE" not in out.split(":")[-1].split(".")[0], out
+
+
+def test_after_sabrina_the_guide_leads_back_through_the_pads():
+    """피드백(game3): 사브리나를 이긴 뒤 (14,12) 에서 'go_to SaffronCity at x=14, y=23' -> no route 반복"""
+    from pokemon_ai import guide
+    st = _overworld([_mon(3, 54, [22])], map_name="SaffronCity_Gym")
+    st.x, st.y = 14, 12
+    for key in ("zapdos", "blaine"):
+        line = guide.STAGE_NOW[key]["SaffronCity_Gym"](st)
+        assert "x=18, y=15" in line, line
