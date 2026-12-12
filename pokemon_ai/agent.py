@@ -670,6 +670,93 @@ class Agent:
             out.append(m)
         return sorted(out, key=lambda m: m.level)
 
+    # pret src/data/party_menu.h sFieldMoves: 파티 화면 하위 메뉴는 SUMMARY, (기술 순서대로) 필드 기술, SWITCH, ITEM, CANCEL
+    FIELD_MOVE_IDS = frozenset({148, 15, 19, 70, 57, 249, 127, 100, 91, 208, 135, 230})
+
+    def _trainee_slot(self, st):
+        """맨 앞에 세울 키울 포켓몬 칸. 배틀이 시작되면 바로 센 포켓몬과 바꿔서, 맞지 않고 경험치만 나눠 받는다
+        (3세대: 상대와 마주한 포켓몬은 모두 경험치를 나눠 받음). 피드백: VENUSAUR Lv45 혼자, 나머지 Lv10~20 에서 멈춤"""
+        party = st.party or []
+        if len(party) < 2:
+            return None
+        top = max(m.level for m in party)
+        cands = [(i, m) for i, m in enumerate(party) if m.hp > 0 and m.level <= top - self.TRAIN_GAP]
+        if not cands:
+            return None
+        try:
+            from .advisor import mult, next_gym, types_of
+            gym = next_gym(st)
+            gtypes = gym[2] if gym else ()
+        except Exception:
+            gtypes = ()
+
+        def score(im):
+            m = im[1]
+            good = 0
+            try:
+                good = int(bool(gtypes) and max(mult(t, gtypes) for t in types_of(m)) >= 2)
+            except Exception:
+                pass
+            return (good, any(mv.power for mv in m.moves), m.level)
+        return max(cands, key=score)[0]
+
+    def _swap_out_trainee(self, st):
+        """배틀 중 맨 앞의 약한 포켓몬이 센 상대와 마주하면 한 번 센 포켓몬으로 바꾼다 (교체는 공격보다 먼저 일어남)"""
+        me, foe = getattr(st, "battle_player", None), getattr(st, "battle_enemy", None)
+        if not me or not foe or me.hp == 0 or not st.party or foe.hp == 0:
+            return None
+        top = max(m.level for m in st.party)
+        if me.level > top - self.TRAIN_GAP or foe.level <= me.level + 4:
+            return None
+        key = (foe.species_id, foe.level, foe.max_hp)
+        if getattr(self, "_swap_key", None) == key:
+            return None
+        strong = max((m for m in st.party if m.hp > 0 and m.level > top - self.TRAIN_GAP),
+                     key=lambda m: (m.level, m.hp), default=None)
+        if strong is None:
+            return None
+        self._swap_key = key
+        return (f"Training: {me.species} Lv{me.level} came out first to share the EXP, now the strong "
+                f"{strong.species} takes over: " + self.do_switch(f"{strong.species} Lv{strong.level}"))
+
+    def _ensure_trainee_lead(self) -> str:
+        """길을 걷기 전에 키울 포켓몬을 맨 앞으로 (START -> POKeMON -> 그 포켓몬 -> SWITCH -> 첫 칸)."""
+        st = self.mem.state()
+        if st.in_battle or st.map_name.startswith("SafariZone") or not st.party:
+            return ""
+        slot = self._trainee_slot(st)
+        if not slot:      # None 이거나 이미 맨 앞(0)
+            return ""
+        if self.actions < getattr(self, "_lead_retry_at", 0):
+            return ""
+        mon = st.party[slot]
+        press = lambda b, w: self.bridge.press(b, hold=6, wait=w)
+        for _ in range(2):
+            press("B", 20)
+        cur = self.mem.u8(self.START_MENU_CURSOR)
+        press("START", 40)
+        for _ in range(abs(1 - cur)):                       # POKeDEX, POKeMON, BAG ...
+            press("UP" if cur > 1 else "DOWN", 10)
+        press("A", 150)                                     # 파티 화면 (화면 전환)
+        press("LEFT", 12)                                   # 첫 칸
+        for _ in range(slot):
+            press("DOWN", 12)
+        press("A", 40)                                      # SUMMARY, 필드 기술..., SWITCH, ITEM, CANCEL
+        n_field = sum(1 for mv in mon.moves if mv.id in self.FIELD_MOVE_IDS)
+        for _ in range(1 + n_field):
+            press("DOWN", 8)
+        press("A", 40)                                      # SWITCH -> 바꿀 칸 고르기
+        press("LEFT", 12)                                   # 첫 칸
+        press("A", 120)                                     # 맞바꾸기
+        for _ in range(4):
+            press("B", 40)
+        after = self.mem.state().party
+        ok = bool(after) and after[0].species_id == mon.species_id and after[0].level == mon.level
+        if not ok:
+            self._lead_retry_at = self.actions + 50
+            return ""
+        return f"({mon.species} Lv{mon.level} was put first in the party to share battle EXP) "
+
     def _wild_plan(self, st, scores, moves):
         """야생 배틀에서 잡기/키우기. (응답 문자열 또는 None, 쓸 기술 칸 또는 None)"""
         foe, me = st.battle_enemy, st.battle_player
@@ -831,6 +918,13 @@ class Agent:
                 # 나무 앞에선 CUT 이 있어야 하니 먼저 가방에서 가르친다
                 return "Nobody knows CUT yet, so CUT was taught first: " + self.do_teach_cut("BEST")
         target = self._guide_exit(target)
+        lead_note = ""
+        try:
+            lead_note = self._ensure_trainee_lead()
+        except Exception:
+            lead_note = ""
+        if lead_note:
+            return lead_note + self.do_go_to(target)
         here = self.mem.state().map_name
         if here == "RocketHideout_Elevator" and not getattr(self, "_riding", False):
             # 피드백(4게임 모두): 패널에서 A 뒤 층 메뉴를 못 다뤄 'go_to EXIT' -> 다시 패널 반복. 타기/내리기를 대신 한다
@@ -1041,6 +1135,9 @@ class Agent:
             self.bridge.press("A", hold=6, wait=30)
             return ("The battle has not started yet (text is showing), so A was pressed to advance the text. "
                     "Keep pressing A until the battle starts, then use fight.")
+        swap = self._swap_out_trainee(st)
+        if swap:
+            return swap
         me = st.battle_player
         if me and me.hp == 0 and any(m.hp > 0 for m in st.party):
             # 피드백(game4 STUCK): 싸우던 포켓몬이 기절(HP 0) -> 게임은 '다음 포켓몬 고르기' 화면인데 'fight LEECH LIFE'
@@ -1232,6 +1329,9 @@ class Agent:
             raise ValueError("you cannot catch a TRAINER's Pokemon: use fight")
         if self._ghost_marowak(st):
             return "Not catching: this ghost MAROWAK cannot be caught, it must be beaten. " + self.do_fight("BEST")
+        swap = self._swap_out_trainee(st)
+        if swap:
+            return swap
         if len(st.party) >= 6:
             note = " (your party is full: it goes to the PC box)"
         else:

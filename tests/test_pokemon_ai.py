@@ -3499,3 +3499,23 @@ def test_tower_stage_celadon_center_heals_and_saffron_gate_is_closed():
     assert "Nurse" in guide.now_line("tower", S())
     S.map_name = "Route7_EastEntrance"
     assert "Route7 at x=1, y=5" in guide.now_line("tower", S())
+
+
+def test_trainee_goes_first_and_swaps_out_against_strong_foes():
+    """경험치 나눠 받기: 약한 포켓몬을 맨 앞에 두고, 센 상대면 첫 턴에 센 포켓몬으로 교체"""
+    from pokemon_ai.agent import Agent
+    a = Agent.__new__(Agent)
+    class S:
+        map_name = "Route12"
+        party = [_mon(3, 45, [22]), _mon(41, 10, [141]), _mon(74, 20, [88])]   # VENUSAUR, ZUBAT, GEODUDE
+        battle_player = None
+        battle_enemy = None
+    st = S()
+    assert a._trainee_slot(st) == 2               # GEODUDE: 레벨이 더 높고 (다음 체육관 상성 포함) 공격기 있음
+    st.battle_player, st.battle_enemy = st.party[2], _mon(19, 30, [33])
+    switched = []
+    a.do_switch = lambda name: switched.append(name) or "Switched."
+    assert "Training" in a._swap_out_trainee(st) and switched == ["VENUSAUR Lv45"]
+    assert a._swap_out_trainee(st) is None         # 같은 상대에는 한 번만
+    st.battle_enemy = _mon(19, 22, [33])            # 비슷한 레벨이면 그대로 싸운다
+    assert a._swap_out_trainee(st) is None
