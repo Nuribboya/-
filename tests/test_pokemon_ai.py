@@ -3814,3 +3814,33 @@ def test_walk_on_arrival_door_goes_to_the_planned_door_instead():
     assert a._walk_out_wrong_door(S()).endswith("WENT Route15 at x=1, y=6")
     S.x = 5                                       # 출구 위가 아니면 그대로 걷는다
     assert a._walk_out_wrong_door(S()) == ""
+
+
+GATE_1F = """\
+#############
+#...........#
+#M.........M#
+#...........#
+#############""".splitlines()
+
+
+def test_two_doors_on_one_row_to_the_same_map_are_separate_exits():
+    """피드백(game1/4): 15번도로 관문 서쪽 문 (1,6) 과 동쪽 문 (11,6) 이 한 출구로 묶여, 동쪽 문 위에서
+    'Route15 at x=1, y=6' 이 'RIGHT 1' (들어온 문) 이 됨 -> 관문을 들락날락"""
+    mem, sb1 = build_world()
+    group, num = 4, 0
+    mem.write(sb1, struct.pack("<hhbb", 11, 2, group, num))
+    _put_layout(mem, GATE_1F, behaviors={7: 0x62})
+    _put_object(mem, 0, 0, 11, 2, group, num, player=True, facing=3)
+    mem.region(0x08350000, 0x100)
+    events, warps = 0x08350000, 0x08350040
+    mem.write(fr.G_MAP_HEADER + 4, struct.pack("<I", events))
+    mem.write(events, struct.pack("<BBBBIIII", 0, 2, 0, 0, 0, warps, 0, 0))
+    for i, wx in enumerate((1, 11)):
+        mem.write(warps + 8 * i, struct.pack("<hhBBBB", wx, 2, 3, 0, 0, 3))
+    m = fr.FireRedMemory(mem)
+    m.state()
+    dest = fr.map_name(3, 0).lower()
+    kind, path = m.routes[f"{dest} at x=1, y=2"]
+    assert kind == "exit" and path[:10] == ["LEFT"] * 10
+    assert m.routes[f"{dest} at x=11, y=2"][1] == ["RIGHT"]

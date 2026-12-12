@@ -640,6 +640,18 @@ class FireRedMemory:
                     wx, wy, _elev, _wid, wnum, wgroup = struct.unpack_from("<hhBBBB", wraw, j * 8)
                     dest = "the previous area" if (wnum, wgroup) == (0x7F, 0x7F) else map_name(wgroup, wnum)
                     groups.setdefault((dest, wy), []).append((wx, wy))
+                # 피드백(game1/4): 15번도로 관문 서쪽 문 (1,6) 과 동쪽 문 (11,6) 이 같은 줄, 같은 목적지라 한 출구로 묶임 ->
+                # 동쪽 문 위에서 'Route15 at x=1, y=6' 이 'RIGHT 1' (들어온 문) 이 됨. 붙어 있지 않은 칸은 다른 출구로 나눈다
+                split: dict[tuple, list[tuple[int, int]]] = {}
+                for (dest, wy), tiles in groups.items():
+                    run = 0
+                    for t in sorted(set(tiles)):
+                        key = (dest, wy, run)
+                        if split.get(key) and t[0] - split[key][-1][0] > 1:
+                            run += 1
+                            key = (dest, wy, run)
+                        split.setdefault(key, []).append(t)
+                groups = {k: v for k, v in split.items()}
                 # 출구 칸의 실제 동작 (메타타일 behavior). 이벤트에 출구로 적혀 있어도 작동하지 않는 칸이 있다
                 # (피드백: 집 1층 매트 (4,8)(5,8) 중 (4,8) 만 SOUTH_ARROW_WARP -> (5,8) 에서 DOWN 만 반복)
                 kinds = {}
@@ -649,7 +661,7 @@ class FireRedMemory:
                             if grid.inside(tx, ty):
                                 kinds[(tx, ty)] = warp_kind(grid.behavior(tx, ty))
                 trust = any(k is not None for k in kinds.values())  # 하나도 안 보이면 behavior 를 못 읽은 것
-                for (dest, wy), tiles in groups.items():
+                for (dest, wy, _run), tiles in groups.items():
                     if trust:
                         tiles = [t for t in tiles if kinds.get(t) is not None]
                         if not tiles:
