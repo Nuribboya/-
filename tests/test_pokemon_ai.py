@@ -4186,3 +4186,17 @@ def test_gym_leader_gets_sleep_powder_first(tmp_path, monkeypatch):
     st3 = _battle_state([venu], kind="trainer", enemy=_mon(109, 37, [120], hp=90, max_hp=90), map_name="Route15")
     agent, bridge = _scripted_agent(tmp_path, monkeypatch, [st3])
     assert "SLEEP POWDER" not in agent.execute("fight", {"move": "RAZOR LEAF"})   # 길가 트레이너는 그냥
+
+
+def test_map_edge_skips_rows_where_the_next_map_is_a_wall():
+    """피드백(game3): 연분홍시티 (47,23) 에서 'go_to Route15' 가 RIGHT 0 반복. pret: 15번도로 연결 offset 10 이라
+    연분홍 y=23 은 15번도로 (0,13) 벽. 동쪽으로 건널 수 있는 줄은 y=20..22"""
+    from pokemon_ai.pathing import MapGrid, edge_tiles
+    g = MapGrid(48, 40, [0] * (48 * 40), {})
+    tiles, d = edge_tiles(g, "EAST")
+    assert d == "RIGHT" and len(tiles) == 40                       # 바깥을 모르면 예전처럼 전부
+    g.beyond = {(48, y): (0 if 20 <= y <= 22 else 1 << 10) for y in range(-1, 41)}
+    tiles, _ = edge_tiles(g, "EAST")
+    assert tiles == [(47, 20), (47, 21), (47, 22)]
+    g.beyond = {(48, y): 1 << 10 for y in range(-1, 41)}            # 전부 막혀 있으면 (잘못 읽음) 예전처럼
+    assert len(edge_tiles(g, "EAST")[0]) == 40

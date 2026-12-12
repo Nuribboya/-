@@ -58,16 +58,22 @@ VMAP = 0x03005040     # pret fieldmap.c COMMON_DATA struct BackupMapLayout VMap 
 VMAP_PAD = 7          # MAP_OFFSET: VMap 은 맵 둘레에 7칸씩 (Xsize = w + 15, Ysize = h + 14)
 
 
-def _live_blocks(r, w: int, h: int) -> list[int] | None:
+def _live_blocks(r, w: int, h: int, ring: dict | None = None) -> list[int] | None:
+    """VMap 안의 이 맵 칸들. ring 을 주면 맵 바로 바깥 한 줄 (옆 맵이 이어 붙은 칸, VMAP_PAD 안쪽) 도 채운다."""
     try:
         xs, ys, mp = struct.unpack("<iiI", r.read(VMAP, 12))
         if xs != w + 2 * VMAP_PAD + 1 or ys != h + 2 * VMAP_PAD or not 0x02000000 <= mp < 0x02040000:
             return None
-        raw = r.read(mp + 2 * (VMAP_PAD * xs), 2 * xs * h)
-        rows = struct.unpack(f"<{xs * h}H", raw)
+        raw = r.read(mp + 2 * ((VMAP_PAD - 1) * xs), 2 * xs * (h + 2))
+        rows = struct.unpack(f"<{xs * (h + 2)}H", raw)
         out = []
         for y in range(h):
-            out.extend(rows[y * xs + VMAP_PAD:y * xs + VMAP_PAD + w])
+            out.extend(rows[(y + 1) * xs + VMAP_PAD:(y + 1) * xs + VMAP_PAD + w])
+        if ring is not None:
+            for y in range(-1, h + 1):
+                for x in range(-1, w + 1):
+                    if x in (-1, w) or y in (-1, h):
+                        ring[(x, y)] = rows[(y + 1) * xs + VMAP_PAD + x]
         return out if any(out) else None
     except Exception:
         return None
@@ -83,6 +89,7 @@ class MapGrid:
         self.blocks = blocks
         self.behavior_of = behavior  # 메타타일 ID -> behavior
         self.can_surf = False        # SURF 를 아는 포켓몬 + Soul 배지: 땅(높이 3)에서 물로 들어갈 수 있음
+        self.beyond: dict = {}       # 맵 바로 바깥 칸 (옆 맵) -> 블록. 모르면 비어 있음
 
     @classmethod
     def read(cls, r, header_addr: int, cache: dict | None = None) -> "MapGrid | None":
@@ -108,7 +115,8 @@ class MapGrid:
                     attrs_of.append((attrs, base, count))
             if cache is not None:
                 cache[layout] = (w, h, rom_blocks, behavior, attrs_of)
-        blocks = _live_blocks(r, w, h) or rom_blocks
+        ring: dict = {}
+        blocks = _live_blocks(r, w, h, ring) or rom_blocks
         for attrs, base, count in attrs_of:   # 처음 보는 메타타일만 behavior 를 읽는다
             ids = sorted({b & 0x3FF for b in blocks if base <= (b & 0x3FF) < base + count} - behavior.keys())
             if not ids:
@@ -117,7 +125,9 @@ class MapGrid:
             data = r.read(attrs + 4 * lo, 4 * (hi - lo))
             for mid in ids:
                 behavior[mid] = struct.unpack_from("<I", data, 4 * (mid - base - lo))[0] & 0x1FF
-        return cls(w, h, blocks, behavior)
+        grid = cls(w, h, blocks, behavior)
+        grid.beyond = ring
+        return grid
 
     def inside(self, x: int, y: int) -> bool:
         return 0 <= x < self.w and 0 <= y < self.h
@@ -266,11 +276,20 @@ def read_connections(r, header_addr: int) -> list[tuple[str, int, int]]:
 
 
 def edge_tiles(grid: MapGrid, direction: str) -> tuple[list[tuple[int, int]], str]:
-    """맵 가장자리 칸들과, 그 칸에서 한 번 더 걸어야 하는 방향."""
+    """맵 가장자리 칸들과, 그 칸에서 한 번 더 걸어야 하는 방향.
+    피드백(game3): 연분홍시티 (47,23) 에서 RIGHT 0 반복 - pret 연결 offset 10 이라 15번도로 (0,13) 은 벽. 옆 맵 쪽 칸이
+    막혀 있으면 (VMap 바깥 줄의 충돌 비트) 그 가장자리 칸은 뺀다"""
     if direction == "NORTH":
-        return [(x, 0) for x in range(grid.w)], "UP"
-    if direction == "SOUTH":
-        return [(x, grid.h - 1) for x in range(grid.w)], "DOWN"
-    if direction == "WEST":
-        return [(0, y) for y in range(grid.h)], "LEFT"
-    return [(grid.w - 1, y) for y in range(grid.h)], "RIGHT"
+        tiles, d, out = [(x, 0) for x in range(grid.w)], "UP", (0, -1)
+    elif direction == "SOUTH":
+        tiles, d, out = [(x, grid.h - 1) for x in range(grid.w)], "DOWN", (0, 1)
+    elif direction == "WEST":
+        tiles, d, out = [(0, y) for y in range(grid.h)], "LEFT", (-1, 0)
+    else:
+        tiles, d, out = [(grid.w - 1, y) for y in range(grid.h)], "RIGHT", (1, 0)
+    beyond = getattr(grid, "beyond", {}) or {}
+    if beyond:
+        open_ = [(x, y) for x, y in tiles if not (beyond.get((x + out[0], y + out[1]), 0) >> 10 & 3)]
+        if open_:
+            tiles = open_
+    return tiles, d
