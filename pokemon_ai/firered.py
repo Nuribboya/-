@@ -662,14 +662,16 @@ class FireRedMemory:
                             found.append((-1, f"You are standing ON the EXIT to {dest} (a ladder/hole works only when you "
                                               f"step onto it): walk {off} 1, then {back[off]} 1 to use it"))
                             last[0] = [off, back[off]]
-                            remember("exit", dest)
+                            remember("exit", dest, *(f"{dest} at x={tx}, y={wy}" for tx in xs))
                             continue
                     if dist == 0 and (not trust or here):  # 출구 매트: 올라선 뒤 화살표 방향으로 한 번 더
                         d = here if here in ("UP", "DOWN", "LEFT", "RIGHT") else "DOWN"
                         found.append((-1, f"You are standing ON the EXIT to {dest}: walk {d} 1 more step to go through it"
                                           + ("" if trust else " (an exit on a top or side wall needs UP/LEFT/RIGHT instead)")))
                         last[0] = [d]
-                        remember("exit", dest)
+                        # 피드백(game3/4): 아지트 B3F 계단 (18,2) 위에서 공략의 'RocketHideout_B2F at x=18, y=2' 가 이름이
+                        # 기록되지 않아 no route 반복 -> 좌표 이름도 같은 길로 기록
+                        remember("exit", dest, *(f"{dest} at x={tx}, y={wy}" for tx in xs))
                         continue
                     finals = {t: kinds.get(t) for t in tiles}
                     found.append((dist, f"EXIT (door/stairs/mat) at {where}, y={wy} -> {dest} "
