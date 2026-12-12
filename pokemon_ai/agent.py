@@ -1858,13 +1858,30 @@ class Agent:
                 # 내보낼 수 없는 포켓몬이면 가장 나은 포켓몬을 대신 고른다
                 names = ", ".join(m.species for _, m in alive)
                 note = f"'{pokemon}' cannot be sent out (fainted or not in the party), so the best of {names} was chosen: "
-            from .advisor import _move_scores, mult, types_of
-            ft = types_of(st.battle_enemy) if st.battle_enemy else ()
-            def score(im):
+            from .advisor import _move_scores, damage, mult, types_of
+            foe = st.battle_enemy
+            ft = types_of(foe) if foe else ()
+            def rough(im):
                 m = im[1]
                 off = max((s[0] for s in _move_scores(m, ft)), default=0)
                 risk = max((mult(t, types_of(m)) for t in ft), default=1.0)
                 return off - risk * 20 + m.hp / max(m.max_hp, 1) * 10
+            def avg(user, target, moves):
+                hits = [damage(user, target, mv) for mv in moves if mv.power and mv.pp != 0]
+                if any(h is None for h in hits):
+                    return None
+                return max(((lo + hi) / 2 * hit for lo, hi, hit in hits), default=0.0)
+            def score(im):
+                # 피드백(game3): 사브리나 체육관 KADABRA Lv38 상대로 CUBONE Lv18 을 골라 (위력x상성만 보고 레벨을 안 봄)
+                # 바로 쓰러짐. 능력치를 읽을 수 있으면 '상대를 쓰러뜨리는 데 걸리는 턴' 대비 '버티는 턴' 으로 고른다
+                m = im[1]
+                if foe is not None and foe.moves:
+                    deal, take = avg(m, foe, m.moves), avg(foe, m, foe.moves)
+                    if deal is not None and take is not None:
+                        to_ko = foe.hp / max(deal, 0.5)
+                        to_die = m.hp / max(take, 0.5)
+                        return (1, min(to_die / max(to_ko, 0.05), 20.0), m.level)
+                return (0, rough(im), m.level)
             pick = max(alive, key=score)
         idx, mon = pick
         # 배틀 중 파티 화면은 지금 싸우는 포켓몬이 첫 칸 (나머지는 그 자리와 맞바꾼 순서)

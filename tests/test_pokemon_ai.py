@@ -4534,3 +4534,18 @@ def test_go_to_a_town_does_not_pick_a_warp_inside_its_gym(tmp_path, monkeypatch)
     agent.mem = Mem()
     assert agent._find_route("SaffronCity") == (None, None)
     assert agent._find_route("SaffronCity_Gym")[0] == "saffroncity_gym at x=20, y=15"
+
+
+def test_switch_best_prefers_a_strong_pokemon_over_a_weak_neutral_one(tmp_path, monkeypatch):
+    """피드백(game3): KADABRA Lv38 상대로 CUBONE Lv18 (상성 보통) 을 골라 VENUSAUR Lv53 (에스퍼에 약점) 을 두고 쓰러짐"""
+    kadabra = _mon(64, 38, [60], hp=40, max_hp=78)               # PSYBEAM
+    venu = _mon(3, 53, [216, 22], hp=165, max_hp=165)            # RETURN, VINE WHIP
+    cubone = _mon(104, 18, [125], hp=47, max_hp=47)              # BONE CLUB
+    zubat = _mon(41, 20, [44], hp=0, max_hp=48)
+    for m, stats in ((kadabra, (40, 50, 110, 120, 80)), (venu, (120, 125, 105, 130, 130)),
+                     (cubone, (30, 45, 20, 22, 30)), (zubat, (30, 30, 50, 20, 25))):
+        m.stats = stats
+    st = _battle_state([zubat, cubone, venu], kind="trainer", enemy=kadabra, map_name="SaffronCity_Gym")
+    agent, _ = _scripted_agent(tmp_path, monkeypatch, [st])
+    out = agent.execute("switch", {"pokemon": "BEST"})
+    assert "VENUSAUR" in out and "CUBONE" not in out.split(":")[-1].split(".")[0], out
