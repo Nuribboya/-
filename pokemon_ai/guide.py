@@ -834,8 +834,11 @@ def _no_surfer(st) -> bool:
 AFTER_SURF = ("CinnabarIsland", "PokemonMansion", "Route21", "Route20", "Route19", "SeafoamIslands", "PowerPlant")
 
 
+PC_GAVE_UP = False      # agent._pc_hook 이 3번 실패하면 True: 센터로 다시 보내지 않는다 (무한 반복 방지)
+
+
 def _surfer_line(st) -> str | None:
-    if st.map_name.startswith(AFTER_SURF) or not _no_surfer(st):
+    if PC_GAVE_UP or st.map_name.startswith(AFTER_SURF) or not _no_surfer(st):
         return None
     if not _s(st, "lapras"):
         return ("none of your Pokemon can SURF. Get LAPRAS first: go back to Silph Co. in Saffron City, take the "

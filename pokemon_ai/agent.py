@@ -2394,23 +2394,38 @@ class Agent:
         return any(n == "HM03" for n, _q in st.bag.get("TMs & HMs", []))
 
     def _pc_hook(self, st) -> str:
-        """after_action 에서: 센터 안이고 파티에 서핑 포켓몬이 없으면 PC 에서 꺼낸다"""
+        """센터 안이고 파티에 서핑 포켓몬이 없으면 PC 에서 꺼낸다. 피드백(사용자): game3 이 센터에서 무한 반복 ->
+        실패 이유를 행동 결과로 남기고 (피드백 표에 보임), 3번 실패하면 공략이 센터로 보내지 않게 한다"""
+        from . import guide
         try:
             if (getattr(st, "in_battle", True) or not str(getattr(st, "map_name", "")).endswith("_PokemonCenter_1F")
-                    or not self._needs_surfer(st)):
+                    or not self._needs_surfer(st) or guide.PC_GAVE_UP):
                 return ""
-            tries = getattr(self, "_pc_tries", {})
-            self._pc_tries = tries
-            if tries.get(st.map_name, 0) >= self.PC_TRIES:
-                return ""
-            _box, mons = self.mem.read_boxes()
+            self._pc_fails = getattr(self, "_pc_fails", 0)
+            try:
+                cur, mons = self.mem.read_boxes()
+            except Exception as e:
+                cur, mons, why = 0, [], f"could not read the PC boxes ({type(e).__name__})"
+            else:
+                why = ""
             pick = next(((b, i, sp) for b, i, sp in mons if sp in self.SURF_SPECIES), None)
             if pick is None:
-                return ""
-            tries[st.map_name] = tries.get(st.map_name, 0) + 1
-            return self.do_pc_swap(pick)
-        except Exception:
-            return ""
+                why = why or (f"no Pokemon that can SURF is in the PC boxes ({len(mons)} Pokemon in the boxes, "
+                              f"box {cur + 1} open)")
+                out = ""
+            else:
+                out = self.do_pc_swap(pick)
+                if any(m.species_id == pick[2] for m in self.mem.state().party):
+                    self._pc_fails = 0
+                    return out
+                why = out.strip("() ") or "the PC menus did not go as expected"
+            self._pc_fails += 1
+            if self._pc_fails >= 3:
+                guide.PC_GAVE_UP = True
+                return f"(PC: {why}. Gave up on the PC after 3 tries; follow the plan.) "
+            return f"(PC try {self._pc_fails}/3: {why}.) "
+        except Exception as e:
+            return f"(PC error: {type(e).__name__}: {e}) "
 
     def _deposit_slot(self, st):
         """맡길 포켓몬: HM 기술이 없고 가장 레벨이 낮은 포켓몬 (가장 센 포켓몬은 빼고). 같으면 뒤쪽"""
@@ -2427,11 +2442,11 @@ class Agent:
         need_room = len(st.party) >= 6
         drop = self._deposit_slot(st) if need_room else None
         if need_room and drop is None:
-            return ""
+            return "(no Pokemon can be left in the PC: every one knows an HM move)"
         # 1. PC 앞 (11,2) 까지 걷고 위를 본다
         path = (getattr(self.mem, "reach", {}) or {}).get(self.PC_SPOT)
         if path is None and (st.x, st.y) != self.PC_SPOT:
-            return ""
+            return f"(no path to the PC spot x=11, y=2 from x={st.x}, y={st.y})"
         runs = []
         for d in path or []:
             if runs and runs[-1][0] == d:
@@ -2440,8 +2455,8 @@ class Agent:
                 runs.append([d, 1])
         for d, n in runs:
             self.do_walk(d, n)
-        if self._position()[2:] != self.PC_SPOT:
-            return ""
+        if tuple(self._position()[2:]) != self.PC_SPOT:
+            return f"(walked toward the PC but stopped at {tuple(self._position()[2:])})"
         press("UP", 12, 3)
         ow = self.mem.u32(G_MAIN_CB2)
         self.mem.overworld_cb2 = ow
@@ -2523,6 +2538,12 @@ class Agent:
 
     def execute(self, name: str, args: dict) -> str:
         self.set_doing(self.describe(name, args))
+        last = getattr(self, "_last_state", None)
+        if last is not None and name not in ("fight", "catch", "run_away", "switch", "heal", "learn"):
+            self._last_state = None
+            pc = self._pc_hook(last)
+            if pc:
+                return pc
         if name == "press_buttons":
             buttons = args.get("buttons")
             if not isinstance(buttons, list) or not all(b in BUTTONS for b in buttons):
@@ -2704,10 +2725,7 @@ class Agent:
         if not state.in_intro:
             self._seen_world = True
         state = self._legend_guard(state, notices)
-        pc = self._pc_hook(state)
-        if pc:
-            notices.append(pc)
-            state = self.mem.state()
+        self._last_state = state
         if events["checkpoint"] and not state.in_intro:
             self.bridge.save_state(self.checkpoint_slot)
             self.has_checkpoint = True

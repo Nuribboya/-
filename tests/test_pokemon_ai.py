@@ -4632,6 +4632,7 @@ def test_pc_swap_deposits_the_weakest_and_withdraws_lapras_from_another_box(tmp_
     agent._position = lambda: (1, 1, 11, 2)
     agent._escape_menus = lambda: False
     agent.do_teach_hm = lambda move, forget="BEST": f"Taught {move} to {forget}."
+    agent._pc_fails = 0
     out = agent._pc_hook(st)
     assert walked == [("UP", 6), ("RIGHT", 4)]
     assert "put CUBONE Lv18 in the PC box" in out and "took LAPRAS out" in out and "Taught SURF to LAPRAS" in out, out
@@ -4642,3 +4643,25 @@ def test_pc_swap_deposits_the_weakest_and_withdraws_lapras_from_another_box(tmp_
     # 꺼내기: 박스 0 -> 제목 (UP) -> RIGHT 1번 -> DOWN (칸 2) -> 칸 7 = 1줄 아래, 1칸 왼쪽
     j = pressed.index("RIGHT", i)
     assert pressed[j - 1] == "UP" and pressed[j + 1:j + 4] == ["DOWN", "DOWN", "LEFT"], pressed
+
+
+def test_pc_hook_reports_why_and_gives_up_after_three_tries():
+    """사용자 피드백: game3 이 센터에서 무한 반복 -> 이유를 결과로 남기고 3번째 실패에 센터 안내를 멈춘다"""
+    from pokemon_ai import guide
+    from pokemon_ai.agent import Agent
+    bag = {"TMs & HMs": [("HM03", 1)]}
+    st = _overworld([_mon(3, 54, [15, 22])] * 6, bag=bag, map_name="Route10_PokemonCenter_1F")
+    agent = Agent.__new__(Agent)
+
+    class Mem:
+        def read_boxes(self):
+            return 0, [(0, 0, 41)]
+    agent.mem = Mem()
+    try:
+        assert "PC try 1/3: no Pokemon that can SURF is in the PC boxes (1 Pokemon" in agent._pc_hook(st)
+        agent._pc_hook(st)
+        assert "Gave up" in agent._pc_hook(st) and guide.PC_GAVE_UP
+        assert agent._pc_hook(st) == ""
+        assert guide._surfer_line(st) is None
+    finally:
+        guide.PC_GAVE_UP = False
