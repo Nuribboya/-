@@ -4165,3 +4165,24 @@ def test_zapdos_side_trip_after_sabrina_with_the_master_ball():
     assert "WEST" in guide.STAGE_NOW["blaine"]["Route10"]                # 다 끝나면 노랑시티로 돌아가 블레인
     from pokemon_ai.firered import gfx_name
     assert gfx_name(136) == "Zapdos"
+
+
+def test_gym_leader_gets_sleep_powder_first(tmp_path, monkeypatch):
+    """피드백(game2/4): 독수에게 VENUSAUR 가 계속 짐 (풀 기술 반감, 맹독/자폭). 체육관에서는 먼저 재운다"""
+    venu = _mon(3, 51, [22, 79, 75, 33], hp=150, max_hp=150)
+    koffing = _mon(109, 37, [120], hp=90, max_hp=90)
+    st = _battle_state([venu], kind="trainer", enemy=koffing, map_name="FuchsiaCity_Gym")
+    agent, bridge = _scripted_agent(tmp_path, monkeypatch, [st])
+    assert "SLEEP POWDER first" in agent.execute("fight", {"move": "RAZOR LEAF"})
+    venu.moves[1].pp -= 1                                         # 빗나감 (PP 만 줄어듦)
+    assert "SLEEP POWDER first" in agent.execute("fight", {"move": "RAZOR LEAF"})
+    venu.moves[1].pp -= 1
+    assert "SLEEP POWDER" not in agent.execute("fight", {"move": "RAZOR LEAF"})   # 2번 빗나가면 공격
+    koffing2 = _mon(110, 43, [120], hp=120, max_hp=120)
+    koffing2.status = "SLP"
+    st2 = _battle_state([venu], kind="trainer", enemy=koffing2, map_name="FuchsiaCity_Gym")
+    agent, bridge = _scripted_agent(tmp_path, monkeypatch, [st2])
+    assert "SLEEP POWDER" not in agent.execute("fight", {"move": "RAZOR LEAF"})   # 이미 잠듦
+    st3 = _battle_state([venu], kind="trainer", enemy=_mon(109, 37, [120], hp=90, max_hp=90), map_name="Route15")
+    agent, bridge = _scripted_agent(tmp_path, monkeypatch, [st3])
+    assert "SLEEP POWDER" not in agent.execute("fight", {"move": "RAZOR LEAF"})   # 길가 트레이너는 그냥

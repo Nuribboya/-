@@ -963,6 +963,26 @@ class Agent:
         return None, None
 
     LEGEND_SLEEP_TRIES = 4
+    BOSS_SLEEP_TRIES = 2
+
+    def _boss_sleep(self, st, moves):
+        """피드백(game2/4): 독수에게 VENUSAUR 51 혼자 계속 짐. 풀/독 기술은 독 타입에 반감이라 오래 끌다 TOXIC,
+        SMOKESCREEN, SELFDESTRUCT (pret trainer_parties.h 독수) 에 당함. 체육관/사천왕 방에서는 상대가 멀쩡하면
+        SLEEP POWDER 같은 재우기 기술을 먼저 (잠든 상대는 아무것도 못 함). 상대마다 2번까지"""
+        foe = st.battle_enemy
+        boss_room = st.map_name.endswith("_Gym") or st.map_name.startswith("PokemonLeague_")
+        if not foe or not boss_room or foe.status or foe.hp <= foe.max_hp * 0.5:
+            return None
+        slot = next((i for i, m in enumerate(moves) if m.id in LEGEND_SLEEP and m.pp > 0), None)
+        if slot is None:
+            return None
+        tries = self.__dict__.setdefault("_boss_sleep_tries", {})
+        key = (foe.species_id, foe.level, foe.max_hp)
+        if tries.get(key, 0) >= self.BOSS_SLEEP_TRIES:
+            return None
+        tries[key] = tries.get(key, 0) + 1
+        return slot, (f" (a strong trainer: {moves[slot].name} first so {foe.species} falls asleep and cannot "
+                      "attack, then hit it)")
 
     def _legend_plan(self, st, scores, moves):
         """전설의 새 (Lv50, 포획률 3, 쓰러뜨리면 다시 안 나옴: pret FLAG_FOUGHT_*).
@@ -1476,6 +1496,10 @@ class Agent:
             if mine is None or mine[0] < best[0] * 0.7:
                 note = f" ({moves[slot].name} was weaker here, so the strongest move {best[2]} was used instead)"
                 slot = best[1]
+        if "trainer" in st.battle_kind:
+            pick = self._boss_sleep(st, moves)
+            if pick:
+                slot, note = pick
         if "wild" in st.battle_kind and not getattr(self, "_no_dmg_switching", False):
             done, pick = self._wild_plan(st, scores, moves)
             if done:
