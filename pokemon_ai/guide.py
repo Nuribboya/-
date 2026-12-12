@@ -550,11 +550,67 @@ def _game_corner(st):
             "x=15, y=2 open. Then go_to RocketHideout_B1F.")
 
 
+def _key(st, name: str) -> bool:
+    return any(n == name for n, q in (getattr(st, "bag", {}) or {}).get("Key Items", []))
+
+
+# pret RocketHideout_B1F..B4F map.json + map.bin (화살표 바닥 MB_SPIN 포함 BFS 로 확인):
+#   B1F (17,2) -> B2F (28,2) ... B2F (21,2) -> B3F (18,2) ... B3F (15,18) -> B4F (11,15)
+#   B4F 계단 쪽: 로켓단원 (4,2) 을 이기면 LIFT KEY (3,2). 비주기 (19,4) 구역은 엘리베이터 문 (20,23) 쪽에서만 닿음
+#   엘리베이터: B1F (24,25), B2F (28,16). 안의 패널 (0,2) 메뉴 순서 B1F, B2F, B4F, EXIT (커서는 지금 층)
+def _hideout(floor: str):
+    def now(st):
+        if _hurt(st) and floor != "B4F":
+            heal = ("your Pokemon are hurt: go back up (go_to CeladonCity_GameCorner from B1F) and heal at the "
+                    "Celadon Pokemon Center first.")
+            return heal if floor == "B1F" else "your Pokemon are hurt: go back up toward B1F and heal first."
+        key = _key(st, "LIFT KEY")
+        if floor == "B1F":
+            return ("you have the LIFT KEY: go_to RocketHideout_Elevator at x=24, y=25 (the elevator) and ride it "
+                    "to B4F." if key else "go_to RocketHideout_B2F at x=17, y=2 (the stairs at the top).")
+        if floor == "B2F":
+            return ("you have the LIFT KEY: go_to RocketHideout_Elevator at x=28, y=16 and ride it to B4F." if key
+                    else "go_to RocketHideout_B3F at x=21, y=2. The arrow tiles slide you: go_to plans the slides.")
+        if floor == "B3F":
+            return ("you have the LIFT KEY: go back up with go_to RocketHideout_B2F at x=18, y=2, then take the "
+                    "elevator." if key else "go_to RocketHideout_B4F at x=15, y=18 (the stairs down).")
+        # B4F
+        if _exit_walkable(st, "x=11, y=15", "RocketHideout_B3F") and not _exit_walkable(st, "x=20, y=23",
+                                                                                        "RocketHideout_Elevator"):
+            if key:
+                return ("you have the LIFT KEY. Giovanni's room is reached only by the elevator: go_to "
+                        "RocketHideout_B3F at x=11, y=15, go up to B2F and take the elevator (x=28, y=16) to B4F.")
+            return ("beat the Team Rocket member at x=4, y=2 (go_to Team Rocket member at x=4, y=2 and press A), "
+                    "then pick up the LIFT KEY: go_to Poke Ball at x=3, y=2 and press A.")
+        if _hurt(st):
+            return "your Pokemon are hurt: heal them (heal tool in battle, or go back to a Pokemon Center) first."
+        return ("go_to Giovanni (x=19, y=4) and beat him (fight with the BEST MOVE). Beat the Rockets in the way. "
+                "Then pick up the SILPH SCOPE: go_to Poke Ball at x=20, y=5.")
+    return now
+
+
+def _hideout_elevator(st):
+    if not _key(st, "LIFT KEY"):
+        return "the elevator needs the LIFT KEY (from a Rocket on B4F, by the stairs): leave and take the stairs."
+    return ("go_to sign or machine at x=0, y=2 (the floor panel) and press A. In the floor menu (B1F, B2F, B4F, "
+            "EXIT) press DOWN until B4F is picked, then A. Then walk out of the door: go_to the EXIT at the bottom.")
+
+
 STAGE_NOW["hideout"] = {
     "CeladonCity_Gym": "you have the Rainbow Badge: leave with go_to CeladonCity.",
     "CeladonCity": lambda st: _celadon_to(st, "x=34, y=21", "CeladonCity_GameCorner", "the Game Corner"),
     "CeladonCity_GameCorner": _game_corner,
+    "RocketHideout_B1F": _hideout("B1F"),
+    "RocketHideout_B2F": _hideout("B2F"),
+    "RocketHideout_B3F": _hideout("B3F"),
+    "RocketHideout_B4F": _hideout("B4F"),
+    "RocketHideout_Elevator": _hideout_elevator,
 }
+# 비주기를 이기면 바로 다음 단계(tower). 실프스코프를 아직 안 주웠으면 줍는다
+STAGE_NOW.setdefault("tower", {})["RocketHideout_B4F"] = lambda st: (
+    "you beat Giovanni: pick up the SILPH SCOPE first (go_to Poke Ball at x=20, y=5 and press A)."
+    if not _key(st, "SILPH SCOPE") else "you have the SILPH SCOPE: leave the hideout (elevator to B1F, then the "
+    "stairs up to the Game Corner) and go to Lavender Town.")
 
 
 def now_line(stage_key: str, state: GameState) -> str:

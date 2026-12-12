@@ -3178,6 +3178,37 @@ def test_after_erika_the_tree_is_back_and_the_game_corner_is_next():
     assert "Team Rocket" in guide.now_line("hideout", S())
 
 
+def test_spin_tiles_slide_until_a_stop_tile_or_wall():
+    """pret field_player_avatar.c: 화살표 칸(MB_SPIN_*)을 밟으면 멈춤 칸(0x58)이나 벽까지 미끄러진다 (로켓단 아지트)"""
+    from pokemon_ai.pathing import MapGrid
+    # 1줄 7칸: 0 바닥, 1 -> 오른쪽 화살표, 2~3 바닥, 4 멈춤, 5 바닥, 6 벽
+    beh = {0: 0, 1: 0x54, 2: 0x58}
+    row = [0, 1, 0, 0, 2, 0, 0 | (1 << 10)]
+    g = MapGrid(7, 1, row, beh)
+    assert g.step(0, 0, 3, 1, 0, set()) == (4, 0, 3)
+    g = MapGrid(7, 1, [0, 1, 0, 0, 0, 0, 0 | (1 << 10)], beh)       # 멈춤 칸 없음 -> 벽 앞에서 선다
+    assert g.step(0, 0, 3, 1, 0, set()) == (5, 0, 3)
+
+
+def test_rocket_hideout_guide_follows_the_lift_key():
+    from pokemon_ai import guide
+    class S:
+        map_name, x, y = "RocketHideout_B1F", 12, 2
+        party = [_mon(3, 43, [22])]
+        nearby = []
+        bag = {"Key Items": []}
+    assert "RocketHideout_B2F at x=17, y=2" in guide.now_line("hideout", S())
+    S.map_name = "RocketHideout_B4F"
+    S.nearby = ["EXIT (door/stairs/mat) at x=11, y=15 -> RocketHideout_B3F (walk: UP 1)"]
+    assert "LIFT KEY" in guide.now_line("hideout", S()) and "x=4, y=2" in guide.now_line("hideout", S())
+    S.bag = {"Key Items": [("LIFT KEY", 1)]}
+    assert "elevator" in guide.now_line("hideout", S())
+    S.map_name = "RocketHideout_Elevator"
+    assert "B4F" in guide.now_line("hideout", S())
+    S.map_name, S.nearby = "RocketHideout_B4F", ["EXIT (door/stairs/mat) at x=20, y=23 -> RocketHideout_Elevator (walk: DOWN 1)"]
+    assert "Giovanni" in guide.now_line("hideout", S())
+
+
 def test_vermilion_gym_without_switch_data_does_not_say_open():
     from pokemon_ai import guide
     class S:

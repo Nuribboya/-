@@ -22,6 +22,11 @@ NUM_METATILES_TOTAL = 1024
 MB_JUMP = {0x38: (1, 0), 0x39: (-1, 0), 0x3A: (0, -1), 0x3B: (0, 1)}  # 동, 서, 북, 남 턱
 WATER = {0x10, 0x11, 0x12, 0x13, 0x15, 0x1A, 0x1B, 0x50, 0x51, 0x52, 0x53}  # 파도타기가 필요한 물
 CONNECTION_DIRS = {1: "SOUTH", 2: "NORTH", 3: "WEST", 4: "EAST"}
+# pret metatile_behaviors.h MB_SPIN_RIGHT..DOWN (0x54-0x57), MB_STOP_SPINNING (0x58). field_player_avatar.c
+# TryUpdatePlayerSpinDirection / DoForcedMovement: 화살표 칸을 밟으면 그 방향으로 계속 미끄러지고, 다른 화살표 칸에서
+# 방향이 바뀌며, 멈춤 칸(0x58)에 닿거나 앞이 막히면 선다 (로켓단 아지트 B2F/B3F, 상록 체육관)
+MB_SPIN = {0x54: (1, 0), 0x55: (-1, 0), 0x56: (0, -1), 0x57: (0, 1)}
+MB_STOP_SPINNING = 0x58
 
 ARROW_WARPS = {0x62: "RIGHT", 0x63: "LEFT", 0x64: "UP", 0x65: "DOWN",
                # 피드백(game3): 지하통로 입구 (7,4) 계단(0x6F)에서 'DOWN 1, UP 1' 만 135번. pret field_control_avatar.c
@@ -129,7 +134,23 @@ class MapGrid:
         return bool(self.block(x, y) >> 10 & 3)
 
     def step(self, x: int, y: int, z: int, dx: int, dy: int, blocked: set) -> tuple[int, int, int] | None:
-        """(x,y) 높이 z 에서 한 칸 걸으면 도착하는 (x,y,z). 못 가면 None."""
+        """(x,y) 높이 z 에서 한 칸 걸으면 도착하는 (x,y,z). 화살표 칸이면 미끄러져 멈추는 곳. 못 가면 None."""
+        r = self._step1(x, y, z, dx, dy, blocked)
+        if r is None or self.behavior(r[0], r[1]) not in MB_SPIN:
+            return r
+        d = MB_SPIN[self.behavior(r[0], r[1])]
+        for _ in range(100):
+            b = self.behavior(r[0], r[1])
+            if b == MB_STOP_SPINNING:
+                break
+            d = MB_SPIN.get(b, d)
+            nxt = self._step1(*r, *d, blocked)
+            if nxt is None:
+                break
+            r = nxt
+        return r
+
+    def _step1(self, x: int, y: int, z: int, dx: int, dy: int, blocked: set) -> tuple[int, int, int] | None:
         nx, ny = x + dx, y + dy
         if not self.inside(nx, ny) or (nx, ny) in blocked:
             return None

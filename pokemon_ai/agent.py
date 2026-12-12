@@ -477,16 +477,38 @@ class Agent:
                 self.bridge.press(b, hold=6, wait=24)
         return f"Pressed {len(buttons)} button(s): {' '.join(buttons)}"
 
+    # 화살표 바닥(MB_SPIN_*)이 있는 맵 (pret: RocketHideout_B2F/B3F, ViridianCity_Gym). 밟으면 여러 칸 미끄러진다
+    SPIN_MAPS = frozenset({"RocketHideout_B2F", "RocketHideout_B3F", "ViridianCity_Gym"})
+
+    def _spin_map(self) -> bool:
+        try:
+            return self.mem.state().map_name in self.SPIN_MAPS
+        except Exception:
+            return False
+
+    def _settle(self, pos):
+        """미끄러지는 중이면 멈출 때까지 기다린 뒤의 위치"""
+        for _ in range(40):
+            self.bridge.wait(8)
+            now = self._position()
+            if now == pos:
+                return now
+            pos = now
+        return pos
+
     def do_walk(self, direction: str, steps: int) -> str:
         steps = max(1, min(int(steps), 15))
         moved = 0
         start = self._position()
         reason = "done"
         dialog_closed = False
+        spin = self._spin_map()
         for _ in range(steps):
             before = self._position()
             self.bridge.press(direction, hold=16, wait=2)
             after = self._position()
+            if spin:
+                after = self._settle(after)
             if after == before:  # 방향만 바뀌었을 수 있으니 한 번 더
                 self.bridge.press(direction, hold=16, wait=2)
                 after = self._position()
@@ -792,10 +814,11 @@ class Agent:
             prefix = fallback
         start = self._position()
         walked, replans, log = 0, 0, []
+        spin = self._spin_map()
         while path and walked < self.GO_TO_MAX_STEPS:
             d = path[0]
             n = 1
-            while n < len(path) and path[n] == d:
+            while n < len(path) and path[n] == d and not spin:
                 n += 1
             if kind == "talk" and n == len(path):  # 마지막 칸 = 바라보기만
                 self.bridge.press(d, hold=6, wait=10)
@@ -812,6 +835,13 @@ class Agent:
                 path = []
                 log.append(out.split("stopped: ")[1].split(".")[0])
                 break
+            if spin and moved:
+                # 화살표 바닥: 한 걸음마다 미끄러진 곳에서 길을 다시 구한다 (예상과 다르게 멈출 수 있음)
+                _, route = self._find_route(key)
+                if route is None:
+                    break
+                kind, path = route
+                continue
             if "IGNORED" in out:
                 # 피드백: 달맞이산 B2F 에서 같은 go_to 가 'text box is open' 으로 40번 멈춤. B 로 안 닫히면 A 로도 넘겨
                 # 보고, 그래도 그 칸에 못 들어가면 '지도엔 비었지만 못 가는 칸'으로 기억하고 다른 길을 찾는다
