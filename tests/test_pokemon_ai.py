@@ -4750,3 +4750,19 @@ def test_pc_swap_walks_again_when_someone_blocks_the_way():
     out = agent.do_pc_swap((0, 0, 131))
     assert tries[0] == "RIGHT" and tries[1] == "RIGHT" and "UP" in tries, tries
     assert "walked toward the PC" not in out, out
+
+
+def test_zapdos_trip_does_not_turn_back_for_a_small_scratch():
+    """사용자 피드백: game3 이 센터 <-> 발전소 왔다갔다만 -> 약한 포켓몬 하나가 조금 다친 정도로는 되돌아가지 않는다"""
+    from pokemon_ai import guide
+    weak = _mon(41, 20, [44])
+    weak.hp = weak.max_hp // 2
+    st = _overworld([_mon(131, 25, [57, 34]), weak, _mon(3, 54, [15, 22])], map_name="Route10")
+    st.x, st.y = 12, 44
+    assert "go_to PowerPlant" in guide._zapdos_route10(st)
+    st.map_name = "PowerPlant"
+    assert "leave" not in guide._power_plant(st) or "Poke Balls" in guide._power_plant(st)
+    top = st.party[2]
+    top.hp = top.max_hp // 4
+    st.map_name = "Route10"
+    assert "heal first" in guide._zapdos_route10(st)

@@ -520,7 +520,9 @@ def _route9(st):
 def _route10(st):
     if getattr(st, "y", 0) >= 45:   # 바위터널을 나온 남쪽 (출구 (8,57))
         return "you are through Rock Tunnel: go_to SOUTH (Lavender Town)."
-    if _hurt(st):
+    # 피드백(사용자): game3 이 센터 <-> 발전소를 왔다갔다만. 70% 기준 (_hurt) 이면 강을 타고 내려가는 길의 야생/트레이너
+    # 한 번에 누군가 70% 아래가 되어 다시 센터로 감 -> 가장 센 포켓몬이 많이 다쳤을 때만 되돌아간다
+    if _badly_hurt(st):
         return "heal first: go_to Route10_PokemonCenter_1F (x=13, y=20) and talk to the Nurse."
     return "go_to RockTunnel_1F at x=8, y=19 (the cave entrance next to the Pokemon Center)."
 
@@ -1452,7 +1454,9 @@ def _zapdos_route10(st):
     if getattr(st, "y", 0) >= 50:
         return ("this south part does not reach the Power Plant (walls in between). The way is from the north: "
                 "Cerulean City -> Route 9 -> Route 10 north, then surf down the river.")
-    if _hurt(st):
+    # 피드백(사용자): game3 이 센터 <-> 발전소를 왔다갔다만. 70% 기준 (_hurt) 이면 강을 타고 내려가는 길의 야생/트레이너
+    # 한 번에 누군가 70% 아래가 되어 다시 센터로 감 -> 가장 센 포켓몬이 많이 다쳤을 때만 되돌아간다
+    if _badly_hurt(st):
         return "heal first: go_to Route10_PokemonCenter_1F (x=13, y=20) and talk to the Nurse."
     return ("go_to PowerPlant at x=7, y=40 (the door south of the river). go_to surfs down the river by itself "
             "(the river starts at the top, north of the Pokemon Center).")
@@ -1460,7 +1464,7 @@ def _zapdos_route10(st):
 
 def _power_plant(st):
     from .advisor import BALLS, bag_count
-    if _hurt(st):
+    if _badly_hurt(st):
         return "your Pokemon are hurt: leave (go_to Route10) and heal at the Route 10 Pokemon Center first."
     if not bag_count(st, BALLS):
         return "you have no Poke Balls: leave and buy ULTRA BALLs first (Fuchsia or Cinnabar Mart)."
