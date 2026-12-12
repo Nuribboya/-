@@ -3486,3 +3486,16 @@ def test_ghost_marowak_is_never_caught_or_run_from():
     assert Agent._ghost_marowak(S())
     S.map_name = "Route10"
     assert not Agent._ghost_marowak(S())
+
+
+def test_tower_stage_celadon_center_heals_and_saffron_gate_is_closed():
+    from pokemon_ai import guide
+    class S:
+        map_name, x, y = "CeladonCity_PokemonCenter_1F", 7, 8
+        party = [_mon(3, 45, [22], hp=30, max_hp=100)]
+        nearby = []
+        bag = {"Key Items": [("SILPH SCOPE", 1)]}
+        puzzle = {}
+    assert "Nurse" in guide.now_line("tower", S())
+    S.map_name = "Route7_EastEntrance"
+    assert "Route7 at x=1, y=5" in guide.now_line("tower", S())

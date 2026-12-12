@@ -730,7 +730,13 @@ def _lavender_tower(st):
 # 셀라돈 -> 7번도로 -> 지하통로 (서->동) -> 8번도로 -> 보라타운 (pret map.json warp 좌표)
 STAGE_NOW["tower"].update({
     "CeladonCity": _celadon_east,
-    "CeladonCity_PokemonCenter_1F": "go_to CeladonCity, then EAST to Route 7.",
+    # 피드백(game2/3): 센터 안 안내가 '나가라' 고정이라 다친 채 나감 -> 셀라돈은 '다쳤으면 센터' -> 왕복
+    "CeladonCity_PokemonCenter_1F": _center("CeladonCity"),
+    # 피드백(game1): 7번도로 동쪽 관문 (노랑시티 쪽). 경비원이 막아 못 지나간다 -> 서쪽 문으로 나가 지하통로로
+    "Route7_EastEntrance": "this gate to Saffron City is closed (the guard stops you): go_to Route7 at x=1, y=5 "
+                           "(the west door), then go_to UndergroundPath_WestEntrance.",
+    "Route8_WestEntrance": "this gate to Saffron City is closed: go_to Route8 at x=11, y=5 (the east door), then "
+                           "EAST to Lavender Town.",
     "Route7": "go_to UndergroundPath_WestEntrance (the small building at x=7, y=14). The gate east is closed.",
     "UndergroundPath_WestEntrance": "go_to UndergroundPath_EastWestTunnel (the stairs at x=7, y=4: stand on them "
                                     "and walk LEFT).",
