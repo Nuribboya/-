@@ -948,7 +948,12 @@ class Agent:
             ft = types_of(st.battle_enemy)
             others = [m for m in st.party if m.hp > 0 and not (me and m.species_id == me.species_id
                                                               and m.level == me.level)]
-            if any(max((x[0] for x in _move_scores(m, ft)), default=0) > 0 for m in others):
+            fkey = (st.battle_enemy.species_id, st.battle_enemy.max_hp) if st.battle_enemy else None
+            # 피드백(game2): 'You just switched ... no move that does damage ... sent out' 가 6번 -> 교체가 안 나가거나
+            # 나온 포켓몬도 못 침. 같은 상대에게 이 자동 교체는 한 번만 하고, 그다음은 도망(야생)이나 아래 처리로
+            if fkey != getattr(self, "_no_dmg_key", None) and \
+                    any(max((x[0] for x in _move_scores(m, ft)), default=0) > 0 for m in others):
+                self._no_dmg_key = fkey
                 self._no_dmg_switching = True
                 try:
                     return ("Your Pokemon has no move that does damage here (no PP left or status moves only), "

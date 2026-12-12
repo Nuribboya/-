@@ -3058,6 +3058,9 @@ def test_no_damaging_move_left_switches_to_an_attacker(tmp_path, monkeypatch):
     monkeypatch.setattr(agent, "do_switch", lambda p: calls.append(p) or "Switched to PARAS")
     out = agent.execute("fight", {"move": "BEST"})
     assert calls == ["BEST"] and "no move that does damage" in out
+    # 같은 상대에게 두 번째는 교체하지 않는다 (피드백 game2: 6번 반복)
+    agent.execute("fight", {"move": "BEST"})
+    assert calls == ["BEST"]
 
 
 def test_no_attacks_left_and_nobody_else_runs_and_heals(tmp_path, monkeypatch):
