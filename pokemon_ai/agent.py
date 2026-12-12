@@ -2476,8 +2476,10 @@ class Agent:
         ow = self.mem.u32(G_MAIN_CB2)
         self.mem.overworld_cb2 = ow
         # 2. 'booted up the PC.' -> 'Which PC?' (SOMEONE'S PC) -> 'Accessed someone's PC.' -> 'Storage System opened.'
+        # 글이 다 나오기 전에 A 를 누르면 글만 빨리 끝나고 다음으로 안 넘어가 한 칸씩 밀린다 (피드백 game3: 'storage menu
+        # did not open'). 글자 속도 보통이면 'POKéMON Storage System opened.' 가 130 프레임쯤 -> 넉넉히 기다린다
         for _ in range(4):
-            press("A", 150)
+            press("A", 260)
         # PC 를 새로 켜면 저장 메뉴 커서는 항상 WITHDRAW (pss_menu.c ShowPokemonStorageSystemPC: tSelectedOption = 0).
         # 박스에서 돌아올 때만 방금 고른 메뉴에 커서가 있다. 예전엔 지난번 값을 기억해 두 번째 시도부터 메뉴가 어긋났다
         option = 0
