@@ -3112,6 +3112,8 @@ def test_go_to_with_coordinates_matches_them_exactly(tmp_path, monkeypatch):
     assert agent._find_route("sign or machine at x=11, y=1")[0] == "sign or machine at x=11, y=1"
     del agent.mem.routes["sign or machine at x=11, y=1"]
     assert agent._find_route("sign or machine at x=11, y=1") == (None, None)
+    agent.mem.routes = {"rockethideout_b2f": ("exit", ["UP"])}     # 계단 위에 서 있을 때
+    assert agent._find_route("RocketHideout_B2F at x=18, y=2")[0] == "rockethideout_b2f"
 
 
 def test_heal_outside_battle_follows_the_plan(tmp_path, monkeypatch):

@@ -673,6 +673,11 @@ class Agent:
             for k, v in routes.items():
                 if same(k):
                     return k, v
+            # 피드백(스크린샷 AI3/AI4): 계단 위에 서 있어 'rockethideout_b2f' 만 기록됨 -> 좌표 없는 같은 출구로
+            plain = t[:xy.start()].strip()
+            plain = plain[:-3].strip() if plain.endswith(" at") else plain
+            if plain in routes and routes[plain][0] == "exit":
+                return plain, routes[plain]
             return None, None
         for k, v in routes.items():  # 'viridian city' -> 'viridiancity', 'oak' -> 'professor oak'
             if simple(t) and (simple(t) in simple(k) or simple(k) in simple(t)):

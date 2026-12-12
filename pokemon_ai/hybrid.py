@@ -483,6 +483,10 @@ class HybridAgent(Agent):
             self.recent.append(f"{name} {json.dumps(args)} -> {out[:100]}")
             if not out.startswith("Error"):
                 self.count_action()
+            else:
+                # 피드백(game2): 'heal' 오류만 반복 -> 행동이 세어지지 않아 업데이트 확인도 안 돌아 몇 시간 옛 코드로 막힘.
+                # 오류여도 새 버전은 확인한다
+                self.check_update()
             # 피드백(game1/game4): 배틀 안에서 'switch IVYSAUR' / 'fight ASTONISH' 가 같은 결과로 수백 번 반복되고
             # 위치도 그대로인데, 배틀 행동이라 막힘 알림도 안 뜸. 같은 행동+결과가 계속되면 글/질문 창일 수 있으니
             # A 로 넘겨 보고, 막힘으로 보고한다 (화면 확인용)
