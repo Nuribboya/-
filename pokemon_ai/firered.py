@@ -105,7 +105,8 @@ STORY_FLAGS = {
     "ss_ticket": 0x234,         # FLAG_GOT_SS_TICKET
     "hm01": 0x237,              # FLAG_GOT_HM01 (Cut)
     # pret flags.h FLAG_FOUGHT_*: 잡거나 쓰러뜨리면 켜짐 (도망치면 안 켜짐). 다시 끄는 스크립트는 없다
-    "master_ball": 0x250,       # FLAG_GOT_MASTER_BALL_FROM_SILPH (실프 11층 사장)
+    "master_ball": 0x250,
+    "tm27": 0x25B,              # FLAG_GOT_TM27 (12번도로 북쪽 관문 2층 소녀: RETURN)       # FLAG_GOT_MASTER_BALL_FROM_SILPH (실프 11층 사장)
     "fought_mewtwo": 0x2BC, "fought_moltres": 0x2BD, "fought_articuno": 0x2BE, "fought_zapdos": 0x2BF,
     "hm03": 0x239,              # FLAG_GOT_HM03 (Surf)
     "hm04": 0x23A,              # FLAG_GOT_HM04 (Strength)
@@ -162,6 +163,20 @@ def decode_text(data: bytes) -> str:
             break
         out.append(CHARMAP.get(b, "?"))
     return "".join(out).strip()
+
+
+MOVE_RETURN, MOVE_FRUSTRATION = 216, 218
+
+
+def _friend_power(moves: list, friendship: int) -> list:
+    """pret battle_script_commands.c Cmd_friendshiptodamagecalculation: RETURN 위력 = 친밀도 * 10 / 25,
+    FRUSTRATION = (255 - 친밀도) * 10 / 25 (0 이면 1). 기술 표에는 위력 1 로만 적혀 있다"""
+    for mv in moves:
+        if mv.id == MOVE_RETURN:
+            mv.power = max(1, friendship * 10 // 25)
+        elif mv.id == MOVE_FRUSTRATION:
+            mv.power = max(1, (255 - friendship) * 10 // 25)
+    return moves
 
 
 def status_text(status: int) -> str:
@@ -396,7 +411,7 @@ class FireRedMemory:
             species=self.species_name(species),
             nickname=decode_text(raw[0x08:0x12]),
             level=level, hp=hp, max_hp=max_hp, status=status_text(status),
-            moves=[self._move(m, p) for m, p in zip(moves_ids, pps) if m],
+            moves=_friend_power([self._move(m, p) for m, p in zip(moves_ids, pps) if m], growth[9]),
             types=list(_species_types(species)),
         )
 
@@ -414,7 +429,8 @@ class FireRedMemory:
         return Mon(
             species_id=species, species=self.species_name(species),
             nickname=decode_text(raw[0x30:0x3B]), level=level, hp=hp, max_hp=max_hp,
-            status=status_text(status), moves=[self._move(m, p) for m, p in zip(moves_ids, pps) if m],
+            status=status_text(status),
+            moves=_friend_power([self._move(m, p) for m, p in zip(moves_ids, pps) if m], _friend),
             types=types,
             # pret struct BattlePokemon: +0x02 attack, defense, speed, spAttack, spDefense / +0x18 statStages[8] / +0x20 ability
             stats=struct.unpack_from("<5H", raw, 0x02), stages=tuple(raw[0x18:0x20]), ability=raw[0x20],

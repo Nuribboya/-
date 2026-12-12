@@ -928,6 +928,76 @@ STAGE_NOW["koga"] = {
     "FuchsiaCity_Gym": lambda st: (
         _gym("FuchsiaCity", "Koga")(st) + " The gym has invisible walls: go_to finds the way around them."),
 }
+# ---- 독수 전에 TM27 RETURN (피드백 game2: VENUSAUR 기술 CUT/GROWTH/LEECH SEED/VINE WHIP 뿐 -> 독 타입이 풀을 반감해 계속 짐)
+# pret Route12_NorthEntrance_2F: 소녀 (7,5) 가 FLAG_GOT_TM27 0x25B 없으면 TM27 을 준다 (조건 없음). 관문 1F 계단 (8,10),
+# 2F 계단 (10,9). Route12 관문 아래 문 (14,21). 연분홍 -> 15번 (관문 동쪽 문) -> 14 -> 13 -> 12 북쪽
+NO_RETURN = {10, 11, 13, 14, 129, 132, 201, 202, 235}     # pret tmhm_learnsets.h 에 TM27 이 없는 종 (251 번까지)
+POISON_RESISTS = {"GRASS", "POISON", "BUG", "FIGHTING"}
+
+
+def _needs_return(st) -> bool:
+    """가장 센 포켓몬에게 독 타입이 반감하지 않는 위력 60+ 기술이 없고, TM27 을 아직 안 받았으면"""
+    if _s(st, "tm27") or not st.party:
+        return False
+    top = max(st.party, key=lambda m: m.level)
+    if top.species_id in NO_RETURN:
+        return False
+    return not any(m.power >= 60 and (m.type or "").upper() not in POISON_RESISTS for m in top.moves)
+
+
+def _gate12_2f(st):
+    if not _s(st, "tm27"):
+        return "go_to person at x=7, y=5 (the girl) and press A through her text: she gives you TM27 RETURN for free."
+    return "you have TM27: go_to Route12_NorthEntrance_1F at x=10, y=9 (the stairs down)."
+
+
+def _gate12_1f_up(rest: str):
+    def now(st):
+        if not _s(st, "tm27"):
+            return ("first go_to Route12_NorthEntrance_2F at x=8, y=10 (the stairs up): a girl upstairs gives TM27 "
+                    "RETURN for free.")
+        return rest
+    return now
+
+
+def _route12_to_gate(st):
+    if not _s(st, "snorlax12"):
+        return _route12(st)                        # 잠자는 잠만보부터 (보라타운에서 내려오는 중)
+    if st.y >= 21:
+        return "go_to Route12_NorthEntrance_1F at x=14, y=21 (the gate building on the road, bottom door)."
+    return "go_to Route12_NorthEntrance_1F at x=14, y=15 (the gate building, top door)."
+
+
+RETURN_TRIP = {
+    "FuchsiaCity": lambda st: (
+        "your Pokemon are hurt: go_to FuchsiaCity_PokemonCenter_1F and talk to the Nurse first." if _hurt(st) else
+        "Koga's Poison types resist your strongest Pokemon's moves. A girl on Route 12 (the gate building, 2nd "
+        "floor) gives TM27 RETURN for free (a strong Normal move): go_to EAST (Route 15), then Routes 14 and 13 "
+        "north to Route 12."),
+    "FuchsiaCity_Gym": ("Koga's Poison types resist your strongest Pokemon's moves: leave with go_to FuchsiaCity "
+                        "and get TM27 RETURN on Route 12 first (free, from a girl in the gate building)."),
+    "Route15": lambda st: _route15_east(st),   # 아래에서 정의
+    "Route15_WestEntrance_1F": "go_to Route15 at x=11, y=6 (the east door), then EAST.",
+    "Route14": "go_to EAST (Route 13).",
+    "Route13": "go_to NORTH (Route 12).",
+    "Route12": _route12_to_gate,
+    "Route12_NorthEntrance_1F": "go_to Route12_NorthEntrance_2F at x=8, y=10 (the stairs up).",
+    "Route12_NorthEntrance_2F": _gate12_2f,
+}
+
+
+def _or_return_trip(key: str, normal):
+    def now(st):
+        if _needs_return(st):
+            v = RETURN_TRIP[key]
+            return v(st) if callable(v) else v
+        return normal(st) if callable(normal) else normal
+    return now
+
+
+STAGE_NOW["koga"]["Route12_NorthEntrance_2F"] = _gate12_2f
+for _k in RETURN_TRIP:
+    STAGE_NOW["koga"][_k] = _or_return_trip(_k, STAGE_NOW["koga"].get(_k, ""))
 for _n in range(1, 7):
     STAGE_NOW["koga"][f"PokemonTower_{_n}F"] = (f"go_to PokemonTower_{_n - 1}F (the stairs down) and leave the tower."
                                                 if _n > 1 else "go_to LavenderTown (the door at the bottom).")
@@ -1131,7 +1201,10 @@ STAGE_NOW["silph"] = {
     "Route14": "go_to EAST (Route 13).",
     "Route13": "go_to NORTH (Route 12).",
     "Route12": _route12_north,
-    "Route12_NorthEntrance_1F": "go_to Route12 at x=5, y=1 (the door at the top), then NORTH to Lavender Town.",
+    # 지나가는 길에 TM27 RETURN 도 (공짜)
+    "Route12_NorthEntrance_1F": _gate12_1f_up("go_to Route12 at x=5, y=1 (the door at the top), then NORTH to "
+                                              "Lavender Town."),
+    "Route12_NorthEntrance_2F": _gate12_2f,
     "LavenderTown": _lavender_silph,
     "LavenderTown_PokemonCenter_1F": _center("LavenderTown"),
     "Route8": "go_to Route8_WestEntrance (the gate building at x=7, y=10).",

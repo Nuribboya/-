@@ -3531,7 +3531,7 @@ def test_koga_stage_route_flute_snorlax_and_gates():
         story = {"fuji": True}
         puzzle = {}
     assert "Mr. Fuji" in guide.now_line("koga", S())
-    S.story = {"fuji": True, "poke_flute": True}
+    S.story = {"fuji": True, "poke_flute": True, "tm27": True}      # RETURN 우회는 아래 따로
     assert "SOUTH" in guide.now_line("koga", S())
     S.map_name, S.y = "Route12", 3
     assert "Route12_NorthEntrance_1F at x=14, y=15" in guide.now_line("koga", S())
@@ -4004,7 +4004,7 @@ def test_potions_before_koga_and_buy_picks_the_item_row(tmp_path, monkeypatch):
     """피드백: 4게임 모두 독수에게 회복약 없이 짐. 연분홍 상점 목록 맨 위는 ULTRA BALL 이라 예전 buy 는 그걸 삼"""
     from pokemon_ai import guide
     venu = _mon(3, 50, [15, 22, 75, 202])
-    st = _overworld([venu], map_name="FuchsiaCity")
+    st = _overworld([venu], map_name="FuchsiaCity", story={"starter": True, "tm27": True})
     st.money = 5000
     now = guide.STAGE_NOW["koga"]["FuchsiaCity"](st)
     assert "FuchsiaCity_Mart" in now and "SUPER POTION" in now and "quantity 5" in now
@@ -4200,3 +4200,41 @@ def test_map_edge_skips_rows_where_the_next_map_is_a_wall():
     assert tiles == [(47, 20), (47, 21), (47, 22)]
     g.beyond = {(48, y): 1 << 10 for y in range(-1, 41)}            # 전부 막혀 있으면 (잘못 읽음) 예전처럼
     assert len(edge_tiles(g, "EAST")[0]) == 40
+
+
+def test_koga_detour_for_tm27_return_when_the_strong_mon_has_no_neutral_move():
+    """피드백(game2): VENUSAUR 기술이 CUT/GROWTH/LEECH SEED/VINE WHIP 뿐 -> 독수에게 계속 짐. pret Route12 관문 2층
+    소녀 (7,5) 가 TM27 RETURN 을 조건 없이 준다. RETURN 위력 = 친밀도 * 10 / 25"""
+    from pokemon_ai import guide
+    from pokemon_ai.firered import _friend_power
+    venu = _mon(3, 52, [15, 74, 73, 22], hp=160, max_hp=160)
+    st = _overworld([venu], map_name="FuchsiaCity", story={"starter": True, "snorlax12": True})
+    st.money = 5000
+    assert guide._needs_return(st)
+    assert "TM27 RETURN" in guide.STAGE_NOW["koga"]["FuchsiaCity"](st) and "EAST" in guide.STAGE_NOW["koga"]["FuchsiaCity"](st)
+    assert "leave" in guide.STAGE_NOW["koga"]["FuchsiaCity_Gym"](st)
+    st.map_name, st.x, st.y = "Route12", 14, 40
+    assert "x=14, y=21" in guide.now_line("koga", st)
+    st.map_name = "Route12_NorthEntrance_1F"
+    assert "Route12_NorthEntrance_2F at x=8, y=10" in guide.now_line("koga", st)
+    st.map_name = "Route12_NorthEntrance_2F"
+    assert "x=7, y=5" in guide.now_line("koga", st)
+    st.story["tm27"] = True                                          # 받은 뒤: 내려가서 다시 남쪽
+    assert "x=10, y=9" in guide.now_line("koga", st)
+    st.map_name = "Route12_NorthEntrance_1F"
+    assert "x=5, y=11" in guide.now_line("koga", st)
+    # 친밀도로 위력 계산 -> 독 타입이 반감하지 않는 센 기술이 생기면 우회 끝
+    ret = _friend_power([fr.Move(id=216, name="RETURN", pp=20, power=1, type="NORMAL")], 255)[0]
+    assert ret.power == 102
+    st.story = {"starter": True}
+    venu.moves[1] = ret
+    assert not guide._needs_return(st)
+    # 실프 가는 길 (game3): 관문을 지나면 공짜로 받고 간다
+    st.map_name = "Route12_NorthEntrance_1F"
+    assert "Route12_NorthEntrance_2F" in guide.now_line("silph", st)
+    # 가방에 TM27 이 있으면 가장 센 포켓몬에게 가르친다
+    from pokemon_ai.agent import Agent
+    a = Agent.__new__(Agent)
+    st.bag = {"TMs & HMs": [("TM27", 1)]}
+    venu.moves[1] = fr.Move(id=74, name="GROWTH", pp=40, power=0, type="NORMAL")
+    assert a._tm_to_teach(st) == "RETURN"

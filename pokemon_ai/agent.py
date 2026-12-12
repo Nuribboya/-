@@ -1957,7 +1957,9 @@ class Agent:
     GIGA_DRAIN_SPECIES = frozenset([1, 2, 3, 12, 15, 23, 24, 41, 42, 43, 44, 45, 46, 47, 48, 49, 69, 70, 71, 72, 73,
                                     88, 89, 92, 93, 94, 102, 103, 114, 140, 141, 151, 152, 153, 154, 165, 166, 167,
                                     168, 169, 177, 178, 182, 187, 188, 189, 191, 192, 193, 204, 205, 249, 250, 251])
-    TMS = {"GIGA DRAIN": ("TM19", 202)}
+    # pret tmhm_learnsets.h TM27_RETURN: 251 번까지 거의 전부 (캐터피/뿔충이 계열, 잉어킹, 메타몽, 안농, 마자용, 루브도 빼고)
+    RETURN_SPECIES = frozenset(set(range(1, 252)) - {10, 11, 13, 14, 129, 132, 201, 202, 235})
+    TMS = {"GIGA DRAIN": ("TM19", 202), "RETURN": ("TM27", 216)}
     HM_MOVE_IDS = frozenset({15, 19, 57, 70, 127, 148, 249, 291})  # 게임이 지우지 못하게 하는 HM 기술
 
     def _tm_to_teach(self, st) -> str:
@@ -1966,9 +1968,10 @@ class Agent:
         if not st.party:
             return ""
         top = max(st.party, key=lambda m: m.level)
-        tm, mid = self.TMS["GIGA DRAIN"]
-        if tm in tms and top.species_id in self.GIGA_DRAIN_SPECIES and not any(mv.id == mid for mv in top.moves):
-            return "GIGA DRAIN"
+        for move, species in (("GIGA DRAIN", self.GIGA_DRAIN_SPECIES), ("RETURN", self.RETURN_SPECIES)):
+            tm, mid = self.TMS[move]
+            if tm in tms and top.species_id in species and not any(mv.id == mid for mv in top.moves):
+                return move
         return ""
 
     def do_teach_cut(self, forget: str = "BEST") -> str:
@@ -1982,7 +1985,7 @@ class Agent:
         st = self.mem.state()
         hm, move_id = self.HMS.get(move) or self.TMS[move]
         species = {"CUT": self.CUT_SPECIES, "SURF": self.SURF_SPECIES, "STRENGTH": self.STRENGTH_SPECIES,
-                   "GIGA DRAIN": self.GIGA_DRAIN_SPECIES}[move]
+                   "GIGA DRAIN": self.GIGA_DRAIN_SPECIES, "RETURN": self.RETURN_SPECIES}[move]
         if st.in_battle:
             raise ValueError(f"teach {move} outside of battle")
         cands = [(i, m) for i, m in enumerate(st.party) if m.species_id in species]
@@ -2074,7 +2077,9 @@ class Agent:
             use = {"CUT": "To cut a small tree: face it and press A, then choose YES.",
                    "SURF": "go_to now crosses water by itself (it starts SURF at the shore).",
                    "STRENGTH": "To push a boulder: face it, press A, choose YES, then walk into it.",
-                   "GIGA DRAIN": "It is a strong special Grass move that also heals you."}[move]
+                   "GIGA DRAIN": "It is a strong special Grass move that also heals you.",
+                   "RETURN": "It is a strong Normal move (stronger the more your Pokemon likes you): Poison types "
+                             "do not resist it."}[move]
             return f"Taught {move} to {mon.species}{gone}. {use}"
         return (f"Tried to teach {move} from the bag but it is not confirmed. Press B until the map shows, then try "
                 "learn again.")
