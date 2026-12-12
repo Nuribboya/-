@@ -4475,3 +4475,18 @@ def test_refusing_a_move_closes_the_move_list_if_delete_got_a_yes(tmp_path, monk
     agent.mem.u32 = lambda a: (5 if bridge.pressed.count("A") else 4) if a == agent_mod.G_MAIN_CB2 else orig(a)
     assert "did not learn" in agent.execute("learn", {"forget": "NONE"})
     assert bridge.pressed == ["B", "A", "B", "A"]
+
+
+def test_silph_stage_fetches_the_tea_instead_of_bouncing_at_the_route8_gate():
+    """피드백(game1/game2): TEA 없이 8번도로 관문 <-> 8번도로 를 오감 -> 지하통로로 셀라돈 맨션에 다녀온다"""
+    from pokemon_ai import guide
+    st = _overworld([_mon(3, 56, [22])], map_name="Route8", story={"starter": True})
+    assert "UndergroundPath_EastEntrance" in guide.STAGE_NOW["silph"]["Route8"](st)
+    st.map_name = "UndergroundPath_EastWestTunnel"
+    assert "WestEntrance" in guide.STAGE_NOW["silph"][st.map_name](st)
+    st.map_name = "CeladonCity"
+    assert "Condominiums" in guide.STAGE_NOW["silph"][st.map_name](st)
+    st.story["tea"] = True
+    assert "EAST" in guide.STAGE_NOW["silph"]["CeladonCity"](st)
+    assert "Route7_EastEntrance" in guide.STAGE_NOW["silph"]["Route7"](st)
+    assert "Route8_WestEntrance" in guide.STAGE_NOW["silph"]["Route8"](st)

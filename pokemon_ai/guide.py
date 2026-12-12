@@ -1282,6 +1282,37 @@ for _f in ("1F", "2F", "3F", "4F", "5F", "6F", "7F", "8F", "9F", "10F", "11F"):
     STAGE_NOW["silph"][f"SilphCo_{_f}"] = _silph(_f)
 
 
+# 피드백(game1/game2): TEA 없이 8번도로 관문에 도착 -> 관문 안 '8번도로로 나가 서쪽' / 8번도로 '관문으로' 를 오감.
+# TEA 가 없으면 지하통로로 셀라돈 맨션 1층 (pret CeladonCity_Condominiums_1F 할머니 (2,9)) 에 다녀온다. 받은 뒤엔
+# 7번도로 동쪽 관문 (Route7 (15,10) -> Route7_EastEntrance -> SaffronCity) 이 가장 가깝다
+def _tea(has: str, need: str):
+    return lambda st: has if _s(st, "tea") else need
+
+
+STAGE_NOW["silph"].update({
+    "Route8": _tea("go_to Route8_WestEntrance (the gate building at x=7, y=10).",
+                   "you need the TEA for the gate guard first: go_to UndergroundPath_EastEntrance (the small building "
+                   "at x=13, y=4) and go WEST under the ground to Celadon City."),
+    "UndergroundPath_EastEntrance": _tea("go_to Route8 (the door at the bottom, y=8), then the gate building west.",
+                                         "go_to UndergroundPath_EastWestTunnel (the stairs at x=7, y=4: stand on them "
+                                         "and walk LEFT)."),
+    "UndergroundPath_EastWestTunnel": _tea("go_to UndergroundPath_EastEntrance (the stairs at the far east end, x=76, "
+                                           "y=3). It is one long tunnel: keep going right.",
+                                           "go_to UndergroundPath_WestEntrance (the stairs at the far west end, x=3, "
+                                           "y=4). It is one long tunnel: keep going left."),
+    "UndergroundPath_WestEntrance": "go_to Route7 (the door at the bottom, y=8).",
+    "Route7": _tea("go_to Route7_EastEntrance at x=15, y=10 (the gate building east): the guard takes your TEA.",
+                   "go_to WEST (Celadon City) and get the TEA in the big mansion."),
+    "CeladonCity": lambda st: (
+        "your Pokemon are hurt: go_to CeladonCity_PokemonCenter_1F and talk to the Nurse first." if _hurt(st) else
+        "you have the TEA: go_to EAST (Route 7), then the gate building into Saffron City." if _s(st, "tea") else
+        "go_to CeladonCity_Condominiums_1F at x=30, y=11 (the big mansion), then go_to person at x=2, y=9 "
+        "(the old woman) and press A: she gives you TEA."),
+    "CeladonCity_PokemonCenter_1F": _center("CeladonCity"),
+    "CeladonCity_Condominiums_1F": STAGE_NOW["tower"]["CeladonCity_Condominiums_1F"],
+})
+
+
 # ---- 14단계 (사브리나) : pret SaffronCity_Gym map.json + map.bin, 방 9개 사이 워프 BFS -------------------------------
 # 입구방 (14,22) -> (18,20) -> 오른쪽 아래방 (28,23) -> (28,20) -> 오른쪽 가운데 (28,12) -> (28,15) -> 왼쪽 가운데 (0,12)
 # -> (0,15) -> 왼쪽 위 (8,7) -> (0,7) -> 가운데 방 (18,15) = 사브리나 (14,11). 방마다 가장 짧은 다음 워프:
