@@ -4164,7 +4164,7 @@ def test_zapdos_side_trip_after_sabrina_with_the_master_ball():
     assert "go_to Zapdos" in guide.STAGE_NOW["zapdos"]["PowerPlant"](st)
     st.map_name = "SaffronCity"
     assert "Route5_SouthEntrance" in guide.STAGE_NOW["zapdos"]["SaffronCity"](st)
-    assert "WEST" in guide.STAGE_NOW["blaine"]["Route10"]                # 다 끝나면 노랑시티로 돌아가 블레인
+    assert "WEST" in guide.STAGE_NOW["blaine"]["Route10"](st)                # 다 끝나면 노랑시티로 돌아가 블레인
     from pokemon_ai.firered import gfx_name
     assert gfx_name(136) == "Zapdos"
 
@@ -4774,3 +4774,26 @@ def test_pc_hook_waits_until_lapras_was_given():
     st = _overworld([_mon(3, 54, [15, 22])] * 6, map_name="LavenderTown_PokemonCenter_1F")
     agent = Agent.__new__(Agent)
     assert agent._pc_hook(st) == ""
+
+
+def test_after_zapdos_route9_heals_when_most_fainted_and_cuts_the_tree():
+    """피드백(game3): 9번도로 동쪽에서 5마리 기절한 채 'go_to CeruleanCity' no route 반복 (Cut 나무 (2,8) 가 막음)"""
+    from pokemon_ai import guide
+    from pokemon_ai.agent import Agent
+    party = [_mon(93, 26, [101]), _mon(41, 20, [44]), _mon(3, 54, [22]), _mon(92, 19, [122]),
+             _mon(131, 26, [57]), _mon(74, 22, [88])]
+    for m in party[1:]:
+        m.hp = 0
+    st = _overworld(party, map_name="Route9")
+    st.x, st.y = 71, 8
+    assert "Route 10 Pokemon Center" in guide.STAGE_NOW["blaine"]["Route9"](st)
+    for m in party:
+        m.hp = m.max_hp
+    st.nearby = ["small tree (needs CUT) at x=2, y=8", "MAP EDGE WEST -> CeruleanCity: no walkable path from here"]
+    assert "cut it" in guide.STAGE_NOW["blaine"]["Route9"](st)
+    # 다친 채 센터로 가는 go_to 는 '공략과 다르다' 로 막지 않는다
+    for m in party[1:]:
+        m.hp = 0
+    agent = Agent.__new__(Agent)
+    agent.mem = type("M", (), {"state": lambda self: st})()
+    assert agent._off_plan_exit("Route10_PokemonCenter_1F", "Route10_PokemonCenter_1F", "exit") == ""

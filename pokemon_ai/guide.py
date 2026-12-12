@@ -616,9 +616,10 @@ def _badly_hurt(st) -> bool:
     """던전 깊은 곳에서는 70% 기준이면 계속 되돌아감 (피드백 game2: 아지트 B3F 에서 'heal' 만 반복).
     가장 센 포켓몬의 HP 가 40% 아래이거나 공격기 PP 가 바닥일 때만"""
     from .advisor import lead_low_attacks
-    party = [m for m in getattr(st, "party", []) or [] if m.hp > 0]
-    if not party:
-        return True
+    full = getattr(st, "party", []) or []
+    party = [m for m in full if m.hp > 0]
+    if not party or len(party) * 2 <= len(full) and len(full) > 1:
+        return True     # 피드백(game3): 6마리 중 5마리 기절인데 남은 한 마리가 멀쩡하다고 계속 감
     top = max(party, key=lambda m: m.level)
     return top.hp < top.max_hp * 0.4 or lead_low_attacks(st)
 
@@ -1626,12 +1627,30 @@ STAGE_NOW["blaine"] = {
 for _f in ("1F", "2F", "3F", "B1F"):
     STAGE_NOW["blaine"][f"PokemonMansion_{_f}"] = _mansion(_f)
 
+# 피드백(game3): 썬더 뒤 9번도로 동쪽 끝에서 5마리 기절한 채 'go_to CeruleanCity' no route 반복 -
+# 서쪽 끝 Cut 나무 (2,8) 가 다시 자라 길이 막혔고, 바로 옆 10번도로 센터로 회복하러 가려던 것도 '공략과 다름' 으로 막힘
+def _blaine_route10(st):
+    if _badly_hurt(st):
+        return "heal first: go_to Route10_PokemonCenter_1F (x=13, y=20) and talk to the Nurse."
+    return "go_to WEST (Route 9). go_to surfs back up the river by itself."
+
+
+def _blaine_route9(st):
+    if _badly_hurt(st):
+        return ("your Pokemon are badly hurt: go_to EAST (Route 10) and heal at the Route 10 Pokemon Center "
+                "(x=13, y=20) first.")
+    if _edge_open(st, "WEST"):
+        return "go_to WEST (Cerulean City)."
+    return ("the small tree at x=2, y=8 blocks the way: go_to small tree, press A and answer YES to cut it, then "
+            "go_to WEST (Cerulean City).")
+
+
 # 썬더를 만난 뒤 홍련섬으로: 10번도로 -> 9번도로 -> 블루시티 -> 5번도로 -> 노랑시티 (블레인 안내로 이어짐)
 STAGE_NOW["blaine"].update({
     "PowerPlant": "go_to Route10 (the exit at the bottom, x=5, y=39).",
-    "Route10": "go_to WEST (Route 9). go_to surfs back up the river by itself.",
+    "Route10": _blaine_route10,
     "Route10_PokemonCenter_1F": _center("Route10"),
-    "Route9": "go_to WEST (Cerulean City).",
+    "Route9": _blaine_route9,
     "CeruleanCity": "go_to SOUTH (Route 5), then the gate into Saffron City.",
     "CeruleanCity_PokemonCenter_1F": _center("CeruleanCity"),
     "Route5": "go_to Route5_SouthEntrance (the gate building at x=24, y=32), then Saffron City.",

@@ -1125,6 +1125,11 @@ class Agent:
             return ""
         simple = lambda v: "".join(ch for ch in v.lower() if ch.isalnum())
         names = {simple(key), simple(target)}
+        st = self.mem.state()
+        if "pokemoncenter" in simple(key) and any(m.hp < m.max_hp * 0.5 for m in st.party):
+            # 피드백(game3): 5마리 기절인데 센터로 가려던 go_to 를 '공략과 다르다' 며 서쪽으로 돌림 -> 회복은 막지 않는다
+            self._off_plan = None
+            return ""
         if any(n and n in simple(now) for n in names) or "goto" not in simple(now):
             self._off_plan = None
             return ""
