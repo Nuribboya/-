@@ -3947,3 +3947,17 @@ def test_league_waits_for_three_pokemon_at_lv40_and_trains_in_the_cave():
     assert "LoreleisRoom at x=4, y=1" in STAGE_NOW["league"]["IndigoPlateau_PokemonCenter_1F"](st)
     st.story = {"e4_lorelei": True}
     assert "BrunosRoom" in STAGE_NOW["league"]["PokemonLeague_LoreleisRoom"](st)
+
+
+def test_go_to_person_straight_ahead_walks_before_facing(tmp_path, monkeypatch):
+    """피드백(game2): 연분홍 센터에서 간호사까지 UP 3 (걸음 2 + 바라보기) 인데 바라보기만 해서 go_to Nurse 가
+    한 번에 한 칸씩만 다가감"""
+    from pokemon_ai.agent import Agent
+    mem, sb1 = build_world()
+    agent = Agent(FakeBridge(mem, sb1), workdir=tmp_path / "game1")
+    agent._find_route = lambda t: ("nurse", ("talk", ["UP", "UP", "UP"]))
+    walks = []
+    agent.do_walk = lambda d, n: walks.append((d, n)) or f"walk {d}: moved {n}/{n} tiles"
+    agent._ensure_trainee_lead = lambda: ""
+    out = agent.do_go_to("Nurse")
+    assert walks == [("UP", 2)] and "faced UP and pressed A" in out

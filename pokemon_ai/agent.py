@@ -1134,6 +1134,22 @@ class Agent:
             while n < len(path) and path[n] == d and not spin:
                 n += 1
             if kind == "talk" and n == len(path):  # 마지막 칸 = 바라보기만
+                if n > 1:
+                    # 피드백(game2): 센터 간호사까지 'UP 3' 인데 마지막 바라보기만 하고 앞 두 칸을 안 걸어서,
+                    # go_to Nurse 한 번에 한 칸씩만 다가감 (같은 방향만 남으면 n-1 칸 걷고 바라본다)
+                    out = self.do_walk(d, n - 1)
+                    moved = int(re.search(r"moved (\d+)/", out).group(1))
+                    walked += moved
+                    log.append(f"{d} {moved}")
+                    if moved < n - 1:
+                        if "battle started" in out or "map changed" in out:
+                            path = []
+                            break
+                        _, route = self._find_route(key)
+                        if route is None:
+                            break
+                        kind, path = route
+                        continue
                 self.bridge.press(d, hold=6, wait=10)
                 self.bridge.press("A", hold=6, wait=24)
                 log.append(f"faced {d} and pressed A")
