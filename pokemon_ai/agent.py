@@ -223,6 +223,15 @@ TOOLS = [
 ]
 
 
+# 전설: 내부 번호 = 전국도감 번호 (1세대). pret flags.h FLAG_FOUGHT_* / 각 맵 scripts.inc setwildbattle Lv50
+LEGEND_FLAGS = {144: "fought_articuno", 145: "fought_zapdos", 146: "fought_moltres", 150: "fought_mewtwo"}
+LEGEND_NAMES = {144: "ARTICUNO", 145: "ZAPDOS", 146: "MOLTRES", 150: "MEWTWO"}
+LEGEND_MAPS = {"SeafoamIslands_B4F": 144, "PowerPlant": 145, "MtEmber_Summit": 146, "CeruleanCave_B1F": 150}
+# 재우는 기술: SING, SLEEP POWDER, HYPNOSIS, LOVELY KISS, SPORE, GRASSWHISTLE / 마비: STUN SPORE, THUNDER WAVE, GLARE
+LEGEND_SLEEP = frozenset({47, 79, 95, 142, 147, 320})
+LEGEND_PARA = frozenset({78, 86, 137})
+
+
 class Agent:
     def __init__(
         self,
@@ -918,6 +927,8 @@ class Agent:
         foe, me = st.battle_enemy, st.battle_player
         if not foe or not me:
             return None, None
+        if foe.species_id in LEGEND_FLAGS:
+            return self._legend_plan(st, scores, moves)
         key = (foe.species_id, foe.level, foe.max_hp)
         fails = getattr(self, "_catch_fails", {})
         self._catch_fails = fails
@@ -950,6 +961,46 @@ class Agent:
                 return (f"Training: {t[0].species} Lv{t[0].level} is far behind, so it fights this wild "
                         f"{foe.species} to get EXP: " + self.do_switch(f"{t[0].species} Lv{t[0].level}")), None
         return None, None
+
+    LEGEND_SLEEP_TRIES = 4
+
+    def _legend_plan(self, st, scores, moves):
+        """전설의 새 (Lv50, 포획률 3, 쓰러뜨리면 다시 안 나옴: pret FLAG_FOUGHT_*).
+        마스터볼 -> 재우기/마비 -> 급소가 터져도 안 쓰러질 기술로 20% 까지 깎기 -> 하이퍼볼"""
+        from .advisor import BALLS, bag_count
+        foe, me = st.battle_enemy, st.battle_player
+        name = foe.species
+        balls = dict(st.bag.get("Poke Balls", []))
+        if balls.get("MASTER BALL", 0) > 0:
+            return f"Legendary {name}! Throwing the MASTER BALL (it never misses): " + self._legend_throw(), None
+        if not bag_count(st, BALLS):
+            return (f"No Poke Balls left for the legendary {name}, so RUN (it stays here and you can come back "
+                    "with ULTRA BALLs): " + self.do_run()), None
+        tries = self.__dict__.setdefault("_legend_status_tries", {})
+        key = (foe.species_id, foe.max_hp)
+        if not foe.status and tries.get(key, 0) < self.LEGEND_SLEEP_TRIES:
+            for want in (LEGEND_SLEEP, LEGEND_PARA):
+                slot = next((i for i, m in enumerate(moves) if m.id in want and m.pp > 0), None)
+                if slot is not None:
+                    tries[key] = tries.get(key, 0) + 1
+                    what = "put it to sleep" if want is LEGEND_SLEEP else "paralyze it"
+                    return None, (slot, f" (legendary {name}: {what} first, it is much easier to catch)")
+        if foe.hp > foe.max_hp * 0.2:
+            safe = [x for x in scores if moves[x[1]].pp > 0 and moves[x[1]].power and x[0] > 0
+                    and 2 * self._max_damage(me, foe, moves[x[1]]) < foe.hp]   # 급소(2배)여도 안 쓰러짐
+            if safe:
+                best = max(safe)
+                return None, (best[1], f" (legendary {name}: weakening it gently, even a critical hit cannot "
+                                       "knock it out)")
+        return (f"Legendary {name} (HP {foe.hp}/{foe.max_hp}" + (f", {foe.status}" if foe.status else "")
+                + "): throwing a ball: " + self._legend_throw()), None
+
+    def _legend_throw(self) -> str:
+        self._legend_throwing = True
+        try:
+            return self.do_catch()
+        finally:
+            self._legend_throwing = False
 
     @staticmethod
     def _max_damage(me, foe, mv) -> int:
@@ -1360,7 +1411,8 @@ class Agent:
         (한 번 길을 걷기 전까지 6번까지: 끝없이 회복만 하지 않게)"""
         from .advisor import HEAL_HP, bag_count
         me, foe = st.battle_player, st.battle_enemy
-        if not me or not foe or "trainer" not in (st.battle_kind or "") or not me.max_hp or me.hp == 0:
+        legend = foe is not None and foe.species_id in LEGEND_FLAGS
+        if not me or not foe or not ("trainer" in (st.battle_kind or "") or legend) or not me.max_hp or me.hp == 0:
             return ""
         if me.hp >= me.max_hp * self.BATTLE_HEAL_AT or foe.hp <= foe.max_hp * 0.25:
             return ""
@@ -1602,7 +1654,10 @@ class Agent:
             raise ValueError("you cannot catch a TRAINER's Pokemon: use fight")
         if self._ghost_marowak(st):
             return "Not catching: this ghost MAROWAK cannot be caught, it must be beaten. " + self.do_fight("BEST")
-        swap = self._swap_out_trainee(st)
+        legend = st.battle_enemy is not None and st.battle_enemy.species_id in LEGEND_FLAGS
+        if legend and not getattr(self, "_legend_throwing", False):
+            return "Legendary battle: " + self.do_fight("BEST")     # _legend_plan 이 깎을지 던질지 정한다
+        swap = None if legend else self._swap_out_trainee(st)
         if swap:
             return swap
         if len(st.party) >= 6:
@@ -1615,6 +1670,9 @@ class Agent:
             raise ValueError("you have no Poke Balls. Fight or run, then buy balls at a Poke Mart (buy tool).")
         # 마스터볼은 아껴 둔다 (다른 볼이 있으면)
         i, name, before = next((u for u in usable if u[1] != "MASTER BALL"), usable[0])
+        if legend:
+            rank = ("MASTER BALL", "ULTRA BALL", "GREAT BALL", "POKE BALL")
+            i, name, before = min(usable, key=lambda u: rank.index(u[1]) if u[1] in rank else 9)
         foe = st.battle_enemy
         for attempt in range(2):
             # 피드백(game2): 배틀 시작 대사('Wild MEOWTH appeared!')가 남아 있을 때 던지면 메뉴 입력이 대사에 먹혀
@@ -1647,6 +1705,8 @@ class Agent:
         s3 = self.mem.state()
         if foe and not s3.in_battle and (foe.species_id in {m.species_id for m in s3.party} - before_ids
                                          or len(s3.party) == len(st.party) == 6):
+            if foe.species_id in LEGEND_FLAGS:
+                self.caption("say", f"The legendary {foe.species} was CAUGHT!")
             return f"Threw a {name}{note}: {foe.species} was CAUGHT! ({left} balls left)"
         if s3.in_battle:
             return (f"Threw a {name}{note} ({left} left).{hp} It broke free: keep weakening it (fight) or throw "
@@ -2315,6 +2375,7 @@ class Agent:
         self.report_status(state)
         if not state.in_intro:
             self._seen_world = True
+        state = self._legend_guard(state, notices)
         if events["checkpoint"] and not state.in_intro:
             self.bridge.save_state(self.checkpoint_slot)
             self.has_checkpoint = True
@@ -2333,6 +2394,37 @@ class Agent:
         self.share_captions()
         self.check_stage(state, notices)
         return state, notices, events
+
+    LEGEND_SLOT = 8      # 전설 배틀 직전 상태 (쓰러뜨리면 여기로 되감아 다시 도전)
+    LEGEND_RETRIES = 8
+
+    def _legend_guard(self, st, notices: list):
+        """사용자 결정: 전설의 새를 쓰러뜨리면 (pret: FLAG_FOUGHT_* 가 켜지고 다시 안 나옴) 배틀 직전으로 되감아 재도전.
+        그 맵에서 아직 안 싸웠고 배틀 밖이면 매 행동마다 LEGEND_SLOT 에 저장한다. 잡았는지는 도감 '잡음' 비트로 본다
+        (파티가 꽉 차 PC 로 가도 알 수 있게)"""
+        species = LEGEND_MAPS.get(st.map_name)
+        if species is None or st.in_intro or st.in_battle:
+            return st
+        if not st.story.get(LEGEND_FLAGS[species]):
+            self.bridge.save_state(self.LEGEND_SLOT)
+            self._legend_saved = st.map_name
+            return st
+        if st.owns(species) or getattr(self, "_legend_saved", None) != st.map_name:
+            return st
+        n = self.__dict__.setdefault("_legend_retries", {}).get(species, 0)
+        if n >= self.LEGEND_RETRIES:
+            return st
+        self._legend_retries[species] = n + 1
+        self.bridge.load_state(self.LEGEND_SLOT)
+        name = LEGEND_NAMES[species]
+        print(f"  [legend] {name} 를 쓰러뜨려서 배틀 직전으로 되감음 ({n + 1}/{self.LEGEND_RETRIES})")
+        self.log(event="legend_retry", species=name, retry=n + 1)
+        self.caption("say", f"RETRY: {name} fainted, so the game went back to just before the battle "
+                            f"({n + 1}/{self.LEGEND_RETRIES}).")
+        notices.append(f"[system] The legendary {name} was knocked out, so the game was REWOUND to just before the "
+                       f"battle (retry {n + 1} of {self.LEGEND_RETRIES}). Talk to it again: the fight tool now puts "
+                       "it to sleep and weakens it gently, and catch throws the best ball.")
+        return self.mem.state()
 
     def share_captions(self) -> None:
         """다른 AI 에게 배운 교훈을 쓰거나, 모두에게 교훈을 남기면 방송 자막에 띄운다."""

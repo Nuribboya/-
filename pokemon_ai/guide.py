@@ -101,6 +101,11 @@ STAGES: list[Stage] = [
     Stage("sabrina", "Beat Sabrina (Saffron City)", _badge("Marsh"),
           "Saffron Gym is a maze of warp tiles: step on them to move between rooms. Sabrina uses Psychic types: Bug "
           "and Ghost moves help, Dark types are safe.", 43),
+    Stage("zapdos", "Catch ZAPDOS (Power Plant, Route 10)", lambda st: _s(st, "fought_zapdos"),
+          "A side trip for the legendary bird ZAPDOS (Lv50). From Saffron go NORTH through the gate to Route 5 and "
+          "Cerulean City, then EAST on Route 9 to Route 10. Surf down the river south of the Pokemon Center to the "
+          "Power Plant. Inside, walk to ZAPDOS (far west side) and press A. Throw the MASTER BALL (from the Silph "
+          "President) right away. If it gets knocked out, the game rewinds to just before the battle.", 50),
     Stage("blaine", "Beat Blaine (Cinnabar Island)", _badge("Volcano"),
           "Teach SURF. From Pallet Town go SOUTH to the water, face it, press A and Surf down Route 21 to Cinnabar "
           "Island. The gym is locked: get the SECRET KEY on B1F of the Pokemon Mansion (burned building). Blaine uses "
@@ -1164,8 +1169,16 @@ def _saffron_gym(st):
             "leads toward Sabrina's room in the middle). Do not step on other warp tiles.")
 
 
+def _silph_11f(st):
+    # pret SilphCo_11F President (9,9): FLAG_GOT_MASTER_BALL_FROM_SILPH 0x250 이 없으면 MASTER BALL 을 준다
+    if not _s(st, "master_ball"):
+        return ("go_to person at x=9, y=9 (the Silph President) and press A through his text: he gives you the "
+                "MASTER BALL. Keep it for the legendary bird ZAPDOS.")
+    return "Silph Co. is free. go_to SilphCo_7F at x=2, y=5 (the warp tile at the top left) to go down."
+
+
 STAGE_NOW["sabrina"] = {
-    "SilphCo_11F": "Silph Co. is free. go_to SilphCo_7F at x=2, y=5 (the warp tile at the top left) to go down.",
+    "SilphCo_11F": _silph_11f,
     # pret SilphCo_7F LaprasGuy (0,7): givemon LAPRAS Lv25. 우리 팀에는 SURF 를 배울 포켓몬이 없다 (이상해꽃/주뱃/
     # 꼬마돌/알통몬/파라스는 tmhm_learnsets 에 HM03 이 없음) -> 홍련섬 가는 물길에 필요
     "SilphCo_7F": lambda st: (
@@ -1185,6 +1198,52 @@ STAGE_NOW["sabrina"] = {
 }
 
 
+# ---- 썬더 (사용자 요청: 전설의 새를 잡을 수 있으면 잡기) ------------------------------------------------------------
+# pret Route10: 무인발전소 문 (7,40). 강 (x=19..21) 은 북쪽 y=1..3 물에서 남쪽 y=47..49 까지 이어지고, 문 앞 땅 (y=41..46)
+# 은 x=17,18 (y=31..46) 로 강과 닿는다. 남쪽 (y>=56, 보라타운 쪽) 은 막혀 있어 북쪽 (9번도로 쪽) 에서 파도타기로만 간다.
+# PowerPlant: 썬더 (5,11) Lv50, 입구 (4..6,39). 노랑시티 북쪽 관문 (34,5) -> Route5_SouthEntrance (4,1) -> 5번도로 -> 블루시티
+def _zapdos_saffron(st):
+    if _hurt(st):
+        return "your Pokemon are hurt: go_to SaffronCity_PokemonCenter_1F and talk to the Nurse."
+    return ("side trip for the legendary ZAPDOS: go_to Route5_SouthEntrance (the gate building at the top, "
+            "x=34, y=5), then NORTH to Cerulean City.")
+
+
+def _zapdos_route10(st):
+    if getattr(st, "y", 0) >= 50:
+        return ("this south part does not reach the Power Plant (walls in between). The way is from the north: "
+                "Cerulean City -> Route 9 -> Route 10 north, then surf down the river.")
+    if _hurt(st):
+        return "heal first: go_to Route10_PokemonCenter_1F (x=13, y=20) and talk to the Nurse."
+    return ("go_to PowerPlant at x=7, y=40 (the door south of the river). go_to surfs down the river by itself "
+            "(the river starts at the top, north of the Pokemon Center).")
+
+
+def _power_plant(st):
+    from .advisor import BALLS, bag_count
+    if _hurt(st):
+        return "your Pokemon are hurt: leave (go_to Route10) and heal at the Route 10 Pokemon Center first."
+    if not bag_count(st, BALLS):
+        return "you have no Poke Balls: leave and buy ULTRA BALLs first (Fuchsia or Cinnabar Mart)."
+    return ("go_to Zapdos (the bird at x=5, y=11, on the far west side) and press A. In the battle: catch throws "
+            "the MASTER BALL if you have it; otherwise fight puts it to sleep and weakens it gently, then catch. "
+            "Items that look like Poke Balls here may be ELECTRODE.")
+
+
+STAGE_NOW["zapdos"] = {
+    "SilphCo_11F": _silph_11f,
+    "SaffronCity_Gym": "you have the Marsh Badge: leave with go_to SaffronCity at x=14, y=23.",
+    "SaffronCity": _zapdos_saffron,
+    "SaffronCity_PokemonCenter_1F": _center("SaffronCity"),
+    "Route5_SouthEntrance": "go_to Route5 at x=4, y=1 (the door at the top).",
+    "Route5": "go_to NORTH (Cerulean City).",
+    "CeruleanCity": _cerulean_east,
+    "CeruleanCity_PokemonCenter_1F": _center("CeruleanCity"),
+    "Route9": _route9,
+    "Route10": _zapdos_route10,
+    "Route10_PokemonCenter_1F": _center("Route10"),
+    "PowerPlant": _power_plant,
+}
 # ---- 15단계 (블레인) : pret 지도 BFS ------------------------------------------------------------------------------
 # 노랑시티 남쪽 관문 (34,46) -> Route6 -> 갈색시티 동쪽 -> Route11 디그다굴 (6,7) -> B1F (82,71)->(3,3) -> Route2 동쪽
 # (17,11): CUT 나무 (18,26) -> 동쪽 건물 (18,41) 위 문 -> 아래 문 -> Route2 (18,46) -> CUT 나무 (16,62) -> 서쪽 길 남쪽 끝
@@ -1323,6 +1382,18 @@ STAGE_NOW["blaine"] = {
 }
 for _f in ("1F", "2F", "3F", "B1F"):
     STAGE_NOW["blaine"][f"PokemonMansion_{_f}"] = _mansion(_f)
+
+# 썬더를 만난 뒤 홍련섬으로: 10번도로 -> 9번도로 -> 블루시티 -> 5번도로 -> 노랑시티 (블레인 안내로 이어짐)
+STAGE_NOW["blaine"].update({
+    "PowerPlant": "go_to Route10 (the exit at the bottom, x=5, y=39).",
+    "Route10": "go_to WEST (Route 9). go_to surfs back up the river by itself.",
+    "Route10_PokemonCenter_1F": _center("Route10"),
+    "Route9": "go_to WEST (Cerulean City).",
+    "CeruleanCity": "go_to SOUTH (Route 5), then the gate into Saffron City.",
+    "CeruleanCity_PokemonCenter_1F": _center("CeruleanCity"),
+    "Route5": "go_to Route5_SouthEntrance (the gate building at x=24, y=32), then Saffron City.",
+    "Route5_SouthEntrance": "go_to SaffronCity (the door at the bottom).",
+})
 
 
 # ---- 16단계 (상록 체육관 지오반니) : 홍련섬 -> Route21 북쪽 (파도타기) -> 태초마을 -> Route1 -> 상록시티 체육관 (36,10).

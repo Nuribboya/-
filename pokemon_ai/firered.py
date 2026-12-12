@@ -52,6 +52,7 @@ GFX_NAMES = {
     74: "Lance", 75: "Agatha", 77: "Lorelei", 79: "Bruno", 80: "Brock", 81: "Misty", 82: "Lt. Surge", 83: "Erika",
     84: "Koga", 85: "Sabrina", 86: "Blaine", 87: "Giovanni", 49: "Team Rocket member", 50: "Team Rocket member",
     63: "ship Captain", 98: "Fossil",
+    136: "Zapdos", 137: "Moltres", 138: "Articuno", 139: "Mewtwo",   # 전설: 말을 걸면 배틀 (Lv50, 쓰러뜨리면 사라짐)
 }
 
 
@@ -91,6 +92,7 @@ BAG_POCKETS = (("Items", 0x310, 42), ("Key Items", 0x3B8, 30), ("Poke Balls", 0x
 # SaveBlock2 오프셋
 SB2_NAME = 0x000
 SB2_ENCRYPTION_KEY = 0xF20
+SB2_DEX_OWNED = 0x028     # pret global.h: SaveBlock2 0x018 struct Pokedex, +0x10 owned[52] (전국도감 번호 - 1 비트)
 
 FLAG_BADGE01_GET = 0x820
 FLAG_SYS_GAME_CLEAR = 0x82C
@@ -102,6 +104,9 @@ STORY_FLAGS = {
     "pokedex": 0x829,           # FLAG_SYS_POKEDEX_GET (Oak's Parcel 전달)
     "ss_ticket": 0x234,         # FLAG_GOT_SS_TICKET
     "hm01": 0x237,              # FLAG_GOT_HM01 (Cut)
+    # pret flags.h FLAG_FOUGHT_*: 잡거나 쓰러뜨리면 켜짐 (도망치면 안 켜짐). 다시 끄는 스크립트는 없다
+    "master_ball": 0x250,       # FLAG_GOT_MASTER_BALL_FROM_SILPH (실프 11층 사장)
+    "fought_mewtwo": 0x2BC, "fought_moltres": 0x2BD, "fought_articuno": 0x2BE, "fought_zapdos": 0x2BF,
     "hm03": 0x239,              # FLAG_GOT_HM03 (Surf)
     "hm04": 0x23A,              # FLAG_GOT_HM04 (Strength)
     "hideout_giovanni": 0x038,  # FLAG_HIDE_HIDEOUT_GIOVANNI: 로켓 아지트 지오반니를 이기면 사라짐
@@ -286,7 +291,13 @@ class GameState:
     nearby: list = field(default_factory=list)  # 주변 사람/물건/출구 설명 (가까운 순)
     bag: dict = field(default_factory=dict)     # 주머니 이름 -> [(도구 이름, 개수)]
     advice: list = field(default_factory=list)  # advisor 가 계산한 상성/도구/포획 조언
+    dex_owned: bytes = b""                      # 도감 '잡음' 비트 (전국도감 번호 - 1)
     puzzle: dict = field(default_factory=dict)  # 맵 퍼즐 상태 (예: 갈색 체육관 쓰레기통 스위치)
+
+    def owns(self, dex_no: int) -> bool:
+        """도감에 '잡음'으로 올라 있는지 (파티가 꽉 차서 PC 로 간 경우도)"""
+        i = dex_no - 1
+        return 0 <= i < len(self.dex_owned) * 8 and bool(self.dex_owned[i // 8] >> (i % 8) & 1)
 
     def summary(self) -> str:
         if self.in_intro:
@@ -785,6 +796,11 @@ class FireRedMemory:
             story={} if in_intro or not all_flags else
             {k: bool(all_flags[f // 8] >> (f % 8) & 1) for k, f in STORY_FLAGS.items()},
         )
+        if not in_intro:
+            try:
+                st.dex_owned = bytes(self.r.read(sb2 + SB2_DEX_OWNED, 52))
+            except Exception:
+                pass
         if st.map_name == "VermilionCity_Gym" and all_flags:
             # pret data/maps/VermilionCity_Gym/scripts.inc: 스위치 번호는 VAR_TEMP_0/1 (SaveBlock1 vars[0], vars[1],
             # include/global.h /*0x1000*/), 첫 스위치를 찾으면 FLAG_TEMP_1, 둘 다 찾으면 FLAG 0x264.

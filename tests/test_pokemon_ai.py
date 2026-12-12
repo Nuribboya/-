@@ -1157,7 +1157,7 @@ def test_story_flags_pick_the_current_goal():
     st = fr.FireRedMemory(mem).state()
     assert st.story["pokedex"] and guide.current(st)[1].key == "bill"
     text = guide.goal_text(st)
-    assert text.startswith("Step 5/17: Get the S.S. Ticket from Bill") and "Route 25" in text
+    assert text.startswith("Step 5/18: Get the S.S. Ticket from Bill") and "Route 25" in text
     _set_flag(mem, sb1, fr.STORY_FLAGS["ss_ticket"])
     _set_flag(mem, sb1, fr.STORY_FLAGS["hm01"])
     st = fr.FireRedMemory(mem).state()
@@ -1184,7 +1184,7 @@ def test_local_prompt_shows_story_goal_and_stage_change(tmp_path, monkeypatch):
     agent = HybridAgent(bridge, OllamaModel("m", "http://127.0.0.1:1"), workdir=tmp_path, local_only=True)
     agent.do_update_notes(DEFAULT_PLAN)
     prompt = agent._local_prompt([])[0]
-    assert "[STORY GOAL - do this now]\nStep 2/17: Deliver Oak's Parcel" in prompt
+    assert "[STORY GOAL - do this now]\nStep 2/18: Deliver Oak's Parcel" in prompt
     assert "[COACH PLAN]" not in prompt  # 기본 오프닝 계획은 자동 공략과 겹쳐서 뺌
     agent.after_action("start")
     assert agent.stage_idx == 1 and not said
@@ -3661,6 +3661,8 @@ def test_sabrina_gym_warp_maze_room_by_room():
     S.x, S.y = 18, 15
     assert "Sabrina" in now() and "warp" not in now()
     S.map_name, S.x, S.y = "SilphCo_11F", 6, 14
+    assert "x=9, y=9" in now() and "MASTER BALL" in now()      # 사장님에게 마스터볼 먼저
+    S.story = {"master_ball": True}
     assert "SilphCo_7F at x=2, y=5" in now()
 
 
@@ -4076,3 +4078,90 @@ def test_safari_entrance_walks_onto_the_counter_row_and_answers_yes_with_a():
     assert a.mem.bad_tiles == {}
     world.update(map="FuchsiaCity_SafariZone_Entrance", money=300)
     assert "costs $500" in a._enter_safari()
+
+
+def test_legendary_battle_master_ball_then_sleep_then_gentle_hits_then_balls(tmp_path, monkeypatch):
+    """사용자 요청: 전설의 새는 잡기. 포획률 3, 쓰러뜨리면 다시 안 나옴 (pret FLAG_FOUGHT_*)"""
+    from pokemon_ai.agent import Agent
+    a = Agent.__new__(Agent)
+    thrown = []
+    a.do_catch = lambda: (thrown.append(getattr(a, "_legend_throwing", False)), "Threw a ball")[1]
+    a.do_run = lambda: "ran"
+    venu = _mon(3, 50, [79, 22, 75, 33], hp=150, max_hp=150)    # SLEEP POWDER, VINE WHIP, RAZOR LEAF, TACKLE
+    venu.stats = (100, 100, 90, 120, 120)
+    zap = _mon(145, 50, [84], hp=160, max_hp=160)
+    zap.stats = (90, 85, 100, 125, 90)
+    st = _battle_state([venu], enemy=zap, bag={"Poke Balls": [("MASTER BALL", 1), ("ULTRA BALL", 5)]})
+    scores = __import__("pokemon_ai.advisor", fromlist=["x"])._move_scores(venu, ["ELECTRIC", "FLYING"], zap)
+    done, pick = a._legend_plan(st, scores, venu.moves)
+    assert "MASTER BALL" in done and thrown == [True]
+    st.bag = {"Poke Balls": [("ULTRA BALL", 5)]}
+    done, pick = a._legend_plan(st, scores, venu.moves)
+    assert done is None and pick[0] == 0 and "sleep" in pick[1]   # 먼저 재운다
+    zap.status = "SLP"
+    done, pick = a._legend_plan(st, scores, venu.moves)
+    assert done is None and "gently" in pick[1]
+    assert 2 * a._max_damage(venu, zap, venu.moves[pick[0]]) < zap.hp
+    zap.hp = 20                                                   # 20% 아래 -> 던진다
+    done, pick = a._legend_plan(st, scores, venu.moves)
+    assert "throwing a ball" in done and pick is None
+    st.bag = {}
+    assert "RUN" in a._legend_plan(st, scores, venu.moves)[0]     # 공이 없으면 도망 (새는 그대로 남음)
+
+
+def test_catch_on_a_legend_first_weakens_and_prefers_ultra_balls(tmp_path, monkeypatch):
+    venu = _mon(3, 50, [22], hp=150, max_hp=150)
+    zap = _mon(145, 50, [84], hp=30, max_hp=160)
+    st = _battle_state([venu], enemy=zap, bag={"Poke Balls": [("POKE BALL", 9), ("ULTRA BALL", 5)]})
+    after = _battle_state([venu], enemy=zap, bag={"Poke Balls": [("POKE BALL", 9), ("ULTRA BALL", 4)]})
+    agent, bridge = _scripted_agent(tmp_path, monkeypatch, [st, st, after])
+    calls = []
+    agent.do_fight = lambda move: (calls.append(move), "fight")[1]
+    assert agent.execute("catch", {}) == "Legendary battle: fight" and calls == ["BEST"]
+    agent, bridge = _scripted_agent(tmp_path, monkeypatch, [st, after])
+    agent._legend_throwing = True
+    out = agent.do_catch()
+    assert "Threw a ULTRA BALL" in out, out
+
+
+def test_legend_fainted_rewinds_to_just_before_the_battle(tmp_path, monkeypatch):
+    """사용자 결정: 쓰러뜨리면 세이브스테이트로 되감아 다시 도전. 잡았으면 (도감 '잡음') 그대로"""
+    venu = _mon(3, 50, [22])
+    near = _overworld([venu], map_name="PowerPlant")
+    agent, bridge = _scripted_agent(tmp_path, monkeypatch, [near])
+    loaded = []
+    bridge.load_state = lambda slot: loaded.append(slot)
+    notes = []
+    assert agent._legend_guard(near, notes) is near and bridge.saved == [agent.LEGEND_SLOT]
+    fight = _battle_state([venu], enemy=_mon(145, 50, [84]), map_name="PowerPlant")
+    agent._legend_guard(fight, notes)
+    assert bridge.saved == [agent.LEGEND_SLOT]                     # 배틀 중에는 저장 안 함
+    beaten = _overworld([venu], map_name="PowerPlant", story={"fought_zapdos": True})
+    agent._legend_guard(beaten, notes)
+    assert loaded == [agent.LEGEND_SLOT] and "REWOUND" in notes[0] and "ZAPDOS" in notes[0]
+    caught = _overworld([venu], map_name="PowerPlant", story={"fought_zapdos": True})
+    caught.dex_owned = bytes(18) + bytes([1 << 0]) + bytes(33)    # 145 -> 비트 144 = 18번째 바이트의 0번 비트
+    assert caught.owns(145) and not caught.owns(144)
+    agent._legend_guard(caught, notes)
+    assert loaded == [agent.LEGEND_SLOT]                           # 잡았으면 되감지 않음 (PC 로 가도)
+    for _ in range(20):
+        agent._legend_guard(beaten, notes)
+    assert len(loaded) == agent.LEGEND_RETRIES                     # 끝없이 되감지 않음
+
+
+def test_zapdos_side_trip_after_sabrina_with_the_master_ball():
+    from pokemon_ai import guide
+    keys = [s.key for s in guide.STAGES]
+    assert keys.index("zapdos") == keys.index("sabrina") + 1 and keys.index("blaine") == keys.index("zapdos") + 1
+    st = _overworld([_mon(3, 50, [22])], map_name="Route10", bag={"Poke Balls": [("MASTER BALL", 1)]})
+    st.x, st.y = 13, 22
+    assert "PowerPlant at x=7, y=40" in guide.STAGE_NOW["zapdos"]["Route10"](st)
+    st.y = 60
+    assert "from the north" in guide.STAGE_NOW["zapdos"]["Route10"](st)
+    st.map_name = "PowerPlant"
+    assert "go_to Zapdos" in guide.STAGE_NOW["zapdos"]["PowerPlant"](st)
+    st.map_name = "SaffronCity"
+    assert "Route5_SouthEntrance" in guide.STAGE_NOW["zapdos"]["SaffronCity"](st)
+    assert "WEST" in guide.STAGE_NOW["blaine"]["Route10"]                # 다 끝나면 노랑시티로 돌아가 블레인
+    from pokemon_ai.firered import gfx_name
+    assert gfx_name(136) == "Zapdos"
