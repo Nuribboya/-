@@ -632,6 +632,96 @@ class Agent:
         except Exception:
             return ""
 
+    def _victory_road_hook(self) -> str:
+        try:
+            st = self.mem.state()
+            if not st.map_name.startswith("VictoryRoad_"):
+                return ""
+            from .guide import current
+            if current(st)[1] is None or current(st)[1].key != "league":
+                return ""
+            return self._victory_road(st)
+        except Exception as e:  # 바위 밀기가 실패해도 보통 go_to/walk 는 된다
+            self._guided_dbg = f"victory road error {type(e).__name__}: {e}"[:80]
+            return ""
+
+    def _victory_road(self, st) -> str:
+        """챔피언로드: 공략이 BFS 로 구한 순서대로 바위를 밀고 (STRENGTH), 다 밀면 다음 출구로 간다 (boulders.py).
+        야생/트레이너 배틀로 끊겨도 게임 변수와 바위 위치로 어디까지 했는지 다시 알아내 이어 간다.
+        2F 출구 쪽에서 아직 E4 준비가 안 됐으면 ('' 을 돌려줘) 모델이 걸으며 훈련한다."""
+        from .boulders import CHAINS, in_2f_exit_area, next_push, plan, positions
+        from .guide import league_ready
+        floor = st.map_name[len("VictoryRoad_"):]
+        if floor not in ("1F", "2F", "3F") or st.in_battle:
+            return ""
+        if floor == "2F" and in_2f_exit_area(st.x, st.y) and not league_ready(st):
+            return ""
+        log, pushes = [], 0
+        for _ in range(120):
+            st = self.mem.state()
+            if st.in_battle or not st.map_name.endswith(floor):
+                break
+            reach = getattr(self.mem, "reach", None)
+            reach = {} if reach is None else reach
+            chain_name, exit_name = plan(floor, st.puzzle or {}, st.x, st.y, lambda xy: xy in reach)
+            if chain_name is None:
+                head = f"Victory Road: pushed {pushes} boulder(s). " if pushes else ""
+                return head + self.do_go_to(exit_name)
+            chain = CHAINS[chain_name]
+            boulders = set(getattr(self.mem, "boulders", set()) or set())
+            k = next_push(chain, boulders, (st.x, st.y))
+            if k is None:
+                return (f"Victory Road: a boulder is out of place (pushed by hand?). Leave this floor and come back "
+                        f"to reset the boulders. ({', '.join(log)})")
+            if k >= len(chain):   # 바위는 스위치 위인데 변수가 아직: 한 번 더 상태를 읽는다
+                break
+            px, py, d = chain[k]
+            if (st.x, st.y) != (px, py):
+                path = reach.get((px, py))
+                if path is None:
+                    return (f"Victory Road: cannot reach the spot ({px},{py}) to push the boulder from here. "
+                            f"({', '.join(log)})")
+                walked_ok = True
+                i = 0
+                while i < len(path):
+                    n = 1
+                    while i + n < len(path) and path[i + n] == path[i]:
+                        n += 1
+                    out = self.do_walk(path[i], n)
+                    if f"moved {n}/" not in out:
+                        walked_ok = False
+                        log.append(out.split("stopped: ")[-1].split(".")[0] if "stopped: " in out else "blocked")
+                        break
+                    i += n
+                if not walked_ok:
+                    if self.mem.state().in_battle:
+                        break
+                    continue
+                continue
+            # 밀기: 바위 쪽을 보고 방향키. STRENGTH 를 아직 안 썼으면 A -> YES 로 켠다
+            target = positions(chain)[k + 1]
+            if not (st.puzzle or {}).get("strength"):
+                self.bridge.press(d, hold=6, wait=12)
+                for b, w in (("A", 60), ("A", 60), ("A", 150), ("B", 40), ("B", 40)):
+                    self.bridge.press(b, hold=6, wait=w)
+                log.append("used STRENGTH")
+            self.bridge.press(d, hold=8, wait=48)
+            self.mem.state()
+            if target in (getattr(self.mem, "boulders", set()) or set()) or chain_name == "3D":
+                pushes += 1
+                continue
+            self.bridge.press(d, hold=8, wait=48)   # 처음 한 번은 몸만 돌 수 있다
+            self.mem.state()
+            if target in (getattr(self.mem, "boulders", set()) or set()):
+                pushes += 1
+                continue
+            log.append(f"the boulder did not move {d} from ({px},{py})")
+            break
+        st = self.mem.state()
+        where = f"now at {st.map_name} ({st.x},{st.y})"
+        tail = " A battle started: fight it, then use go_to again to keep pushing." if st.in_battle else ""
+        return f"Victory Road: pushed {pushes} boulder(s), {where}.{tail} ({', '.join(log) or 'ok'})"
+
     def _guided_now(self) -> str:
         """공략의 RIGHT NOW 줄이 짚는 go_to 목표 (없으면 '')."""
         try:
@@ -1925,7 +2015,7 @@ class Agent:
                 # 피드백(game1/2): 블루시티 경찰 집 뒷문 (31,8) 에서 'walk DOWN' -> 다시 집 안 -> 'go_to CeruleanCity' 왕복
                 return (f"(walking {args['direction']} here goes back through the door you just came out of, so "
                         f"went to {back} as the plan says) " + self.do_go_to(back))
-            redirect = self._walk_out_wrong_door(st)
+            redirect = self._victory_road_hook() or self._walk_out_wrong_door(st)
             if redirect:
                 return redirect
             out = self.do_walk(args["direction"], args["steps"])
@@ -1949,6 +2039,9 @@ class Agent:
             if self.mem.state().in_battle:  # 피드백: 배틀 중 'go to PalletTown' -> 방향키가 배틀 메뉴 커서만 움직임
                 raise ValueError("you are in a BATTLE: go_to does not work here. Use fight (move BEST) or, in a "
                                  "wild battle, run_away")
+            vr = self._victory_road_hook()
+            if vr:
+                return vr
             out = self.do_go_to(args["target"])
             if "small tree" in out.lower() and "pressed A" in out:
                 # 피드백(game2/3): 나무 앞에서 A 를 누른 뒤 'Would you like to CUT it?' YES/NO 에서 멈추고 'fight CUT' 등을

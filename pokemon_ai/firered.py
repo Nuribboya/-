@@ -113,6 +113,8 @@ STORY_FLAGS = {
     "snorlax12": 0x054,         # FLAG_HIDE_ROUTE_12_SNORLAX
     "silph_scope": 0x037,       # FLAG_HIDE_SILPH_SCOPE: 아지트 B4F 의 실프스코프 볼을 주우면 설정
     "lapras": 0x246,            # FLAG_GOT_LAPRAS_FROM_SILPH (실프 7층 직원)
+    # 사천왕: 이기면 설정, 지면 (overworld.c 화이트아웃 -> EventScript_ResetEliteFour) 모두 지워진다
+    "e4_lorelei": 0x4B8, "e4_bruno": 0x4B9, "e4_agatha": 0x4BA, "e4_lance": 0x4BB, "e4_champ": 0x4BC,
 }
 BADGE_NAMES = ["Boulder", "Cascade", "Thunder", "Rainbow", "Soul", "Marsh", "Volcano", "Earth"]
 
@@ -477,6 +479,8 @@ class FireRedMemory:
         facing = ""
         player_z = None
         live_ids: set[int] = set()
+        boulders: set[tuple[int, int]] = set()
+        self.boulders = boulders
         raw = self.r.read(G_OBJECT_EVENTS, OBJECT_EVENT_SIZE * OBJECT_EVENT_COUNT)
         for i in range(OBJECT_EVENT_COUNT):
             o = raw[i * OBJECT_EVENT_SIZE:(i + 1) * OBJECT_EVENT_SIZE]
@@ -494,6 +498,8 @@ class FireRedMemory:
                 continue
             ox, oy = struct.unpack_from("<hh", o, 0x10)
             ox, oy = ox - MAP_OFFSET, oy - MAP_OFFSET
+            if o[5] == 97:            # OBJ_EVENT_GFX_PUSHABLE_BOULDER: 챔피언로드 바위 밀기 (boulders.py)
+                boulders.add((ox, oy))
             dist = abs(ox - px) + abs(oy - py)
             if dist > radius:
                 # 목록엔 안 넣지만 길 계산/go_to 에는 쓴다. 피드백(game2): 갈색 체육관 입구 (5,19) 에서 17칸 위 서지
@@ -814,6 +820,17 @@ class FireRedMemory:
             # pret RocketHideout_B1F OnLoad: GRUNT_12 (21,27) 을 이기기 전까지 엘리베이터 쪽과 계단 쪽 사이 바리케이드
             f = 0x500 + 362
             st.puzzle = {"grunt_21_27": bool(all_flags[f // 8] >> (f % 8) & 1)}
+        if st.map_name.startswith("VictoryRoad_") and all_flags:
+            # pret VictoryRoad_*F/scripts.inc: 바위가 스위치에 서면 VAR_MAP_SCENE_VICTORY_ROAD_* = 100 (boulders.py)
+            try:
+                from .boulders import FLAG_3F_BOULDER_GONE, FLAG_USE_STRENGTH, VR_VARS
+                bit = lambda f: bool(all_flags[f // 8] >> (f % 8) & 1)
+                pz = {k: struct.unpack("<H", self.r.read(sb1 + SB1_VARS + 2 * (v - 0x4000), 2))[0] == 100
+                      for k, v in VR_VARS.items()}
+                pz.update(fell=bit(FLAG_3F_BOULDER_GONE), strength=bit(FLAG_USE_STRENGTH))
+                st.puzzle = pz
+            except Exception:
+                pass
         if st.map_name.endswith("_Elevator") and not in_intro:
             # pret include/global.h: SaveBlock1 /*0x14*/ dynamicWarp (mapGroup, mapNum, ...). 엘리베이터 문은 MAP_DYNAMIC
             # 이라, 탄 층(field_control_avatar.c SetupWarp) 또는 고른 층(setdynamicwarp)이 여기 남는다 -> 내리면 갈 곳

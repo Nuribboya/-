@@ -3844,3 +3844,106 @@ def test_two_doors_on_one_row_to_the_same_map_are_separate_exits():
     kind, path = m.routes[f"{dest} at x=1, y=2"]
     assert kind == "exit" and path[:10] == ["LEFT"] * 10
     assert m.routes[f"{dest} at x=11, y=2"][1] == ["RIGHT"]
+
+
+def test_victory_road_chains_are_consistent():
+    """boulders.py: 밀기마다 플레이어가 바위 바로 뒤에 서고, 한 바위의 길이 다른 바위의 처음 자리와 겹치지 않는다."""
+    from pokemon_ai.boulders import CHAINS, STEP, next_push, positions
+    others = {"1F": {(4, 12), (16, 3)}, "2A": {(8, 7)}, "2B": {(8, 7), (2, 19)},
+              "3C": {(19, 15), (33, 18), (35, 13)}, "3D": {(19, 15), (35, 13), (7, 7)}}
+    switches = {"1F": (20, 16), "2A": (2, 19), "2B": (14, 19), "3C": (7, 7), "3D": (34, 18)}
+    for name, chain in CHAINS.items():
+        pos = positions(chain)
+        assert pos[-1] == switches[name]
+        assert not set(pos) & others[name]
+        for i, (px, py, d) in enumerate(chain):
+            dx, dy = STEP[d]
+            assert (px + dx, py + dy) == pos[i] and (px, py) not in (pos[i], pos[i + 1])
+        # 어디까지 밀었는지: 길 위에서 가장 멀리 간 칸
+        assert next_push(chain, {pos[-2]}, pos[-2]) == len(pos) - 2
+    assert next_push(CHAINS["1F"], set(), (40, 2)) == 0       # 화면 밖이면 처음 자리로 가 본다
+    assert next_push(CHAINS["1F"], set(), (8, 18)) is None    # 보이는데 없으면 (손으로 밀어 버림)
+
+
+def test_victory_road_plan_by_floor_and_switch_vars():
+    from pokemon_ai.boulders import plan
+    no = lambda xy: False
+    assert plan("1F", {}, 11, 20, no) == ("1F", "VictoryRoad_2F at x=3, y=2")
+    assert plan("1F", {"vr1": True}, 11, 20, no)[0] is None
+    assert plan("2F", {}, 1, 9, no) == ("2A", "VictoryRoad_3F at x=34, y=9")
+    assert plan("2F", {"vr2a": True}, 5, 19, no) == (None, "VictoryRoad_3F at x=34, y=9")
+    assert plan("2F", {"vr2a": True, "fell": True}, 34, 19, no) == ("2B", "VictoryRoad_3F at x=36, y=17")
+    assert plan("2F", {"vr2a": True, "fell": True}, 38, 9, no) == (None, "Route23 at x=48, y=12")
+    assert plan("3F", {}, 34, 9, no) == ("3C", "VictoryRoad_2F at x=34, y=18")
+    assert plan("3F", {"vr3": True}, 6, 6, no) == ("3D", "VictoryRoad_2F at x=34, y=18")
+    assert plan("3F", {"vr3": True, "fell": True}, 39, 17, lambda xy: xy == (37, 10))[1] == "VictoryRoad_2F at x=37, y=10"
+
+
+def test_victory_road_pushes_the_whole_chain_and_resumes_after_a_battle():
+    from pokemon_ai.agent import Agent
+    from pokemon_ai.boulders import CHAINS, STEP, positions
+    world = {"x": 11, "y": 20, "b": {(7, 18), (4, 12), (16, 3)}, "pz": {}, "battle_after": 5, "pushes": 0,
+             "battle": False}
+
+    class Reach(dict):
+        def get(self, xy, default=None):
+            dx, dy = xy[0] - world["x"], xy[1] - world["y"]
+            return ["RIGHT" if dx > 0 else "LEFT"] * abs(dx) + ["DOWN" if dy > 0 else "UP"] * abs(dy)
+
+    class Mem:
+        def state(self):
+            self.boulders, self.reach = set(world["b"]), Reach()
+            return SimpleNamespace(map_name="VictoryRoad_1F", x=world["x"], y=world["y"], in_battle=world["battle"],
+                                   puzzle=dict(world["pz"]), party=[])
+
+    class Bridge:
+        def press(self, b, hold=6, wait=20):
+            if b == "A":
+                world["pz"]["strength"] = True
+            if b in STEP and world["pz"].get("strength"):
+                dx, dy = STEP[b]
+                at = (world["x"] + dx, world["y"] + dy)
+                if at in world["b"]:
+                    world["b"].remove(at)
+                    world["b"].add((at[0] + dx, at[1] + dy))
+                    world["pushes"] += 1
+                    if (at[0] + dx, at[1] + dy) == (20, 16):
+                        world["pz"]["vr1"] = True
+                    if world["pushes"] == world["battle_after"]:
+                        world["battle"] = True
+
+    a = Agent.__new__(Agent)
+    a.mem, a.bridge = Mem(), Bridge()
+
+    def walk(d, n):
+        dx, dy = STEP[d]
+        world["x"] += dx * n
+        world["y"] += dy * n
+        return f"walk {d}: moved {n}/{n} tiles"
+    a.do_walk = walk
+    a.do_go_to = lambda t: f"WENT {t}"
+    out = a._victory_road(a.mem.state())
+    assert "battle started" in out.lower() and world["pushes"] == 5
+    world["battle"] = False
+    out = a._victory_road(a.mem.state())
+    assert out.endswith("WENT VictoryRoad_2F at x=3, y=2") and world["pushes"] == len(CHAINS["1F"])
+    assert positions(CHAINS["1F"])[-1] in world["b"]
+
+
+def test_league_waits_for_three_pokemon_at_lv40_and_trains_in_the_cave():
+    from pokemon_ai.guide import STAGE_NOW, league_ready
+    mon = lambda lv: SimpleNamespace(level=lv, hp=100, max_hp=100, moves=[], species_id=1, status="")
+    st = SimpleNamespace(map_name="IndigoPlateau_PokemonCenter_1F", x=11, y=10, party=[mon(55), mon(41), mon(20)],
+                         story={}, in_battle=False, battle_player=None, battle_enemy=None)
+    assert not league_ready(st)
+    now = STAGE_NOW["league"]["IndigoPlateau_PokemonCenter_1F"](st)
+    assert "NOT ready" in now and "only 2" in now and "VictoryRoad_2F at x=18, y=28" in now
+    st.map_name, st.x, st.y = "VictoryRoad_2F", 44, 10
+    assert "TRAIN HERE" in STAGE_NOW["league"]["VictoryRoad_2F"](st)
+    st.party[2] = mon(40)
+    assert league_ready(st)
+    assert "boulders" in STAGE_NOW["league"]["VictoryRoad_2F"](st)
+    st.map_name = "IndigoPlateau_PokemonCenter_1F"
+    assert "LoreleisRoom at x=4, y=1" in STAGE_NOW["league"]["IndigoPlateau_PokemonCenter_1F"](st)
+    st.story = {"e4_lorelei": True}
+    assert "BrunosRoom" in STAGE_NOW["league"]["PokemonLeague_LoreleisRoom"](st)

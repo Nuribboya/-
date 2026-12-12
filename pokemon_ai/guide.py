@@ -1341,3 +1341,90 @@ def _unless_scope(back, orig):
 
 for _m, _b in _BACK_FOR_SCOPE.items():
     STAGE_NOW["tower"][_m] = _unless_scope(_b, STAGE_NOW["tower"].get(_m))
+
+
+# ---- 17단계 (챔피언) : 상록시티 서쪽 Route22 -> 관문 -> Route23 (배지 검사, 파도타기) -> 챔피언로드 (바위 퍼즐은
+# agent._victory_road 가 boulders.py 순서로 민다) -> 석영고원. 사천왕 전에 훈련: 3마리 Lv40+ (피드백: 이상해꽃 혼자 Lv49,
+# 나머지 Lv11~23). 챔피언로드 2F 출구 쪽 (석영고원 센터에서 가까움, 야생 Lv34~48) 에서 약한 포켓몬을 앞에 세워 훈련
+LEAGUE_LEVEL, LEAGUE_COUNT = 40, 3
+
+
+def league_ready(st) -> bool:
+    lv = sorted((m.level for m in getattr(st, "party", []) or []), reverse=True)
+    return len(lv) >= LEAGUE_COUNT and lv[LEAGUE_COUNT - 1] >= LEAGUE_LEVEL
+
+
+def _train_note(st) -> str:
+    n = sum(1 for m in getattr(st, "party", []) or [] if m.level >= LEAGUE_LEVEL)
+    return (f"Your team is NOT ready for the Elite Four: only {n} of your Pokemon are Lv{LEAGUE_LEVEL}+, you need "
+            f"{LEAGUE_COUNT}. Train first.")
+
+
+TRAIN_CAVE = "go_to VictoryRoad_2F at x=18, y=28 (the cave mouth just south) to train"
+
+
+def _plateau_center(st):
+    if _hurt(st):
+        return "go_to Nurse and press A through her text to heal."
+    if not league_ready(st):
+        return f"{_train_note(st)} go_to IndigoPlateau_Exterior, then go_to SOUTH (Route 23) and {TRAIN_CAVE}."
+    return ("you are ready: go_to PokemonLeague_LoreleisRoom at x=4, y=1 (the door at the top) to start the Elite "
+            "Four. You cannot come back to heal between battles: use the heal tool with potions when HP is low.")
+
+
+def _plateau_outside(st):
+    if _hurt(st) or league_ready(st):
+        return "go_to IndigoPlateau_PokemonCenter_1F (the big building)."
+    return f"{_train_note(st)} go_to SOUTH (Route 23), then {TRAIN_CAVE}."
+
+
+def _route23(st):
+    north = st.y <= 27 or (st.y <= 32 and st.x >= 15)
+    if north:
+        if _hurt(st) or league_ready(st):
+            return "go_to NORTH (Indigo Plateau) and heal at the Pokemon Center."
+        return f"{_train_note(st)} {TRAIN_CAVE}."
+    return ("go_to VictoryRoad_1F at x=5, y=28 (the cave). The guards only check your badges; go_to surfs across the "
+            "water by itself.")
+
+
+def _vr2f(st):
+    from .boulders import in_2f_exit_area
+    if in_2f_exit_area(st.x, st.y) and not league_ready(st):
+        if _hurt(st):
+            return "your Pokemon are hurt: go_to Route23 at x=48, y=12, then NORTH to heal at Indigo Plateau."
+        return (f"{_train_note(st)} TRAIN HERE: walk LEFT 4, then walk RIGHT 4, again and again. Wild Pokemon appear "
+                "in the cave; your weakest Pokemon goes first and shares the EXP. Heal at Indigo Plateau when hurt.")
+    return _VR_GO
+
+
+_VR_GO = ("use go_to with any target (for example go_to Route23): it pushes the boulders onto the floor switches with "
+          "STRENGTH in the right order and takes the right ladder. If a battle starts, fight it, then go_to again.")
+
+
+def _e4_room(boss: str, flag: str, nxt: str):
+    return lambda st: (f"you beat {boss}: go_to {nxt} (the door ahead)." if st.story.get(flag)
+                       else f"go_to {boss} and battle (fight with the BEST MOVE). Heal with the heal tool if HP is low.")
+
+
+STAGE_NOW["league"] = {
+    "ViridianCity_Gym": "you have the Earth Badge: leave with go_to ViridianCity.",
+    "ViridianCity": lambda st: ("your Pokemon are hurt: go_to ViridianCity_PokemonCenter_1F first." if _hurt(st)
+                                else "go_to WEST (Route 22), toward the Pokemon League."),
+    "ViridianCity_PokemonCenter_1F": _center("ViridianCity"),
+    "Route22": "go_to Route22_NorthEntrance at x=8, y=5 (the gate building on the north side).",
+    "Route22_NorthEntrance": "go_to Route23 at x=7, y=1 (the north door). The guard only checks your badge.",
+    "Route23": _route23,
+    "VictoryRoad_1F": _VR_GO,
+    "VictoryRoad_2F": _vr2f,
+    "VictoryRoad_3F": _VR_GO,
+    "IndigoPlateau_Exterior": _plateau_outside,
+    "IndigoPlateau_PokemonCenter_1F": _plateau_center,
+    "PokemonLeague_LoreleisRoom": _e4_room("Lorelei", "e4_lorelei", "PokemonLeague_BrunosRoom at x=6, y=2"),
+    "PokemonLeague_BrunosRoom": _e4_room("Bruno", "e4_bruno", "PokemonLeague_AgathasRoom at x=6, y=2"),
+    "PokemonLeague_AgathasRoom": _e4_room("Agatha", "e4_agatha", "PokemonLeague_LancesRoom at x=6, y=2"),
+    "PokemonLeague_LancesRoom": _e4_room("Lance", "e4_lance", "PokemonLeague_ChampionsRoom at x=6, y=5"),
+    "PokemonLeague_ChampionsRoom": lambda st: ("you are the Champion: follow Professor Oak (press A through the text)."
+                                               if st.story.get("e4_champ")
+                                               else "your rival is the Champion: go_to your rival and battle."),
+}
