@@ -1100,3 +1100,39 @@ STAGE_NOW["silph"] = {
 }
 for _f in ("1F", "2F", "3F", "4F", "5F", "6F", "7F", "8F", "9F", "10F", "11F"):
     STAGE_NOW["silph"][f"SilphCo_{_f}"] = _silph(_f)
+
+
+# ---- 14단계 (사브리나) : pret SaffronCity_Gym map.json + map.bin, 방 9개 사이 워프 BFS -------------------------------
+# 입구방 (14,22) -> (18,20) -> 오른쪽 아래방 (28,23) -> (28,20) -> 오른쪽 가운데 (28,12) -> (28,15) -> 왼쪽 가운데 (0,12)
+# -> (0,15) -> 왼쪽 위 (8,7) -> (0,7) -> 가운데 방 (18,15) = 사브리나 (14,11). 방마다 가장 짧은 다음 워프:
+# 방 = (x // 10, y // 8). 실프에서 나오는 길: 11F (2,5) -> 7F (5,4) -> 3F (28,2) -> 2F (30,2) -> 1F
+SABRINA_PADS = {(0, 0): (0, 7), (0, 1): (0, 15), (0, 2): (0, 20), (1, 0): (12, 4), (1, 2): (18, 20),
+                (2, 0): (20, 7), (2, 1): (20, 12), (2, 2): (20, 20)}
+
+
+def _saffron_gym(st):
+    if _hurt(st):
+        return "your Pokemon are hurt: leave (go_to SaffronCity) and heal at the Pokemon Center first."
+    room = (st.x // 10, st.y // 8)
+    if room == (1, 1):
+        return "go_to Sabrina and battle (use fight with the BEST MOVE)."
+    pad = SABRINA_PADS.get(room)
+    if pad is None:
+        return "go_to Sabrina: step on the warp tiles to move between rooms."
+    return (f"the gym is a maze of warp tiles. go_to SaffronCity_Gym at x={pad[0]}, y={pad[1]} (the warp tile that "
+            "leads toward Sabrina's room in the middle). Do not step on other warp tiles.")
+
+
+STAGE_NOW["sabrina"] = {
+    "SilphCo_11F": "Silph Co. is free. go_to SilphCo_7F at x=2, y=5 (the warp tile at the top left) to go down.",
+    "SilphCo_7F": "go_to SilphCo_3F at x=5, y=4 (the warp tile at the top left).",
+    "SilphCo_3F": "go_to SilphCo_2F at x=28, y=2 (the stairs down at the top right).",
+    "SilphCo_2F": "go_to SilphCo_1F at x=30, y=2 (the stairs down).",
+    "SilphCo_1F": "go_to SaffronCity (the door at the bottom), then the gym.",
+    "SilphCo_4F": "go_to SilphCo_3F at x=30, y=2 (the stairs down).",
+    "SilphCo_5F": "go_to SilphCo_4F at x=28, y=2 (the stairs down at the top).",
+    "SilphCo_9F": "go_to SilphCo_5F at x=22, y=18 (the warp tile), then the stairs down.",
+    "SaffronCity": _town_with_gym("SaffronCity_PokemonCenter_1F", "SaffronCity_Gym"),
+    "SaffronCity_PokemonCenter_1F": _center("SaffronCity"),
+    "SaffronCity_Gym": _saffron_gym,
+}

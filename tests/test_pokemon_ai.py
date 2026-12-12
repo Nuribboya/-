@@ -3642,3 +3642,23 @@ def test_silph_stage_route_card_key_doors_and_warps():
     assert "x=5, y=17" in now()
     S.puzzle = {"door_open": True}
     assert "Giovanni" in now()
+
+
+def test_sabrina_gym_warp_maze_room_by_room():
+    from pokemon_ai import guide
+    class S:
+        map_name, x, y = "SaffronCity_Gym", 14, 22
+        party = [_mon(3, 45, [22], hp=100, max_hp=100)]
+        nearby = []
+        bag = {"Key Items": []}
+        story = {}
+        puzzle = {}
+    now = lambda: guide.now_line("sabrina", S())
+    for (x, y), pad in (((14, 22), "x=18, y=20"), ((28, 23), "x=20, y=20"), ((28, 12), "x=20, y=12"),
+                        ((0, 12), "x=0, y=15"), ((8, 7), "x=0, y=7")):
+        S.x, S.y = x, y
+        assert pad in now()
+    S.x, S.y = 18, 15
+    assert "Sabrina" in now() and "warp" not in now()
+    S.map_name, S.x, S.y = "SilphCo_11F", 6, 14
+    assert "SilphCo_7F at x=2, y=5" in now()
