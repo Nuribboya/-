@@ -4592,9 +4592,9 @@ def test_pc_swap_deposits_the_weakest_and_withdraws_lapras_from_another_box(tmp_
     party = [_mon(74, 22, [33]), _mon(41, 20, [44]), _mon(3, 54, [15, 22]), _mon(92, 19, [122]),
              _mon(93, 25, [122]), _mon(104, 18, [125])]
     bag = {"TMs & HMs": [("HM01", 1), ("HM03", 1)], "Key Items": [("TM CASE", 1)]}
-    st = _overworld(party, bag=bag, map_name="Route10_PokemonCenter_1F")
+    st = _overworld(party, bag=bag, map_name="Route10_PokemonCenter_1F", story={"lapras": True})
     st.x, st.y = 7, 8
-    after = _overworld(party[:5] + [_mon(131, 25, [55, 45, 47, 54])], bag=bag, map_name="Route10_PokemonCenter_1F")
+    after = _overworld(party[:5] + [_mon(131, 25, [55, 45, 47, 54])], bag=bag, map_name="Route10_PokemonCenter_1F", story={"lapras": True})
     agent = Agent.__new__(Agent)
     pressed = []
     box = {"cur": 0}
@@ -4651,7 +4651,7 @@ def test_pc_hook_reports_why_and_gives_up_after_three_tries():
     from pokemon_ai import guide
     from pokemon_ai.agent import Agent
     bag = {"TMs & HMs": [("HM03", 1)]}
-    st = _overworld([_mon(3, 54, [15, 22])] * 6, bag=bag, map_name="Route10_PokemonCenter_1F")
+    st = _overworld([_mon(3, 54, [15, 22])] * 6, bag=bag, map_name="Route10_PokemonCenter_1F", story={"lapras": True})
     agent = Agent.__new__(Agent)
 
     class Mem:
@@ -4663,7 +4663,7 @@ def test_pc_hook_reports_why_and_gives_up_after_three_tries():
         agent._pc_hook(st)
         assert "Gave up" in agent._pc_hook(st) and guide.PC_GAVE_UP
         assert agent._pc_hook(st) == ""
-        assert guide._surfer_line(st) is None
+        assert "could not take LAPRAS out" in guide._surfer_line(st)
     finally:
         guide.PC_GAVE_UP = False
 
@@ -4672,7 +4672,7 @@ def test_pc_hook_runs_without_hm03_in_the_bag():
     """사용자 피드백: game3 이 센터에서 간호사만 반복, PC 는 한 번도 안 씀 - 가방에 HM03 이 없어도 PC 를 시도한다"""
     from pokemon_ai import guide
     from pokemon_ai.agent import Agent
-    st = _overworld([_mon(3, 54, [15, 22])] * 6, bag={}, map_name="Route10_PokemonCenter_1F")
+    st = _overworld([_mon(3, 54, [15, 22])] * 6, bag={}, map_name="Route10_PokemonCenter_1F", story={"lapras": True})
     agent = Agent.__new__(Agent)
 
     class Mem:
@@ -4689,7 +4689,7 @@ def test_pc_gave_up_shows_why_and_retries_later():
     """사용자 피드백: game3 이 PC 포기 뒤 서핑 없이 발전소로만 가다 멈춤 -> 안내에 이유를 남기고 20분 뒤 다시 시도"""
     from pokemon_ai import guide
     from pokemon_ai.agent import Agent
-    st = _overworld([_mon(3, 54, [15, 22])] * 6, bag={}, map_name="Route10_PokemonCenter_1F")
+    st = _overworld([_mon(3, 54, [15, 22])] * 6, bag={}, map_name="Route10_PokemonCenter_1F", story={"lapras": True})
     agent = Agent.__new__(Agent)
 
     class Mem:
@@ -4766,3 +4766,11 @@ def test_zapdos_trip_does_not_turn_back_for_a_small_scratch():
     top.hp = top.max_hp // 4
     st.map_name = "Route10"
     assert "heal first" in guide._zapdos_route10(st)
+
+
+def test_pc_hook_waits_until_lapras_was_given():
+    """피드백(game1/game2): 실프 7층에서 LAPRAS 를 받기 전인데 센터마다 PC 를 열어 행동을 버림"""
+    from pokemon_ai.agent import Agent
+    st = _overworld([_mon(3, 54, [15, 22])] * 6, map_name="LavenderTown_PokemonCenter_1F")
+    agent = Agent.__new__(Agent)
+    assert agent._pc_hook(st) == ""

@@ -2404,7 +2404,8 @@ class Agent:
             if guide.PC_GAVE_UP and time.time() - getattr(self, "_pc_gave_up_at", 0) > self.PC_RETRY_AFTER:
                 guide.PC_GAVE_UP, self._pc_fails = False, 0          # 포기는 영원하지 않게: 시간이 지나면 다시 시도
             if (getattr(st, "in_battle", True) or not str(getattr(st, "map_name", "")).endswith("_PokemonCenter_1F")
-                    or not self._needs_surfer(st) or guide.PC_GAVE_UP):
+                    or not self._needs_surfer(st) or guide.PC_GAVE_UP or not guide._s(st, "lapras")):
+                # 피드백(game1/game2): 아직 LAPRAS 를 안 받았는데 센터마다 PC 를 열어 행동을 버림 -> 받은 뒤에만
                 return ""
             self._pc_fails = getattr(self, "_pc_fails", 0)
             try:
