@@ -801,7 +801,16 @@ class Agent:
             exits = sorted({k for k, (kind, _) in routes.items() if kind == "exit" and " at x=" not in k})
             hint = (f" '{target}' is not on this map: first leave through an exit (go_to {exits[0]}), then try "
                     f"again from there." if exits else "")
-            return f"go_to: no route to '{target}' from here.{hint} Known targets: {names or 'none'}"
+            # 피드백(game3): 지도 계산으로는 갈 수 있는 B1F 엘리베이터에 'no route'. 그 출구가 목록에서 어떻게 보이는지
+            # 앞부분에 남긴다 (피드백 표는 앞 100자만 보임)
+            seen = ""
+            try:
+                dest = target.split(" at x=")[0].strip().lower()
+                line = next((n for n in self.mem.state().nearby if f"-> {dest}" in n.lower()), None)
+                seen = f" [exit seen: {line.split(' -> ', 1)[1][:70]}]" if line else " [exit not in Nearby]"
+            except Exception:
+                pass
+            return f"go_to: no route to '{target}'{seen} from here.{hint} Known targets: {names or 'none'}"
         kind, path = route
         off_plan = self._off_plan_exit(target, key, kind)
         if off_plan:
