@@ -364,6 +364,7 @@ class Agent:
     _status_at = 0.0
     _doing = ("starting", 0.0)
     _beat = None
+    _beat_owner: dict = {}      # 게임 이름 -> 박동을 기록할 (가장 최근) Agent
 
     def set_doing(self, what: str) -> None:
         """지금 하는 일 (멈췄을 때 어디서 멈췄는지 피드백으로 알 수 있게)"""
@@ -377,8 +378,12 @@ class Agent:
         from . import feedback
         root, game = self.workdir.parent, self.workdir.name
 
+        # 피드백(game3): 'stuck for 249 min while: go to PokemonTower_4F' - 판이 새로 시작될 때마다 (새 Agent) 박동 스레드가
+        # 하나 더 생기고, 예전 Agent 의 스레드가 옛날 '하는 일' 로 같은 파일을 계속 덮어씀 -> 게임마다 최신 Agent 하나만
+        Agent._beat_owner[game] = self
+
         def beat():
-            while True:
+            while Agent._beat_owner.get(game) is self:
                 what, since = self._doing
                 note = getattr(self.bridge, "trouble", "") or ""
                 feedback.write_beat(root, game, doing=what, since=since, actions=self.actions, trouble=note)
@@ -2299,6 +2304,14 @@ class Agent:
                     for _ in range(3):
                         self.bridge.press("A", hold=6, wait=60)
                     out += " Answered YES to CUT the tree (pressed A x3)."
+            if any(b in args["target"].lower() for b in self.BOSSES) and "pressed A" in out:
+                # 피드백(game1/2/4): 독수에게 말을 건 뒤 대사가 여러 장이라 'go_to Koga' (A 한 번) 를 6번 되풀이 -> 막힘 신고.
+                # 배틀이 시작될 때까지 A 로 대사를 넘긴다
+                for i in range(10):
+                    if self.mem.state().in_battle:
+                        out += f" Pressed A through the leader's text ({i}x): the BATTLE started, use fight."
+                        break
+                    self.bridge.press("A", hold=6, wait=50)
             return out
         if name == "fight":
             return self.do_fight(str(args.get("move", "BEST")))

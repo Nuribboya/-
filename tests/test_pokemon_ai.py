@@ -4326,3 +4326,27 @@ def test_tm43_secret_power_trip_to_celadon_when_tm27_was_lost(tmp_path, monkeypa
     assert where == ["shop clerk at x=1, y=6"] and out.startswith("Bought 1"), out
     p = [b for b in bridge.pressed if b != "WAIT"]
     assert p[:16] == ["A"] + ["UP"] * 10 + ["DOWN"] * 4 + ["A"]
+
+
+def test_talking_to_a_leader_presses_a_until_the_battle_starts(tmp_path, monkeypatch):
+    """피드백(game1/2/4): 독수 대사가 여러 장이라 'go_to Koga' (말 걸고 A 한 번) 를 6번 되풀이 -> 막힘 신고"""
+    venu = _mon(3, 51, [15, 216, 73, 22])
+    talk = _overworld([venu], map_name="FuchsiaCity_Gym")
+    fight = _battle_state([venu], kind="trainer", enemy=_mon(109, 37, [120], hp=76, max_hp=76),
+                          map_name="FuchsiaCity_Gym")
+    agent, bridge = _scripted_agent(tmp_path, monkeypatch, [talk, talk, talk, talk, fight])
+    agent._victory_road_hook = lambda: ""
+    agent.do_go_to = lambda t: "go_to koga: arrived (faced DOWN and pressed A)"
+    out = agent.execute("go_to", {"target": "Koga"})
+    assert "the BATTLE started" in out, out
+    assert [b for b in bridge.pressed if b != "WAIT"].count("A") == 3
+
+
+def test_only_the_newest_agent_writes_the_heartbeat(tmp_path, monkeypatch):
+    """피드백(game3): 'stuck for 249 min while: go to PokemonTower_4F' - 옛 Agent 의 박동 스레드가 옛 정보로 덮어씀"""
+    from pokemon_ai.agent import Agent
+    a, _ = _scripted_agent(tmp_path, monkeypatch, [_overworld([_mon(3, 5, [33])])])
+    b, _ = _scripted_agent(tmp_path, monkeypatch, [_overworld([_mon(3, 5, [33])])])
+    a.set_doing("old")
+    b.set_doing("new")
+    assert Agent._beat_owner[b.workdir.name] is b
