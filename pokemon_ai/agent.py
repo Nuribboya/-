@@ -604,10 +604,13 @@ class Agent:
                     after = self._position()
                     if after != before or not self._blocked_by_text(direction):
                         break
-                if after == before and self._blocked_by_text(direction) and self._escape_menus():
+                known = isinstance(getattr(self.mem, "overworld_cb2", None), int)
+                again = getattr(self, "_ignored_at", None) == before
+                if after == before and self._blocked_by_text(direction) and (known or again) and self._escape_menus():
                     self.bridge.press(direction, hold=16, wait=2)
                     after = self._position()
                 if after == before and self._blocked_by_text(direction):
+                    self._ignored_at = before                   # 같은 자리에서 또 막히면 메뉴 탈출을 시도
                     reason = ("your input was IGNORED: a text box or cutscene is open (not a wall). "
                               "Press A (or B) until the text is gone, then walk again")
                     break
@@ -2254,7 +2257,17 @@ class Agent:
         """피드백(game1): 13번 목표 중 STRENGTH 가르치기가 실패한 뒤 파티 메뉴의 YES/NO 가 열린 채 남아 8번도로 (8,10)
         에서 'LEFT 칸이 비었는데 못 감' 만 반복. 필드 화면(gMain.callback2, 걸어졌을 때 기억)이 아니면 빠져나온다"""
         ow = getattr(self.mem, "overworld_cb2", None)
-        if not isinstance(ow, int) or not ow:
+        if not isinstance(ow, int):
+            # 피드백(game1, 89d1fac): 갇힌 뒤 새 버전이 떠서 한 칸도 못 걸음 -> 필드 화면 값을 모름. 그때는 키마다
+            # 몸 돌리기로 필드인지 확인한다 (메뉴 안의 UP/DOWN 은 커서만 움직이고, 다음 키는 늘 B 라 해가 없음)
+            if self._probe_overworld():
+                return False
+            for key in self.ESCAPE_KEYS:
+                self.bridge.press(key, hold=6, wait=40)
+                if self._probe_overworld():
+                    for _ in range(2):
+                        self.bridge.press("B", hold=6, wait=24)
+                    return True
             return False
         try:
             if self.mem.u32(G_MAIN_CB2) == ow:
@@ -2267,6 +2280,22 @@ class Agent:
                     return True
         except Exception:
             return False
+        return False
+
+    def _probe_overworld(self) -> bool:
+        """지금 보지 않는 방향을 살짝 누른다: 몸이 돌면(또는 한 칸 가면) 필드 화면 -> 그 callback2 를 기억"""
+        try:
+            facing = self.mem.player_facing()
+            if not facing:
+                return False
+            d = "DOWN" if facing == "UP" else "UP"
+            before = self._position()
+            self.bridge.press(d, hold=3, wait=8)
+            if self.mem.player_facing() == d or self._position() != before:
+                self.mem.overworld_cb2 = self.mem.u32(G_MAIN_CB2)
+                return True
+        except Exception:
+            pass
         return False
 
     def _blocked_by_text(self, direction: str) -> bool:

@@ -4398,3 +4398,32 @@ def test_escape_menus_leaves_the_delete_move_and_stop_learning_loop():
         agent.mem, agent.bridge = Mem(), Bridge()
         assert agent._escape_menus() is True
         assert screen["s"] == "ow"
+
+
+def test_escape_menus_without_a_known_overworld_screen_probes_by_turning():
+    """피드백(game1, 89d1fac): 갇힌 채 새 버전이 떠서 필드 화면 값을 아직 모름 -> 몸 돌리기로 필드인지 확인"""
+    from pokemon_ai.agent import Agent
+    screen = {"s": "delete", "facing": "LEFT"}
+
+    class Mem:
+        def u32(self, addr):
+            return 0x100 if screen["s"] == "ow" else 0x200
+
+        def player_facing(self):
+            return screen["facing"]
+
+    class Bridge:
+        def press(self, key, hold=0, wait=0):
+            s = screen["s"]
+            if s == "ow" and key in ("UP", "DOWN"):
+                screen["facing"] = key
+                return
+            nxt = {("delete", "B"): "stop", ("stop", "B"): "delete", ("delete", "A"): "summary",
+                   ("summary", "B"): "stop", ("summary", "A"): "forgot!", ("stop", "A"): "ow"}
+            screen["s"] = nxt.get((s, key), s)
+
+    agent = Agent.__new__(Agent)
+    agent.mem, agent.bridge = Mem(), Bridge()
+    agent._position = lambda: (1, 1, 8, 10)
+    assert agent._escape_menus() is True
+    assert screen["s"] == "ow" and agent.mem.overworld_cb2 == 0x100
