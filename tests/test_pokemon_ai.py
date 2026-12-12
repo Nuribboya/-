@@ -3150,6 +3150,21 @@ def test_celadon_gym_cuts_the_tree_before_erika():
     assert guide.now_line("erika", S()).count("go_to Erika") == 1 and "small tree" not in guide.now_line("erika", S())
 
 
+def test_after_erika_the_tree_is_back_and_the_game_corner_is_next():
+    """피드백(game3): 에리카를 이긴 뒤 (11,32) 에서 게임코너 no route. 나무 (40,35) 를 다시 자른다"""
+    from pokemon_ai import guide
+    class S:
+        map_name, x, y = "CeladonCity", 11, 32
+        party = [_mon(3, 43, [22])]
+        nearby = []
+    assert "x=40, y=35" in guide.now_line("hideout", S())
+    S.x, S.y = 40, 20
+    S.nearby = ["EXIT (door/stairs/mat) at x=34, y=21 -> CeladonCity_GameCorner (6 LEFT; walk: LEFT 6, DOWN 1)"]
+    assert "go_to CeladonCity_GameCorner" in guide.now_line("hideout", S())
+    S.map_name, S.nearby = "CeladonCity_GameCorner", ["Team Rocket member at x=11, y=2 (UP 10; walk: UP 9)"]
+    assert "Team Rocket" in guide.now_line("hideout", S())
+
+
 def test_vermilion_gym_without_switch_data_does_not_say_open():
     from pokemon_ai import guide
     class S:

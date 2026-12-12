@@ -506,6 +506,39 @@ STAGE_NOW.setdefault("erika", {}).update({
 })
 
 
+def _celadon_to(st, coords: str, dest: str, label: str) -> str:
+    """셀라돈 남서쪽(체육관 앞)은 Cut 나무 (40,35) 로만 이어짐. 체육관에서 나오면 맵을 다시 읽어 나무가 다시 생긴다
+    (피드백 game3: 에리카를 이긴 뒤 (11,32) 에서 'go_to CeladonCity_GameCorner' no route 반복)"""
+    if _hurt(st):
+        return "your Pokemon are hurt: go_to CeladonCity_PokemonCenter_1F and talk to the Nurse first."
+    if _exit_walkable(st, coords, dest):
+        return f"go_to {dest} ({label})."
+    if st.y >= 30 and st.x <= 41:
+        return ("this south-west corner is closed by a small tree: go_to small tree (needs CUT) at x=40, y=35, "
+                f"press A and answer YES to cut it, then go_to {dest} ({label}).")
+    return f"go_to {dest} ({label}, door at {coords})."
+
+
+def _game_corner(st):
+    # pret CeladonCity_GameCorner: 로켓단원 (11,2) 이 포스터 (11,1) 앞을 막음. 이기면 사라지고, 포스터를 A 로 보면
+    # 계단 (15,2) -> RocketHideout_B1F 가 열린다
+    if _exit_walkable(st, "x=15, y=2", "RocketHideout_B1F"):
+        return "go_to RocketHideout_B1F (the stairs at the back, x=15, y=2) and beat the Rockets."
+    if any(n.endswith("at x=11, y=2") or " at x=11, y=2 (" in n for n in getattr(st, "nearby", []) or []
+           if not n.startswith("EXIT")):
+        return ("a Team Rocket member stands at x=11, y=2: go_to Team Rocket member, press A and beat "
+                "him. Then go_to sign or machine at x=11, y=1 (the poster) and press A.")
+    return ("go_to sign or machine at x=11, y=1 (the poster at the back wall) and press A: the stairs at x=15, y=2 "
+            "open. Then go_to RocketHideout_B1F.")
+
+
+STAGE_NOW["hideout"] = {
+    "CeladonCity_Gym": "you have the Rainbow Badge: leave with go_to CeladonCity.",
+    "CeladonCity": lambda st: _celadon_to(st, "x=34, y=21", "CeladonCity_GameCorner", "the Game Corner"),
+    "CeladonCity_GameCorner": _game_corner,
+}
+
+
 def now_line(stage_key: str, state: GameState) -> str:
     now = STAGE_NOW.get(stage_key, {}).get(state.map_name)
     if callable(now):
