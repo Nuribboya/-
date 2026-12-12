@@ -2394,11 +2394,15 @@ class Agent:
         return not any(m.species_id in self.SURF_SPECIES or any(mv.id == self.SURF_ID for mv in m.moves)
                        for m in st.party)
 
+    PC_RETRY_AFTER = 1200   # 3번 실패 뒤 20분 지나면 다시 시도
+
     def _pc_hook(self, st) -> str:
         """센터 안이고 파티에 서핑 포켓몬이 없으면 PC 에서 꺼낸다. 피드백(사용자): game3 이 센터에서 무한 반복 ->
         실패 이유를 행동 결과로 남기고 (피드백 표에 보임), 3번 실패하면 공략이 센터로 보내지 않게 한다"""
         from . import guide
         try:
+            if guide.PC_GAVE_UP and time.time() - getattr(self, "_pc_gave_up_at", 0) > self.PC_RETRY_AFTER:
+                guide.PC_GAVE_UP, self._pc_fails = False, 0          # 포기는 영원하지 않게: 시간이 지나면 다시 시도
             if (getattr(st, "in_battle", True) or not str(getattr(st, "map_name", "")).endswith("_PokemonCenter_1F")
                     or not self._needs_surfer(st) or guide.PC_GAVE_UP):
                 return ""
@@ -2421,8 +2425,9 @@ class Agent:
                     return out
                 why = out.strip("() ") or "the PC menus did not go as expected"
             self._pc_fails += 1
+            guide.PC_WHY = why
             if self._pc_fails >= 3:
-                guide.PC_GAVE_UP = True
+                guide.PC_GAVE_UP, self._pc_gave_up_at = True, time.time()
                 return f"(PC: {why}. Gave up on the PC after 3 tries; follow the plan.) "
             return f"(PC try {self._pc_fails}/3: {why}.) "
         except Exception as e:

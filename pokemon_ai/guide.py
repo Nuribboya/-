@@ -835,11 +835,17 @@ AFTER_SURF = ("CinnabarIsland", "PokemonMansion", "Route21", "Route20", "Route19
 
 
 PC_GAVE_UP = False      # agent._pc_hook 이 3번 실패하면 True: 센터로 다시 보내지 않는다 (무한 반복 방지)
+PC_WHY = ""             # 마지막 PC 실패 이유. 피드백(game3): 포기한 뒤 서핑 없이 발전소로만 가서 멈춤, 이유는 안 보임
 
 
 def _surfer_line(st) -> str | None:
-    if PC_GAVE_UP or st.map_name.startswith(AFTER_SURF) or not _no_surfer(st):
+    if st.map_name.startswith(AFTER_SURF) or not _no_surfer(st):
         return None
+    if PC_GAVE_UP:
+        if not _s(st, "lapras"):
+            return None
+        return (f"none of your Pokemon can SURF and the PC could not take LAPRAS out ({PC_WHY or 'unknown'}). "
+                "Train your Pokemon on the grass nearby for now; the PC is tried again later in a Pokemon Center.")
     if not _s(st, "lapras"):
         return ("none of your Pokemon can SURF. Get LAPRAS first: go back to Silph Co. in Saffron City, take the "
                 "warp tiles to 7F and talk to the worker at x=0, y=7 (the far left).")

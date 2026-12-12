@@ -4682,3 +4682,34 @@ def test_pc_hook_runs_without_hm03_in_the_bag():
         assert "PC try 1/3" in agent._pc_hook(st)
     finally:
         guide.PC_GAVE_UP = False
+
+
+def test_pc_gave_up_shows_why_and_retries_later():
+    """사용자 피드백: game3 이 PC 포기 뒤 서핑 없이 발전소로만 가다 멈춤 -> 안내에 이유를 남기고 20분 뒤 다시 시도"""
+    from pokemon_ai import guide
+    from pokemon_ai.agent import Agent
+    st = _overworld([_mon(3, 54, [15, 22])] * 6, bag={}, map_name="Route10_PokemonCenter_1F")
+    agent = Agent.__new__(Agent)
+
+    class Mem:
+        def read_boxes(self):
+            return 0, []
+    agent.mem = Mem()
+    try:
+        for _ in range(3):
+            agent._pc_hook(st)
+        assert guide.PC_GAVE_UP and "no Pokemon that can SURF" in guide.PC_WHY
+        assert agent._pc_hook(st) == ""
+        agent._pc_gave_up_at -= Agent.PC_RETRY_AFTER + 1
+        assert "PC try 1/3" in agent._pc_hook(st)
+        guide.PC_GAVE_UP = True
+        orig = guide._s
+        guide._s = lambda s, k: True
+        try:
+            st.map_name = "Route10"
+            line = guide._surfer_line(st)
+        finally:
+            guide._s = orig
+        assert "could not take LAPRAS out (no Pokemon that can SURF" in line
+    finally:
+        guide.PC_GAVE_UP, guide.PC_WHY = False, ""
