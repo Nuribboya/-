@@ -169,7 +169,10 @@ class MapGrid:
         t = self.elevation(nx, ny)
         if z not in (0, 15) and t not in (0, 15) and t != z:  # 높이가 다르면 못 감 (다리/절벽)
             return None
-        return nx, ny, (z if t in (0, 15) else t)
+        # pret event_object_movement.c ObjectEventUpdateElevation: 지금 칸이나 떠난 칸이 15 면 높이 유지, 아니면 지금
+        # 칸 높이 (0 이면 0 -> IsElevationMismatchAt 은 높이 0 이면 어디든 갈 수 있음: 계단 칸). 전에는 0 칸에서 이전
+        # 높이를 유지해 사파리존 바위 계단 (MB_ROCK_STAIRS, 높이 0) 위 높은 땅에 못 올라가는 것으로 계산했다
+        return nx, ny, (z if t == 15 or self.elevation(x, y) == 15 else t)
 
     def routes(self, sx: int, sy: int, blocked: set, limit: int = 4000,
                start_z: int | None = None) -> dict[tuple[int, int], list[str]]:

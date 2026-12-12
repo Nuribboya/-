@@ -877,3 +877,89 @@ STAGE_NOW["koga"] = {
 for _n in range(1, 7):
     STAGE_NOW["koga"][f"PokemonTower_{_n}F"] = (f"go_to PokemonTower_{_n - 1}F (the stairs down) and leave the tower."
                                                 if _n > 1 else "go_to LavenderTown (the door at the bottom).")
+
+
+# ---- 12단계 (사파리존: HM03 파도타기 + HM04 괴력) -------------------------------------------------------------
+# pret map.json + map.bin + 오브젝트 BFS (바위 계단 = 높이 0 칸 규칙 포함). 600걸음 안에 가야 하는 길:
+#   입구 -> 센터 (26,30) -> 동쪽 문 (43,16) 28걸음 -> 동쪽 구역 (8,26) -> 북쪽 문 (8,10) 107걸음 -> 북쪽 구역 (48,32)
+#   -> 서쪽 문 A (11,34) 120걸음 (B (21,34) 쪽 서쪽 구역은 비밀의 집과 이어지지 않음) -> 서쪽 구역 (31,5):
+#   금이빨 볼 (28,14) 8걸음, 비밀의 집 (12,7) 23걸음 -> HM03. 돌아오는 길은 북 -> 동 -> 센터 아래 (약 280걸음).
+#   걸음이 다 떨어지면 입구로 자동으로 돌아간다 (pret ExitWarpIn). 금이빨을 원장(관리인)에게 주면 HM04 (WardensHouse)
+def _safari_have(st):
+    return _s(st, "hm03"), _key(st, "GOLD TEETH") or _s(st, "hm04")
+
+
+def _safari_fuchsia(st):
+    surf, teeth = _safari_have(st)
+    if _s(st, "hm03") and _key(st, "GOLD TEETH"):
+        return ("give the GOLD TEETH to the Safari Zone Warden: go_to FuchsiaCity_WardensHouse (x=33, y=31), then "
+                "go_to person (the old man at x=3, y=5) and press A. He gives you HM04 STRENGTH.")
+    if not surf or not teeth:
+        if st.money < 500:
+            return "the Safari Zone costs $500: beat trainers on Route 15 for money first."
+        return ("go_to FuchsiaCity_SafariZone_Entrance (the building at the top, x=24, y=5). Walk up to the counter, "
+                "press A through the text and answer YES to pay $500.")
+    return "you have HM03 and HM04."
+
+
+def _safari_center(st):
+    surf, teeth = _safari_have(st)
+    if surf and teeth:
+        if st.y < 14:
+            return "this top part does not lead to the exit: go_to SafariZone_North (the gate at the top)."
+        return "you have both: go_to FuchsiaCity_SafariZone_Entrance (the gate at the bottom) to leave."
+    if st.y < 14:
+        return "go_to SafariZone_North (the gate at the top), then the LEFT gate at the bottom-left of that area."
+    return ("go_to SafariZone_East (the gate on the right side, x=43, y=16). Steps are limited: do not wander. In "
+            "battles here you RUN.")
+
+
+def _safari_east(st):
+    surf, teeth = _safari_have(st)
+    if surf and teeth:
+        return "you have both: go_to SafariZone_Center at x=8, y=27 (the lower gate on the left) to go back."
+    return "go_to SafariZone_North at x=8, y=10 (the upper gate on the left side)."
+
+
+def _safari_north(st):
+    surf, teeth = _safari_have(st)
+    if surf and teeth:
+        return "you have both: go_to SafariZone_East at x=48, y=32 (the gate on the right side) to go back."
+    return ("go_to SafariZone_West at x=11, y=34 (the LEFT one of the two gates at the bottom, not the one at "
+            "x=21).")
+
+
+def _safari_west(st):
+    surf, teeth = _safari_have(st)
+    if not _exit_walkable(st, "x=12, y=7", "SafariZone_SecretHouse") and st.x >= 33:
+        return ("this part of the West area does not reach the Secret House: go_to SafariZone_North at x=38, y=5, "
+                "then come back through the gate at x=11, y=34 of that area.")
+    if not teeth:
+        return ("go_to Poke Ball at x=28, y=14 and press A: it is the GOLD TEETH (the Warden in Fuchsia wants "
+                "them).")
+    if not surf:
+        return "go_to SafariZone_SecretHouse (the small house at x=12, y=7) and talk to the man inside: HM03 SURF."
+    return ("you have both: go back with go_to SafariZone_North at x=31, y=5. If the steps run out you are taken "
+            "back to the gate, that is fine.")
+
+
+STAGE_NOW["safari"] = {
+    "FuchsiaCity": _safari_fuchsia,
+    "FuchsiaCity_PokemonCenter_1F": _center("FuchsiaCity"),
+    "FuchsiaCity_Gym": "you have the Soul Badge: leave with go_to FuchsiaCity.",
+    "FuchsiaCity_SafariZone_Entrance": lambda st: (
+        "you have both: leave with go_to FuchsiaCity (the door at the bottom)." if all(_safari_have(st))
+        else "go_to SafariZone_Center (walk up to the counter), press A through the text and answer YES."),
+    "SafariZone_Center": _safari_center,
+    "SafariZone_East": _safari_east,
+    "SafariZone_North": _safari_north,
+    "SafariZone_West": _safari_west,
+    "SafariZone_SecretHouse": lambda st: (
+        "you have HM03 SURF: leave with go_to SafariZone_West." if _s(st, "hm03")
+        else "go_to person (the man at x=6, y=5) and press A through the text: he gives you HM03 SURF."),
+    "FuchsiaCity_WardensHouse": lambda st: (
+        "go_to person (the old man at x=3, y=5) and press A: give him the GOLD TEETH for HM04 STRENGTH."
+        if _key(st, "GOLD TEETH") else "leave with go_to FuchsiaCity."),
+}
+for _r in ("Center", "East", "North", "West"):
+    STAGE_NOW["safari"][f"SafariZone_{_r}_RestHouse"] = f"leave with go_to SafariZone_{_r}."

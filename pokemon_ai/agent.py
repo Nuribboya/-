@@ -636,7 +636,7 @@ class Agent:
         from .advisor import BALLS, WEAK_BST, bag_count, catch_value
         from .gamedata import SPECIES
         foe = st.battle_enemy
-        if self._ghost_marowak(st):
+        if self._ghost_marowak(st) or "safari" in (getattr(st, "battle_kind", "") or ""):
             return False
         if not st.in_battle or "wild" not in st.battle_kind or not foe or foe.hp == 0:
             return False
@@ -1081,6 +1081,18 @@ class Agent:
 
     # 피드백(스크린샷): 커서가 BAG 에 있는데 'FIGHT 에서 A' 라고 생각하고 A -> 가방이 열림. 작은 모델은 커서
     # 위치를 못 맞춘다. 메뉴는 2x2 라서 UP+LEFT 를 누르면 어디서든 왼쪽 위(FIGHT / 첫 기술)로 간다.
+    def _safari_run(self, st) -> str:
+        """사파리존 배틀은 메뉴가 BALL / BAIT / ROCK / RUN (pret battle_controller_safari.c, RUN 은 오른쪽 아래). 기술,
+        교체, 회복이 없다 -> 걸음 수(600) 안에 비전머신을 가져오는 게 목표라 바로 도망친다"""
+        if not st.in_battle or "safari" not in (st.battle_kind or ""):
+            return ""
+        self._battle_menu_reset()
+        self.bridge.press("DOWN", hold=4, wait=8)
+        self.bridge.press("RIGHT", hold=4, wait=8)
+        self.bridge.press("A", hold=6, wait=60)
+        return ("Safari Zone battle (menu: BALL, BAIT, ROCK, RUN): RUN was chosen to save steps for the HMs. "
+                "Press A to read the text.")
+
     def _battle_menu_reset(self) -> None:
         self.bridge.press("B", hold=6, wait=20)   # 기술 목록/가방이 열려 있으면 행동 메뉴로
         self.bridge.press("UP", hold=4, wait=8)
@@ -1130,6 +1142,9 @@ class Agent:
         down = self._foe_down(st)
         if down:
             return down
+        safari = self._safari_run(st)
+        if safari:
+            return safari
         if not st.in_battle:
             # 피드백(game3 STUCK): 웅에게 말을 건 뒤 배틀 전 대사 중에 'fight' 만 반복 -> 대사를 넘겨 배틀로
             self.bridge.press("A", hold=6, wait=30)
@@ -1278,6 +1293,9 @@ class Agent:
         down = self._foe_down(st)
         if down:
             return down
+        safari = self._safari_run(st)
+        if safari:
+            return safari
         if not st.in_battle:
             raise ValueError("not in a battle")
         if st.battle_kind.startswith("trainer"):
@@ -1323,6 +1341,9 @@ class Agent:
         down = self._foe_down(st)
         if down:
             return down
+        safari = self._safari_run(st)
+        if safari:
+            return safari
         if not st.in_battle:
             raise ValueError("catch works only in a WILD battle. Walk in tall grass or caves to meet wild Pokemon.")
         if st.battle_kind.startswith("trainer"):
@@ -1386,6 +1407,9 @@ class Agent:
         down = self._foe_down(st)
         if down:
             return down
+        safari = self._safari_run(st)
+        if safari:
+            return safari
         if not st.in_battle:
             # 피드백(game2 STUCK): 아지트 B3F 에서 배틀 밖 'heal' 만 반복 -> 거절 대신 공략이 짚은 곳으로 간다
             guided = self._guided_now()
@@ -1435,6 +1459,9 @@ class Agent:
         down = self._foe_down(st)
         if down:
             return down
+        safari = self._safari_run(st)
+        if safari:
+            return safari
         if not st.in_battle:
             raise ValueError("switch works only in battle")
         me = st.battle_player

@@ -116,6 +116,7 @@ BADGE_NAMES = ["Boulder", "Cascade", "Thunder", "Rainbow", "Soul", "Marsh", "Vol
 
 BATTLE_TYPE_DOUBLE = 1 << 0
 BATTLE_TYPE_TRAINER = 1 << 3
+BATTLE_TYPE_SAFARI = 1 << 7    # pret include/constants/battle.h
 
 # src/pokemon.c GetSubstruct: personality % 24 -> 서브구조체 0~3 이 놓인 슬롯 위치
 SUBSTRUCT_POSITIONS = [
@@ -800,7 +801,9 @@ class FireRedMemory:
                 pass
         if in_battle and not in_intro:
             flags = self.u32(G_BATTLE_TYPE_FLAGS)
-            st.battle_kind = ("trainer" if flags & BATTLE_TYPE_TRAINER else "wild") + (", double" if flags & BATTLE_TYPE_DOUBLE else "")
+            st.battle_kind = (("trainer" if flags & BATTLE_TYPE_TRAINER else "wild")
+                              + (", double" if flags & BATTLE_TYPE_DOUBLE else "")
+                              + (", safari" if flags & BATTLE_TYPE_SAFARI else ""))
             mons = self.r.read(G_BATTLE_MONS, BATTLE_MON_SIZE * 2)
             st.battle_player = self.decode_battle_mon(mons[:BATTLE_MON_SIZE])
             st.battle_enemy = self.decode_battle_mon(mons[BATTLE_MON_SIZE:])

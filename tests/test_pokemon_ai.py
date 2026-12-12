@@ -3199,9 +3199,9 @@ def test_spin_tiles_slide_until_a_stop_tile_or_wall():
     beh = {0: 0, 1: 0x54, 2: 0x58}
     row = [0, 1, 0, 0, 2, 0, 0 | (1 << 10)]
     g = MapGrid(7, 1, row, beh)
-    assert g.step(0, 0, 3, 1, 0, set()) == (4, 0, 3)
+    assert g.step(0, 0, 3, 1, 0, set()) == (4, 0, 0)     # 높이 0 칸 위 (pret: 0 칸에 서면 높이 0)
     g = MapGrid(7, 1, [0, 1, 0, 0, 0, 0, 0 | (1 << 10)], beh)       # 멈춤 칸 없음 -> 벽 앞에서 선다
-    assert g.step(0, 0, 3, 1, 0, set()) == (5, 0, 3)
+    assert g.step(0, 0, 3, 1, 0, set()) == (5, 0, 0)
 
 
 def test_rocket_hideout_guide_follows_the_lift_key():
@@ -3543,3 +3543,42 @@ def test_koga_stage_route_flute_snorlax_and_gates():
     assert "Route15_WestEntrance_1F" in guide.now_line("koga", S())
     S.map_name = "FuchsiaCity_Gym"
     assert "Koga" in guide.now_line("koga", S())
+
+
+def test_safari_stage_route_to_surf_and_gold_teeth():
+    from pokemon_ai import guide
+    class S:
+        map_name, x, y = "FuchsiaCity", 24, 8
+        party = [_mon(3, 45, [22], hp=100, max_hp=100)]
+        nearby = []
+        money = 5000
+        bag = {"Key Items": []}
+        story = {}
+        puzzle = {}
+    assert "FuchsiaCity_SafariZone_Entrance" in guide.now_line("safari", S())
+    S.map_name, S.y = "SafariZone_Center", 29
+    assert "SafariZone_East" in guide.now_line("safari", S())
+    S.map_name = "SafariZone_East"
+    assert "SafariZone_North at x=8, y=10" in guide.now_line("safari", S())
+    S.map_name = "SafariZone_North"
+    assert "SafariZone_West at x=11, y=34" in guide.now_line("safari", S())
+    S.map_name, S.x, S.y = "SafariZone_West", 31, 6
+    assert "x=28, y=14" in guide.now_line("safari", S())
+    S.bag = {"Key Items": [("GOLD TEETH", 1)]}
+    assert "SafariZone_SecretHouse" in guide.now_line("safari", S())
+    S.story = {"hm03": True}
+    S.map_name = "FuchsiaCity"
+    assert "FuchsiaCity_WardensHouse" in guide.now_line("safari", S())
+
+
+def test_safari_battles_always_run():
+    from pokemon_ai.agent import Agent
+    a = Agent.__new__(Agent)
+    pressed = []
+    a.bridge = type("B", (), {"press": lambda self, k, hold=6, wait=20: pressed.append(k)})()
+    class S:
+        in_battle = True
+        battle_kind = "wild, safari"
+    assert "RUN" in a._safari_run(S()) and pressed[-3:] == ["DOWN", "RIGHT", "A"]
+    S.battle_kind = "wild"
+    assert a._safari_run(S()) == ""
