@@ -332,6 +332,15 @@ def overworld_tips(state) -> list[str]:
                     "(the nurse restores PP too).")
     elif hurt or fainted:
         tips.append("Some of your Pokemon are hurt or fainted: heal for free at a Pokemon Center (red roof, talk to the nurse).")
+    try:
+        from .agent import Agent
+        tms = [n for n, q in state.bag.get("TMs & HMs", []) if q > 0]
+        lead = Agent._cut_for_lead(state) if "HM01" in tms else None
+    except Exception:
+        lead = None
+    if lead is not None:
+        tips.append(f"{lead[1].species} has only one attacking move: use the learn tool now to teach it CUT "
+                    "(HM01, a second attacking move).")
     if state.story.get("pokedex"):  # 상점에서 몬스터볼은 도감을 받은 뒤부터 판다
         if not bag_count(state, BALLS) and state.money >= 400:
             tips.append(f"You have no Poke Balls (${state.money}): buy 5 or more at the next Poke Mart (200 each)."

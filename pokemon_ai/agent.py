@@ -1297,7 +1297,26 @@ class Agent:
     def _cut_to_teach(self, st) -> bool:
         tms = [n for n, q in st.bag.get("TMs & HMs", []) if q > 0]
         knows = any(mv.id == self.CUT_ID for m in st.party for mv in m.moves)
-        return "HM01" in tms and not knows and any(m.species_id in self.CUT_SPECIES for m in st.party)
+        if "HM01" not in tms:
+            return False
+        if not knows and any(m.species_id in self.CUT_SPECIES for m in st.party):
+            return True
+        return self._cut_for_lead(st) is not None
+
+    @classmethod
+    def _cut_for_lead(cls, st):
+        """공격기가 하나뿐인 가장 센 포켓몬 (CUT 을 배울 수 있고 아직 모름). 피드백(game1): VENUSAUR 가 VINE WHIP 하나로
+        싸우다 PP 가 바닥나 GROWL 만 씀. HM 은 써도 없어지지 않으니 (pret) 다른 포켓몬이 CUT 을 알아도 가르칠 수 있다"""
+        alive = list(enumerate(st.party))
+        if not alive:
+            return None
+        top = max(m.level for _, m in alive)
+        for i, m in alive:
+            if (m.level == top and m.species_id in cls.CUT_SPECIES
+                    and not any(mv.id == cls.CUT_ID for mv in m.moves)
+                    and sum(1 for mv in m.moves if mv.power) <= 1):
+                return i, m
+        return None
 
     def do_teach_cut(self, forget: str = "BEST") -> str:
         """HM01 CUT 를 가방(TM CASE)에서 가르친다. 메뉴 순서는 pret pokefirered 기준:
@@ -1313,7 +1332,13 @@ class Agent:
         simple = lambda v: "".join(ch for ch in v.upper() if ch.isalnum())
         named = [(i, m) for i, m in cands if simple(m.species) == simple(forget) or simple(m.nickname) == simple(forget)]
         # 기술이 4개 미만인 포켓몬이 가장 쉽다 (지울 기술 고르기 없음). 아니면 레벨이 가장 높은 포켓몬
-        slot, mon = (named or sorted(cands, key=lambda im: (len(im[1].moves) >= 4, -im[1].level)))[0]
+        lead = self._cut_for_lead(st)
+        if named:
+            slot, mon = named[0]
+        elif lead is not None:
+            slot, mon = lead
+        else:
+            slot, mon = sorted(cands, key=lambda im: (len(im[1].moves) >= 4, -im[1].level))[0]
         drop = None
         if len(mon.moves) >= 4:
             want = next((k for k, mv in enumerate(mon.moves) if simple(mv.name) == simple(forget)), None)

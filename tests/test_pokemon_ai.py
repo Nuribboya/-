@@ -3090,6 +3090,20 @@ def test_trainer_battle_without_attack_pp_uses_leech_seed_then_burns_pp(tmp_path
     assert "GROWL (move 2)" in agent.execute("fight", {"move": "BEST"})
 
 
+def test_lead_with_one_attack_gets_cut_even_if_paras_knows_it(tmp_path, monkeypatch):
+    """피드백(game1): VENUSAUR 공격기가 VINE WHIP 하나 (PARAS 가 CUT 을 앎). HM 은 닳지 않으니 VENUSAUR 에게도 가르친다"""
+    from pokemon_ai import advisor
+    venu = _mon(3, 37, [230, 45, 73, 22])
+    paras = _mon(46, 13, [10, 15])
+    st = _overworld([venu, paras])
+    st.bag = {"TMs & HMs": [("HM01", 1)], "Key Items": [("TM CASE", 1)]}
+    agent, _ = _scripted_agent(tmp_path, monkeypatch, [st])
+    assert agent._cut_to_teach(st) and agent._cut_for_lead(st)[1] is venu
+    assert any("VENUSAUR has only one attacking move" in t for t in advisor.overworld_tips(st))
+    venu.moves[0] = _mon(3, 37, [15]).moves[0]       # CUT 을 배운 뒤
+    assert agent._cut_for_lead(st) is None
+
+
 def test_go_to_the_map_you_are_in_follows_the_plan(tmp_path, monkeypatch):
     """피드백(game2/3/4): 체육관 안에서 'go_to VermilionCity_Gym' -> 출구 VermilionCity 로 나갔다 들어오기 반복"""
     agent, _ = _scripted_agent(tmp_path, monkeypatch, [_overworld([_mon(46, 20, [15])], map_name="VermilionCity_Gym")])
