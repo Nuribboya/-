@@ -81,7 +81,8 @@ def next_gym(state):
 def out_of_attacks(mon) -> bool:
     """공격기(위력 있는 기술) PP 가 하나도 안 남음"""
     moves = getattr(mon, "moves", None) or []
-    return bool(moves) and mon.hp > 0 and not any(m.power and m.pp > 0 for m in moves)
+    # 공격기가 아예 없는 포켓몬(ABRA 의 TELEPORT 등)은 센터에 가도 달라지지 않으니 False
+    return any(m.power for m in moves) and mon.hp > 0 and not any(m.power and m.pp > 0 for m in moves)
 
 
 def lead_out_of_attacks(state) -> bool:
@@ -91,6 +92,17 @@ def lead_out_of_attacks(state) -> bool:
         return False
     top = max(m.level for m in party)
     return any(out_of_attacks(m) for m in party if m.level == top)
+
+
+def lead_low_attacks(state, limit: int = 4) -> bool:
+    """가장 센 포켓몬의 공격기 PP 합이 limit 이하 (피드백 game1/4: VINE WHIP 하나뿐인 VENUSAUR 가 터널/트레이너 앞에서
+    PP 0 이 되어 GROWL 만 씀) -> 떨어지기 전에 센터로"""
+    party = [m for m in getattr(state, "party", []) or [] if m.hp > 0 and getattr(m, "moves", None)]
+    if not party:
+        return False
+    top = max(m.level for m in party)
+    return any(any(mv.power for mv in m.moves) and sum(mv.pp for mv in m.moves if mv.power) <= limit
+               for m in party if m.level == top)
 
 
 def bag_count(state, names) -> int:
@@ -315,8 +327,8 @@ def overworld_tips(state) -> list[str]:
     if hurt and heals:
         tips.append(f"{hurt[0].species} has low HP ({hurt[0].hp}/{hurt[0].max_hp}): use {heals[0]} "
                     "(START -> BAG -> ITEMS) or heal for free at a Pokemon Center.")
-    elif lead_out_of_attacks(state):
-        tips.append("Your strongest Pokemon has no PP left for attacking moves: go heal at a Pokemon Center "
+    elif lead_low_attacks(state):
+        tips.append("Your strongest Pokemon has (almost) no PP left for attacking moves: go heal at a Pokemon Center "
                     "(the nurse restores PP too).")
     elif hurt or fainted:
         tips.append("Some of your Pokemon are hurt or fainted: heal for free at a Pokemon Center (red roof, talk to the nurse).")

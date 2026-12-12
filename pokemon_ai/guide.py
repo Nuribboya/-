@@ -206,8 +206,8 @@ def _mt_moon_b2f(st):
 
 
 def _hurt(st) -> bool:
-    from .advisor import lead_out_of_attacks
-    return any(m.hp < m.max_hp * 0.7 for m in getattr(st, "party", []) or []) or lead_out_of_attacks(st)
+    from .advisor import lead_low_attacks
+    return any(m.hp < m.max_hp * 0.7 for m in getattr(st, "party", []) or []) or lead_low_attacks(st)
 
 
 def _town_with_gym(center: str, gym: str):
@@ -434,6 +434,17 @@ def _celadon(st):
             "x=40, y=35, press A and answer YES to cut it, then go_to CeladonCity_Gym.")
 
 
+def _celadon_gym(st):
+    # pret CeladonCity_Gym: 에리카 (6,4) 구역은 Cut 나무 (6,8)(3,5)(9,6) 로 막힘 (피드백 game3: 'go_to Erika' no route).
+    # 입구에서 바로 닿는 것은 (6,8): (6,9) 에서 위를 보고 자른다
+    if _hurt(st):
+        return "your Pokemon are hurt: leave (go_to CeladonCity) and heal at the Pokemon Center first."
+    if any(n.startswith("Erika at") and "walk:" in n for n in getattr(st, "nearby", []) or []):
+        return "go_to Erika and battle (use fight with the BEST MOVE). Beat the trainers in the way."
+    return ("Erika is behind small trees: go_to small tree (needs CUT) at x=6, y=8, press A and answer YES to cut "
+            "it, then go_to Erika.")
+
+
 def _route11_back(st):
     # pret Route11: 관문 Route11_EastEntrance_1F 문 (58,10)(65,10). 관문 동쪽에서는 서쪽 가장자리로 바로 못 간다
     # (피드백 game4: (66,10) 에서 'go_to VermilionCity' no route 반복)
@@ -486,7 +497,7 @@ STAGE_NOW.setdefault("erika", {}).update({
     "UndergroundPath_WestEntrance": "go_to Route7 (the door at the bottom, y=8).",
     "Route7": "go_to WEST (Celadon City).",
     "CeladonCity": lambda st: _celadon(st),
-    "CeladonCity_Gym": _gym("CeladonCity", "Erika"),
+    "CeladonCity_Gym": lambda st: _celadon_gym(st),
     # 피드백(game4): 갈색시티 동쪽 11번도로 관문 2층 (10,9) 계단에서 1층<->2층 왕복. 이 길은 무지개시티로 안 간다
     "Route11": _route11_back,
     "Route11_EastEntrance_1F": "this gate is the wrong way: go_to Route11 at x=1, y=6 (the west door), then WEST.",

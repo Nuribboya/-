@@ -3075,6 +3075,8 @@ def test_no_attacks_left_and_nobody_else_runs_and_heals(tmp_path, monkeypatch):
     assert "RUN was chosen" in out and bridge.pressed[-3:] == ["DOWN", "RIGHT", "A"]
     assert advisor.lead_out_of_attacks(st)
     assert any("no PP left for attacking" in t for t in advisor.overworld_tips(st))
+    venu.moves[1].pp = 3
+    assert advisor.lead_low_attacks(st) and not advisor.lead_out_of_attacks(st)
 
 
 def test_trainer_battle_without_attack_pp_uses_leech_seed_then_burns_pp(tmp_path, monkeypatch):
@@ -3120,6 +3122,18 @@ def test_celadon_gym_needs_the_cut_tree():
     assert "x=40, y=35" in guide.now_line("erika", S())
     S.nearby = ["x=11, y=30 -> CeladonCity_Gym (door, walk: LEFT 3)"]
     assert "battle Erika" in guide.now_line("erika", S())
+
+
+def test_celadon_gym_cuts_the_tree_before_erika():
+    """피드백(game3): 체육관 안에서 'go_to Erika' no route. pret: 에리카 앞은 Cut 나무 (6,8) 너머"""
+    from pokemon_ai import guide
+    class S:
+        map_name, x, y = "CeladonCity_Gym", 6, 18
+        party = [_mon(3, 40, [22])]
+        nearby = ["Erika at x=6, y=4 (14 UP; no walkable path from here)"]
+    assert "x=6, y=8" in guide.now_line("erika", S())
+    S.nearby = ["Erika at x=6, y=4 (14 UP; to talk: UP 13, then face UP and press A; walk: UP 13)"]
+    assert guide.now_line("erika", S()).count("go_to Erika") == 1 and "small tree" not in guide.now_line("erika", S())
 
 
 def test_vermilion_gym_without_switch_data_does_not_say_open():
