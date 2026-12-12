@@ -971,3 +971,132 @@ STAGE_NOW["safari"] = {
 }
 for _r in ("Center", "East", "North", "West"):
     STAGE_NOW["safari"][f"SafariZone_{_r}_RestHouse"] = f"leave with go_to SafariZone_{_r}."
+
+
+# ---- 13단계 (실프주식회사) : pret SilphCo_1F..11F map.json + map.bin + silphco_doors.inc 로 BFS 확인 ---------------
+# 연분홍 -> Route15 (서쪽 관문 (9,11) -> 동쪽 문) -> Route14 동쪽 -> Route13 북쪽 -> Route12 관문 아래 문 (14,21) -> 위 문
+# -> 보라타운 -> Route8 관문 (7,10): 홍차가 있으면 경비가 마시고 통과 (Route8_WestEntrance GuardTrigger) -> 노랑시티.
+# 실프: 1F (31,2) -> 2F (28,2) -> 3F (30,2) -> 4F (28,2) -> 5F. 5F 카드키 (22,21) 복도는 위쪽에서 걸어서 못 감
+# (로켓단원 (9,21)(35,7) 이 막음): 5F 워프 (10,20) -> 9F (22,18) 에서 한 칸 비켰다 다시 밟으면 5F (10,20) 에 '도착'
+# 해서 복도로 내려선다. 카드키 뒤: 5F (15,7) -> 3F (4,6) -> 3F 문2 (20~21, 11~13, 오른쪽 (22,13) 에서 A) ->
+# 3F 워프 (13,14) -> 7F (5,4) -> 7F 워프 (5,8) -> 11F (2,5) -> 11F 문 (5~6, 16~17, 아래 (5,18) 에서 A) -> 지오반니
+def _card(st) -> bool:
+    return _key(st, "CARD KEY")
+
+
+def _silph_hurt(st):
+    return ("your Pokemon are badly hurt: go back down the stairs to 1F (2F x=30, y=2; 3F x=28, y=2; 4F x=30, y=2; "
+            "5F x=28, y=2) and heal at the Saffron City Pokemon Center.") if _badly_hurt(st) else ""
+
+
+def _door_open(st) -> bool:
+    return bool((getattr(st, "puzzle", {}) or {}).get("door_open"))
+
+
+def _silph(floor: str):
+    def now(st):
+        if (hurt := _silph_hurt(st)) and floor != "1F":
+            return hurt
+        card = _card(st)
+        if floor == "1F":
+            if _badly_hurt(st):
+                return "your Pokemon are badly hurt: go_to SaffronCity (the door at the bottom) and heal first."
+            return "go_to SilphCo_2F (the stairs at the top right, x=31, y=2). Beat the Team Rocket members on the way."
+        if floor == "2F":
+            return "go_to SilphCo_3F at x=28, y=2 (the stairs up)."
+        if floor == "3F":
+            if not card:
+                return "go_to SilphCo_4F at x=30, y=2 (the stairs up). The CARD KEY is on 5F."
+            if _door_open(st) or _exit_walkable(st, "x=13, y=14", "SilphCo_7F"):
+                return "go_to SilphCo_7F at x=13, y=14 (the warp tile in the middle room): it takes you to 7F."
+            return ("a locked door blocks the middle room. go_to sign or machine at x=21, y=13 and press A: the "
+                    "CARD KEY opens the door. Then go_to SilphCo_7F at x=13, y=14 (warp tile).")
+        if floor == "4F":
+            if card:
+                return "you have the CARD KEY: go_to SilphCo_3F at x=30, y=2 (the stairs down)."
+            return "go_to SilphCo_5F at x=28, y=2 (the stairs up). The CARD KEY is on 5F."
+        if floor == "5F":
+            corridor = (st.y >= 20 and st.x >= 10) or (st.x == 35 and st.y >= 8)
+            if not card:
+                if corridor:
+                    return ("go_to Poke Ball at x=22, y=21 and press A: it is the CARD KEY (it opens locked doors).")
+                return ("the CARD KEY lies in the bottom hallway, but Team Rocket blocks the way down. go_to SilphCo_9F "
+                        "at x=10, y=20 (the warp tile at the bottom of the left hallway). On 9F step off the warp tile "
+                        "and back on: you come back here INTO the bottom hallway.")
+            if corridor and (st.x, st.y) != (10, 20):
+                return ("you have the CARD KEY. go_to SilphCo_9F at x=10, y=20 (the warp tile), then on 9F step off "
+                        "it and back on: you come back here on the warp tile, outside the hallway.")
+            return ("you have the CARD KEY: go_to SilphCo_3F at x=15, y=7 (the warp tile near the top middle) to reach "
+                    "3F.")
+        if floor == "9F":
+            if (st.x, st.y) == (22, 18):
+                return ("you arrived on the warp tile: walk LEFT 1 step, then go_to SilphCo_5F at x=22, y=18 to step "
+                        "back on it.")
+            return "go_to SilphCo_5F at x=22, y=18 (the warp tile)."
+        if floor == "7F":
+            return ("go_to SilphCo_11F at x=5, y=8 (the warp tile just below you): it takes you to Giovanni's floor. "
+                    "If your rival stops you, battle him.")
+        if floor == "11F":
+            if not _door_open(st):
+                return ("a locked door blocks the way to Giovanni. go_to sign or machine at x=5, y=17 (the door, from "
+                        "below) and press A: the CARD KEY opens it. Then go_to Giovanni.")
+            return "go_to Giovanni (walk up through the open door) and battle him. Then talk to the President."
+        if not card:
+            return f"this floor ({floor}) is not on the way: go back with the stairs and go up to 5F for the CARD KEY."
+        return f"this floor ({floor}) is not on the way: go to 3F and the warp tile at x=13, y=14 there."
+    return now
+
+
+def _saffron(st):
+    if _badly_hurt(st) or _hurt(st):
+        return "your Pokemon are hurt: go_to SaffronCity_PokemonCenter_1F (x=24, y=38) and talk to the Nurse."
+    return "go_to SilphCo_1F (the tall building in the middle, door at x=33, y=30)."
+
+
+def _route12_north(st):
+    if st.y >= 21:
+        return ("go_to Route12_NorthEntrance_1F at x=14, y=21 (the gate building on the road) and walk through it: "
+                "leave by its top door.")
+    return "go_to NORTH (Lavender Town)."
+
+
+def _route15_east(st):
+    if st.x < 16:
+        return ("go_to Route15_WestEntrance_1F at x=9, y=11 (the gate building) and walk through it, then leave by "
+                "its east door.")
+    return "go_to EAST (Route 14)."
+
+
+def _lavender_silph(st):
+    if _hurt(st):
+        return "heal first: go_to LavenderTown_PokemonCenter_1F (x=6, y=5) and talk to the Nurse."
+    return "go_to WEST (Route 8), then the gate building into Saffron City."
+
+
+STAGE_NOW["silph"] = {
+    "FuchsiaCity": lambda st: ("your Pokemon are hurt: go_to FuchsiaCity_PokemonCenter_1F and talk to the Nurse."
+                               if _hurt(st) else "go_to EAST (Route 15), on the way back north to Saffron City."),
+    "FuchsiaCity_PokemonCenter_1F": _center("FuchsiaCity"),
+    "FuchsiaCity_WardensHouse": "leave with go_to FuchsiaCity.",
+    "FuchsiaCity_SafariZone_Entrance": "leave with go_to FuchsiaCity (the door at the bottom).",
+    "FuchsiaCity_Gym": "leave with go_to FuchsiaCity.",
+    "Route15": _route15_east,
+    "Route15_WestEntrance_1F": "go_to Route15 at x=11, y=6 (the east door), then EAST.",
+    "Route14": "go_to EAST (Route 13).",
+    "Route13": "go_to NORTH (Route 12).",
+    "Route12": _route12_north,
+    "Route12_NorthEntrance_1F": "go_to Route12 at x=5, y=1 (the door at the top), then NORTH to Lavender Town.",
+    "LavenderTown": _lavender_silph,
+    "LavenderTown_PokemonCenter_1F": _center("LavenderTown"),
+    "Route8": "go_to Route8_WestEntrance (the gate building at x=7, y=10).",
+    "Route8_WestEntrance": lambda st: (
+        "go_to SaffronCity at x=1, y=4 (the west door). The guard stops you and takes your TEA, then lets you pass."
+        if _s(st, "tea") else
+        "the guard only lets you in if you bring TEA (the old lady in Celadon Mansion 1F): go_to Route8 and go WEST "
+        "to Celadon City through the Underground Path."),
+    "Route7_EastEntrance": "go_to SaffronCity at x=11, y=5 (the east door). The guard takes your TEA.",
+    "SaffronCity": _saffron,
+    "SaffronCity_PokemonCenter_1F": _center("SaffronCity"),
+}
+for _f in ("1F", "2F", "3F", "4F", "5F", "6F", "7F", "8F", "9F", "10F", "11F"):
+    STAGE_NOW["silph"][f"SilphCo_{_f}"] = _silph(_f)

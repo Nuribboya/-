@@ -777,6 +777,11 @@ class FireRedMemory:
             beaten = lambda f: bool(all_flags[f // 8] >> (f % 8) & 1)
             st.puzzle = {"door_grunt_16_14": beaten(0x500 + 366), "door_grunt_19_14": beaten(0x500 + 367),
                          "giovanni": beaten(0x500 + 348)}
+        if st.map_name in ("SilphCo_3F", "SilphCo_5F", "SilphCo_11F") and all_flags:
+            # pret data/scripts/silphco_doors.inc: 층마다 OnLoad 에서 FLAG_SILPH_*_DOOR 가 없으면 문을 setmetatile 로 닫는다.
+            # 카드키로 연 문 = flags.h FLAG_SILPH_3F_DOOR_2 0x27D, 5F_DOOR_2 0x281, 11F_DOOR 0x28D
+            f = {"SilphCo_3F": 0x27D, "SilphCo_5F": 0x281, "SilphCo_11F": 0x28D}[st.map_name]
+            st.puzzle = {"door_open": bool(all_flags[f // 8] >> (f % 8) & 1)}
         if st.map_name == "RocketHideout_B1F" and all_flags:
             # pret RocketHideout_B1F OnLoad: GRUNT_12 (21,27) 을 이기기 전까지 엘리베이터 쪽과 계단 쪽 사이 바리케이드
             f = 0x500 + 362

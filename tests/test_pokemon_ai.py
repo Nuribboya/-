@@ -3596,3 +3596,49 @@ def test_tower_stage_picks_up_the_tea_in_celadon():
     assert "CeladonCity_Condominiums_1F" in guide.now_line("tower", S())
     S.story = {"tea": True}
     assert "EAST" in guide.now_line("tower", S())
+
+
+def test_silph_stage_route_card_key_doors_and_warps():
+    from pokemon_ai import guide
+    class S:
+        map_name, x, y = "FuchsiaCity", 20, 20
+        party = [_mon(3, 45, [22], hp=100, max_hp=100)]
+        nearby = []
+        bag = {"Key Items": []}
+        story = {"tea": True}
+        puzzle = {}
+    now = lambda: guide.now_line("silph", S())
+    assert "EAST" in now()
+    S.map_name, S.x, S.y = "Route15", 3, 10
+    assert "Route15_WestEntrance_1F at x=9, y=11" in now()
+    S.map_name, S.y = "Route12", 40
+    assert "Route12_NorthEntrance_1F at x=14, y=21" in now()
+    S.map_name = "Route8_WestEntrance"
+    assert "SaffronCity at x=1, y=4" in now()
+    S.map_name = "SaffronCity"
+    assert "SilphCo_1F" in now()
+    S.map_name, S.x, S.y = "SilphCo_3F", 28, 3
+    assert "SilphCo_4F at x=30, y=2" in now()
+    S.map_name, S.x, S.y = "SilphCo_5F", 28, 3
+    assert "SilphCo_9F at x=10, y=20" in now()
+    S.map_name, S.x, S.y = "SilphCo_9F", 22, 18
+    assert "walk LEFT 1" in now()
+    S.x = 21
+    assert "SilphCo_5F at x=22, y=18" in now()
+    S.map_name, S.x, S.y = "SilphCo_5F", 10, 20
+    assert "x=22, y=21" in now()
+    S.bag = {"Key Items": [("CARD KEY", 1)]}
+    S.x, S.y = 22, 21
+    assert "SilphCo_9F at x=10, y=20" in now()
+    S.x, S.y = 10, 20
+    assert "SilphCo_3F at x=15, y=7" in now()
+    S.map_name, S.x, S.y = "SilphCo_3F", 4, 6
+    assert "x=21, y=13" in now()
+    S.puzzle = {"door_open": True}
+    assert "SilphCo_7F at x=13, y=14" in now()
+    S.map_name, S.x, S.y = "SilphCo_7F", 5, 4
+    assert "SilphCo_11F at x=5, y=8" in now()
+    S.map_name, S.x, S.y, S.puzzle = "SilphCo_11F", 2, 5, {"door_open": False}
+    assert "x=5, y=17" in now()
+    S.puzzle = {"door_open": True}
+    assert "Giovanni" in now()
