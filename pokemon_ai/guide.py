@@ -210,9 +210,40 @@ def _hurt(st) -> bool:
     return any(m.hp < m.max_hp * 0.7 for m in getattr(st, "party", []) or []) or lead_low_attacks(st)
 
 
-def _town_with_gym(center: str, gym: str):
-    return lambda st: (f"your Pokemon are hurt: go_to {center} and talk to the Nurse first." if _hurt(st)
-                       else f"go_to {gym} and battle the leader.")
+# 피드백(4게임 모두): 독수에게 VENUSAUR 혼자 회복약 없이 싸우다 전멸 (연막/작아지기로 빗나가고 자폭에 맞음).
+# 관장 전에 그 마을 상점에서 회복약을 산다 (pret 상점 목록: advisor.MART_ITEMS)
+POTIONS_BEFORE_GYM, POTIONS_TO_BUY = 4, 5
+
+
+def _potion_plan(st, mart: str):
+    """(살 회복약 이름, 개수) 또는 None: 회복약이 적고 돈이 있을 때."""
+    from .advisor import HEAL_HP, MART_ITEMS, PRICES, bag_count
+    item = next((n for n in ("HYPER POTION", "SUPER POTION", "POTION") if n in MART_ITEMS.get(mart, [])), None)
+    if not item or bag_count(st, tuple(HEAL_HP)) >= POTIONS_BEFORE_GYM:
+        return None
+    n = min(POTIONS_TO_BUY, getattr(st, "money", 0) // PRICES[item])
+    return (item, n) if n >= 2 else None
+
+
+def _town_with_gym(center: str, gym: str, mart: str | None = None):
+    def now(st):
+        if _hurt(st):
+            return f"your Pokemon are hurt: go_to {center} and talk to the Nurse first."
+        plan = _potion_plan(st, mart) if mart else None
+        if plan:
+            return (f"buy potions first: go_to {mart} and use buy with item {plan[0]} and quantity {plan[1]}. "
+                    "In the leader battle, use the heal tool when your strongest Pokemon's HP is low.")
+        return f"go_to {gym} and battle the leader."
+    return now
+
+
+def _mart_before_gym(town: str):
+    def now(st):
+        plan = _potion_plan(st, st.map_name)
+        if plan:
+            return f"use buy with item {plan[0]} and quantity {plan[1]}, then leave with go_to {town}."
+        return f"you have potions: leave with go_to {town}, then go to the gym."
+    return now
 
 
 def _gym(town: str, leader: str):
@@ -886,7 +917,8 @@ STAGE_NOW["koga"] = {
     "Route14": "go_to WEST (Route 15).",
     "Route15": _route15,
     "Route15_WestEntrance_1F": "go_to Route15 at x=1, y=6 (the west door), then WEST to Fuchsia City.",
-    "FuchsiaCity": _town_with_gym("FuchsiaCity_PokemonCenter_1F", "FuchsiaCity_Gym"),
+    "FuchsiaCity": _town_with_gym("FuchsiaCity_PokemonCenter_1F", "FuchsiaCity_Gym", "FuchsiaCity_Mart"),
+    "FuchsiaCity_Mart": _mart_before_gym("FuchsiaCity"),
     "FuchsiaCity_PokemonCenter_1F": _center("FuchsiaCity"),
     "FuchsiaCity_Gym": lambda st: (
         _gym("FuchsiaCity", "Koga")(st) + " The gym has invisible walls: go_to finds the way around them."),
@@ -1146,7 +1178,8 @@ STAGE_NOW["sabrina"] = {
     "SilphCo_4F": "go_to SilphCo_3F at x=30, y=2 (the stairs down).",
     "SilphCo_5F": "go_to SilphCo_4F at x=28, y=2 (the stairs down at the top).",
     "SilphCo_9F": "go_to SilphCo_5F at x=22, y=18 (the warp tile), then the stairs down.",
-    "SaffronCity": _town_with_gym("SaffronCity_PokemonCenter_1F", "SaffronCity_Gym"),
+    "SaffronCity": _town_with_gym("SaffronCity_PokemonCenter_1F", "SaffronCity_Gym", "SaffronCity_Mart"),
+    "SaffronCity_Mart": _mart_before_gym("SaffronCity"),
     "SaffronCity_PokemonCenter_1F": _center("SaffronCity"),
     "SaffronCity_Gym": _saffron_gym,
 }
@@ -1303,7 +1336,8 @@ STAGE_NOW["giovanni"] = {
     "Route21_North": "go_to NORTH (Pallet Town).",
     "PalletTown": "go_to NORTH (Route 1), then Viridian City.",
     "Route1": "go_to NORTH (Viridian City).",
-    "ViridianCity": _town_with_gym("ViridianCity_PokemonCenter_1F", "ViridianCity_Gym"),
+    "ViridianCity": _town_with_gym("ViridianCity_PokemonCenter_1F", "ViridianCity_Gym", "ViridianCity_Mart"),
+    "ViridianCity_Mart": _mart_before_gym("ViridianCity"),
     "ViridianCity_PokemonCenter_1F": _center("ViridianCity"),
     "ViridianCity_Gym": lambda st: (
         _gym("ViridianCity", "Giovanni")(st) + " The arrow tiles slide you: go_to finds the way around them."),

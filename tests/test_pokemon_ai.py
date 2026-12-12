@@ -3996,3 +3996,50 @@ def test_giga_drain_tm_goes_to_the_strongest_grass_mon_without_dropping_cut(tmp_
     j = max(k for k in range(len(p) - 6) if p[k:k + 6] == ["UP"] * 6)
     assert p[j + 6:j + 10] == ["DOWN", "DOWN", "DOWN", "A"], p[j:j + 12]
     assert agent._tm_to_teach(after) == ""
+
+
+def test_potions_before_koga_and_buy_picks_the_item_row(tmp_path, monkeypatch):
+    """피드백: 4게임 모두 독수에게 회복약 없이 짐. 연분홍 상점 목록 맨 위는 ULTRA BALL 이라 예전 buy 는 그걸 삼"""
+    from pokemon_ai import guide
+    venu = _mon(3, 50, [15, 22, 75, 202])
+    st = _overworld([venu], map_name="FuchsiaCity")
+    st.money = 5000
+    now = guide.STAGE_NOW["koga"]["FuchsiaCity"](st)
+    assert "FuchsiaCity_Mart" in now and "SUPER POTION" in now and "quantity 5" in now
+    st.bag = {"Items": [("SUPER POTION", 5)]}
+    assert "FuchsiaCity_Gym" in guide.STAGE_NOW["koga"]["FuchsiaCity"](st)
+    st.bag, st.money = {}, 500                                   # 돈이 없으면 그냥 체육관
+    assert "FuchsiaCity_Gym" in guide.STAGE_NOW["koga"]["FuchsiaCity"](st)
+    # 상점 안: SUPER POTION 은 세 번째 줄 (ULTRA BALL, GREAT BALL, SUPER POTION)
+    mart = _overworld([venu], map_name="FuchsiaCity_Mart")
+    mart.money = 5000
+    bought = _overworld([venu], map_name="FuchsiaCity_Mart", bag={"Items": [("SUPER POTION", 5)]})
+    bought.money = 1500
+    agent, bridge = _scripted_agent(tmp_path, monkeypatch, [mart, bought])
+    agent.do_go_to = lambda t: "go_to shop clerk: arrived (UP 2, faced UP and pressed A)"
+    out = agent.execute("buy", {"quantity": 5, "item": "super potion"})
+    assert out.startswith("Bought 5 Super Potions"), out
+    p = [b for b in bridge.pressed if b != "WAIT"]
+    assert p[:14] == ["A"] + ["UP"] * 10 + ["DOWN", "DOWN", "A"]
+    agent, _ = _scripted_agent(tmp_path, monkeypatch, [mart])
+    with pytest.raises(ValueError, match="does not sell"):
+        agent.do_buy(3, "MASTER BALL")
+
+
+def test_fight_uses_a_potion_first_when_the_strong_mon_is_low_in_a_trainer_battle():
+    from pokemon_ai.agent import Agent
+    a = Agent.__new__(Agent)
+    a.do_heal = lambda item: "used SUPER POTION"
+    me = _mon(3, 50, [15], hp=40, max_hp=154)
+    foe = _mon(109, 37, [120], hp=80, max_hp=90)
+    st = SimpleNamespace(battle_player=me, battle_enemy=foe, battle_kind="trainer", party=[me],
+                         bag={"Items": [("SUPER POTION", 3)]})
+    assert "potion was used" in a._battle_heal(st)
+    st.battle_kind = "wild"
+    assert a._battle_heal(st) == ""
+    st.battle_kind, foe.hp = "trainer", 10                     # 상대가 곧 쓰러지면 공격
+    assert a._battle_heal(st) == ""
+    foe.hp = 80
+    for _ in range(a.BATTLE_HEAL_MAX):
+        a._battle_heal(st)
+    assert a._battle_heal(st) == ""                            # 끝없이 회복만 하지 않음

@@ -181,11 +181,14 @@ TOOLS = [
     },
     {
         "name": "buy",
-        "description": "Inside a Poke Mart: walk to the clerk and buy Poke Balls (200 each).",
+        "description": "Inside a Poke Mart: walk to the clerk and buy an item (Poke Balls by default, or potions "
+                       "such as SUPER POTION before a hard gym leader).",
         "strict": True,
         "input_schema": {
             "type": "object",
-            "properties": {"quantity": {"type": "integer", "description": "How many, 1-20 (5 is a good default)."}},
+            "properties": {"quantity": {"type": "integer", "description": "How many, 1-20 (5 is a good default)."},
+                           "item": {"type": "string",
+                                    "description": "Item name, e.g. POKE BALL, GREAT BALL, SUPER POTION, HYPER POTION."}},
             "required": ["quantity"],
             "additionalProperties": False,
         },
@@ -456,7 +459,7 @@ class Agent:
             f = str(args.get("forget", "BEST"))
             return "keep old moves" if f.upper() in ("NONE", "NO") else f"forget {f} for a new move"
         if name == "buy":
-            return f"buy {args.get('quantity', 5)} Poke Balls"
+            return f"buy {args.get('quantity', 5)} {args.get('item') or 'Poke Balls'}"
         if name == "record_lesson":
             return "lesson saved: " + str(args.get("lesson", ""))[:60]
         if name == "update_notes":
@@ -1053,6 +1056,7 @@ class Agent:
                         + self.do_teach_hm(hm))
             except ValueError:
                 pass
+        self._battle_heals = 0   # 배틀 밖에서 걸으면 다음 배틀의 회복약 횟수를 새로 센다
         target = self._guide_exit(target)
         lead_note = ""
         try:
@@ -1310,6 +1314,26 @@ class Agent:
         return ("The foe fainted, so there is nothing to attack: pressed B to read the text (and answered NO "
                 "to 'change POKeMON?'). The next foe comes out, or the battle ends.")
 
+    BATTLE_HEAL_AT, BATTLE_HEAL_MAX = 0.35, 6
+
+    def _battle_heal(self, st) -> str:
+        """피드백(4게임 모두): 독수전에서 VENUSAUR 가 HP 20/154 인데 'fight CUT' 만 하다 쓰러짐 (회복약은 heal 도구로만 씀).
+        트레이너 배틀에서 가장 센 포켓몬의 HP 가 35% 아래이고 상대가 곧 쓰러질 상태가 아니면 회복약을 먼저 쓴다
+        (한 번 길을 걷기 전까지 6번까지: 끝없이 회복만 하지 않게)"""
+        from .advisor import HEAL_HP, bag_count
+        me, foe = st.battle_player, st.battle_enemy
+        if not me or not foe or "trainer" not in (st.battle_kind or "") or not me.max_hp or me.hp == 0:
+            return ""
+        if me.hp >= me.max_hp * self.BATTLE_HEAL_AT or foe.hp <= foe.max_hp * 0.25:
+            return ""
+        if me.level < max(m.level for m in st.party) or not bag_count(st, tuple(HEAL_HP)):
+            return ""
+        used = getattr(self, "_battle_heals", 0)
+        if used >= self.BATTLE_HEAL_MAX:
+            return ""
+        self._battle_heals = used + 1
+        return f"Your {me.species} HP is low ({me.hp}/{me.max_hp}), so a potion was used first: " + self.do_heal("BEST")
+
     def do_fight(self, move: str) -> str:
         # 피드백(game1): 'switch PARAS' 가 매번 '방금 바꿨으니 싸운다'로 바뀌어 교체가 영영 안 됨 (지난 '요청'만 보고 막음).
         # 실제로 교체한 직후만 막도록, 싸우면 표시를 지운다
@@ -1334,6 +1358,9 @@ class Agent:
             # 피드백(game4 STUCK): 싸우던 포켓몬이 기절(HP 0) -> 게임은 '다음 포켓몬 고르기' 화면인데 'fight LEECH LIFE'
             # 만 수십 번. 기술은 고를 수 없으니 살아 있는 포켓몬으로 바꾼다
             return "Your Pokemon fainted, so a move cannot be used: " + self.do_switch("BEST")
+        heal = self._battle_heal(st)
+        if heal:
+            return heal
         moves = me.moves if me else []
         simple = lambda v: "".join(ch for ch in v.upper() if ch.isalnum())
         slot = next((i for i, m in enumerate(moves) if simple(m.name) == simple(move)), None)
@@ -1993,23 +2020,36 @@ class Agent:
         return (f"Tried to make {mon.species} forget {name} for {new}, but it is not confirmed yet. If the move "
                 "list is still open press B; press A to read the text.")
 
-    def do_buy(self, quantity: int) -> str:
-        from .advisor import bag_count, BALLS
+    def do_buy(self, quantity: int, item: str = "") -> str:
+        from .advisor import BALLS, MART_ITEMS, PRICES, bag_count
         st = self.mem.state()
         if st.in_battle or not st.map_name.endswith("_Mart"):
             raise ValueError("buy works inside a Poke Mart (a map ending in _Mart). go_to the town's Mart first.")
-        price = 200
-        quantity = max(1, min(int(quantity or 5), st.money // price, 20))
+        stock = MART_ITEMS.get(st.map_name, ["POKE BALL"])
+        simple = lambda v: "".join(ch for ch in v.upper() if ch.isalnum())
+        want = simple(item) if item else ""
+        if not want or want in ("BALL", "BALLS", "POKEBALLS"):
+            # 피드백: 연분홍 상점 목록 맨 위는 ULTRA BALL (1200). 공은 이 상점에서 가장 싼 공으로
+            name = next((n for n in stock if n in BALLS), stock[0])
+        else:
+            name = next((n for n in stock if simple(n) == want or simple(n) == want.rstrip("S")), None)
+            if name is None:
+                raise ValueError(f"this Mart does not sell '{item}'. It sells: {', '.join(stock)}.")
+        index = stock.index(name)
+        price = PRICES.get(name, 200)
         if st.money < price:
-            raise ValueError(f"you have only ${st.money}: a Poke Ball costs {price}. Win trainer battles first.")
-        before = bag_count(st, BALLS)
+            raise ValueError(f"you have only ${st.money}: a {name} costs {price}. Win trainer battles first.")
+        quantity = max(1, min(int(quantity or 5), st.money // price, 20))
+        before = bag_count(st, (name,))
         out = self.do_go_to("shop clerk")                # 점원에게 가서 A -> BUY / SELL / SEE YA
         if "pressed A" not in out:
             return "buy: could not reach the shop clerk: " + out
         self.bridge.wait(60)                             # 'May I help you?' 글이 다 나오고 메뉴가 뜰 때까지
         self.bridge.press("A", hold=6, wait=60)          # BUY
-        for _ in range(10):                              # 목록 맨 위 = POKE BALL
+        for _ in range(10):                              # 목록 맨 위 (끝에서 돌지 않음, 상점 목록은 9개 이하)
             self.bridge.press("UP", hold=4, wait=6)
+        for _ in range(index):
+            self.bridge.press("DOWN", hold=4, wait=8)
         self.bridge.press("A", hold=6, wait=60)          # 'How many?' (1 부터)
         for _ in range(quantity - 1):
             self.bridge.press("UP", hold=4, wait=6)
@@ -2019,11 +2059,11 @@ class Agent:
             self.bridge.press("A", hold=6, wait=40)
         self._back_out()
         after = self.mem.state()
-        got = bag_count(after, BALLS) - before
+        got = bag_count(after, (name,)) - before
         if got > 0:
-            return f"Bought {got} Poke Balls (${st.money} -> ${after.money}). Now leave the Mart."
-        return ("buy: no Poke Balls were added. The clerk may not sell them yet (you need the Pokedex first), or the "
-                "menu went differently. Press B to close menus.")
+            return f"Bought {got} {name.title()}s (${st.money} -> ${after.money}). Now leave the Mart."
+        return (f"buy: no {name} was added. The clerk may not sell it yet (Poke Balls need the Pokedex first), or "
+                "the menu went differently. Press B to close menus.")
 
     def _blocked_by_text(self, direction: str) -> bool:
         """못 움직였는데 벽 때문이 아닌 경우: 몸이 안 돌았거나(대화창), 지도상 그 칸이 비어 있는데도 못 감.
@@ -2124,7 +2164,7 @@ class Agent:
                 qty = int(args.get("quantity", 5))
             except (TypeError, ValueError):
                 qty = 5
-            return self.do_buy(qty)
+            return self.do_buy(qty, str(args.get("item") or ""))
         if name == "record_lesson":
             if not isinstance(args.get("lesson"), str) or not isinstance(args.get("situation"), str):
                 raise ValueError("record_lesson needs situation and lesson strings")

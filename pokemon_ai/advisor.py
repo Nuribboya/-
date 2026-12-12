@@ -27,6 +27,26 @@ HEAL_HP = {"POTION": 20, "SUPER POTION": 50, "HYPER POTION": 200, "MAX POTION": 
            "ORAN BERRY": 10, "SITRUS BERRY": 30, "ENERGYPOWDER": 50, "ENERGY ROOT": 200}
 CURES = {"PSN": ("ANTIDOTE", "PECHA BERRY"), "PAR": ("PARLYZ HEAL", "CHERI BERRY"), "SLP": ("AWAKENING", "CHESTO BERRY"),
          "BRN": ("BURN HEAL", "RAWST BERRY"), "FRZ": ("ICE HEAL", "ASPEAR BERRY")}
+# pret data/maps/<Town>_Mart/scripts.inc 의 pokemart 목록 (위에서부터 순서) / src/data/items.h 가격
+MART_ITEMS = {
+    "ViridianCity_Mart": ["POKE BALL", "POTION", "ANTIDOTE", "PARLYZ HEAL"],
+    "PewterCity_Mart": ["POKE BALL", "POTION", "ANTIDOTE", "PARLYZ HEAL", "AWAKENING", "BURN HEAL", "ESCAPE ROPE",
+                        "REPEL"],
+    "CeruleanCity_Mart": ["POKE BALL", "SUPER POTION", "POTION", "ANTIDOTE", "PARLYZ HEAL", "AWAKENING", "BURN HEAL",
+                          "ESCAPE ROPE", "REPEL"],
+    "VermilionCity_Mart": ["POKE BALL", "SUPER POTION", "ANTIDOTE", "PARLYZ HEAL", "AWAKENING", "ICE HEAL", "REPEL"],
+    "LavenderTown_Mart": ["GREAT BALL", "SUPER POTION", "REVIVE", "ANTIDOTE", "PARLYZ HEAL", "BURN HEAL", "ICE HEAL",
+                          "ESCAPE ROPE", "SUPER REPEL"],
+    "FuchsiaCity_Mart": ["ULTRA BALL", "GREAT BALL", "SUPER POTION", "REVIVE", "FULL HEAL", "MAX REPEL"],
+    "SaffronCity_Mart": ["GREAT BALL", "HYPER POTION", "REVIVE", "FULL HEAL", "ESCAPE ROPE", "MAX REPEL"],
+    "CinnabarIsland_Mart": ["ULTRA BALL", "GREAT BALL", "HYPER POTION", "REVIVE", "FULL HEAL", "ESCAPE ROPE",
+                            "MAX REPEL"],
+}
+PRICES = {"POKE BALL": 200, "GREAT BALL": 600, "ULTRA BALL": 1200, "POTION": 300, "SUPER POTION": 700,
+          "HYPER POTION": 1200, "REVIVE": 1500, "FULL HEAL": 600, "ANTIDOTE": 100, "PARLYZ HEAL": 200,
+          "AWAKENING": 250, "BURN HEAL": 250, "ICE HEAL": 250, "ESCAPE ROPE": 550, "REPEL": 350, "SUPER REPEL": 500,
+          "MAX REPEL": 700}
+
 BALLS = ("POKE BALL", "GREAT BALL", "ULTRA BALL", "MASTER BALL", "SAFARI BALL", "NET BALL", "DIVE BALL",
          "NEST BALL", "REPEAT BALL", "TIMER BALL", "LUXURY BALL", "PREMIER BALL")
 GRID = ["top-left", "top-right", "bottom-left", "bottom-right"]
