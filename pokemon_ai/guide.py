@@ -591,8 +591,14 @@ def _hideout(floor: str):
             if key:
                 return ("you have the LIFT KEY. Giovanni's room is reached only by the elevator: go_to "
                         "RocketHideout_B3F at x=11, y=15, go up to B2F and take the elevator (x=28, y=16) to B4F.")
-            return ("beat the Team Rocket member at x=4, y=2 (go_to Team Rocket member at x=4, y=2 and press A), "
-                    "then pick up the LIFT KEY: go_to Poke Ball at x=3, y=2 and press A.")
+            # pret RocketHideout_B4F_EventScript_DefeatedGrunt1: 이겨도 단원은 그 자리에 남고, LIFT KEY 볼 (3,2) 이 생긴다
+            # (피드백 game3/4: 이긴 단원에게 'go_to Team Rocket member' 만 반복)
+            if any(n.startswith("Poke Ball") and " at x=3, y=2 " in n for n in getattr(st, "nearby", []) or []):
+                return ("you beat this Rocket and the LIFT KEY lies next to him: go_to Poke Ball at x=3, y=2 "
+                        "(stand below it at x=3, y=3, face UP) and press A to pick it up.")
+            return ("beat the Team Rocket member at x=4, y=2 (go_to Team Rocket member at x=4, y=2 and press A). "
+                    "He stays there after the battle, but a Poke Ball (the LIFT KEY) appears at x=3, y=2: pick it "
+                    "up with go_to Poke Ball at x=3, y=2 and press A.")
         if _badly_hurt(st):
             return "your Pokemon are badly hurt: go back up and heal at the Celadon Pokemon Center first."
         return ("go_to Giovanni (x=19, y=4) and beat him (fight with the BEST MOVE). Beat the Rockets in the way. "

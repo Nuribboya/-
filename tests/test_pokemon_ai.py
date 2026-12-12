@@ -3210,6 +3210,9 @@ def test_rocket_hideout_guide_follows_the_lift_key():
     S.map_name = "RocketHideout_B4F"
     S.nearby = ["EXIT (door/stairs/mat) at x=11, y=15 -> RocketHideout_B3F (walk: UP 1)"]
     assert "LIFT KEY" in guide.now_line("hideout", S()) and "x=4, y=2" in guide.now_line("hideout", S())
+    S.nearby = S.nearby + ["Poke Ball (item, or a starter in Oak's lab) at x=3, y=2 (1 LEFT 1 UP; walk: LEFT 1)"]
+    assert "you beat this Rocket" in guide.now_line("hideout", S())
+    S.nearby = S.nearby[:1]
     S.bag = {"Key Items": [("LIFT KEY", 1)]}
     assert "elevator" in guide.now_line("hideout", S())
     S.map_name = "RocketHideout_Elevator"
