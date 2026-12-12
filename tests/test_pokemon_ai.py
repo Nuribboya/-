@@ -1,0 +1,4799 @@
+"""pokemon_ai 오프라인 테스트: 롬/에뮬레이터/API 없이 합성 메모리와 목(mock)으로 검증한다."""
+
+import json
+import os
+import struct
+import threading
+import time
+import socket
+from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
+
+from pokemon_ai import firered as fr
+from pokemon_ai.bridge import MGBABridge
+from pokemon_ai.maps import map_name
+
+ENC = {c: 0xBB + i for i, c in enumerate("ABCDEFGHIJKLMNOPQRSTUVWXYZ")}
+ENC.update({c: 0xD5 + i for i, c in enumerate("abcdefghijklmnopqrstuvwxyz")})
+ENC.update({str(i): 0xA1 + i for i in range(10)})
+ENC[" "] = 0x00
+
+
+def enc_text(s: str, length: int) -> bytes:
+    b = bytes(ENC[c] for c in s) + b"\xff"
+    return (b + b"\xff" * length)[:length]
+
+
+class FakeMemory:
+    def __init__(self):
+        self.mem = bytearray()
+        self.regions: dict[int, bytearray] = {}
+
+    def write(self, addr: int, data: bytes):
+        for base, buf in self.regions.items():
+            if base <= addr < base + len(buf):
+                buf[addr - base:addr - base + len(data)] = data
+                return
+        raise KeyError(hex(addr))
+
+    def region(self, base: int, size: int):
+        self.regions[base] = bytearray(size)
+
+    def read(self, addr: int, length: int) -> bytes:
+        for base, buf in self.regions.items():
+            if base <= addr and addr + length <= base + len(buf):
+                return bytes(buf[addr - base:addr - base + length])
+        raise KeyError(hex(addr))
+
+
+def make_party_mon(personality, ot_id, species, moves, pps, level, hp, max_hp, nickname, status=0):
+    raw = bytearray(100)
+    struct.pack_into("<II", raw, 0, personality, ot_id)
+    raw[8:18] = enc_text(nickname, 10)
+    subs = [bytearray(12) for _ in range(4)]
+    struct.pack_into("<HHI", subs[0], 0, species, 0, 0)
+    struct.pack_into("<4H4B", subs[1], 0, *moves, *pps)
+    pos = fr.SUBSTRUCT_POSITIONS[personality % 24]
+    slots = [None] * 4
+    for typ, slot in enumerate(pos):
+        slots[slot] = subs[typ]
+    plain = b"".join(slots)
+    key = personality ^ ot_id
+    enc = b"".join(struct.pack("<I", struct.unpack_from("<I", plain, i)[0] ^ key) for i in range(0, 48, 4))
+    raw[0x20:0x50] = enc
+    struct.pack_into("<IB", raw, 0x50, status, level)
+    struct.pack_into("<HH", raw, 0x56, hp, max_hp)
+    return bytes(raw)
+
+
+def build_world(in_battle=False):
+    m = FakeMemory()
+    m.region(0x02000000, 0x40000)          # EWRAM
+    m.region(0x03000000, 0x8000)           # IWRAM
+    m.region(0x08245EE0, 0x11B4)           # species names
+    m.region(0x08247094, 0x1207)           # move names
+    m.region(0x0824F1A0, 0x7E)             # type names
+    m.region(0x08250C04, 0x10A4)           # battle moves
+    sb1, sb2 = 0x02025000, 0x02027000
+    m.write(fr.G_SAVE_BLOCK1_PTR, struct.pack("<I", sb1))
+    m.write(fr.G_SAVE_BLOCK2_PTR, struct.pack("<I", sb2))
+    m.write(sb1, struct.pack("<hhbb", 5, 8, 3, 0))  # PalletTown (5,8)
+    key = 0xDEADBEEF
+    m.write(sb2 + fr.SB2_ENCRYPTION_KEY, struct.pack("<I", key))
+    m.write(sb1 + fr.SB1_MONEY, struct.pack("<I", 3000 ^ key))
+    m.write(sb2, enc_text("RED", 8))
+    m.write(sb1 + fr.SB1_FLAGS + 0x104, bytes([0b00000011]))  # Boulder, Cascade
+    # ROM 테이블
+    m.write(fr.G_SPECIES_NAMES + 11 * 4, enc_text("CHARMANDER", 11))
+    m.write(fr.G_SPECIES_NAMES + 11 * 16, enc_text("PIDGEY", 11))
+    m.write(fr.G_MOVE_NAMES + 13 * 10, enc_text("SCRATCH", 13))
+    m.write(fr.G_MOVE_NAMES + 13 * 45, enc_text("GROWL", 13))
+    m.write(fr.G_MOVE_NAMES + 13 * 33, enc_text("TACKLE", 13))
+    m.write(fr.G_TYPE_NAMES + 7 * 0, enc_text("NORMAL", 7))
+    m.write(fr.G_TYPE_NAMES + 7 * 2, enc_text("FLYING", 7))
+    m.write(fr.G_TYPE_NAMES + 7 * 10, enc_text("FIRE", 7))
+    m.write(fr.G_BATTLE_MOVES + 12 * 10, bytes([0, 40, 0, 100, 35]))
+    m.write(fr.G_BATTLE_MOVES + 12 * 45, bytes([18, 0, 0, 100, 40]))
+    m.write(fr.G_BATTLE_MOVES + 12 * 33, bytes([0, 35, 0, 95, 35]))
+    # 파티: 성격값 % 24 가 서로 다른 두 마리로 서브구조체 순서 검증
+    m.write(fr.G_PLAYER_PARTY_COUNT, bytes([2]))
+    m.write(fr.G_PLAYER_PARTY, make_party_mon(0x12345677, 0xABCD1234, 4, (10, 45, 0, 0), (35, 40, 0, 0), 9, 25, 27, "CHARMANDER"))
+    m.write(fr.G_PLAYER_PARTY + 100, make_party_mon(0x0000002F, 0x11112222, 16, (33, 0, 0, 0), (30, 0, 0, 0), 4, 0, 17, "Birdy", status=1 << 3))
+    if in_battle:
+        m.write(fr.G_MAIN_IN_BATTLE_BYTE, bytes([0b10]))
+        m.write(fr.G_BATTLE_TYPE_FLAGS, struct.pack("<I", fr.BATTLE_TYPE_TRAINER))
+        enemy = bytearray(fr.BATTLE_MON_SIZE)
+        struct.pack_into("<H", enemy, 0, 16)
+        struct.pack_into("<4H", enemy, 0x0C, 33, 0, 0, 0)
+        enemy[0x21], enemy[0x22] = 0, 2
+        enemy[0x24] = 35
+        struct.pack_into("<HBBH", enemy, 0x28, 10, 5, 70, 19)
+        enemy[0x30:0x3B] = enc_text("PIDGEY", 11)
+        m.write(fr.G_BATTLE_MONS + fr.BATTLE_MON_SIZE, bytes(enemy))
+    return m, sb1
+
+
+def test_decode_text():
+    assert fr.decode_text(enc_text("Hello 123", 12)) == "Hello 123"
+
+
+def test_map_names():
+    assert map_name(3, 0) == "PalletTown"
+    assert map_name(4, 1) == "PalletTown_PlayersHouse_2F"
+
+
+def test_substruct_table_is_permutations():
+    assert len(fr.SUBSTRUCT_POSITIONS) == 24
+    assert len(set(fr.SUBSTRUCT_POSITIONS)) == 24
+    assert all(sorted(p) == [0, 1, 2, 3] for p in fr.SUBSTRUCT_POSITIONS)
+
+
+def test_overworld_state():
+    m, _ = build_world()
+    st = fr.FireRedMemory(m).state()
+    assert st.player_name == "RED"
+    assert (st.map_name, st.x, st.y) == ("PalletTown", 5, 8)
+    assert st.money == 3000
+    assert st.badges == ["Boulder", "Cascade"]
+    assert not st.in_battle and not st.game_clear
+    a, b = st.party
+    assert (a.species, a.level, a.hp, a.max_hp) == ("CHARMANDER", 9, 25, 27)
+    assert [(mv.name, mv.pp, mv.power) for mv in a.moves] == [("SCRATCH", 35, 40), ("GROWL", 40, 0)]
+    assert (b.species, b.nickname, b.status, b.hp) == ("PIDGEY", "Birdy", "PSN", 0)
+    text = st.summary()
+    assert "Birdy(PIDGEY)" in text and "Badges (2/8)" in text
+
+
+def test_battle_state():
+    m, _ = build_world(in_battle=True)
+    st = fr.FireRedMemory(m).state()
+    assert st.in_battle and st.battle_kind == "trainer"
+    assert st.battle_enemy.species == "PIDGEY"
+    assert st.battle_enemy.types == ["NORMAL", "FLYING"]
+    assert (st.battle_enemy.hp, st.battle_enemy.max_hp, st.battle_enemy.level) == (10, 19, 5)
+    assert st.battle_player is None  # 슬롯 0을 채우지 않았음
+    assert "IN BATTLE (trainer)" in st.summary()
+
+
+def test_game_clear_flag():
+    m, sb1 = build_world()
+    m.write(sb1 + fr.SB1_FLAGS + 0x105, bytes([1 << 4]))  # FLAG_SYS_GAME_CLEAR = 0x82C
+    assert fr.FireRedMemory(m).state().game_clear
+
+
+# ---- Lua 브리지: 실제 Lua 5.4 로 실행하고 mGBA API 를 흉내낸다 -------------
+lupa = pytest.importorskip("lupa.lua54")
+
+LUA_HARNESS = r"""
+sent = {}
+keys = 0
+frameCbs, keysReadCbs = {}, {}
+inbox = {}
+C = {}
+console = { log = function(self, m) end, error = function(self, m) error(m) end }
+callbacks = { add = function(self, ev, fn)
+  if ev == "frame" then table.insert(frameCbs, fn) elseif ev == "keysRead" then table.insert(keysReadCbs, fn) end
+end }
+local function mkclient()
+  local c = { cbs = {} }
+  function c:add(ev, fn) self.cbs[ev] = fn end
+  function c:send(s) table.insert(sent, s) end
+  function c:receive(n)
+    if #inbox == 0 then return nil, "again" end
+    return table.remove(inbox, 1)
+  end
+  function c:close() end
+  return c
+end
+client = mkclient()
+server = { cbs = {} }
+function server:add(ev, fn) self.cbs[ev] = fn end
+function server:listen() return true end
+function server:accept() return client end
+socket = { ERRORS = { AGAIN = "again" }, bind = function(a, p) return server end }
+ram = {}
+emu = {
+  getGameCode = function(self) return "AGB-BPRE" end,
+  readRange = function(self, addr, len)
+    local t = {} for i = 0, len - 1 do t[#t+1] = string.char(ram[addr + i] or 0) end return table.concat(t)
+  end,
+  screenshot = function(self, p) shot = p end,
+  addKeys = function(self, m) keys = keys | m end,
+  clearKeys = function(self, m) keys = keys & ~m end,
+  saveStateSlot = function(self, s) saved = s end,
+  loadStateSlot = function(self, s) loaded = s end,
+}
+function deliver(s) table.insert(inbox, s); client.cbs["received"](client) end
+function frame() for _, f in ipairs(keysReadCbs) do f() end; for _, f in ipairs(frameCbs) do f() end end
+"""
+
+
+@pytest.fixture
+def lua():
+    rt = lupa.LuaRuntime()
+    rt.execute(LUA_HARNESS)
+    rt.execute(Path("pokemon_ai/mgba_bridge.lua").read_text(encoding="utf-8"))
+    rt.globals().server.cbs["received"]()  # 클라이언트 접속
+    return rt
+
+
+def sent(rt):
+    return list(rt.globals().sent.values())
+
+
+def test_lua_ping_code_read(lua):
+    lua.execute("ram[0x02000000] = 0xAB; ram[0x02000001] = 0x01")
+    lua.globals().deliver("PING\nCODE\nREAD 2000000 3\n")
+    assert sent(lua) == ["PONG\n", "OK AGB-BPRE\n", "OK ab0100\n"]
+
+
+def test_lua_partial_lines_and_errors(lua):
+    lua.globals().deliver("PI")
+    lua.globals().deliver("NG\nPRESS X 1 1\nFOO\n")
+    assert sent(lua)[0] == "PONG\n"
+    assert sent(lua)[1].startswith("ERR unknown key")
+    assert sent(lua)[2].startswith("ERR unknown command")
+
+
+def test_lua_press_timing(lua):
+    g = lua.globals()
+    g.deliver("PRESS UP+B 3 2\n")
+    held = []
+    for _ in range(10):
+        g.frame()
+        held.append(g["keys"])
+    # UP(bit6)+B(bit1) = 0x42 을 3프레임 누르고, 2프레임 대기 후 OK
+    assert held[:3] == [0x42, 0x42, 0x42]
+    assert all(k == 0 for k in held[3:])
+    assert sent(lua) == ["OK\n"]
+
+
+def test_lua_shot_save_load(lua):
+    g = lua.globals()
+    g.deliver("SHOT /tmp/a b.png\nSAVE 3\nLOAD 2\n")
+    assert g.shot == "/tmp/a b.png" and g.saved == 3 and g.loaded == 2
+    assert sent(lua) == ["OK\n", "OK\n", "OK\n"]
+
+
+# ---- Python 브리지 클라이언트 ---------------------------------------------
+def test_bridge_client_roundtrip():
+    srv = socket.socket()
+    srv.bind(("127.0.0.1", 0))
+    srv.listen(1)
+    port = srv.getsockname()[1]
+
+    def serve():
+        conn, _ = srv.accept()
+        buf = b""
+        while True:
+            data = conn.recv(1024)
+            if not data:
+                break
+            buf += data
+            while b"\n" in buf:
+                line, buf = buf.split(b"\n", 1)
+                cmd = line.decode().split()
+                if cmd[0] == "PING":
+                    conn.sendall(b"PONG\n")
+                elif cmd[0] == "READ":
+                    conn.sendall(b"OK 78563412\n")
+                elif cmd[0] == "PRESS":
+                    conn.sendall(b"OK\n")
+                else:
+                    conn.sendall(b"ERR nope\n")
+        conn.close()
+
+    t = threading.Thread(target=serve, daemon=True)
+    t.start()
+    b = MGBABridge("127.0.0.1", port, timeout=5)
+    assert b.ping()
+    assert b.u32(0x03005008) == 0x12345678
+    b.press("A")
+    with pytest.raises(ValueError):
+        b.press("Z")
+    with pytest.raises(Exception):
+        b.save_state(1)
+    b.close()
+    srv.close()
+
+
+# ---- 에이전트 루프 (Claude API 는 가짜 클라이언트로 대체) -------------------
+class FakeBridge:
+    """FakeMemory 위에서 walk/press 를 흉내낸다."""
+
+    def __init__(self, mem, sb1):
+        self.mem, self.sb1 = mem, sb1
+        self.pressed = []
+        self.saved = []
+
+    def read(self, a, n):
+        return self.mem.read(a, n)
+
+    def u8(self, a):
+        return self.mem.read(a, 1)[0]
+
+    def u32(self, a):
+        return struct.unpack("<I", self.mem.read(a, 4))[0]
+
+    def screenshot(self, path):
+        from PIL import Image
+        Image.new("RGB", (240, 160), (10, 20, 30)).save(path)
+
+    def press(self, key, hold=6, wait=20):
+        self.pressed.append(key)
+        x, y = struct.unpack("<hh", self.mem.read(self.sb1, 4))
+        if key == "RIGHT" and x < 7:  # x=7 에 벽이 있다고 가정
+            self.mem.write(self.sb1, struct.pack("<hh", x + 1, y))
+
+    def wait(self, n):
+        self.pressed.append("WAIT")
+
+    def save_state(self, slot):
+        self.saved.append(slot)
+
+
+def fake_response(*blocks, stop="tool_use"):
+    return SimpleNamespace(
+        content=list(blocks), stop_reason=stop, stop_details=None,
+        usage=SimpleNamespace(input_tokens=10, output_tokens=5, cache_read_input_tokens=0, cache_creation_input_tokens=0),
+    )
+
+
+def tool(name, inp, id_):
+    return SimpleNamespace(type="tool_use", name=name, input=inp, id=id_)
+
+
+def text(t):
+    return SimpleNamespace(type="text", text=t)
+
+
+def test_agent_walk_blocked(tmp_path, monkeypatch):
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "test")
+    from pokemon_ai.agent import Agent
+    mem, sb1 = build_world()
+    agent = Agent(FakeBridge(mem, sb1), workdir=tmp_path)
+    out = agent.do_walk("RIGHT", 5)
+    assert "moved 2/5" in out and "blocked" in out and "(5,8) -> (7,8)" in out
+
+
+def test_agent_episode(tmp_path, monkeypatch):
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "test")
+    from pokemon_ai.agent import Agent
+    mem, sb1 = build_world()
+    bridge = FakeBridge(mem, sb1)
+    agent = Agent(bridge, workdir=tmp_path, episode_turns=2, save_every=2)
+
+    calls = []
+    script = iter([
+        fake_response(text("Talk to mom."), tool("press_buttons", {"buttons": ["A", "WAIT"]}, "t1")),
+        fake_response(tool("walk", {"direction": "RIGHT", "steps": 1}, "t2"), tool("bogus", {}, "t3")),
+        fake_response(tool("update_notes", {"notes": "Goal: go to Oak's lab."}, "t4")),
+    ])
+
+    def create(**kw):
+        calls.append(kw)
+        return next(script)
+
+    agent.client = SimpleNamespace(beta=SimpleNamespace(messages=SimpleNamespace(create=create)))
+    agent.run(max_actions=3)
+
+    assert bridge.pressed[:2] == ["A", "WAIT"]
+    assert "RIGHT" in bridge.pressed
+    assert agent.actions == 3 and bridge.saved == [1]
+    assert agent.notes == "Goal: go to Oak's lab."
+    kw = calls[0]
+    assert kw["model"] == "claude-opus-5-5" and kw["fallbacks"] == "default"
+    # 두 번째 요청: 도구 결과 마지막에 상태 텍스트 + 스크린샷이 붙어 있어야 한다
+    results = calls[1]["messages"][2]["content"]
+    assert results[0]["type"] == "tool_result" and results[0]["tool_use_id"] == "t1"
+    assert results[0]["content"][-1]["type"] == "image"
+    # 잘못된 도구는 is_error 로 돌려준다
+    third = calls[2]["messages"][4]["content"]
+    assert third[1]["is_error"] is True and "unknown tool" in third[1]["content"][0]["text"]
+    assert (tmp_path / "log.jsonl").exists()
+
+
+# ---- 경험 학습 계층 -------------------------------------------------------
+from pokemon_ai.learning import LessonBook, Learner, MapMemory, RunLog
+
+
+def test_lessonbook_persist_relevance_replace(tmp_path):
+    book = LessonBook(tmp_path / "lessons.json")
+    a = book.add("Use the east ladder", "Mt. Moon exit", "MtMoon_B1F", "overworld")
+    book.add("Bring Water types", "Brock", "PewterCity_Gym", "battle")
+    book.add("Heal before long routes", "general", "", "overworld")
+    again = LessonBook(tmp_path / "lessons.json")  # 파일에서 다시 읽기
+    picked = again.relevant("MtMoon_B1F", "overworld")
+    assert picked[0]["id"] == a
+    assert all(x["map"] != "PewterCity_Gym" for x in picked)  # 다른 맵의 배틀 교훈은 제외
+    assert {x["lesson"] for x in picked} == {"Use the east ladder", "Heal before long routes"}
+    again.add("Use the WEST ladder", "Mt. Moon exit", "MtMoon_B1F", "overworld", replace_id=a)
+    assert LessonBook(tmp_path / "lessons.json").lessons[0]["lesson"] == "Use the WEST ladder"
+    with pytest.raises(ValueError):
+        again.add("x", "y", "", "overworld", replace_id=99)
+
+
+def test_map_memory_minimap_and_exits(tmp_path):
+    mm = MapMemory(tmp_path / "maps.json")
+    mm.visit("PalletTown", 5, 8)
+    mm.step("RIGHT", ("PalletTown", 5, 8), ("PalletTown", 6, 8))
+    mm.step("RIGHT", ("PalletTown", 6, 8), ("PalletTown", 6, 8))       # 막힘
+    mm.step("UP", ("PalletTown", 6, 8), ("Route1", 10, 30))           # 맵 이동
+    mm.flush()
+    mm2 = MapMemory(tmp_path / "maps.json")
+    desc = mm2.describe("PalletTown", 5, 8)
+    assert "2 tiles explored" in desc
+    assert "from (6,8) going UP -> Route1 (10,30)" in desc
+    row = next(line for line in desc.splitlines() if line.startswith("y=  8"))
+    assert "@E#" in row  # 나(5,8) / 출구가 있는 칸(6,8) / 막힌 칸(7,8)
+    assert mm2.known("Route1") and not mm2.known("ViridianCity")
+    # 나중에 지나가면 막힘 기록이 지워진다
+    mm2.step("RIGHT", ("PalletTown", 6, 8), ("PalletTown", 7, 8))
+    assert "6,8,RIGHT" not in mm2.maps["PalletTown"]["blocked"]
+
+
+def _state(map_name="PalletTown", x=5, y=8, badges=(), hps=(20,), level=5, in_battle=False):
+    party = [fr.Mon(4, "CHARMANDER", "", level, hp, 20, "") for hp in hps]
+    return fr.GameState("RED", 3, 0, map_name, x, y, 0, list(badges), False, party, in_battle)
+
+
+def test_learner_events(tmp_path):
+    ln = Learner(tmp_path, "claude-opus-5-5", stuck_threshold=3)
+    notices, ev = ln.after_action(_state(), "start", 1)
+    assert notices == [] and not ev["checkpoint"]
+    notices, ev = ln.after_action(_state("Route1", 10, 30), "walk", 2)
+    assert ev["checkpoint"] and "First time ever" in notices[0]
+    # 같은 칸에서 3번 진척 없음 -> 막힘 경고
+    for i in range(2):
+        notices, _ = ln.after_action(_state("Route1", 10, 30), f"a{i}", 3 + i)
+        assert not any("STUCK" in n for n in notices)
+    notices, _ = ln.after_action(_state("Route1", 10, 30), "a2", 5)
+    assert any("STUCK ALERT" in n for n in notices)
+    # 배틀 중 행동은 막힘으로 세지 않음
+    for i in range(5):
+        notices, _ = ln.after_action(_state("Route1", 10, 30, in_battle=True), "fight", 6 + i)
+        assert not any("STUCK" in n for n in notices)
+    # 전멸 감지 (한 번만)
+    _, ev = ln.after_action(_state("Route1", 10, 30, hps=(0, 0)), "fight", 20)
+    assert ev["whiteout"]
+    _, ev = ln.after_action(_state("Route1", 10, 30, hps=(0, 0)), "A", 21)
+    assert not ev["whiteout"]
+    # 배지
+    notices, ev = ln.after_action(_state("PewterCity_Gym", 5, 5, badges=["Boulder"]), "A", 30)
+    assert ev["checkpoint"] and any("NEW BADGE: Boulder" in n for n in notices)
+    report = RunLog.report(tmp_path / "runs.json")
+    assert "Boulder@30" in report and "전멸 1" in report and "막힘 경고 1" in report
+
+
+def test_agent_learning_integration(tmp_path, monkeypatch):
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "test")
+    from pokemon_ai.agent import Agent
+    mem, sb1 = build_world()
+    bridge = FakeBridge(mem, sb1)
+    bridge.load_state = lambda slot: None
+    # 이전 판에서 남긴 교훈이 있다고 가정
+    LessonBook(tmp_path / "lessons.json").add("Talk to Mom first", "start of game", "PalletTown", "overworld")
+    agent = Agent(bridge, workdir=tmp_path, episode_turns=1)
+    calls = []
+    script = iter([
+        fake_response(tool("record_lesson", {"situation": "east wall", "lesson": "x=7 is a wall in Pallet", "replace_id": 0}, "t1"),
+                      tool("walk", {"direction": "RIGHT", "steps": 5}, "t2")),
+        fake_response(tool("update_notes", {"notes": "n"}, "t3")),
+    ])
+    agent.client = SimpleNamespace(beta=SimpleNamespace(messages=SimpleNamespace(
+        create=lambda **kw: calls.append(kw) or next(script))))
+    agent.run(max_actions=1)
+
+    first_text = calls[0]["messages"][0]["content"][0]["text"]
+    assert "Talk to Mom first" in first_text  # 지난 교훈이 브리핑에 들어감
+    assert agent.actions == 1  # record_lesson 은 행동 수에 안 셈
+    lessons = json.loads((tmp_path / "lessons.json").read_text())
+    assert lessons[-1]["lesson"] == "x=7 is a wall in Pallet" and lessons[-1]["map"] == "PalletTown"
+    maps = json.loads((tmp_path / "maps.json").read_text())
+    assert "7,8,RIGHT" in maps["PalletTown"]["blocked"]
+    obs = calls[1]["messages"][2]["content"][-1]["content"][1]["text"]
+    assert "Map memory: PalletTown" in obs
+    tool_names = [t["name"] for t in calls[0]["tools"]]
+    assert "record_lesson" in tool_names
+
+
+# ---- 혼합 모드 (로컬 Ollama + Claude 코치) ---------------------------------
+import http.server
+
+from pokemon_ai.hybrid import HybridAgent, OllamaModel, parse_action, clean_args
+
+
+def test_parse_action_variants():
+    tc = {"message": {"content": "go", "tool_calls": [{"function": {"name": "walk", "arguments": {"direction": "up", "steps": "3"}}}]}}
+    assert parse_action(tc) == ("go", ("walk", {"direction": "up", "steps": "3"}))
+    s = {"message": {"tool_calls": [{"function": {"name": "press_buttons", "arguments": '{"buttons": ["A"]}'}}]}}
+    assert parse_action(s)[1] == ("press_buttons", {"buttons": ["A"]})
+    txt = {"message": {"content": 'I will walk. {"name": "walk", "arguments": {"direction": "LEFT", "steps": 2}}'}}
+    assert parse_action(txt)[1] == ("walk", {"direction": "LEFT", "steps": 2})
+    flat = {"message": {"content": 'Action: {"buttons": ["A", "A"]}'}}
+    assert parse_action(flat)[1] == ("press_buttons", {"buttons": ["A", "A"]})
+    assert parse_action({"message": {"content": "hmm, not sure"}})[1] is None
+    assert clean_args("walk", {"direction": "up", "steps": "99"}) == {"direction": "UP", "steps": 15}
+    assert clean_args("press_buttons", {"buttons": "a, b"}) == {"buttons": ["A", "B"]}
+
+
+class FakeOllama:
+    def __init__(self, replies):
+        self.replies = list(replies)
+        self.requests = []
+        outer = self
+
+        class H(http.server.BaseHTTPRequestHandler):
+            def do_POST(self):
+                body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+                outer.requests.append(body)
+                reply = outer.replies.pop(0) if outer.replies else {"message": {"content": "?"}}
+                data = json.dumps(reply).encode()
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(data)))
+                self.end_headers()
+                self.wfile.write(data)
+
+            def log_message(self, *a):
+                pass
+
+        self.server = http.server.HTTPServer(("127.0.0.1", 0), H)
+        self.url = f"http://127.0.0.1:{self.server.server_address[1]}"
+        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+
+
+def walk_reply(d, n):
+    return {"message": {"content": f"walk {d}", "tool_calls": [{"function": {"name": "walk", "arguments": {"direction": d, "steps": n}}}]}}
+
+
+def test_hybrid_local_then_coach(tmp_path, monkeypatch):
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "test")
+    mem, sb1 = build_world()
+    bridge = FakeBridge(mem, sb1)
+    bridge.load_state = lambda slot: None
+    (tmp_path / "notes.md").write_text("Plan: walk right to the wall.")
+    fake = FakeOllama([walk_reply("RIGHT", 1), {"message": {"content": "?"}}, {"message": {"content": "??"}},
+                       {"message": {"content": "???"}}, walk_reply("RIGHT", 1)])
+    agent = HybridAgent(bridge, OllamaModel("qwen3-vl:8b", fake.url), workdir=tmp_path, coach_turns=2, claude_every=999)
+    calls = []
+    def claude_replies():
+        yield fake_response(tool("walk", {"direction": "RIGHT", "steps": 1}, "c1"))
+        n = 2
+        while True:
+            yield fake_response(tool("update_notes", {"notes": "Plan: go back left."}, f"c{n}"))
+            n += 1
+    script = claude_replies()
+    agent.client = SimpleNamespace(beta=SimpleNamespace(messages=SimpleNamespace(
+        create=lambda **kw: calls.append(kw) or next(script))))
+    agent.run(max_actions=3)
+
+    # 로컬 요청에는 이미지와 도구, 코치 계획이 들어간다
+    req = fake.requests[0]
+    assert req["model"] == "qwen3-vl:8b" and req["messages"][1]["images"]
+    assert req["format"]["required"] == ["thought", "tool", "target", "direction", "steps", "buttons"] and "tools" not in req
+    assert req["options"]["num_ctx"] == 4096  # 8GB 그래픽 카드 기준 기본값
+    assert req["format"]["properties"]["thought"]["maxLength"] == 200  # 생각이 길어 행동이 잘리지 않게
+    assert req["think"] is False and req["options"]["num_predict"] == 400  # 생각 모드 끔, 답 길이 제한
+    assert "Plan: walk right to the wall." in req["messages"][1]["content"]
+    # 엉뚱한 출력 3번 -> Claude 코치 호출 (이유가 intro 에 들어감)
+    assert agent.local_calls == 5 and agent.claude_calls >= 1
+    intro = calls[0]["messages"][0]["content"][0]["text"]
+    assert "failed to produce a valid action" in intro and "walk" in intro
+    assert agent.notes == "Plan: go back left."
+    assert agent.actions == 3  # 로컬 1 + Claude 1 + 로컬 1
+    logs = [json.loads(l) for l in (tmp_path / "log.jsonl").read_text().splitlines()]
+    assert {l.get("by") for l in logs if l["event"] == "action"} == {"local", "claude"}
+
+
+def test_go_to_without_target_is_recovered():
+    """피드백(game2/3): '{"tool": "go_to", "target": ""}' 처럼 목표를 빼먹어 몇 시간 동안 행동이 없었다."""
+    from pokemon_ai.hybrid import parse_action
+    def reply(**o):
+        return {"message": {"content": json.dumps(o)}}
+    base = dict(direction="NONE", steps=0, buttons=[])
+    _, act = parse_action(reply(thought="Route 1 is to the north, so I'll goto NORTH.", tool="go_to", target="", **base))
+    assert act == ("go_to", {"target": "NORTH"})
+    _, act = parse_action(reply(thought="Deliver the parcel: go to Professor Oak", tool="go_to", **base))
+    assert act == ("go_to", {"target": "Professor Oak"})
+    _, act = parse_action(reply(thought="Head north.", tool="go_to", target="", direction="UP", steps=1, buttons=[]))
+    assert act == ("go_to", {"target": "NORTH"})
+
+
+def test_go_to_refused_in_battle(tmp_path, monkeypatch):
+    """피드백: 배틀 중 'go to ViridianCity' -> 메뉴 커서만 움직였다. 배틀에서는 거절하고 할 일을 알려 준다."""
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "test")
+    from pokemon_ai.agent import Agent
+    mem, sb1 = build_world(in_battle=True)
+    bridge = FakeBridge(mem, sb1)
+    agent = Agent(bridge, workdir=tmp_path)
+    with pytest.raises(ValueError, match="BATTLE"):
+        agent.execute("go_to", {"target": "NORTH"})
+    assert not any(k in bridge.pressed for k in ("UP", "DOWN", "LEFT", "RIGHT"))
+
+
+def test_hybrid_local_only_without_api_key(tmp_path, monkeypatch):
+    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+    monkeypatch.delenv("ANTHROPIC_AUTH_TOKEN", raising=False)
+    mem, sb1 = build_world()
+    bridge = FakeBridge(mem, sb1)
+    fake = FakeOllama([walk_reply("RIGHT", 5), walk_reply("RIGHT", 5)] + [{"message": {"content": "x"}}] * 6
+                      + [walk_reply("LEFT", 1)])
+    agent = HybridAgent(bridge, OllamaModel("qwen3-vl:4b", fake.url), workdir=tmp_path, local_only=True)
+    agent.client = None  # API 키 없음과 같은 상황을 확실히
+    agent.run(max_actions=3)
+    assert agent.claude_calls == 0 and agent.actions == 3
+    assert "blocked" in fake.requests[2]["messages"][1]["content"]  # 이전 행동 결과가 다음 프롬프트에 들어감
+    # 피드백(game2): 엉뚱한 답만 반복 -> 다음 질문에 '올바른 행동이 아니었다' 를 알리고, 3번째엔 B 로 창을 닫는다
+    assert "NOT a valid action" in fake.requests[3]["messages"][1]["content"]
+    assert bridge.pressed.count("B") >= 2   # 3번씩 두 묶음
+    from pokemon_ai import feedback
+    status = json.loads((feedback.fdir(tmp_path.parent) / f"status_{tmp_path.name}.json").read_text())
+    assert status["actions"] >= 2   # 엉뚱한 답 중에도 상태가 갱신됨
+
+
+# ---- 플레이 일지 (판 보고서 -> 다음 판 반영) --------------------------------
+from pokemon_ai import journal as jn
+
+
+def test_journal_local_run_and_next_run_briefing(tmp_path, monkeypatch):
+    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+    mem, sb1 = build_world()
+    bridge = FakeBridge(mem, sb1)
+    # 오른쪽으로 걷다가 벽(x=7)에 막혀 같은 행동만 반복 -> 막힘 경고
+    fake = FakeOllama([walk_reply("RIGHT", 5)] * 10)
+    agent = HybridAgent(bridge, OllamaModel("qwen3-vl:8b", fake.url), workdir=tmp_path, local_only=True, stuck_threshold=3)
+    agent.client = None
+    agent.learn.lessons.add("x=7 is a wall", "east side of Pallet", "PalletTown", "overworld")
+    agent.run(max_actions=6)
+    agent.finish_run()
+
+    reports = list((tmp_path / "journal").glob("run_001_*.md"))
+    assert len(reports) == 1
+    text = reports[0].read_text(encoding="utf-8")
+    assert "# 1번째 판 보고서" in text and "PalletTown" in text
+    assert "**막힘**" in text and "x=7 is a wall" in text
+    advice = (tmp_path / "next_run_advice.md").read_text(encoding="utf-8")
+    assert "stuck in PalletTown" in advice
+    assert "1번째 판" in (tmp_path / "JOURNAL.md").read_text(encoding="utf-8")
+
+    # 다음 판: 시작 브리핑과 로컬 프롬프트에 지난 판 조언이 들어간다
+    agent2 = HybridAgent(bridge, OllamaModel("qwen3-vl:8b", fake.url), workdir=tmp_path, local_only=True)
+    assert "[Advice from your previous run]" in agent2.learn.briefing(mem_state := fr.FireRedMemory(mem).state())
+    assert "stuck in PalletTown" in agent2._local_prompt([])[0]
+    assert agent2.learn.runlog.run["id"] == 2
+
+
+def test_journal_claude_reflection(tmp_path, monkeypatch):
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "test")
+    from pokemon_ai.agent import Agent
+    mem, sb1 = build_world()
+    bridge = FakeBridge(mem, sb1)
+    agent = Agent(bridge, workdir=tmp_path, episode_turns=1)
+    replies = iter([
+        fake_response(tool("walk", {"direction": "RIGHT", "steps": 1}, "a1")),
+        fake_response(tool("update_notes", {"notes": "n"}, "a2")),
+        fake_response(text("### SUMMARY_KO\n집을 나와 동쪽 벽까지 갔다.\n\n### ADVICE_EN\n- Go north to Route 1.\n- Talk to Mom first."),
+                      stop="end_turn"),
+    ])
+    agent.client = SimpleNamespace(beta=SimpleNamespace(messages=SimpleNamespace(create=lambda **kw: next(replies))))
+    agent.run(max_actions=1)
+    agent.finish_run()
+    report = next((tmp_path / "journal").glob("run_*.md")).read_text(encoding="utf-8")
+    assert "## 요약" in report and "집을 나와 동쪽 벽까지 갔다." in report
+    assert "- Go north to Route 1." in report
+    assert (tmp_path / "next_run_advice.md").read_text(encoding="utf-8").count("- ") == 2
+
+
+def test_parse_reflection():
+    ko, en = jn.parse_reflection("intro\n## SUMMARY_KO\n요약입니다.\n## ADVICE_EN\n1. Heal first\n* Avoid Mt Moon B2F\n\n")
+    assert ko == "요약입니다." and en == ["Heal first", "Avoid Mt Moon B2F"]
+
+
+def test_parse_action_json_format_and_plain_english():
+    j = {"message": {"content": json.dumps({"thought": "Go downstairs to meet Mom.", "tool": "walk",
+                                            "direction": "RIGHT", "steps": 3, "buttons": []})}}
+    assert parse_action(j) == ("Go downstairs to meet Mom.", ("walk", {"direction": "RIGHT", "steps": 3}))
+    j2 = {"message": {"content": json.dumps({"thought": "Read the sign.", "tool": "press_buttons",
+                                             "direction": "NONE", "steps": 0, "buttons": ["A"]})}}
+    assert parse_action(j2) == ("Read the sign.", ("press_buttons", {"buttons": ["A"]}))
+    bad = {"message": {"content": json.dumps({"thought": "hmm", "tool": "walk", "direction": "NONE", "steps": 0, "buttons": []})}}
+    assert parse_action(bad) == ("hmm", None)
+    # 실제로 나왔던 답: 도구 호출 없이 글만
+    plain = {"message": {"content": "Press A to interact with the computer in the Player's House to see if it offers a way."}}
+    assert parse_action(plain)[1] == ("press_buttons", {"buttons": ["A"]})
+    assert parse_action({"message": {"content": "I'll walk down 3 tiles to reach the stairs."}})[1] == \
+        ("walk", {"direction": "DOWN", "steps": 3})
+    assert parse_action({"message": {"content": "Pressing START, then A."}})[1] == ("press_buttons", {"buttons": ["START", "A"]})
+
+
+def test_ollama_think_fallback_when_unsupported():
+    """think 설정을 거부하는 모델이면 think 없이 다시 요청한다."""
+    seen = []
+
+    class H(http.server.BaseHTTPRequestHandler):
+        def do_POST(self):
+            body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+            seen.append(body)
+            if "think" in body:
+                data, code = b'{"error":"\\"m\\" does not support thinking"}', 400
+            else:
+                data, code = json.dumps({"message": {"content": '{"thought":"ok","tool":"press_buttons","direction":"NONE","steps":0,"buttons":["A"]}'}}).encode(), 200
+            self.send_response(code)
+            self.send_header("Content-Length", str(len(data)))
+            self.end_headers()
+            self.wfile.write(data)
+
+        def log_message(self, *a):
+            pass
+
+    srv = http.server.HTTPServer(("127.0.0.1", 0), H)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    m = OllamaModel("m", f"http://127.0.0.1:{srv.server_address[1]}")
+    resp = m.chat("sys", "hi", None)
+    assert parse_action(resp)[1] == ("press_buttons", {"buttons": ["A"]})
+    assert "think" in seen[0] and "think" not in seen[1] and m.think is None
+    srv.shutdown()
+
+
+# ---- 한 번에 시작 (autostart) -------------------------------------------------
+from pokemon_ai import autostart as au
+
+
+def test_autostart_counts_games_and_opens_agents(tmp_path, monkeypatch):
+    # 연속된 포트 3개를 찾아서 '켜져 있는 에뮬레이터' 를 흉내낸다
+    for base in range(18888, 19800, 7):
+        try:
+            socks = []
+            for i in range(3):
+                s = socket.socket()
+                s.bind(("127.0.0.1", base + i))
+                s.listen(5)
+                socks.append(s)
+            break
+        except OSError:
+            for s in socks:
+                s.close()
+    assert au.count_games(base) == 3
+    opened = []
+    monkeypatch.setattr(au, "open_agent_window", lambda cmd, title: opened.append((title, cmd)))
+    monkeypatch.setattr(au, "ensure_ollama", lambda url: True)
+    assert au.run_autostart(mode="free", base_port=base, workdir_root=str(tmp_path), one_window=False) == 0
+    assert [t for t, _ in opened] == ["AI 1", "AI 2", "AI 3"]
+    cmd = opened[2][1]
+    assert cmd[cmd.index("--port") + 1] == str(base + 2) and "--local-only" in cmd
+    assert cmd[cmd.index("--workdir") + 1].endswith("game3")
+    for s in socks:
+        s.close()
+
+
+def test_one_window_runs_everything_with_prefixes_and_restarts(monkeypatch, capsys):
+    """피드백: 창이 너무 많다 -> AI 들을 한 창에서 [AI1] 머리표를 붙여 돌리고, 오류로 끝나면 다시 띄운다."""
+    import sys as _sys
+    monkeypatch.setattr(au, "RESTART_WAIT", 0)
+    box = au.OneWindow()
+    box.start("AI1", [_sys.executable, "-c", "print('안녕 walk UP')"])
+    box.start("AI2", [_sys.executable, "-c", "import sys; print('crash'); sys.exit(3)"])
+    starts = []
+    real_start = box.start
+    def counting(name, cmd):
+        starts.append(name)
+        if len(starts) >= 2:
+            raise KeyboardInterrupt   # 두 번 다시 띄운 걸 보고 끝냄
+        real_start(name, cmd)
+    box.start = counting
+    assert box.wait_forever() == 0
+    out = capsys.readouterr().out
+    assert "[AI1] 안녕 walk UP" in out and "[AI2] crash" in out and "끝남 (코드 3)" in out
+    assert starts and set(starts) <= {"AI1", "AI2"}
+
+
+def test_autostart_modes_and_key_check(monkeypatch):
+    assert au.mode_args("hybrid", "m", 4096, "claude-haiku-5-5") == ["--local-model", "m", "--local-ctx", "4096", "--model", "claude-haiku-5-5"]
+    assert au.mode_args("claude", "m", 4096, "c") == ["--model", "c"]
+    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+    assert au.run_autostart(mode="hybrid", base_port=1) == 1  # 키 없으면 시작 안 함
+
+
+def test_autostart_finds_emulator(tmp_path):
+    d = tmp_path / "Desktop" / "GBA_Emulator"
+    d.mkdir(parents=True)
+    exe = d / au.EMU_NAMES[0]
+    exe.write_bytes(b"x")
+    assert au.find_emulator([tmp_path / "Desktop"]) == exe
+
+
+# ---- 방송 비용 계기판 ---------------------------------------------------------
+from pokemon_ai import costs
+
+
+def test_call_cost_uses_official_prices():
+    u = {"input_tokens": 1_000_000, "cache_creation_input_tokens": 1_000_000,
+         "cache_read_input_tokens": 1_000_000, "output_tokens": 1_000_000}
+    assert costs.call_cost("claude-haiku-5-5", u) == pytest.approx(0.10 + 0.125 + 0.01 + 0.50)
+    assert costs.call_cost("claude-sonnet-5-5", u) == pytest.approx(2 + 2.5 + 0.10 + 10)
+    assert costs.call_cost("claude-opus-5-5", u) == pytest.approx(4 + 5 + 0.20 + 20)
+    assert costs.call_cost("some-new-model", u) == pytest.approx(4 + 5 + 0.20 + 20)  # 모르면 넉넉하게
+    ns = SimpleNamespace(input_tokens=1_000_000, output_tokens=0, cache_read_input_tokens=None, cache_creation_input_tokens=None)
+    assert costs.call_cost("claude-haiku-5-5", ns) == pytest.approx(0.10)
+
+
+def test_ledger_totals_donations_and_meter_line(tmp_path):
+    a, b = costs.Ledger(tmp_path, "game1"), costs.Ledger(tmp_path, "game2")
+    a.add(1.25, "claude-haiku-5-5")
+    b.add(0.75, "claude-haiku-5-5")
+    old = tmp_path / "costs" / "1999-01-01"
+    old.mkdir(parents=True)
+    (old / "game1.json").write_text('{"usd": 100}')  # 다른 달은 합산 안 함
+    costs.add_donation(tmp_path, 1.5, "Alice")
+    assert a.cost_totals() == (pytest.approx(2.0), pytest.approx(2.0))
+    assert a.donation_totals() == (pytest.approx(1.5), pytest.approx(1.5), "Alice $1.50")
+    assert a.meter_line().startswith("2.00 2.00 1.50 1.50 |Alice $1.50|These AIs run on paid API calls")
+    (tmp_path / "meter_message.txt").write_text("Tips keep the AIs alive!")
+    assert a.meter_line().endswith("|Tips keep the AIs alive!")
+
+
+def test_agent_records_cost_and_journal_shows_it(tmp_path, monkeypatch):
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "test")
+    from pokemon_ai.agent import Agent
+    mem, sb1 = build_world()
+    bridge = FakeBridge(mem, sb1)
+    sent = []
+    bridge.meter = lambda line: sent.append(line)
+    wd = tmp_path / "game1"
+    agent = Agent(bridge, model="claude-haiku-5-5", workdir=wd, episode_turns=1)
+    replies = iter([fake_response(tool("walk", {"direction": "RIGHT", "steps": 1}, "a1")),
+                    fake_response(tool("update_notes", {"notes": "n"}, "a2")),
+                    fake_response(text("### SUMMARY_KO\n요약\n### ADVICE_EN\n- go north"), stop="end_turn")])
+    agent.client = SimpleNamespace(beta=SimpleNamespace(messages=SimpleNamespace(create=lambda **kw: next(replies))))
+    agent.run(max_actions=1)
+    agent.finish_run()
+    # fake usage: 입력 10 + 출력 5 토큰 x 3회 (Haiku 단가)
+    expect = 3 * (10 * 0.10 + 5 * 0.50) / 1_000_000
+    assert agent.run_cost == pytest.approx(expect)
+    assert costs.Ledger(tmp_path, "x").cost_totals()[0] == pytest.approx(expect)
+    assert sent and sent[-1].startswith("0.00 0.00 0.00 0.00 |")
+    report = next((wd / "journal").glob("run_*.md")).read_text(encoding="utf-8")
+    assert "API 비용 약 $0.00" in report
+
+
+# ---- Streamlabs 후원 자동 반영 -------------------------------------------------
+from pokemon_ai import streamlabs as sl
+
+
+def test_streamlabs_parse_and_record(tmp_path):
+    rec = sl.DonationRecorder(tmp_path)
+    don = {"type": "donation", "for": "streamlabs",
+           "message": [{"_id": "a1", "name": "Alice", "amount": "5.00", "currency": "USD", "message": "Go Squirtle!"}]}
+    assert [d["amount"] for d in rec.handle(don)] == [5.0]
+    assert rec.handle(don) == []  # 같은 후원이 다시 와도 한 번만
+    sc = {"type": "superchat", "for": "youtube_account",
+          "message": [{"id": "y1", "name": "Bob", "amount": "2000000", "currency": "USD", "displayString": "$2.00", "comment": "hi"}]}
+    assert rec.handle(sc)[0]["amount"] == 2.0
+    micro = {"type": "superchat", "message": [{"id": "y2", "name": "Cy", "amount": 3000000, "currency": "USD"}]}
+    assert rec.handle(micro)[0]["amount"] == 3.0
+    test = {"type": "donation", "message": [{"_id": "t1", "name": "Test", "amount": 1, "isTest": True}]}
+    assert rec.handle(test) == []  # 대시보드 테스트 알림은 기록 안 함
+    eur = {"type": "donation", "message": [{"_id": "e1", "name": "Eve", "amount": "4", "currency": "EUR"}]}
+    assert rec.handle(eur)[0]["currency"] == "EUR"
+    assert rec.handle({"type": "follow", "message": [{"name": "x"}]}) == []
+    # 계기판 합계: USD 만 (5 + 2 + 3)
+    t, m, last = costs.Ledger(tmp_path, "-").donation_totals()
+    assert t == pytest.approx(10.0) and last == "Cy $3.00"
+    # 다시 켜도 이미 받은 후원은 중복 기록하지 않음
+    assert sl.DonationRecorder(tmp_path).handle(don) == []
+
+
+def test_streamlabs_listener_end_to_end(tmp_path, monkeypatch):
+    """실제 Socket.IO 서버(로컬)에 접속해서 후원 이벤트를 받아 기록하는지."""
+    import socketio
+    from socketserver import ThreadingMixIn
+    from wsgiref.simple_server import WSGIRequestHandler, WSGIServer, make_server
+
+    class TS(ThreadingMixIn, WSGIServer):
+        daemon_threads = True
+
+    class Quiet(WSGIRequestHandler):
+        def log_message(self, *a):
+            pass
+
+    srv = socketio.Server(async_mode="threading")
+    tokens = []
+
+    @srv.event
+    def connect(sid, environ, auth=None):
+        tokens.append(environ.get("QUERY_STRING", ""))
+
+        def push():
+            time.sleep(0.3)
+            srv.emit("event", {"type": "donation", "for": "streamlabs",
+                               "message": [{"_id": "z1", "name": "Zed", "amount": 7, "currency": "USD"}]}, to=sid)
+        threading.Thread(target=push, daemon=True).start()
+
+    httpd = make_server("127.0.0.1", 0, socketio.WSGIApp(srv), server_class=TS, handler_class=Quiet)
+    threading.Thread(target=httpd.serve_forever, daemon=True).start()
+    monkeypatch.setattr(sl, "URL", f"http://127.0.0.1:{httpd.server_address[1]}")
+    monkeypatch.setattr(sl, "TRANSPORTS", ["polling"])
+    monkeypatch.delenv("STREAMLABS_SOCKET_TOKEN", raising=False)
+    assert sl.run_listener(tmp_path) == 1  # 토큰 없으면 안내하고 끝
+    sl.token_path(tmp_path).write_text("secret-token")
+    assert sl.run_listener(tmp_path, stop_after=1.5) == 0
+    httpd.shutdown()
+    assert "token=secret-token" in tokens[0]
+    assert costs.Ledger(tmp_path, "-").donation_totals()[2] == "Zed $7.00"
+
+
+def test_autostart_prefers_emulator_with_session(tmp_path):
+    old = tmp_path / "Desktop" / "GBA_Emulator"
+    new = tmp_path / "Desktop" / "Downloads_new" / "GBA_Emulator"
+    for d in (old, new):
+        d.mkdir(parents=True)
+        (d / au.EMU_NAMES[0]).write_bytes(b"x")
+    (old / "gbaemu_session.txt").write_text("C:/roms/firered.gba\n")
+    os.utime(new / au.EMU_NAMES[0], None)  # 새 쪽이 더 최근이어도
+    assert au.find_emulator([tmp_path / "Desktop"]) == old / au.EMU_NAMES[0]
+
+
+def test_parse_action_truncated_json_keeps_caption_clean():
+    cut = {"message": {"content": '{"thought": "Starting the game by pressing START to enter the main menu", "tool": "press_buttons", "direction": "NONE", "steps": 0, "buttons": ["START"'}}
+    thought, act = parse_action(cut)
+    assert thought == "Starting the game by pressing START to enter the main menu"
+    assert act == ("press_buttons", {"buttons": ["START"]})
+    cut2 = {"message": {"content": '{"thought": "Walk down to the stairs", "tool": "walk", "direction": "DOWN", "ste'}}
+    assert parse_action(cut2) == ("Walk down to the stairs", ("walk", {"direction": "DOWN", "steps": 1}))
+    cut3 = {"message": {"content": '{"thought": "I should press A to talk'}}
+    assert parse_action(cut3) == ("I should press A to talk", ("press_buttons", {"buttons": ["A"]}))
+
+
+def test_intro_detected_before_the_game_world(tmp_path):
+    mem, sb1 = build_world()
+    # 새 게임 전/오프닝: 세이브 블록이 0 으로 비어 있음 -> 0번 맵(BattleColosseum_2P), (0,0), 이름 없음
+    mem.write(sb1, struct.pack("<hhbb", 0, 0, 0, 0))
+    mem.write(0x02027000, b"\xff" * 8)
+    st = fr.FireRedMemory(mem).state()
+    assert st.in_intro and st.map_name == "Intro"
+    assert "not in the game world yet" in st.summary() and "BattleColosseum" not in st.summary()
+    ln = Learner(tmp_path, "m", stuck_threshold=2)
+    for i in range(6):
+        notices, ev = ln.after_action(st, "press A", i)
+        assert not ev["stuck"] and not ev["first_visit"]
+    ln.maps.flush()
+    assert not (tmp_path / "maps.json").exists() or "Intro" not in (tmp_path / "maps.json").read_text()
+    assert "not in the game world yet" in ln.briefing(st)
+    # 침실에 들어오면 정상 상태
+    mem.write(sb1, struct.pack("<hhbb", 6, 6, 4, 1))
+    mem.write(0x02027000, enc_text("A", 8))
+    st2 = fr.FireRedMemory(mem).state()
+    assert not st2.in_intro and st2.map_name == "PalletTown_PlayersHouse_2F"
+
+
+# ---- 여러 판이 교훈/지도를 나눠 쓰기 ---------------------------------------------
+def _add_many_lessons(shared, who, n):
+    book = LessonBook(Path(shared) / "lessons.json", who=who, shared=True)
+    for i in range(n):
+        book.add(f"{who} tip {i}", f"situation {i}", "Route1", "overworld")
+
+
+def test_shared_lessons_and_maps_between_ais(tmp_path):
+    shared = tmp_path / "shared"
+    a = Learner(tmp_path / "game1", "m", shared_dir=shared, who="game1")
+    b = Learner(tmp_path / "game2", "m", shared_dir=shared, who="game2")
+    # 1번이 Route1 에 먼저 가서 길을 기록하고 교훈을 남긴다
+    a.after_action(_state("PalletTown", 10, 1), "walk", 1)
+    a.after_action(_state("Route1", 10, 30), "walk UP", 2)
+    a.record_step("RIGHT", ("Route1", 10, 30), ("Route1", 10, 30))  # 막힌 벽
+    a.maps.flush()
+    a.lessons.add("Talk to the shop clerk in Viridian first", "Oak's parcel", "Route1", "overworld")
+    # 2번은 Route1 이 처음이지만, 1번이 이미 가봤으므로 'First time ever' 가 아니고, 교훈과 출처를 본다
+    b.after_action(_state("PalletTown", 10, 1), "walk", 1)
+    notices, ev = b.after_action(_state("Route1", 10, 30), "walk UP", 2)
+    assert not ev["first_visit"] and "First time ever" not in notices[0]
+    assert "Talk to the shop clerk" in notices[0] and "learned by AI #1" in notices[0]
+    assert b.tips_used and b.tips_used[0]["by"] == "game1"
+    assert "10,30,RIGHT" in b.maps.maps["Route1"]["blocked"]
+    assert "#" in b.briefing(_state("Route1", 9, 30)) and "shared by all AIs" in b.briefing(_state("Route1", 9, 30))
+    # 자기 교훈에는 출처를 안 붙인다
+    assert "learned by" not in LessonBook.format(a.lessons.relevant("Route1", "overworld"), "game1")
+    # 2번이 벽을 지나가면(막힘 해제) 1번 지도에도 반영된다
+    b.record_step("RIGHT", ("Route1", 10, 30), ("Route1", 11, 30))
+    b.maps.flush()
+    a.maps.refresh()
+    assert "10,30,RIGHT" not in a.maps.maps["Route1"]["blocked"] and (11, 30) in a.maps.maps["Route1"]["visited"]
+    # 각자 판 기록은 따로
+    assert (tmp_path / "game1" / "runs.json").exists() and (tmp_path / "game2" / "runs.json").exists()
+    assert not (tmp_path / "game1" / "lessons.json").exists()
+
+
+def test_shared_lessons_survive_parallel_writers(tmp_path):
+    import multiprocessing as mp
+    shared = tmp_path / "shared"
+    shared.mkdir()
+    ctx = mp.get_context("spawn")  # 윈도우와 같은 방식으로 새 프로세스를 띄운다
+    procs = [ctx.Process(target=_add_many_lessons, args=(str(shared), f"game{i}", 15)) for i in range(1, 5)]
+    for p in procs:
+        p.start()
+    for p in procs:
+        p.join(30)
+    lessons = json.loads((shared / "lessons.json").read_text(encoding="utf-8"))
+    assert len(lessons) == 60 and len({x["id"] for x in lessons}) == 60  # 하나도 안 사라지고 번호도 안 겹침
+    assert {x["by"] for x in lessons} == {"game1", "game2", "game3", "game4"}
+    assert not list(shared.glob("*.lock")) and not list(shared.glob("*.tmp"))
+
+
+def test_auto_lessons_unstuck_whiteout_badge(tmp_path):
+    ln = Learner(tmp_path / "game3", "m", stuck_threshold=3, shared_dir=tmp_path / "shared", who="game3")
+    ln.after_action(_state("ViridianForest", 5, 5), "start", 1)
+    for i in range(3):
+        ln.after_action(_state("ViridianForest", 5, 5), "walk UP x1 -> blocked", 2 + i)
+    assert ln.stuck_at == ("ViridianForest", 5, 5)
+    ln.after_action(_state("ViridianForest", 4, 5), "walk LEFT x1 -> moved", 6)  # 풀림
+    assert ln.new_lessons and ln.new_lessons[0]["kind"] == "unstuck"
+    assert "walk LEFT x1" in ln.new_lessons[0]["lesson"]
+    # 같은 자리에서 또 막혔다 풀리면 새로 쌓지 않고 바꾼다
+    for i in range(3):
+        ln.after_action(_state("ViridianForest", 5, 5), "walk UP x1 -> blocked", 7 + i)
+    ln.after_action(_state("ViridianForest", 5, 4), "walk DOWN x1 -> moved", 10)
+    ln.after_action(_state("ViridianForest", 5, 5), "walk UP", 11)  # 이미 가본 칸
+    for i in range(3):
+        ln.after_action(_state("ViridianForest", 5, 5), "walk UP x1 -> blocked", 12 + i)
+    ln.after_action(_state("ViridianForest", 6, 5), "walk RIGHT x1 -> moved", 15)
+    lessons = json.loads((tmp_path / "shared" / "lessons.json").read_text(encoding="utf-8"))
+    unstuck = [x for x in lessons if x.get("auto") == "unstuck"]
+    assert len(unstuck) == 2  # (5,5) 에서 3번 / 4번 동안 막힌 기록 두 개, 같은 상황은 하나로
+    # 전멸
+    st = _state("ViridianForest", 6, 5, hps=(0,), in_battle=True)
+    st.battle_enemy = fr.Mon(13, "WEEDLE", "", 9, 20, 20, "")
+    ln.after_action(st, "fight", 20)
+    assert ln.new_lessons[0]["kind"] == "whiteout" and "WEEDLE Lv9" in ln.new_lessons[0]["situation"]
+    assert "CHARMANDER Lv5" in ln.new_lessons[0]["lesson"]
+    # 배지
+    ln.after_action(_state("PewterCity_Gym", 5, 5, badges=["Boulder"], level=14), "A", 30)
+    assert ln.new_lessons[0]["kind"] == "badge" and "CHARMANDER Lv14" in ln.new_lessons[0]["lesson"]
+    # 다른 AI 가 같은 숲에 오면 이 교훈들을 받는다
+    other = Learner(tmp_path / "game1", "m", shared_dir=tmp_path / "shared", who="game1")
+    picked = other.lessons.relevant("ViridianForest", "overworld")
+    assert any(x.get("auto") == "unstuck" and x["by"] == "game3" for x in picked)
+
+
+def test_shared_mode_imports_old_per_game_history(tmp_path):
+    g = tmp_path / "game2"
+    g.mkdir()
+    LessonBook(g / "lessons.json").add("Old tip", "old situation", "PalletTown", "overworld")
+    mm = MapMemory(g / "maps.json")
+    mm.visit("PalletTown", 3, 3)
+    mm.step("UP", ("PalletTown", 3, 3), ("PalletTown", 3, 3))
+    mm.flush()
+    Learner(g, "m", shared_dir=tmp_path / "shared", who="game2")
+    Learner(g, "m", shared_dir=tmp_path / "shared", who="game2")  # 두 번 켜도 한 번만 옮긴다
+    lessons = json.loads((tmp_path / "shared" / "lessons.json").read_text(encoding="utf-8"))
+    assert [x["lesson"] for x in lessons] == ["Old tip"] and lessons[0]["by"] == "game2"
+    pallet = json.loads((tmp_path / "shared" / "maps.json").read_text(encoding="utf-8"))["PalletTown"]
+    assert [3, 3] in pallet["visited"] and "3,3,UP" in pallet["blocked"]
+
+
+def test_agent_shares_only_for_parallel_game_folders(tmp_path, monkeypatch):
+    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+    mem, sb1 = build_world()
+    bridge = FakeBridge(mem, sb1)
+    said = []
+    bridge.say = lambda t: said.append(t)
+    one = HybridAgent(bridge, OllamaModel("m", "http://127.0.0.1:1"), workdir=tmp_path / "game1", local_only=True)
+    assert one.learn.shared_dir == tmp_path / "shared" and one.learn.who == "game1"
+    solo = HybridAgent(bridge, OllamaModel("m", "http://127.0.0.1:1"), workdir=tmp_path / "solo", local_only=True)
+    assert solo.learn.shared_dir is None
+    off = HybridAgent(bridge, OllamaModel("m", "http://127.0.0.1:1"), workdir=tmp_path / "game2", local_only=True, share=False)
+    assert off.learn.shared_dir is None
+    # 다른 AI 의 교훈이 있는 맵에 들어가면 자막에 출처가 나온다
+    LessonBook(tmp_path / "shared" / "lessons.json", who="game4", shared=True).add(
+        "Go around the tree on the left", "blocked path", "PalletTown", "overworld")
+    one.learn.last_map = "PalletTown_PlayersHouse_1F"
+    one.after_action("walk DOWN")
+    assert any("Using a tip from AI #4" in t for t in said)
+    assert "learned by AI #4" in one._local_prompt([])[0]
+
+
+# ---- 판마다 다른 성격 / 이미 해 본 것 알려 주기 / 쉬운 위치 설명 --------------------------
+def test_personas_temperature_and_tried_here_notes(tmp_path, monkeypatch):
+    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+    from pokemon_ai.personas import pick
+    assert [pick("auto", f"game{i}").key for i in range(1, 6)] == ["explorer", "speedrunner", "careful", "wildcard", "explorer"]
+    assert pick("auto", "pokemon_ai_run") is None and pick("none", "game1") is None
+    assert pick("careful", "solo").title == "Careful"
+
+    mem, sb1 = build_world()
+    bridge = FakeBridge(mem, sb1)
+    said = []
+    bridge.who = lambda t: said.append(t)
+    # 2번(Speedrunner)이 오른쪽으로 가다 벽(x=7)에 막힌다
+    fake2 = FakeOllama([walk_reply("RIGHT", 5)])
+    two = HybridAgent(bridge, OllamaModel("m", fake2.url), workdir=tmp_path / "game2", local_only=True)
+    two.client = None
+    two.run(max_actions=1)
+    assert fake2.requests[0]["options"]["temperature"] == 0.2
+    assert "[Your play style: Speedrunner]" in fake2.requests[0]["messages"][1]["content"]
+    assert said and said[0].startswith("Speedrunner | Local m")
+    # 1번(Explorer)은 같은 칸에서 '이미 막힌 방향'을 글로 받는다
+    one = HybridAgent(bridge, OllamaModel("m", "http://127.0.0.1:1"), workdir=tmp_path / "game1", local_only=True)
+    assert one.local.temperature == 0.7
+    prompt = one._local_prompt([])[0]
+    assert "[Already tried from this exact tile]" in prompt
+    assert "walking RIGHT from here is BLOCKED (found by AI #2)" in prompt
+    assert "[Your play style: Explorer]" in prompt
+    # 직접 준 무작위성이 우선
+    three = HybridAgent(bridge, OllamaModel("m", "http://127.0.0.1:1"), workdir=tmp_path / "game3", local_only=True, local_temp=0.5)
+    assert three.local.temperature == 0.5
+    # 혼자 돌리는 판은 성격 없이 기존과 같다
+    solo = HybridAgent(bridge, OllamaModel("m", "http://127.0.0.1:1"), workdir=tmp_path / "solo", local_only=True)
+    assert solo.persona is None and solo.local.temperature == 0.3 and "play style" not in solo._local_prompt([])[0]
+
+
+def test_friendly_location_in_summary():
+    assert fr.friendly_location("PalletTown_PlayersHouse_2F").startswith("your bedroom: upstairs (2F)")
+    assert fr.friendly_location("ViridianCity_PokemonCenter_1F") == "Pokemon Center, ground floor (1F), in Viridian City"
+    assert fr.friendly_location("MtMoon_B1F") == "basement level 1 (B1F), in Mt Moon"
+    assert fr.friendly_location("Route1") == "Route 1"
+    st = _state("PalletTown_PlayersHouse_2F", 6, 6)
+    assert "Location: your bedroom: upstairs (2F)" in st.summary() and "[map PalletTown_PlayersHouse_2F]" in st.summary()
+
+
+# ---- 자동 공략 (진행도 플래그 -> 지금 할 일) -------------------------------------
+def _set_flag(mem, sb1, flag_id):
+    addr = sb1 + fr.SB1_FLAGS + flag_id // 8
+    mem.write(addr, bytes([mem.read(addr, 1)[0] | 1 << (flag_id % 8)]))
+
+
+def test_story_flags_pick_the_current_goal():
+    from pokemon_ai import guide
+    mem, sb1 = build_world()
+    # build_world: 배지 2개(Boulder, Cascade), 파티 있음, 다른 줄거리 플래그 없음
+    st = fr.FireRedMemory(mem).state()
+    assert st.story["starter"] is False and st.story["ss_ticket"] is False
+    # 스타팅/도감 플래그가 없으면 도감 단계 (파티가 있으니 스타팅은 끝난 것으로 봄)
+    assert guide.current(st)[1].key == "parcel"
+    _set_flag(mem, sb1, fr.STORY_FLAGS["starter"])
+    _set_flag(mem, sb1, fr.STORY_FLAGS["pokedex"])
+    st = fr.FireRedMemory(mem).state()
+    assert st.story["pokedex"] and guide.current(st)[1].key == "bill"
+    text = guide.goal_text(st)
+    assert text.startswith("Step 5/18: Get the S.S. Ticket from Bill") and "Route 25" in text
+    _set_flag(mem, sb1, fr.STORY_FLAGS["ss_ticket"])
+    _set_flag(mem, sb1, fr.STORY_FLAGS["hm01"])
+    st = fr.FireRedMemory(mem).state()
+    assert guide.current(st)[1].key == "surge"
+    # 파티 최고 Lv9 인데 Surge(Lv24) -> 훈련하라는 말
+    assert "Train first" in guide.goal_text(st) and "Lv9" in guide.goal_text(st)
+    # 오프닝 중에는 공략을 보여 주지 않음
+    assert guide.goal_text(_state("Intro")) != "" and guide.goal_text(
+        fr.GameState("", 0, 0, "Intro", 0, 0, 0, [], False, [], False, in_intro=True)) == ""
+    # 다 깨면 끝
+    done = _state("IndigoPlateau", badges=fr.BADGE_NAMES)
+    done.story = {k: True for k in fr.STORY_FLAGS}
+    done.game_clear = True
+    assert guide.current(done) == (len(guide.STAGES), None)
+
+
+def test_local_prompt_shows_story_goal_and_stage_change(tmp_path, monkeypatch):
+    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+    from pokemon_ai.hybrid import DEFAULT_PLAN
+    mem, sb1 = build_world()
+    bridge = FakeBridge(mem, sb1)
+    said = []
+    bridge.say = lambda t: said.append(t)
+    agent = HybridAgent(bridge, OllamaModel("m", "http://127.0.0.1:1"), workdir=tmp_path, local_only=True)
+    agent.do_update_notes(DEFAULT_PLAN)
+    prompt = agent._local_prompt([])[0]
+    assert "[STORY GOAL - do this now]\nStep 2/18: Deliver Oak's Parcel" in prompt
+    assert "[COACH PLAN]" not in prompt  # 기본 오프닝 계획은 자동 공략과 겹쳐서 뺌
+    agent.after_action("start")
+    assert agent.stage_idx == 1 and not said
+    # 도감을 받으면 다음 단계로 넘어가고 알림 + 자막
+    _set_flag(mem, sb1, fr.STORY_FLAGS["starter"])
+    _set_flag(mem, sb1, fr.STORY_FLAGS["pokedex"])
+    _, notices, _ = agent.after_action("talk to Oak")
+    assert any(n.startswith("NEW STORY GOAL (step 5): Get the S.S. Ticket") for n in notices)
+    assert "New goal: Get the S.S. Ticket from Bill" in said
+    runs = json.loads((tmp_path / "runs.json").read_text())
+    assert any(m["event"] == "stage:bill" for m in runs[-1]["milestones"])
+    # 코치가 계획을 새로 쓰면 그 계획도 같이 보인다
+    agent.do_update_notes("Go north over Nugget Bridge.")
+    assert "[COACH PLAN]\nGo north over Nugget Bridge." in agent._local_prompt([])[0]
+
+
+def test_shared_files_survive_windows_access_denied(tmp_path, monkeypatch):
+    """윈도우: 지우는 중인 잠금 파일/다른 프로세스가 연 파일은 PermissionError. 기다렸다 다시 하고, 안 되면 건너뛴다."""
+    import pokemon_ai.learning as L
+    real_open, calls = os.open, {"n": 0}
+
+    def flaky_open(path, flags, *a):
+        if str(path).endswith(".lock") and calls["n"] < 3:
+            calls["n"] += 1
+            raise PermissionError(13, "Access is denied")
+        return real_open(path, flags, *a)
+    monkeypatch.setattr(L.os, "open", flaky_open)
+    ln = Learner(tmp_path / "game1", "m", shared_dir=tmp_path / "shared", who="game1")
+    ln.lessons.add("tip", "sit", "Route1", "overworld")
+    assert calls["n"] == 3 and json.loads((tmp_path / "shared" / "lessons.json").read_text())[0]["lesson"] == "tip"
+    # 파일 교체가 계속 거부돼도 게임은 계속 (지도는 기억에 남았다가 나중에 저장)
+    monkeypatch.setattr(L.Path, "replace", lambda self, target: (_ for _ in ()).throw(PermissionError(13, "denied")))
+    monkeypatch.setattr(L.time, "sleep", lambda s: None)
+    notices, ev = ln.after_action(_state("Route1", 3, 3), "walk", 1)
+    assert ln.maps.known("Route1") and ln.maps._dirty
+    monkeypatch.undo()
+    ln.maps.flush()
+    assert "Route1" in json.loads((tmp_path / "shared" / "maps.json").read_text())
+
+
+def test_keep_going_starts_the_next_run(tmp_path, monkeypatch):
+    """--keep-going: 행동 한도에 닿으면 일지를 쓰고 같은 게임을 다음 판으로 이어서 계속."""
+    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+    import pokemon_ai.__main__ as pm
+    mem, sb1 = build_world()
+    bridge = FakeBridge(mem, sb1)
+    bridge.ping = lambda: True
+    monkeypatch.setattr(pm, "MGBABridge", lambda host, port: bridge)
+    monkeypatch.setattr(pm, "check_rom", lambda b: True)
+    fake = FakeOllama([walk_reply("LEFT", 1)] * 4 + [walk_reply("RIGHT", 1)] * 10)
+    runs_started = []
+    from pokemon_ai import hybrid
+    real_run = hybrid.HybridAgent.run
+
+    def counted_run(self, max_actions=1000):
+        runs_started.append(self.learn.runlog.run["id"])
+        if len(runs_started) == 3:  # 세 번째 판에서 방송을 끈다 (Ctrl+C)
+            raise KeyboardInterrupt
+        return real_run(self, max_actions)
+    monkeypatch.setattr(hybrid.HybridAgent, "run", counted_run)
+    rc = pm.main(["--port", "1", "play", "--workdir", str(tmp_path / "game1"), "--local-model", "m",
+                  "--ollama-url", fake.url, "--local-only", "--max-actions", "2", "--keep-going"])
+    assert rc == 0 and runs_started == [1, 2, 3]
+    reports = sorted(p.name for p in (tmp_path / "game1" / "journal").glob("run_*.md"))
+    assert [r[:7] for r in reports] == ["run_001", "run_002"]  # 끝난 판마다 일지 (3번째는 행동 0이라 기록 없음)
+    # --keep-going 없이 하면 한 판만
+    runs_started.clear()
+    pm.main(["--port", "1", "play", "--workdir", str(tmp_path / "game2"), "--local-model", "m",
+             "--ollama-url", fake.url, "--local-only", "--max-actions", "1"])
+    assert runs_started == [1]
+
+
+# ---- 주변 사람/물건/출구 (gObjectEvents + 맵 warp 이벤트) ---------------------------
+def _put_object(mem, slot, gfx, x, y, group, num, player=False, invisible=False, facing=0):
+    o = bytearray(fr.OBJECT_EVENT_SIZE)
+    o[0] = 1
+    o[1] = (1 << 5) if invisible else 0
+    o[2] = 1 if player else 0
+    o[5], o[9], o[10] = gfx, num, group
+    struct.pack_into("<hh", o, 0x10, x + fr.MAP_OFFSET, y + fr.MAP_OFFSET)
+    o[0x18] = facing
+    mem.write(fr.G_OBJECT_EVENTS + slot * fr.OBJECT_EVENT_SIZE, bytes(o))
+
+
+def test_nearby_people_items_and_exits_in_oaks_lab():
+    mem, sb1 = build_world()
+    group, num = 4, 3  # PalletTown_ProfessorOaksLab
+    assert fr.map_name(group, num) == "PalletTown_ProfessorOaksLab"
+    mem.write(sb1, struct.pack("<hhbb", 2, 5, group, num))
+    # 실제 연구소 배치 (pret data/maps/PalletTown_ProfessorOaksLab/map.json)
+    _put_object(mem, 0, 0, 2, 5, group, num, player=True, facing=2)
+    _put_object(mem, 1, 71, 6, 3, group, num)       # Oak
+    _put_object(mem, 2, 92, 8, 4, group, num)       # 스타팅 볼 3개
+    _put_object(mem, 3, 92, 9, 4, group, num)
+    _put_object(mem, 4, 92, 10, 4, group, num)
+    _put_object(mem, 5, 72, 5, 4, group, num)       # 라이벌
+    _put_object(mem, 6, 55, 3, 11, 9, 9)            # 다른 맵의 물체 -> 제외
+    _put_object(mem, 7, 94, 4, 1, group, num, invisible=True)  # 숨은 물체 -> 제외
+    # 맵 헤더 -> MapEvents -> warp 3칸 (5..7, 12) -> PalletTown
+    mem.region(0x08350000, 0x100)
+    events, warps = 0x08350000, 0x08350040
+    mem.write(fr.G_MAP_HEADER + 4, struct.pack("<I", events))
+    mem.write(events, struct.pack("<BBBBIIII", 10, 3, 0, 4, 0, warps, 0, 0))
+    for i, wx in enumerate((6, 7, 5)):
+        mem.write(warps + 8 * i, struct.pack("<hhBBBB", wx, 12, 3, 2, 0, 3))
+    st = fr.FireRedMemory(mem).state()
+    assert st.facing == "UP"
+    assert st.nearby[0] == "your rival at x=5, y=4 (3 RIGHT, 1 UP)"
+    assert "Professor Oak at x=6, y=3 (4 RIGHT, 2 UP)" in st.nearby
+    assert sum("Poke Ball" in n for n in st.nearby) == 3
+    assert "EXIT (door/stairs/mat) at x=5..7, y=12 -> PalletTown (3 RIGHT, 7 DOWN)" in st.nearby
+    assert not any("Pokedex" in n or "x=3, y=11" in n for n in st.nearby)
+    text = st.summary()
+    assert "You are facing UP." in text and "Nearby (from your position" in text
+    # 출구 매트 위에 서 있으면: 한 번 더 아래로 걸으라고 맨 앞에 알려 준다 (피드백: 연구소 (6,12) 에 서 있던 두 판)
+    mem.write(sb1, struct.pack("<hhbb", 6, 12, group, num))
+    st = fr.FireRedMemory(mem).state()
+    assert st.nearby[0].startswith("You are standing ON the EXIT to PalletTown: walk DOWN 1 more step")
+    mem.write(sb1, struct.pack("<hhbb", 2, 5, group, num))
+    # 배틀 중에는 계산하지 않음, 맵 정보가 깨져도 상태는 읽힌다
+    mem.write(fr.G_MAP_HEADER + 4, struct.pack("<I", 0x12345678))
+    st = fr.FireRedMemory(mem).state()
+    assert not any("EXIT" in n for n in st.nearby) and len(st.nearby) == 5
+
+
+# 실제 Pallet Town 충돌 지도 (pret data/layouts/PalletTown/map.bin 의 충돌 비트, # = 막힘)
+PALLET = """\
+############..##########
+############..##########
+##....................##
+##....................##
+##...#####....#####...##
+##...#####....#####...##
+##...#####....#####...##
+##..######...######...##
+##....................##
+##....................##
+##...........#######..##
+##...#####...#######..##
+##...........#######..##
+##...........#######..##
+##...#................##
+##....................##
+##...........######...##
+##....................##
+##....................##
+##....................##""".splitlines()
+
+
+def _put_layout(mem, rows, behaviors=None):
+    """맵 헤더 -> MapLayout -> 블록 + 타일셋 속성 + 연결(북쪽 Route1)"""
+    h, w = len(rows), len(rows[0])
+    base = 0x08400000
+    mem.region(base, 0x4000)
+    layout, blocks, ts, attrs, conns, conn = base, base + 0x100, base + 0x40, base + 0x2000, base + 0x60, base + 0x80
+    mem.write(fr.G_MAP_HEADER, struct.pack("<I", layout))
+    mem.write(fr.G_MAP_HEADER + 0x0C, struct.pack("<I", conns))
+    mem.write(layout, struct.pack("<iiIIII", w, h, 0, blocks, ts, 0))
+    mem.write(ts + 0x14, struct.pack("<I", attrs))
+    for y, row in enumerate(rows):
+        for x, ch in enumerate(row):
+            mid = 1 if ch == "#" else 2 if ch == "." else 3 + "v><^MS".index(ch)
+            mem.write(blocks + 2 * (y * w + x), struct.pack("<H", mid | ((1 << 10) if ch == "#" else 0) | (3 << 12)))
+    for mid, b in {3: 0x3B, 4: 0x38, 5: 0x39, 6: 0x3A, **(behaviors or {})}.items():
+        mem.write(attrs + 4 * mid, struct.pack("<I", b))
+    mem.write(conns, struct.pack("<iI", 1, conn))
+    mem.write(conn, struct.pack("<BxxxIBB", 2, 0, 3, 19))  # NORTH -> Route1
+
+
+def _walk(rows, x, y, text):
+    """'LEFT 4, UP 3' 을 지도 위에서 따라가 본다 (턱은 두 칸)"""
+    d = {"UP": (0, -1), "DOWN": (0, 1), "LEFT": (-1, 0), "RIGHT": (1, 0)}
+    for part in text.split(", "):
+        name, n = part.split()
+        for _ in range(int(n)):
+            dx, dy = d[name]
+            if not (0 <= y + dy < len(rows)):
+                return x, y + dy
+            ch = rows[y + dy][x + dx]
+            assert ch != "#", (x + dx, y + dy)
+            x, y = x + dx, y + dy
+            if ch in "v><^":
+                x, y = x + dx, y + dy
+    return x, y
+
+
+class DialogBridge(FakeBridge):
+    """대화창이 열려 있으면 방향키가 먹지 않고(몸도 안 돎), A 를 누르면 닫힌다. 위(y-1) 로만 걸을 수 있음."""
+
+    def __init__(self, mem, sb1, dialog=True, stuck=False):
+        super().__init__(mem, sb1)
+        self.dialog, self.stuck = dialog, stuck
+
+    def press(self, key, hold=6, wait=20):
+        self.pressed.append(key)
+        if key in ("A", "B") and not self.stuck:
+            self.dialog = False
+            return
+        if self.dialog or key not in fr.DIR_NAMES.values():
+            return
+        code = {v: k for k, v in fr.DIR_NAMES.items()}[key]
+        o = fr.G_OBJECT_EVENTS + 0x18
+        self.mem.write(o, bytes([code]))  # 몸이 돈다
+        x, y, g, n = struct.unpack("<hhbb", self.mem.read(self.sb1, 6))
+        if key == "UP":
+            self.mem.write(self.sb1, struct.pack("<hh", x, y - 1))
+
+
+def test_text_box_detected_even_when_already_facing_that_way(tmp_path, monkeypatch):
+    """피드백(game1/game3 STUCK): 상록숲 (6,22) 트레이너 옆, 이미 UP 을 보고 있어서 '몸이 안 돎' 으로는 대화창을
+    못 알아챔 -> 'UP 0' 40번. 지도상 위 칸이 비어 있는데 못 가면 대화창으로 보고 B 로 넘긴다."""
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "test")
+    from pokemon_ai.agent import Agent
+    rows = ["#.....#", "#.....#", "#.....#", "#.....#"]
+    mem, sb1 = build_world()
+    mem.write(sb1, struct.pack("<hhbb", 3, 3, 1, 0))
+    _put_layout(mem, rows)
+    _put_object(mem, 0, 0, 3, 3, 1, 0, player=True, facing=2)   # 이미 UP
+    bridge = DialogBridge(mem, sb1)
+    agent = Agent(bridge, workdir=tmp_path / "game1")
+    out = agent.do_walk("UP", 1)
+    assert "B" in bridge.pressed and "moved 1/1" in out
+    # 진짜 벽: B 를 누르지 않고 막혔다고 한다
+    bridge.pressed.clear()
+    mem.write(sb1, struct.pack("<hh", 3, 0))
+    _put_layout(mem, ["#######"] + rows)   # 위쪽 맨 끝 = 벽 줄
+    agent.mem._grid_cache.clear()
+    mem.write(sb1, struct.pack("<hh", 3, 1))
+    bridge.dialog = False
+    def wall_press(key, hold=6, wait=20):
+        bridge.pressed.append(key)
+    bridge.press = wall_press
+    out = agent.do_walk("UP", 1)
+    assert "B" not in bridge.pressed and "blocked" in out
+
+
+def test_walk_closes_open_text_box_instead_of_learning_a_wall(tmp_path, monkeypatch):
+    """피드백: Pallet Town (13,2) 표지판 아주머니 대화창이 열린 채 UP 만 40번, 그리고 '위는 벽'으로 모두에게 공유됨."""
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "test")
+    from pokemon_ai.agent import Agent
+    mem, sb1 = build_world()
+    mem.write(sb1, struct.pack("<hhbb", 13, 2, 3, 0))
+    _put_object(mem, 0, 0, 13, 2, 3, 0, player=True, facing=3)  # 아주머니 쪽(LEFT)을 보고 있음
+    bridge = DialogBridge(mem, sb1)
+    agent = Agent(bridge, workdir=tmp_path / "game1")
+    out = agent.do_walk("UP", 2)
+    assert "moved 2/2" in out and "pressed B to close it" in out
+    assert "B" in bridge.pressed and "A" not in bridge.pressed  # 메뉴가 열렸을 때 A 는 위험
+    # A 로도 안 닫히는 컷신이면: 벽이라고 하지 않고 대화창이라고 알려 주고, 벽으로 배우지 않는다
+    mem.write(sb1, struct.pack("<hhbb", 13, 2, 3, 0))
+    _put_object(mem, 0, 0, 13, 2, 3, 0, player=True, facing=3)
+    bridge2 = DialogBridge(mem, sb1, stuck=True)
+    agent2 = Agent(bridge2, workdir=tmp_path / "game2")
+    out = agent2.do_walk("UP", 3)
+    assert "IGNORED" in out and "not a wall" in out
+    assert "BLOCKED" not in agent2.learn.tile_notes(agent2.mem.state())
+
+
+def test_bridge_reads_big_blocks_in_chunks():
+    """큰 맵(Viridian City 블록 3840 바이트)을 한 번에 읽으면 에뮬레이터가 응답을 자를 수 있다 -> 나눠 읽기"""
+    from pokemon_ai.bridge import MGBABridge
+    b = MGBABridge.__new__(MGBABridge)
+    mem = bytes(range(256)) * 20
+    sizes = []
+
+    def cmd(line):
+        _, addr, n = line.split()
+        addr, n = int(addr, 16), int(n)
+        sizes.append(n)
+        return "OK " + mem[addr:addr + n].hex()
+    b._cmd = cmd
+    assert b.read(0, 3840) == mem[:3840]
+    assert max(sizes) <= MGBABridge.READ_CHUNK and len(sizes) == 4
+
+
+def test_parcel_goal_depends_on_the_bag():
+    from pokemon_ai.guide import goal_text
+    mem, sb1 = build_world()
+    mem.write(sb1 + fr.SB1_FLAGS + 0x104, bytes([0]))
+    f = fr.STORY_FLAGS["starter"]
+    mem.write(sb1 + fr.SB1_FLAGS + f // 8, bytes([mem.read(sb1 + fr.SB1_FLAGS + f // 8, 1)[0] | 1 << (f % 8)]))
+    st = fr.FireRedMemory(mem).state()
+    assert "do NOT have OAK'S PARCEL" in goal_text(st) and "gives you the parcel" in goal_text(st)
+    _bag(mem, sb1, 0x3B8, [(349, 1)])  # 중요한 물건: OAK'S PARCEL
+    st = fr.FireRedMemory(mem).state()
+    assert st.bag["Key Items"] == [("OAK'S PARCEL", 1)]
+    text = goal_text(st)
+    assert "You HAVE OAK'S PARCEL" in text and "Do not stay in the Mart" in text
+    assert "talk to the clerk" not in text and "do NOT have" not in text  # 받으러 가라는 말이 섞이면 상점에서 맴돈다
+
+
+def test_stale_status_says_what_the_ai_is_stuck_on(tmp_path):
+    """피드백: game2 가 '10분 넘게 업데이트 없음' 만 떠서 원인을 알 수 없었음 -> 무엇을 하다 멈췄는지 보여 준다."""
+    from pokemon_ai import feedback as fb
+    root = tmp_path / "run"
+    old = time.time() - 900
+    fb.write_status(root, "game2", location="PalletTown", x=13, y=2, actions=1)
+    p = fb.fdir(root) / "status_game2.json"
+    d = json.loads(p.read_text(encoding="utf-8")); d["t"] = old; p.write_text(json.dumps(d), encoding="utf-8")
+    fb.write_beat(root, "game2", doing="go to NORTH", since=old, actions=1,
+                  trouble="reconnecting to the emulator since 18:20:00 (timeout)")
+    body = fb.render([], fb.Poster(root, post=lambda r, b: None)._statuses(), True, root=root)
+    assert "stuck for 15 min while: go to NORTH; reconnecting to the emulator" in body
+    b = fb.fdir(root) / "beat_game2.json"
+    d = json.loads(b.read_text(encoding="utf-8")); d["t"] = old; b.write_text(json.dumps(d), encoding="utf-8")
+    body = fb.render([], fb.Poster(root, post=lambda r, b: None)._statuses(), True, root=root)
+    assert "AI process stopped at" in body and "closed or crashed" in body
+
+
+def test_feedback_window_restarts_on_new_version(tmp_path, monkeypatch):
+    from pokemon_ai import feedback as fb
+    root = tmp_path / "run"
+    monkeypatch.setattr(fb, "load_token", lambda r: "t")
+    monkeypatch.setattr(fb, "thread_number", lambda r: 8)
+    monkeypatch.setattr(fb.time, "sleep", lambda s: None)
+    w = SimpleNamespace(due=lambda: True, newer=lambda: True)
+    assert fb.run_poster(root, stop_after=5, watcher=w) == fb.RESTART
+
+
+def test_nearby_gives_walkable_route_around_fence_in_pallet_town():
+    """피드백: game1 이 Pallet Town (16,17) 에서 울타리에 대고 UP 만 40번 -> 실제 걸을 수 있는 길을 준다."""
+    mem, sb1 = build_world()
+    mem.write(sb1, struct.pack("<hhbb", 16, 17, 3, 0))
+    _put_layout(mem, PALLET)
+    _put_object(mem, 0, 0, 16, 17, 3, 0, player=True, facing=2)
+    _put_object(mem, 1, 92, 12, 15, 3, 0)  # 길가의 사람 (막는 칸)
+    mem.region(0x08350000, 0x100)
+    events, warps = 0x08350000, 0x08350040
+    mem.write(fr.G_MAP_HEADER + 4, struct.pack("<I", events))
+    mem.write(events, struct.pack("<BBBBIIII", 1, 1, 0, 0, 0, warps, 0, 0))
+    mem.write(warps, struct.pack("<hhBBBB", 16, 13, 0, 0, 3, 4))  # 연구소 문 (막힌 칸, 아래에서 UP 으로 들어감)
+    st = fr.FireRedMemory(mem).state()
+    edge = next(n for n in st.nearby if n.startswith("MAP EDGE NORTH -> Route1"))
+    route = edge.split("walk: ")[1]
+    assert not route.startswith("UP")  # 바로 위는 울타리
+    ex, ey = _walk(PALLET, 16, 17, route)
+    assert ey == -1 and ex in (12, 13)  # 북쪽 출구 (x=12..13) 로 나감
+    lab = next(n for n in st.nearby if "ProfessorOaksLab" in n)
+    to_door = lab.split("walk: ")[1].rstrip(")")
+    assert to_door.endswith("UP 1")  # 문(막힌 칸)은 앞까지 와서 UP 으로 들어간다
+    assert _walk(PALLET, 16, 17, to_door.rsplit(", ", 1)[0]) == (16, 14)
+    person = next(n for n in st.nearby if "x=12, y=15" in n)
+    assert "to talk:" in person and "and press A" in person
+    text = st.summary()
+    assert "MAP EDGE NORTH -> Route1" in text
+
+
+# 실제 연구소 (pret PalletTown_ProfessorOaksLab map.bin 의 충돌): 가운데 줄(y=8) 은 x=5..7 만 지나갈 수 있다
+LAB = """\
+#############
+#############
+.............
+#............
+####.....###.
+.............
+.............
+.............
+#####...#####
+.............
+.............
+.............
+#.....v.....#
+#############""".splitlines()
+
+
+def test_offscreen_oak_is_still_listed_and_reachable():
+    """피드백(game2 STUCK): 연구소 (11,11) 에서 오크(6,3)는 화면 밖이라 게임이 메모리에서 지움 ->
+    'go_to Professor Oak' 가 no route. 맵 데이터의 인물 배치에서 찾고, 숨김 플래그가 켜진 사람은 뺀다."""
+    mem, sb1 = build_world()
+    group, num = 4, 3
+    mem.write(sb1, struct.pack("<hhbb", 11, 11, group, num))
+    _put_layout(mem, LAB)
+    _put_object(mem, 0, 0, 11, 11, group, num, player=True, facing=1)
+    o = bytearray(fr.OBJECT_EVENT_SIZE)       # 화면 안 조수 (localId 1)
+    o[0], o[5], o[8], o[9], o[10] = 1, 55, 1, num, group
+    struct.pack_into("<hh", o, 0x10, 11 + fr.MAP_OFFSET, 10 + fr.MAP_OFFSET)
+    mem.write(fr.G_OBJECT_EVENTS + fr.OBJECT_EVENT_SIZE, bytes(o))
+    mem.region(0x08350000, 0x200)
+    events, objs = 0x08350000, 0x08350040
+    mem.write(fr.G_MAP_HEADER + 4, struct.pack("<I", events))
+    mem.write(events, struct.pack("<BBBBIIII", 3, 0, 0, 0, objs, 0, 0, 0))
+    def tmpl(i, local_id, gfx, x, y, flag):
+        t = bytearray(0x18)
+        t[0], t[1] = local_id, gfx
+        struct.pack_into("<hh", t, 4, x, y)
+        struct.pack_into("<H", t, 0x14, flag)
+        mem.write(objs + 0x18 * i, bytes(t))
+    tmpl(0, 1, 55, 11, 10, 0)        # 이미 화면에 있는 조수: 두 번 넣지 않음
+    tmpl(1, 4, 71, 6, 3, 0x2B)       # 오크: 숨김 플래그 꺼짐 -> 목록에 나와야 함
+    tmpl(2, 8, 72, 5, 4, 0x2C)       # 라이벌: 숨김 플래그 켜짐 -> 없음
+    mem.write(sb1 + fr.SB1_FLAGS + 0x2C // 8, bytes([1 << (0x2C % 8)]))
+    m = fr.FireRedMemory(mem)
+    st = m.state()
+    oak = next(n for n in st.nearby if n.startswith("Professor Oak at x=6, y=3"))
+    assert "to talk:" in oak and "no walkable path" not in oak
+    assert not any(n.startswith("your rival") for n in st.nearby)
+    assert sum(n.startswith("person at x=11, y=10") for n in st.nearby) == 1
+    kind, path = m.routes["professor oak"]
+    assert kind == "talk" and path[-1] == "UP"
+    # 피드백(스크린샷): 달맞이산 B2F 동쪽에서 먼 화석이 길 계산에서 빠짐 -> 제자리 인물은 반경 밖이어도 넣는다
+    t = bytearray(mem.read(objs + 0x18, 0x18))
+    t[9] = 2                                   # 오크를 '돌아다님' 으로: 반경 밖이면 빠진다
+    _, near = m.surroundings(group, num, 11, 11, radius=2)
+    assert any(n.startswith("Professor Oak at x=6") for n in near)
+    mem.write(objs + 0x18, bytes(t))
+    _, near = m.surroundings(group, num, 11, 11, radius=2)
+    assert not any(n.startswith("Professor Oak at x=6") for n in near)
+
+
+def test_talk_to_nurse_across_the_counter():
+    """피드백(game1 STUCK): 간호사(7,2) 는 계산대 너머 -> 'no walkable path' 로 'go_to Nurse' 만 40번.
+    게임은 바라본 칸이 계산대(MB_COUNTER)면 한 칸 너머 사람과 말한다 -> 계산대 앞에서 UP 보고 A."""
+    rows = ["#########",
+            "#.......#",
+            "#########",
+            "#.......#",
+            "#.......#"]
+    mem, sb1 = build_world()
+    group, num = 1, 0
+    mem.write(sb1, struct.pack("<hhbb", 7, 4, group, num))
+    _put_layout(mem, rows, behaviors={1: fr.MB_COUNTER})
+    _put_object(mem, 0, 0, 7, 4, group, num, player=True, facing=1)
+    _put_object(mem, 1, 64, 4, 1, group, num)          # Nurse
+    m = fr.FireRedMemory(mem)
+    st = m.state()
+    nurse = next(n for n in st.nearby if n.startswith("Nurse"))
+    assert "no walkable path" not in nurse and "then face UP and press A" in nurse
+    kind, path = m.routes["nurse (heals your pokemon)"]
+    assert kind == "talk" and path[-1] == "UP" and _walk(rows, 7, 4, ", ".join(f"{d} 1" for d in path[:-1])) == (4, 3)
+
+
+# 실제 집 1층 (pret PalletTown_PlayersHouse_1F): 출구 매트 (4,8)(5,8) 중 (4,8) 만 SOUTH_ARROW_WARP
+HOUSE_1F = """\
+#############
+#############
+#.........S##
+#............
+#.....##.....
+#.....##.....
+#............
+##..........#
+#...M........
+#############""".splitlines()
+
+
+def test_exit_mat_uses_only_the_tile_that_really_works():
+    """피드백: game3 이 집 1층 (5,8) 에서 DOWN 만 40번 -> 이벤트상 출구지만 작동하지 않는 칸이었다."""
+    mem, sb1 = build_world()
+    group, num = 4, 0
+    assert fr.map_name(group, num) == "PalletTown_PlayersHouse_1F"
+    mem.write(sb1, struct.pack("<hhbb", 5, 8, group, num))
+    _put_layout(mem, HOUSE_1F, behaviors={7: 0x65, 8: 0x60})
+    _put_object(mem, 0, 0, 5, 8, group, num, player=True, facing=1)
+    mem.region(0x08350000, 0x100)
+    events, warps = 0x08350000, 0x08350040
+    mem.write(fr.G_MAP_HEADER + 4, struct.pack("<I", events))
+    mem.write(events, struct.pack("<BBBBIIII", 0, 4, 0, 0, 0, warps, 0, 0))
+    for i, (wx, wy, gnum) in enumerate(((5, 8, 0), (4, 8, 0), (10, 2, 1), (3, 9, 0))):
+        mem.write(warps + 8 * i, struct.pack("<hhBBBB", wx, wy, 3, 0, gnum, 3 if gnum == 0 else 4))
+    st = fr.FireRedMemory(mem).state()
+    assert not any("standing ON" in n for n in st.nearby)  # (5,8) 은 작동하지 않는 칸
+    out = next(n for n in st.nearby if "-> PalletTown " in n)
+    assert "at x=4, y=8" in out and out.endswith("walk: LEFT 1, DOWN 1)")
+    assert not any("x=3, y=9" in n for n in st.nearby)  # 벽 속 장식 출구는 뺌
+    assert any("PalletTown_PlayersHouse_2F" in n for n in st.nearby)  # 계단은 밟으면 이동
+    mem.write(sb1, struct.pack("<hhbb", 4, 8, group, num))
+    st = fr.FireRedMemory(mem).state()
+    assert st.nearby[0] == "You are standing ON the EXIT to PalletTown: walk DOWN 1 more step to go through it"
+    # 피드백(스크린샷): 사다리/계단처럼 밟으면 이동하는 칸 위에 도착해 있으면 'DOWN 0' 반복 -> 내려섰다 다시 밟기
+    mem.write(sb1, struct.pack("<hhbb", 10, 2, group, num))
+    m = fr.FireRedMemory(mem)
+    st = m.state()
+    assert st.nearby[0].startswith("You are standing ON the EXIT to PalletTown_PlayersHouse_2F")
+    assert "walk DOWN 1, then UP 1" in st.nearby[0]
+    assert m.routes["pallettown_playershouse_2f"] == ("exit", ["DOWN", "UP"])
+
+
+class GridBridge(FakeBridge):
+    """충돌 지도 위를 실제로 걷는 가짜 에뮬레이터. 북쪽 끝을 넘으면 Route1 로 맵이 바뀐다."""
+
+    def __init__(self, mem, sb1, rows, blocked=()):
+        super().__init__(mem, sb1)
+        self.rows, self.blocked = rows, set(blocked)
+
+    def press(self, key, hold=6, wait=20):
+        self.pressed.append(key)
+        d = {"UP": (0, -1), "DOWN": (0, 1), "LEFT": (-1, 0), "RIGHT": (1, 0)}.get(key)
+        if not d:
+            return
+        x, y, g, n = struct.unpack("<hhbb", self.mem.read(self.sb1, 6))
+        code = {v: k for k, v in fr.DIR_NAMES.items()}[key]
+        self.mem.write(fr.G_OBJECT_EVENTS + 0x18, bytes([code]))
+        nx, ny = x + d[0], y + d[1]
+        if ny < 0:
+            self.mem.write(self.sb1, struct.pack("<hhbb", nx, 39, 3, 19))  # Route1 남쪽 끝
+            return
+        if self.rows[ny][nx] == "#" or (nx, ny) in self.blocked:
+            return
+        self.mem.write(self.sb1, struct.pack("<hhbb", nx, ny, g, n))
+        _put_object(self.mem, 0, 0, nx, ny, g, n, player=True, facing=code)
+
+
+def test_go_to_walks_the_whole_route_around_the_fence(tmp_path, monkeypatch):
+    """피드백: 작은 모델이 'DOWN 1, RIGHT 7, UP 15, ...' 같은 여러 단계 경로를 못 따라감 -> go_to 가 끝까지 걷는다."""
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "test")
+    from pokemon_ai.agent import Agent
+    mem, sb1 = build_world()
+    mem.write(sb1, struct.pack("<hhbb", 16, 17, 3, 0))
+    _put_layout(mem, PALLET)
+    _put_object(mem, 0, 0, 16, 17, 3, 0, player=True, facing=2)
+    bridge = GridBridge(mem, sb1, PALLET)
+    agent = Agent(bridge, workdir=tmp_path / "game1")
+    out = agent.execute("go_to", {"target": "north"})
+    assert "arrived" in out and "[map changed]" in out, out
+    x, y, g, n = struct.unpack("<hhbb", mem.read(sb1, 6))
+    assert (g, n) == (3, 19)  # Route1
+    # 모르는 목표: 알 수 있는 목표 목록을 알려 준다
+    mem.write(sb1, struct.pack("<hhbb", 16, 17, 3, 0))
+    _put_object(mem, 0, 0, 16, 17, 3, 0, player=True, facing=2)
+    out = agent.execute("go_to", {"target": "Cerulean"})   # 지도에 없는 목표 -> 공략이 짚은 길(북쪽)로
+    assert "'Cerulean' is not on this map" in out and "north" in out
+
+
+def test_go_to_replans_when_someone_steps_in_the_way(tmp_path, monkeypatch):
+    """처음 길(x=12 열을 따라 위로) 위에 사람이 걸어 들어오면, 막힌 뒤 다시 계산해서 돌아간다."""
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "test")
+    from pokemon_ai.agent import Agent
+    mem, sb1 = build_world()
+    mem.write(sb1, struct.pack("<hhbb", 16, 17, 3, 0))
+    _put_layout(mem, PALLET)
+    _put_object(mem, 0, 0, 16, 17, 3, 0, player=True, facing=2)
+
+    class Walker(GridBridge):
+        def press(self, key, hold=6, wait=20):
+            x, y = struct.unpack("<hh", self.mem.read(self.sb1, 4))
+            if key == "UP" and (x, y - 1) in self.blocked:  # 부딪히면 그 사람이 보이게 된다
+                _put_object(self.mem, 5, 92, x, y - 1, 3, 0)
+            super().press(key, hold, wait)
+
+    bridge = Walker(mem, sb1, PALLET, blocked={(12, 10)})
+    agent = Agent(bridge, workdir=tmp_path / "game1")
+    assert "LEFT 4, UP 18" in next(n for n in agent.mem.state().nearby if n.startswith("MAP EDGE NORTH"))
+    out = agent.execute("go_to", {"target": "NORTH"})
+    assert "arrived" in out and "[map changed]" in out, out
+    assert struct.unpack("<hhbb", mem.read(sb1, 6))[2:] == (3, 19)
+
+
+def test_go_to_routes_around_a_tile_it_cannot_enter(tmp_path, monkeypatch):
+    """피드백(game1 STUCK): 달맞이산 B2F (31,13) 에서 지도상 'UP 2' 인데 못 올라가서 go_to 가 'text box is open' 으로
+    40번 멈춤. B/A 로도 안 되면 그 칸을 못 가는 칸으로 기억하고 다른 길로 간다."""
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "test")
+    from pokemon_ai.agent import Agent
+    mem, sb1 = build_world()
+    mem.write(sb1, struct.pack("<hhbb", 16, 17, 3, 0))
+    _put_layout(mem, PALLET)
+    _put_object(mem, 0, 0, 16, 17, 3, 0, player=True, facing=2)
+    bridge = GridBridge(mem, sb1, PALLET, blocked={(12, 10)})   # 지도엔 비었지만 들어갈 수 없는 칸
+    agent = Agent(bridge, workdir=tmp_path / "game1")
+    out = agent.execute("go_to", {"target": "NORTH"})
+    assert "arrived" in out and "[map changed]" in out, out
+    assert "A" in bridge.pressed
+    assert (12, 10) in agent.mem.bad_tiles[(3, 0)]
+    # 피드백: 영구히 피하면 트레이너 대사로 막혔던 좁은 통로가 계속 '길 없음' -> 잠깐(2분)만 피한다
+    mem.write(sb1, struct.pack("<hhbb", 12, 11, 3, 0))
+    _put_object(mem, 0, 0, 12, 11, 3, 0, player=True, facing=2)
+    agent.mem.state()
+    assert (12, 10) not in agent.mem.reach
+    agent.mem.bad_tiles[(3, 0)][(12, 10)] = time.time() - 1
+    agent.mem.state()
+    assert (12, 10) in agent.mem.reach
+
+
+def test_routes_use_the_players_real_elevation():
+    from pokemon_ai.pathing import MapGrid
+    g = MapGrid.__new__(MapGrid)
+    g.w, g.h = 1, 3
+    g.blocks = [4 << 12, 0, 4 << 12]   # 높이 4 / 사다리(0) / 높이 4
+    g.behavior_of = {}
+    assert (0, 0) not in g.routes(0, 1, set())          # 모르면 3 으로 가정 -> 못 감
+    assert g.routes(0, 1, set(), start_z=4)[(0, 0)] == ["UP"]
+
+
+def test_local_model_can_answer_go_to():
+    from pokemon_ai.hybrid import parse_action, clean_args
+    resp = {"message": {"content": json.dumps({"thought": "Head north to Route 1.", "tool": "go_to", "target": "NORTH",
+                                               "direction": "NONE", "steps": 0, "buttons": []})}}
+    thought, act = parse_action(resp)
+    assert act == ("go_to", {"target": "NORTH"}) and thought.startswith("Head north")
+    _, act = parse_action({"message": {"content": '{"thought": "Go", "tool": "go_to", "target": "ViridianCity", "dire'}})
+    assert act == ("go_to", {"target": "ViridianCity"})
+    assert clean_args("go_to", {"target": "  Mom "}) == {"target": "Mom"}
+
+
+def test_route_respects_ledges_and_reports_no_path():
+    from pokemon_ai.pathing import MapGrid
+    rows = ["#.#",
+            "#.#",
+            "#v#",
+            "#.#",
+            "#.#"]
+    blocks = [((1 if c == "#" else 2 if c == "." else 3) | ((1 << 10) if c == "#" else 0) | (3 << 12))
+              for row in rows for c in row]
+    g = MapGrid(3, 5, blocks, {3: 0x3B})
+    down = g.routes(1, 0, set())
+    assert down[(1, 4)] == ["DOWN", "DOWN", "DOWN"]  # 턱은 한 번에 두 칸 넘어 내려간다
+    assert (1, 2) not in down  # 턱 칸 위에 서지는 않음
+    up = g.routes(1, 4, set())
+    assert (1, 0) not in up  # 턱은 거꾸로 못 올라감
+
+
+# ---- 상성 / 도구 / 포획 조언 ---------------------------------------------------
+def _battle_mon(species, moves, pps, hp, level, max_hp, t1, t2, name, stats=(0, 0, 0, 0, 0)):
+    raw = bytearray(fr.BATTLE_MON_SIZE)
+    struct.pack_into("<H", raw, 0, species)
+    struct.pack_into("<5H", raw, 0x02, *stats)
+    raw[0x18:0x20] = bytes([6] * 8)
+    struct.pack_into("<4H", raw, 0x0C, *(moves + [0] * (4 - len(moves))))
+    raw[0x21], raw[0x22] = t1, t2
+    raw[0x24:0x24 + len(pps)] = bytes(pps)
+    struct.pack_into("<HBBH", raw, 0x28, hp, level, 70, max_hp)
+    raw[0x30:0x3B] = enc_text(name, 11)
+    return bytes(raw)
+
+
+def test_fight_tool_moves_the_cursor_itself(tmp_path, monkeypatch):
+    """스크린샷: 커서가 BAG 에 있는데 'TACKLE 쓰자' 하고 A -> 가방이 열림. fight 는 커서를 직접 맞춘다."""
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "test")
+    from pokemon_ai.agent import Agent
+    from pokemon_ai.hybrid import parse_action
+    mem, sb1 = build_world(in_battle=True)
+    mem.write(fr.G_MOVE_NAMES + 13 * 52, enc_text("EMBER", 13))
+    mem.write(fr.G_BATTLE_MOVES + 12 * 52, bytes([0, 40, 10, 100, 25]))
+    mem.write(fr.G_TYPE_NAMES + 7 * 12, enc_text("GRASS", 7))
+    mem.write(fr.G_BATTLE_MONS, _battle_mon(4, [10, 52], [35, 25], 20, 9, 27, 10, 10, "CHARMANDER"))
+    mem.write(fr.G_BATTLE_MONS + fr.BATTLE_MON_SIZE, _battle_mon(1, [33], [35], 20, 9, 30, 12, 12, "BULBASAUR"))
+    bridge = FakeBridge(mem, sb1)
+    agent = Agent(bridge, workdir=tmp_path)
+    out = agent.execute("fight", {"move": "BEST"})              # 풀 상대 -> EMBER (2번, 오른쪽 위)
+    assert "EMBER (move 2)" in out
+    assert bridge.pressed == ["B", "UP", "LEFT", "A", "UP", "LEFT", "RIGHT", "A"]
+    bridge.pressed.clear()
+    agent._fight_sig = None      # 가짜 에뮬레이터는 PP/HP 가 안 바뀜 (같은 상태로 다시 싸우면 B 로 창을 닫는 처리가 끼어듦)
+    out = agent.execute("fight", {"move": "scratch"})            # 풀 상대에게 SCRATCH 는 확실히 약함 -> EMBER 로
+    assert bridge.pressed == ["B", "UP", "LEFT", "A", "UP", "LEFT", "RIGHT", "A"]
+    assert "strongest move EMBER was used instead" in out
+    with pytest.raises(ValueError, match="TRAINER"):              # 트레이너 배틀에서는 도망 못 감
+        agent.execute("run_away", {})
+    bridge.pressed.clear()   # 피드백: 배틀 중 Yes/No 질문에 'fight Yes' -> A
+    assert "answered YES" in agent.execute("fight", {"move": "Yes"}) and bridge.pressed == ["A"]
+    with pytest.raises(ValueError, match="not one of your moves"):
+        agent.execute("fight", {"move": "Potion"})
+    msg = {"message": {"content": json.dumps({"thought": "Use the best move.", "tool": "fight", "target": "EMBER",
+                                                "direction": "NONE", "steps": 0, "buttons": []})}}
+    assert parse_action(msg)[1] == ("fight", {"move": "EMBER"})
+    msg["message"]["content"] = msg["message"]["content"].replace('"fight", "target": "EMBER"', '"run", "target": ""')
+    assert parse_action(msg)[1] == ("run_away", {})
+
+
+def _bag(mem, sb1, pocket_off, items, key=0xDEADBEEF):
+    for i, (iid, q) in enumerate(items):
+        mem.write(sb1 + pocket_off + 4 * i, struct.pack("<HH", iid, q ^ (key & 0xFFFF)))
+
+
+def test_type_chart_matches_the_game():
+    from pokemon_ai.advisor import mult
+    assert mult("FIRE", ("GRASS", "POISON")) == 2
+    assert mult("WATER", ("ROCK", "GROUND")) == 4
+    assert mult("NORMAL", ("GHOST",)) == 0 and mult("GROUND", ("FLYING",)) == 0
+    assert mult("ELECTR", ("WATER", "FLYING")) == 4 and mult("FIRE", ("ROCK", "GROUND")) == 0.5
+    assert mult("FIGHT", ("PSYCHC",)) == 0.5 and mult("BUG", ("PSYCHC", "POISON")) == 1
+
+
+def test_battle_advice_best_move_danger_switch_and_heal(tmp_path):
+    """Brock 의 GEODUDE (ROCK/GROUND) vs 우리 CHARMANDER: 불꽃은 1/2, 위험 2배 -> 물 기술 가진 동료로 교체"""
+    mem, sb1 = build_world(in_battle=True)
+    mem.write(fr.G_SPECIES_NAMES + 11 * 74, enc_text("GEODUDE", 11))
+    mem.write(fr.G_MOVE_NAMES + 13 * 52, enc_text("EMBER", 13))
+    mem.write(fr.G_BATTLE_MOVES + 12 * 52, bytes([0, 40, 10, 100, 25]))
+    mem.write(fr.G_TYPE_NAMES + 7 * 5, enc_text("ROCK", 7))
+    mem.write(fr.G_TYPE_NAMES + 7 * 4, enc_text("GROUND", 7))
+    mem.write(fr.G_BATTLE_MONS, _battle_mon(4, [10, 52], [35, 25], 5, 9, 27, 10, 10, "CHARMANDER"))
+    mem.write(fr.G_BATTLE_MONS + fr.BATTLE_MON_SIZE, _battle_mon(74, [33], [35], 20, 12, 30, 5, 4, "GEODUDE"))
+    _bag(mem, sb1, 0x310, [(13, 2)])  # POTION x2
+    st = fr.FireRedMemory(mem).state()
+    text = "\n".join(st.advice)
+    assert "SCRATCH = 0.5x weak" in text and "EMBER = 0.5x weak, same-type bonus" in text
+    assert "Danger: GEODUDE's ROCK/GROUND moves hit your CHARMANDER 2x" in text
+    assert "use the heal tool (POTION)" in text  # HP 5/27
+    assert "Advice (computed" in st.summary()
+    # 상대가 고스트면 노말 기술은 '쓰지 말 것'
+    mem.write(fr.G_TYPE_NAMES + 7 * 7, enc_text("GHOST", 7))
+    mem.write(fr.G_BATTLE_MONS + fr.BATTLE_MON_SIZE, _battle_mon(92, [33], [35], 20, 12, 30, 7, 3, "GASTLY"))
+    st = fr.FireRedMemory(mem).state()
+    assert any("Do NOT use SCRATCH" in a for a in st.advice)
+    assert any(a.startswith("BEST MOVE: EMBER (FIGHT menu, move 2, top-right)") for a in st.advice)
+
+
+def test_catch_advice_for_next_gym():
+    """도감 받고 Brock 전: Route 22 의 MANKEY(격투) 는 바위에 강함 -> 잡으라고, 볼이 없으면 사라고"""
+    from pokemon_ai import advisor
+    mem, sb1 = build_world()
+    mem.write(sb1 + fr.SB1_FLAGS + 0x104, bytes([0]))  # 배지 없음
+    for flag in ("starter", "pokedex"):
+        f = fr.STORY_FLAGS[flag]
+        cur = mem.read(sb1 + fr.SB1_FLAGS + f // 8, 1)[0]
+        mem.write(sb1 + fr.SB1_FLAGS + f // 8, bytes([cur | 1 << (f % 8)]))
+    mem.write(sb1, struct.pack("<hhbb", 5, 5, 3, 41))
+    assert fr.map_name(3, 41) == "Route22"
+    st = fr.FireRedMemory(mem).state()
+    text = "\n".join(st.advice)
+    assert "Worth catching around here: MANKEY" in text and "strong vs Brock" in text
+    assert "no Poke Balls" in text and "no Potions" in text  # 도감을 받으면 상점에서 살 수 있음
+    assert "MAGIKARP" not in text and "POLIWAG" not in text  # 낚싯대가 없으면 낚시 포켓몬은 빼고, 약한 포켓몬도 뺌
+    # 야생 MANKEY 와 전투 중, 볼 3개 -> 잡으라고 (기절시키지 말고)
+    _bag(mem, sb1, 0x430, [(4, 3)])
+    st.in_battle, st.battle_kind = True, "wild"
+    st.bag = {"Poke Balls": [("POKE BALL", 3)]}
+    foe = fr.Mon(species_id=56, species="MANKEY", nickname="", level=4, hp=12, max_hp=20, status="", types=["FIGHT"])
+    tips = advisor.catch_tips(st, foe)
+    assert tips and tips[0].startswith("CATCH THIS MANKEY") and "you have 3" in tips[0]
+    # 이미 팀에 있으면 잡으라고 하지 않는다
+    st.party[1].species_id = 56
+    assert advisor.catch_tips(st, foe) == []
+
+
+def _mon(sid, level, move_ids, hp=20, max_hp=20):
+    from pokemon_ai.gamedata import MOVES, SPECIES
+    mv = [fr.Move(id=m, name=MOVES[m][0], pp=10, power=MOVES[m][2], type=MOVES[m][1]) for m in move_ids]
+    return fr.Mon(species_id=sid, species=SPECIES[sid][0], nickname="", level=level, hp=hp, max_hp=max_hp, status="",
+                  moves=mv, types=list(SPECIES[sid][1]))
+
+
+def _overworld(party, bag=None, badges=(), story=None, map_name="Route1"):
+    return fr.GameState(player_name="RED", map_group=3, map_num=19, map_name=map_name, x=1, y=1, money=0,
+                        badges=list(badges), game_clear=False, party=party, in_battle=False,
+                        story=story or {"starter": True}, bag=bag or {})
+
+
+def test_move_learning_advice_picks_what_to_forget():
+    """pret 레벨업 표: 파이리 Lv13 METAL CLAW, Lv19 SMOKESCREEN"""
+    from pokemon_ai import advisor
+    from pokemon_ai.gamedata import LEARNSET
+    assert (13, 232) in LEARNSET[4] and (19, 108) in LEARNSET[4]
+    # Lv12, 할퀴기/울음소리/불꽃세례/꼬리흔들기 꽉 참 -> 강철날개(METAL CLAW) 는 배우고, 변화기를 지운다
+    st = _overworld([_mon(4, 12, [10, 45, 52, 39])])
+    t = advisor.learn_tips(st, st.party)[0]
+    assert "Lv13" in t and "METAL CLAW" in t and "learn tool with" in t
+    forgot = t.split("learn tool with ")[1].split(" (")[0]
+    assert forgot in ("GROWL", "TAIL WHIP")
+    # Lv18, 센 기술만 4개 -> 연막(SMOKESCREEN) 은 배우지 않는 게 낫다
+    st = _overworld([_mon(4, 18, [52, 232, 10, 44])])
+    t = advisor.learn_tips(st, st.party)[0]
+    assert "SMOKESCREEN" in t and "NOT better" in t and "learn tool with NONE" in t
+    # 빈 칸이 있으면 그냥 배운다
+    st = _overworld([_mon(4, 12, [10, 45, 52])])
+    assert "automatically" in advisor.learn_tips(st, st.party)[0]
+
+
+def test_tm_advice_and_hm_need():
+    """HM01 CUT 은 막힌 나무를 베는 데 필요: 배울 수 있는 포켓몬에게 가장 약한 기술 대신 가르치라고"""
+    from pokemon_ai import advisor
+    bulba = _mon(1, 20, [33, 45, 73, 22])   # TACKLE GROWL LEECH SEED VINE WHIP
+    squirt = _mon(7, 20, [33, 39, 145, 55])  # 꼬부기는 CUT 을 못 배운다
+    st = _overworld([squirt, bulba], bag={"TMs & HMs": [("HM01", 1)]}, badges=["Boulder", "Cascade"])
+    tips = advisor.tm_tips(st)
+    assert tips and tips[0].startswith("Teach HM01 (CUT) to BULBASAUR") and "forget GROWL" in tips[0]
+
+
+def test_lead_advice_in_gym_town():
+    """회색시티(Brock): 바위에 강한 꼬부기를 맨 앞에"""
+    from pokemon_ai import advisor
+    char = _mon(4, 12, [10, 45, 52])
+    squirt = _mon(7, 11, [33, 39, 55])       # WATER GUN
+    st = _overworld([char, squirt], map_name="PewterCity")
+    tips = advisor.lead_tips(st)
+    assert tips and "put SQUIRTLE FIRST" in tips[0] and "slot 2" in tips[0]
+    assert advisor.lead_tips(_overworld([char, squirt], map_name="Route2")) == []
+
+
+def test_no_save_state_over_progress_on_title_screen(tmp_path, monkeypatch):
+    """피드백: game4 가 연구소에서 갑자기 'Intro' 로 읽힘 -> 그 상태로 이어하기 슬롯을 덮어쓰면 진행이 날아간다."""
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "test")
+    from pokemon_ai.agent import Agent
+    mem, sb1 = build_world()
+    bridge = FakeBridge(mem, sb1)
+    agent = Agent(bridge, workdir=tmp_path / "game4")
+    assert agent.safe_save(1) and bridge.saved == [1]      # 게임 세계 안: 저장
+    real = agent.mem.state()
+    real.in_intro, real.intro_why = True, "player name empty"   # 타이틀 화면처럼 읽힘
+    monkeypatch.setattr(agent.mem, "state", lambda *a, **k: real)
+    assert not agent.safe_save(1) and bridge.saved == [1]   # 덮어쓰지 않음
+    assert "CONTINUE" in fr.INTRO_HINT and "NEVER pick NEW GAME" in fr.INTRO_HINT
+
+
+def test_unreadable_location_counts_as_not_in_world():
+    """피드백: game1 이 'Unknown(-1,-1) (772,0)' -> 이런 위치를 게임 세계로 믿고 길을 찾으면 안 된다."""
+    mem, sb1 = build_world()
+    mem.write(sb1, struct.pack("<hhbb", 772, 0, -1, -1))
+    st = fr.FireRedMemory(mem).state()
+    assert st.in_intro and st.intro_why == "location unreadable"
+    mem.write(sb1, struct.pack("<hhbb", 5, 8, 3, 0))
+    assert not fr.FireRedMemory(mem).state().in_intro
+
+
+def test_state_rereads_through_map_change_misread():
+    """맵이 바뀌는 순간 세이브 블록이 옮겨지며 엉터리로 읽힘 -> 몇 프레임 뒤 다시 읽어 진짜 위치를 쓴다."""
+    mem, sb1 = build_world()
+    mem.write(sb1, struct.pack("<hhbb", 772, 0, -1, -1))   # 옮기는 중
+    waits = []
+    def wait(n):
+        waits.append(n)
+        mem.write(sb1, struct.pack("<hhbb", 16, 14, 3, 0))  # 옮기기 끝
+    mem.wait = wait
+    st = fr.FireRedMemory(mem).state()
+    assert not st.in_intro and (st.map_name, st.x, st.y) == ("PalletTown", 16, 14) and waits
+
+
+def test_recover_world_from_slot_when_fallen_to_title(tmp_path, monkeypatch):
+    """피드백: 업데이트 후 game4 가 'map 0 at (0,0)' (타이틀) -> 저장 슬롯에서 게임 세계를 되살린다."""
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "test")
+    from pokemon_ai.agent import Agent
+    mem, sb1 = build_world()
+
+    class SlotBridge(FakeBridge):
+        def __init__(self, *a):
+            super().__init__(*a)
+            self.slots, self.screen = {1: "title", 2: "world"}, "title"
+        def save_state(self, slot):
+            super().save_state(slot); self.slots[slot] = self.screen
+        def load_state(self, slot):
+            if slot not in self.slots:
+                raise RuntimeError("ERR state file")
+            self.screen = self.slots[slot]
+
+    bridge = SlotBridge(mem, sb1)
+    agent = Agent(bridge, workdir=tmp_path / "game4")
+    real = agent.mem.state
+
+    def state(*a, **k):
+        st = real()
+        if bridge.screen == "title":
+            st.in_intro, st.intro_why = True, "map 0 at (0,0)"
+        return st
+    monkeypatch.setattr(agent.mem, "state", state)
+    assert not agent.safe_save(1) and bridge.slots[1] == "title"     # 타이틀은 저장 안 함
+    assert agent.recover_from_intro() and bridge.screen == "world"    # 슬롯1 은 타이틀 -> 체크포인트 슬롯2
+    # 진짜 새 게임: 슬롯이 전부 타이틀이면 원래 화면으로 돌려놓는다
+    bridge.slots, bridge.screen = {}, "title"
+    agent.actions += Agent.RECOVER_EVERY
+    assert not agent.recover_from_intro() and bridge.screen == "title"
+    assert not agent.recover_from_intro()   # 바로 또 시도하지 않음
+    # 게임 세계인데 한 번만 잘못 읽힌 경우: 되살리지(=옛 진행으로 되감지) 않는다
+    bridge.slots, bridge.screen = {1: "world"}, "world"
+    glitch = iter([True])
+    def flaky(*a, **k):
+        st = real()
+        if next(glitch, False):
+            st.in_intro, st.intro_why = True, "player name empty"
+        return st
+    monkeypatch.setattr(agent.mem, "state", flaky)
+    agent.actions += Agent.RECOVER_EVERY
+    loads = []
+    bridge.load_state = lambda slot: loads.append(slot)
+    agent.after_action("x")
+    assert loads == [] and agent._intro_streak == 1   # 한 번은 세지만 되살리지는 않음
+
+
+def test_parcel_goal_says_one_thing_for_this_map():
+    """피드백: 소포 없이 연구소 앞(16,14) 에서 walk UP -> 연구소, 안에서 walk DOWN -> 밖: 몇 시간 들락날락."""
+    from pokemon_ai.guide import goal_text
+    mem, sb1 = build_world()
+    st = fr.FireRedMemory(mem).state()
+    st.map_name, st.bag = "PalletTown", {"Key Items": []}
+    t = goal_text(st)
+    assert "RIGHT NOW (PalletTown): use go_to NORTH" in t and "Do NOT walk UP into the lab door" in t
+    st.map_name = "PalletTown_ProfessorOaksLab"
+    assert "Leave: go_to PalletTown" in goal_text(st)
+    st.bag = {"Key Items": [("OAK'S PARCEL", 1)]}
+    t = goal_text(st)
+    assert "go_to Professor Oak" in t and "Do NOT walk DOWN" in t.split("Whole plan")[0]
+    st.map_name = "PalletTown"
+    assert "RIGHT NOW (PalletTown): use go_to PalletTown_ProfessorOaksLab" in goal_text(st)
+    # 소포 다음 단계(Brock) 도 연구소 앞에서 '북쪽 = 위 = 연구소 문' 으로 들어가지 않게
+    from pokemon_ai import guide
+    monkeypatch_stage = guide.current
+    guide_current = lambda s: (2, next(x for x in guide.STAGES if x.key == "brock"))
+    guide.current = guide_current
+    try:
+        t = goal_text(st)
+    finally:
+        guide.current = monkeypatch_stage
+    assert "RIGHT NOW (PalletTown): use go_to NORTH" in t and "lab door" in t and "Whole plan" in t
+    st.in_battle = True   # 배틀 중에는 길 안내 대신 싸우라는 안내
+    t = goal_text(st)
+    assert t.split("\n")[1].startswith("RIGHT NOW: you are in a BATTLE") and "go_to NORTH" not in t.split("Whole plan")[0]
+
+
+def test_gym_and_center_steps_depend_on_hp():
+    """피드백(game2 STUCK): 웅 바로 앞에서 'go_to PokemonCenter' 40번."""
+    from pokemon_ai import guide
+    mem, sb1 = build_world()
+    st = fr.FireRedMemory(mem).state()
+    st.map_name = "PewterCity_Gym"
+    for m in st.party:
+        m.hp = m.max_hp
+    assert "go_to Brock" in guide.now_line("brock", st)
+    st.party[0].hp = 1
+    assert "go_to PewterCity" in guide.now_line("brock", st)
+    st.map_name = "PewterCity_PokemonCenter_1F"
+    assert "go_to Nurse" in guide.now_line("brock", st)
+
+
+def test_mt_moon_steps_follow_the_real_ladder_chain():
+    """웅(Brock) 다음 단계: 달맞이산 사다리는 같은 층으로 가는 게 여러 개라 맞는 사다리를 x,y 로 집어 준다."""
+    from pokemon_ai import guide
+    mem, sb1 = build_world()
+    st = fr.FireRedMemory(mem).state()
+    misty = next(x for x in guide.STAGES if x.key == "misty")
+    st.map_name = "MtMoon_1F"
+    assert "go_to MtMoon_B1F at x=5, y=6" in guide.now_line("misty", st)
+    st.map_name = "MtMoon_B1F"
+    st.nearby = ["EXIT (door/stairs/mat) at x=3, y=3 -> MtMoon_1F (2 UP; walk: UP 2)",
+                 "EXIT (door/stairs/mat) at x=22, y=18 -> MtMoon_B2F (19 RIGHT; walk: RIGHT 19, DOWN 15)",
+                 "EXIT (door/stairs/mat) at x=45, y=4 -> Route4 (40 RIGHT; no walkable path from here)"]
+    assert "MtMoon_B2F at x=22, y=18" in guide.now_line("misty", st)
+    st.nearby = ["EXIT (door/stairs/mat) at x=45, y=4 -> Route4 (6 RIGHT; walk: RIGHT 6)"]
+    assert "go_to Route4 at x=45, y=4" in guide.now_line("misty", st)
+    st.map_name, st.x = "Route4", 30
+    assert "go_to EAST" in guide.now_line("misty", st)
+    assert misty.goal
+
+
+# ---- 자동 업데이트 -------------------------------------------------------------
+class FakeGitHub:
+    def __init__(self):
+        self.sha = "a" * 40
+        self.files = {}
+        self.hits = []
+        outer = self
+
+        class H(http.server.BaseHTTPRequestHandler):
+            def do_GET(self):
+                outer.hits.append(self.path)
+                if self.path.startswith("/api"):
+                    data = outer.sha.encode()
+                else:
+                    import io, zipfile
+                    buf = io.BytesIO()
+                    with zipfile.ZipFile(buf, "w") as z:
+                        for name, body in outer.files.items():
+                            z.writestr(f"--{outer.sha}/pokemon_ai/{name}", body)
+                        z.writestr(f"--{outer.sha}/gba_emu/README.md", "emu")
+                    data = buf.getvalue()
+                self.send_response(200)
+                self.send_header("Content-Length", str(len(data)))
+                self.end_headers()
+                self.wfile.write(data)
+
+            def log_message(self, *a):
+                pass
+
+        self.server = http.server.HTTPServer(("127.0.0.1", 0), H)
+        self.url = f"http://127.0.0.1:{self.server.server_address[1]}"
+        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+
+
+def _fake_updater(tmp_path, monkeypatch):
+    import pokemon_ai.updater as up
+    gh = FakeGitHub()
+    pkg = tmp_path / "pokemon_ai"
+    (pkg / "windows").mkdir(parents=True)
+    (pkg / "agent.py").write_text("old")
+    (pkg / "windows" / "START_ALL.bat").write_text("set MODE=hybrid")  # 사용자가 고친 설정
+    monkeypatch.setattr(up, "API_URL", gh.url + "/api")
+    monkeypatch.setattr(up, "ZIP_URL", gh.url + "/zip/{sha}")
+    monkeypatch.setattr(up, "PKG", pkg)
+    monkeypatch.setattr(up, "VERSION_FILE", pkg / "VERSION")
+    monkeypatch.setattr(up, "CACHE_FILE", tmp_path / "pokemon_ai_run" / "update_check.json")
+    return up, gh, pkg
+
+
+def test_updater_installs_new_version_and_keeps_user_settings(tmp_path, monkeypatch):
+    up, gh, pkg = _fake_updater(tmp_path, monkeypatch)
+    gh.files = {"agent.py": "new", "guide.py": "added", "windows/START_ALL.bat": "set MODE=free",
+                "windows/AI_stats.bat": "stats", "__pycache__/x.pyc": "junk"}
+    assert up.update(verbose=False) is True
+    assert (pkg / "agent.py").read_text() == "new" and (pkg / "guide.py").read_text() == "added"
+    assert (pkg / "windows" / "START_ALL.bat").read_text() == "set MODE=hybrid"  # 설정은 그대로
+    assert (pkg / "windows" / "AI_stats.bat").read_text() == "stats"
+    assert not (pkg / "__pycache__" / "x.pyc").exists() and not (tmp_path / "gba_emu").exists()
+    assert up.local_version() == gh.sha
+    assert up.update(verbose=False) is False  # 이미 최신
+    # 인터넷이 안 되면 조용히 지금 버전으로 계속
+    monkeypatch.setattr(up, "API_URL", "http://127.0.0.1:1/api")
+    assert up.update(verbose=False) is False
+
+
+def test_watcher_restarts_running_ai_with_new_code(tmp_path, monkeypatch):
+    up, gh, pkg = _fake_updater(tmp_path, monkeypatch)
+    gh.files = {"agent.py": "v1"}
+    up.update(verbose=False)
+    w = up.Watcher(every=0)
+    assert w.due() and not w.newer()
+    gh.sha = "b" * 40
+    up.CACHE_FILE.unlink()
+    assert w.newer()  # GitHub 에 새 버전
+    # 다른 AI 가 이미 받아 놨으면 GitHub 를 묻지 않고도 안다
+    w2 = up.Watcher(every=0)
+    (pkg / "VERSION").write_text("c" * 40)
+    hits = len(gh.hits)
+    assert w2.newer() and len(gh.hits) == hits
+
+    # 돌아가는 AI: 행동 중에 새 버전을 알면 판을 정리하고 같은 옵션으로 다시 실행
+    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+    import pokemon_ai.__main__ as pm
+    mem, sb1 = build_world()
+    bridge = FakeBridge(mem, sb1)
+    bridge.ping = lambda: True
+    monkeypatch.setattr(pm, "MGBABridge", lambda host, port: bridge)
+    monkeypatch.setattr(pm, "check_rom", lambda b: True)
+    (pkg / "VERSION").write_text(gh.sha + "\n")
+    monkeypatch.setattr(up, "CHECK_EVERY", 0)
+    calls = []
+    closed = []
+    bridge.close = lambda: closed.append(True)
+    import subprocess
+    # 새 프로세스를 띄울 때 이전 연결은 이미 닫혀 있어야 한다 (에뮬레이터는 포트당 AI 하나만 받음)
+    monkeypatch.setattr(subprocess, "call", lambda cmd: calls.append((cmd, bool(closed))) or 0)
+    real_watcher = up.Watcher
+    monkeypatch.setattr(up, "Watcher", lambda: real_watcher(every=0))
+    fake = FakeOllama([walk_reply("LEFT", 1)] * 3)
+    argv = ["--port", "1", "play", "--workdir", str(tmp_path / "run" / "game1"), "--local-model", "m",
+            "--ollama-url", fake.url, "--local-only", "--max-actions", "50", "--keep-going", "--auto-update"]
+    gh.sha = "d" * 40  # 플레이 중에 새 버전이 올라옴
+    up.CACHE_FILE.unlink(missing_ok=True)
+    assert pm.main(argv) == 0
+    assert calls and calls[0][0][-len(argv):] == argv and calls[0][0][1:3] == ["-m", "pokemon_ai"]
+    assert calls[0][1], "재시작 전에 에뮬레이터 연결을 놓아야 함"
+    assert up.local_version() == gh.sha  # 다시 시작하기 전에 새 버전을 받아 둠
+    assert list((tmp_path / "run" / "game1" / "journal").glob("run_001_*.md"))  # 판 일지는 썼다
+
+
+# ---- 실시간 피드백 ------------------------------------------------------------
+def test_two_feedback_windows_post_once(tmp_path):
+    """피드백: 같은 막힘 보고가 5초 간격으로 두 번 올라감 (Feedback 창 2개) -> 한 창만 올린다."""
+    from pokemon_ai import feedback as fb
+    root = tmp_path / "run"
+    posts = []
+    a = fb.Poster(root, post=lambda r, b: posts.append("a"), every=0, status_every=10 ** 9)
+    b = fb.Poster(root, post=lambda r, b: posts.append("b"), every=0, status_every=10 ** 9)
+    fb.record(root, "stuck", "game1", location="PalletTown", x=16, y=17, recent=[])
+    now = time.time()
+    assert a.tick(now) is True
+    assert b.tick(now + 5) is False and b.paused  # 같은 보고를 또 올리지 않음
+    fb.record(root, "crash", "game2", error="boom")
+    assert b.tick(now + 20) is False and a.tick(now + 20) is True
+    assert posts == ["a", "a"]
+    # a 창을 닫으면 (하트비트가 멈추면) b 가 이어받는데, a 가 올린 것은 다시 올리지 않는다
+    fb.record(root, "crash", "game3", error="boom2")
+    assert b.tick(now + 20 + fb.OWNER_STALE + 1) is True
+    assert posts == ["a", "a", "b"]
+
+
+def test_feedback_records_stuck_and_crash_and_posts_batched(tmp_path, monkeypatch):
+    from pokemon_ai import feedback as fb
+    root = tmp_path / "run"
+    # AI 쪽 기록: 막힘 (같은 자리 두 번 -> 한 번만), 단계, 상태
+    for _ in range(2):
+        fb.record(root, "stuck", "game2", persona="Speedrunner", location="PalletTown_ProfessorOaksLab", x=2, y=5,
+                  since=40, goal="Get your first Pokemon", nearby=["Poke Ball at x=9, y=4 (7 RIGHT, 1 UP)"],
+                  tried=["walking LEFT from here is BLOCKED"], recent=["walk LEFT x1 -> blocked"])
+    fb.record(root, "stage", "game1", step=3, title="Beat Brock")
+    fb.write_status(root, "game1", persona="Explorer", goal="3. Beat Brock", location="Route2", x=5, y=9,
+                    actions=120, stuck_alerts=0, reply_s=4.2)
+    posted = []
+    poster = fb.Poster(root, post=lambda r, body: posted.append(body), every=600, status_every=1800)
+    t0 = 1_000_000.0
+    assert poster.tick(t0) is True
+    body = posted[0]
+    assert body.count("**STUCK** game2") == 1 and "Poke Ball at x=9" in body and "Beat Brock" in body
+    assert "| game1 | Explorer | 3. Beat Brock | Route2 (5,9) |" in body
+    # 10분 안에는 안 올림, 같은 자리 막힘은 1시간 동안 다시 안 올림
+    fb.record(root, "stuck", "game2", location="PalletTown_ProfessorOaksLab", x=2, y=5, recent=[])
+    assert poster.tick(t0 + 60) is False
+    assert poster.tick(t0 + 700) is False and len(posted) == 1
+    # 오류는 바로 올리고, PC 경로(사용자 이름)와 토큰은 지운다
+    monkeypatch.setattr(fb, "_HOME", [r"C:\Users\Someone"])
+    fb.record(root, "crash", "game3", error='File "C:\\Users\\Someone\\OneDrive\\Desktop\\pokemon_ai\\agent.py", line 5\n'
+                                            "ValueError: bad ghp_abcdefghijklmnop1234", version="d" * 40)
+    assert poster.tick(t0 + 710) is True
+    assert "**CRASH** game3" in posted[1] and "Someone" not in posted[1] and "ghp_" not in posted[1]
+    assert "~\\OneDrive\\Desktop\\pokemon_ai\\agent.py" in posted[1]
+    # 창을 껐다 켜도 이미 올린 건 다시 안 올림
+    again = fb.Poster(root, post=lambda r, body: posted.append(body))
+    assert again.tick(t0 + 5000) is True and "CRASH" not in posted[2]  # 상황표만
+
+
+def test_feedback_post_comment_uses_issue_comments_api(tmp_path, monkeypatch):
+    from pokemon_ai import feedback as fb
+    got = []
+
+    class H(http.server.BaseHTTPRequestHandler):
+        def do_POST(self):
+            got.append((self.path, self.headers["Authorization"], json.loads(self.rfile.read(int(self.headers["Content-Length"])))))
+            self.send_response(201)
+            self.send_header("Content-Length", "2")
+            self.end_headers()
+            self.wfile.write(b"{}")
+
+        def log_message(self, *a):
+            pass
+    srv = http.server.HTTPServer(("127.0.0.1", 0), H)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    monkeypatch.setattr(fb, "API", f"http://127.0.0.1:{srv.server_address[1]}")
+    root = tmp_path / "run"
+    with pytest.raises(RuntimeError):
+        fb.post_comment(root, "x")  # 설정 전
+    fb.setup(root, token="github_pat_TEST", thread=42, check=False)
+    fb.post_comment(root, "hello")
+    assert got == [("/repos/Nuribboya/-/issues/42/comments", "Bearer github_pat_TEST", {"body": "hello"})]
+
+
+def test_agent_reports_stuck_status_and_crash(tmp_path, monkeypatch):
+    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+    import pokemon_ai.__main__ as pm
+    mem, sb1 = build_world()
+    bridge = FakeBridge(mem, sb1)
+    bridge.ping = lambda: True
+    # 벽(x=7)에 계속 부딪힘 -> 막힘 피드백 + 상태 파일
+    fake = FakeOllama([walk_reply("RIGHT", 5)] * 8)
+    agent = HybridAgent(bridge, OllamaModel("m", fake.url), workdir=tmp_path / "run" / "game2", local_only=True,
+                        stuck_threshold=3)
+    agent.client = None
+    agent.run(max_actions=5)
+    q = [json.loads(l) for l in (tmp_path / "run" / "feedback" / "queue.jsonl").read_text().splitlines()]
+    stuck = [x for x in q if x["kind"] == "stuck"]
+    assert stuck and stuck[0]["game"] == "game2" and stuck[0]["persona"] == "Speedrunner"
+    assert any("BLOCKED" in t for t in stuck[0]["tried"]) and stuck[0]["recent"]
+    status = json.loads((tmp_path / "run" / "feedback" / "status_game2.json").read_text())
+    assert status["location"] == "PalletTown" and status["reply_s"] != ""
+    # 플레이 중 오류 -> crash 기록 후 그대로 오류
+    monkeypatch.setattr(pm, "MGBABridge", lambda host, port: bridge)
+    monkeypatch.setattr(pm, "check_rom", lambda b: True)
+    from pokemon_ai import hybrid
+    monkeypatch.setattr(hybrid.HybridAgent, "run", lambda self, max_actions=1000: 1 / 0)
+    with pytest.raises(ZeroDivisionError):
+        pm.main(["--port", "1", "play", "--workdir", str(tmp_path / "run" / "game3"), "--local-model", "m",
+                 "--ollama-url", fake.url, "--local-only"])
+    q = [json.loads(l) for l in (tmp_path / "run" / "feedback" / "queue.jsonl").read_text().splitlines()]
+    crash = [x for x in q if x["kind"] == "crash"]
+    assert crash and crash[0]["game"] == "game3" and "ZeroDivisionError" in crash[0]["error"]
+
+
+# ---- 끊김 복구: 에뮬레이터 재연결, Ollama 재시도, 오류 뒤 자동 재시작 --------------------
+def test_bridge_reconnects_after_the_emulator_drops(monkeypatch):
+    from pokemon_ai.bridge import MGBABridge, BridgeError
+    import pokemon_ai.bridge as bmod
+    monkeypatch.setattr(bmod.time, "sleep", lambda s: None)
+    srv = socket.socket()
+    srv.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+    srv.bind(("127.0.0.1", 0))
+    srv.listen(5)
+    port = srv.getsockname()[1]
+    conns = []
+
+    def serve():
+        while True:
+            try:
+                c, _ = srv.accept()
+            except OSError:
+                return
+            conns.append(c)
+            if len(conns) == 1:  # 첫 연결: 한 번 답하고 끊어 버림 (창을 끌어서 멈춘 것처럼)
+                c.recv(100)
+                c.sendall(b"PONG\n")
+                c.recv(100)
+                c.close()
+                continue
+            try:
+                while True:
+                    data = c.recv(100)
+                    if not data:
+                        break
+                    c.sendall(b"PONG\n")
+            except OSError:
+                return
+    threading.Thread(target=serve, daemon=True).start()
+    b = MGBABridge("127.0.0.1", port, timeout=2)
+    assert b.ping()
+    assert b.ping() and len(conns) == 2  # 끊겨도 다시 붙어서 같은 명령을 마저 함
+    srv.close()
+    conns[1].close()
+    b.RECONNECT_FOR = 0.5
+    with pytest.raises(BridgeError):  # 에뮬레이터가 아예 꺼지면 결국 오류
+        b.ping()
+
+
+def test_local_model_errors_are_retried_not_fatal(tmp_path, monkeypatch):
+    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+    import pokemon_ai.hybrid as hy
+    monkeypatch.setattr(hy.time, "sleep", lambda s: None)
+    mem, sb1 = build_world()
+    bridge = FakeBridge(mem, sb1)
+    local = OllamaModel("m", "http://127.0.0.1:1")
+    calls = {"n": 0}
+
+    def flaky_chat(system, text, image):
+        calls["n"] += 1
+        if calls["n"] <= 3:
+            raise hy.LocalModelError("Ollama 연결 실패")
+        return walk_reply("LEFT", 1)
+    local.chat = flaky_chat
+    agent = HybridAgent(bridge, local, workdir=tmp_path, local_only=True)
+    agent.run(max_actions=1)
+    assert agent.actions == 1 and calls["n"] == 4
+
+
+def test_keep_going_recovers_from_crashes(tmp_path, monkeypatch):
+    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+    import pokemon_ai.__main__ as pm
+    mem, sb1 = build_world()
+    bridge = FakeBridge(mem, sb1)
+    bridge.ping = lambda: True
+    monkeypatch.setattr(pm, "MGBABridge", lambda host, port: bridge)
+    monkeypatch.setattr(pm, "check_rom", lambda b: True)
+    monkeypatch.setattr(pm, "CRASH_WAIT", 0)
+    from pokemon_ai import hybrid
+    runs = []
+
+    def crashing_run(self, max_actions=1000):
+        runs.append(1)
+        if len(runs) <= 2:
+            raise ConnectionResetError("emulator went away")
+        raise KeyboardInterrupt
+    monkeypatch.setattr(hybrid.HybridAgent, "run", crashing_run)
+    argv = ["--port", "1", "play", "--workdir", str(tmp_path / "run" / "game1"), "--local-model", "m",
+            "--local-only", "--keep-going"]
+    assert pm.main(argv) == 0 and len(runs) == 3  # 오류 두 번 뒤에도 다시 시작했다
+    q = (tmp_path / "run" / "feedback" / "queue.jsonl").read_text()
+    assert q.count('"crash"') == 2
+    # 같은 오류가 계속 나면 결국 멈춘다
+    runs.clear()
+    monkeypatch.setattr(hybrid.HybridAgent, "run", lambda self, max_actions=1000: (runs.append(1), 1 / 0))
+    with pytest.raises(ZeroDivisionError):
+        pm.main(argv)
+    assert len(runs) == 6
+
+
+def test_feedback_setup_cleans_and_checks_the_token(tmp_path, monkeypatch):
+    from pokemon_ai import feedback as fb
+    assert fb.clean_token(' "github_pat_AB C\x16\r\n" ') == "github_pat_ABC"  # 따옴표/공백/^V 제거
+    codes = {"github_pat_GOOD": 200, "github_pat_BAD": 401, "github_pat_NOREPO": 404}
+
+    class H(http.server.BaseHTTPRequestHandler):
+        def do_GET(self):
+            code = codes.get(self.headers["Authorization"].split()[-1], 401)
+            self.send_response(code)
+            self.send_header("Content-Length", "2")
+            self.end_headers()
+            self.wfile.write(b"{}")
+
+        def log_message(self, *a):
+            pass
+    srv = http.server.HTTPServer(("127.0.0.1", 0), H)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    monkeypatch.setattr(fb, "API", f"http://127.0.0.1:{srv.server_address[1]}")
+    root = tmp_path / "run"
+    assert fb.setup(root, token="\x16") is False and not fb.token_path(root).exists()
+    assert fb.setup(root, token="github_pat_BAD") is False and not fb.token_path(root).exists()
+    ok, why = fb.check_token("github_pat_NOREPO")
+    assert not ok and "권한" in why
+    monkeypatch.setattr("builtins.input", lambda prompt="": "  github_pat_GOOD\n")
+    assert fb.setup(root) is True and fb.load_token(root) == "github_pat_GOOD"
+
+
+def test_local_model_prompt_is_shrunk_when_context_overflows(monkeypatch):
+    """피드백(game2/game4 CRASH): 'request (4263 tokens) exceeds the available context size (4096 tokens)' -> AI 가 꺼짐.
+    넘친 만큼 줄여 다시 묻고, 덜 중요한 블록부터 빼며, 다음 턴도 미리 줄인다."""
+    import io, urllib.error, urllib.request
+    from pokemon_ai.hybrid import OllamaModel as LocalModel
+    sent = []
+
+    class Resp(io.BytesIO):
+        def __enter__(self):
+            return self
+        def __exit__(self, *a):
+            return False
+
+    def fake_open(req, timeout=0):
+        text = json.loads(req.data)["messages"][1]["content"]
+        sent.append(text)
+        if len(text) > 3000:
+            body = b'{"error":"request (4263 tokens) exceeds the available context size (4096 tokens), try increasing it"}'
+            raise urllib.error.HTTPError(req.full_url, 400, "Bad Request", {}, io.BytesIO(body))
+        return Resp(b'{"message": {"content": "{}"}}')
+
+    monkeypatch.setattr(urllib.request, "urlopen", fake_open)
+    lm = LocalModel("m")
+    prompt = "\n\n".join(["[STORY GOAL - do this now]\nBeat Misty", "[Lessons]\n" + ("x" * 90 + "\n") * 16,
+                          "[Advice from previous run]\n" + ("y" * 90 + "\n") * 9,
+                          "[Game state]\nMtMoon_B2F\n" + ("z" * 90 + "\n") * 10,
+                          "Call exactly one tool now."])
+    lm.chat("sys", prompt, None)
+    assert len(sent) == 2 and len(sent[1]) <= 3000
+    assert "[Game state]" in sent[1] and "Call exactly one tool now." in sent[1] and "[Advice" not in sent[1]
+    lm.chat("sys", prompt, None)          # 다음 턴은 처음부터 줄여서 보낸다
+    assert len(sent) == 3 and len(sent[2]) <= 3000
+
+
+def test_feedback_never_posts_an_empty_comment_or_repeats_after_a_failed_save(tmp_path, monkeypatch):
+    """피드백: 07:05~07:06 제목만 있는 빈 댓글이 15~30초마다 4번 올라감. 상황표 파일을 못 읽었고(빈 내용),
+    상태 파일 저장도 실패해서 '방금 올렸다'를 잊어버림."""
+    from pokemon_ai import feedback
+    posted = []
+    p = feedback.Poster(tmp_path, post=lambda root, body: posted.append(body))
+    assert p.tick(now=10_000) is False and posted == []      # 상황표도 없고 새 소식도 없음 -> 안 올림
+    feedback.write_status(tmp_path, "game1", location="MtMoon_B2F", x=31, y=13)
+    real_replace = Path.replace
+    monkeypatch.setattr(Path, "replace", lambda self, target: (_ for _ in ()).throw(PermissionError("locked"))
+                        if self.name.startswith("poster_state") else real_replace(self, target))
+    monkeypatch.setattr(feedback.time, "sleep", lambda s: None)
+    assert p.tick(now=20_000) is True and "MtMoon_B2F" in posted[-1]
+    for t in (20_015, 20_030, 20_045):                         # 저장은 계속 실패해도 다시 올리지 않는다
+        assert p.tick(now=t) is False
+    assert len(posted) == 1
+
+
+def test_go_to_bare_map_name_uses_the_ladder_the_guide_names(tmp_path, monkeypatch):
+    """피드백(스크린샷): 공략은 'go_to MtMoon_B1F at x=5, y=10' 인데 모델이 'MtMoon_B1F' 만 보내서 가장 가까운
+    (방금 올라온) 사다리로 감 -> B1F/B2F 사이를 맴돔."""
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "test")
+    from pokemon_ai.agent import Agent
+    from pokemon_ai import guide
+    mem, sb1 = build_world()
+    agent = Agent(FakeBridge(mem, sb1), workdir=tmp_path / "game1")
+    monkeypatch.setattr(guide, "goal_text", lambda st: "RIGHT NOW (MtMoon_B2F): go_to MtMoon_B1F at x=5, y=10 (ladder).")
+    assert agent._guide_exit("MtMoon_B1F") == "MtMoon_B1F at x=5, y=10"
+    assert agent._guide_exit("mtmoon_b1f") == "MtMoon_B1F at x=5, y=10"
+    assert agent._guide_exit("MtMoon_B1F at x=31, y=11") == "MtMoon_B1F at x=31, y=11"   # 직접 짚으면 그대로
+    assert agent._guide_exit("Route4") == "Route4"
+
+
+def test_damage_uses_the_real_gen3_formula_and_prefers_a_sure_knockout(tmp_path, monkeypatch):
+    """사용자 요청: 지금 포켓몬이 상대에게 낼 수 있는 최대 데미지를 계산해서 쓰게.
+    Lv10 공격 20 / 특공 18 vs 방어 15 / 특방 14, 남은 HP 20:
+    TACKLE (노말 35, 명중 95) = 6*35*20//15//50+2 = 7 (최소 5)
+    EMBER  (불꽃 40, 자속, 풀에 2배) = (6*40*18//14//50+2)*1.5*2 = 24 (최소 20) -> 확실히 쓰러뜨림"""
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "test")
+    from pokemon_ai.agent import Agent
+    mem, sb1 = build_world(in_battle=True)
+    mem.write(fr.G_MOVE_NAMES + 13 * 33, enc_text("TACKLE", 13))
+    mem.write(fr.G_BATTLE_MOVES + 12 * 33, bytes([0, 35, 0, 95, 35]))
+    mem.write(fr.G_MOVE_NAMES + 13 * 52, enc_text("EMBER", 13))
+    mem.write(fr.G_BATTLE_MOVES + 12 * 52, bytes([0, 40, 10, 100, 25]))
+    mem.write(fr.G_TYPE_NAMES + 7 * 0, enc_text("NORMAL", 7))
+    mem.write(fr.G_TYPE_NAMES + 7 * 10, enc_text("FIRE", 7))
+    mem.write(fr.G_TYPE_NAMES + 7 * 12, enc_text("GRASS", 7))
+    mem.write(fr.G_BATTLE_MONS, _battle_mon(4, [33, 52], [35, 25], 25, 10, 30, 10, 10, "CHARMANDER",
+                                            stats=(20, 15, 18, 18, 16)))
+    mem.write(fr.G_BATTLE_MONS + fr.BATTLE_MON_SIZE, _battle_mon(1, [33], [35], 20, 10, 30, 12, 12, "BULBASAUR",
+                                                               stats=(16, 15, 14, 17, 14)))
+    st = fr.FireRedMemory(mem).state()
+    text = "\n".join(st.advice)
+    assert "TACKLE = 1x, 5-7 damage" in text and "95% to hit" in text
+    assert "EMBER = 2x super effective, same-type bonus, 20-24 damage" in text and "KNOCKS IT OUT" in text
+    assert any(a.startswith("BEST MOVE: EMBER") for a in st.advice)
+    bridge = FakeBridge(mem, sb1)
+    out = Agent(bridge, workdir=tmp_path).execute("fight", {"move": "TACKLE"})
+    assert "EMBER (move 2)" in out and "was used instead" in out
+
+
+def test_far_exits_stay_in_nearby_even_with_many_people_close(tmp_path):
+    """피드백(스크린샷): 4판이 달맞이산 B2F 같은 자리에 모임. 진짜 길인 먼 사다리가 가까운 사람 10명에 밀려 목록에서
+    빠지면, 공략이 '목록에서 사다리를 찾아라' 로 바뀌고 방금 내려온 사다리로 되돌아감."""
+    mem, sb1 = build_world()
+    group, num = 4, 0
+    mem.write(sb1, struct.pack("<hhbb", 1, 3, group, num))
+    _put_layout(mem, HOUSE_1F, behaviors={7: 0x65, 8: 0x60})
+    _put_object(mem, 0, 0, 1, 3, group, num, player=True, facing=1)
+    spots = [(1, 4), (2, 4), (3, 4), (4, 4), (5, 4), (1, 5), (2, 5), (3, 5), (1, 6), (2, 6), (3, 6), (1, 7)]
+    for i, (x, y) in enumerate(spots):          # 출구보다 가까운 사람 12명
+        _put_object(mem, i + 1, 92, x, y, group, num)
+    mem.region(0x08350000, 0x100)
+    events, warps = 0x08350000, 0x08350040
+    mem.write(fr.G_MAP_HEADER + 4, struct.pack("<I", events))
+    mem.write(events, struct.pack("<BBBBIIII", 0, 2, 0, 0, 0, warps, 0, 0))
+    for i, (wx, wy, gnum) in enumerate(((4, 8, 0), (10, 2, 1))):
+        mem.write(warps + 8 * i, struct.pack("<hhBBBB", wx, wy, 3, 0, gnum, 3 if gnum == 0 else 4))
+    st = fr.FireRedMemory(mem).state()
+    assert any("-> PalletTown " in n for n in st.nearby)
+    assert any("-> PalletTown_PlayersHouse_2F" in n for n in st.nearby)
+
+
+def test_mt_moon_fossils_block_the_way_until_one_is_taken():
+    """피드백(game3 STUCK, B2F (13,14)): pret 지도상 B2F 북쪽 통로는 화석 (13,7)(14,7) 자리뿐 -> 하나를 가져가야 열림."""
+    from pokemon_ai.guide import _mt_moon_b2f
+    class S:
+        nearby = ["person at x=13, y=11 (3 UP; to talk: UP 2, then face UP and press A)",
+                  "Fossil at x=13, y=7 (7 UP; to talk: UP 2, RIGHT 1, UP 4, LEFT 1, then face UP and press A)",
+                  "EXIT (door/stairs/mat) at x=5, y=10 -> MtMoon_B1F (8 LEFT, 4 UP; no walkable path from here)"]
+    out = _mt_moon_b2f(S())
+    assert "Fossil at x=13, y=7" in out and "person at x=13, y=11" in out
+    # 동쪽 (40,13): 14번째 줄이 '북쪽에서 못 들어감' 이라 (31,11) 사다리로만 이어진 막다른 곳 -> 되돌아가기
+    S.nearby = ["EXIT (door/stairs/mat) at x=31, y=11 -> MtMoon_B1F (9 LEFT, 2 UP; walk: LEFT 9, UP 2)",
+                "EXIT (door/stairs/mat) at x=5, y=10 -> MtMoon_B1F (35 LEFT, 3 UP; no walkable path from here)"]
+    out = _mt_moon_b2f(S())
+    assert "DEAD END" in out and "go_to MtMoon_B1F at x=31, y=11" in out and "x=22, y=18" in out
+    # (25,21) 구역(진짜 길)에서는 화석 쪽으로
+    S.nearby = ["EXIT (door/stairs/mat) at x=25, y=21 -> MtMoon_B1F (walk: UP 2)",
+                "EXIT (door/stairs/mat) at x=5, y=10 -> MtMoon_B1F (no walkable path from here)"]
+    assert "go_to person at x=13, y=11" in _mt_moon_b2f(S())
+    # B1F (17,5)/(25,4) 구역도 막다른 곳으로 이어짐 -> 1F 로 올라가 왼쪽 위 사다리
+    from pokemon_ai.guide import _mt_moon_b1f
+    S.nearby = ["EXIT (door/stairs/mat) at x=25, y=4 -> MtMoon_1F (walk: RIGHT 8)",
+                "EXIT (door/stairs/mat) at x=17, y=5 -> MtMoon_B2F (walk: DOWN 1)"]
+    assert "go_to MtMoon_1F at x=25, y=4" in _mt_moon_b1f(S())
+    # (17,31) 막다른 곳에서는 되돌아가기
+    S.nearby = ["EXIT (door/stairs/mat) at x=17, y=31 -> MtMoon_B1F (2 DOWN; walk: DOWN 2)"]
+    assert "dead end" in _mt_moon_b2f(S()).lower()
+    S.nearby = ["EXIT (door/stairs/mat) at x=5, y=10 -> MtMoon_B1F (8 LEFT, 4 UP; walk: UP 8, LEFT 9, DOWN 4, RIGHT 1)"]
+    assert "x=5, y=10" in _mt_moon_b2f(S()) and "FOSSIL" not in _mt_moon_b2f(S())
+    assert fr.gfx_name(98) == "Fossil"
+
+
+def test_go_to_an_exit_off_the_guide_plan_is_refused_twice(tmp_path, monkeypatch):
+    """피드백: 공략은 '화석을 가져가라' 인데 'go_to MtMoon_B1F' 로 가장 가까운 사다리를 오르내리며 맴돎."""
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "test")
+    from pokemon_ai.agent import Agent
+    from pokemon_ai import guide
+    mem, sb1 = build_world()
+    agent = Agent(FakeBridge(mem, sb1), workdir=tmp_path / "game1")
+    now = "RIGHT NOW (MtMoon_B2F): two FOSSILS block the path. go_to Fossil at x=13, y=7 and press A."
+    monkeypatch.setattr(guide, "goal_text", lambda st: now + "\nWhole plan: beat Misty")
+    out = agent._off_plan_exit("MtMoon_B1F", "mtmoon_b1f", "exit")
+    assert "NOT the next step" in out and "Fossil at x=13, y=7" in out
+    for _ in range(agent.OFF_PLAN_ALLOW - 2):                              # 여러 번 고집해도 막음
+        assert agent._off_plan_exit("MtMoon_B1F", "mtmoon_b1f", "exit")
+    assert agent._off_plan_exit("MtMoon_B1F", "mtmoon_b1f", "exit") == ""  # 계속 고집하면 보내 줌 (공략이 틀렸을 수도)
+    # 막을 때는 공략이 짚은 목표로 대신 간다 (경로가 있는 첫 go_to)
+    agent._find_route = lambda t: ("fossil at x=13, y=7", ("talk", ["UP"])) if "Fossil" in t else (None, None)
+    assert agent._guide_target(now) == "Fossil at x=13, y=7"
+    assert agent._guide_target("go_to Nowhere and wait") == ""
+    # 'go_to scientist': 목록 이름은 'person' -> 공략에서 그 낱말 바로 앞의 go_to 목표
+    plan = ("RIGHT NOW (MtMoon_B2F): go_to person at x=13, y=11 (the scientist) and press A. Then go_to Fossil at "
+            "x=13, y=7.")
+    monkeypatch.setattr(guide, "goal_text", lambda st: plan)
+    agent._find_route = lambda t: ("x", ("talk", ["UP"])) if " at x=" in t else (None, None)
+    assert agent._guide_alias("scientist") == "person at x=13, y=11"
+    assert agent._guide_alias("Fossil") == "Fossil at x=13, y=7"
+    assert agent._guide_alias("Nurse") == ""
+    assert agent._off_plan_exit("Fossil", "fossil at x=13, y=7", "talk") == ""   # 출구가 아닌 목표는 그대로
+    monkeypatch.setattr(guide, "goal_text", lambda st: "RIGHT NOW (Route4): use go_to MtMoon_1F (the cave).")
+    assert agent._off_plan_exit("MtMoon_1F", "mtmoon_1f", "exit") == ""
+    assert "NOT the next step" in agent._off_plan_exit("Route3", "route3", "exit")
+
+
+def _battle_state(party, kind="wild", bag=None, enemy=None, active=None, money=0, map_name="Route3"):
+    st = _overworld(party, bag=bag, map_name=map_name)
+    st.in_battle, st.battle_kind, st.money = True, kind, money
+    st.battle_player = active or party[0]
+    st.battle_enemy = enemy or _mon(16, 5, [33], hp=10, max_hp=20)   # PIDGEY
+    return st
+
+
+def _scripted_agent(tmp_path, monkeypatch, states):
+    """mem.state() 가 차례로 states 를 돌려주는 Agent (마지막 것은 계속)"""
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "test")
+    from pokemon_ai.agent import Agent
+    mem, sb1 = build_world()
+    bridge = FakeBridge(mem, sb1)
+    agent = Agent(bridge, workdir=tmp_path)
+    seq = list(states)
+    agent.mem.state = lambda: seq.pop(0) if len(seq) > 1 else seq[0]
+    return agent, bridge
+
+
+def test_catch_tool_opens_the_ball_pocket_and_checks_the_count(tmp_path, monkeypatch):
+    """사용자 요청: 포켓몬을 안 잡음 -> catch 도구가 BAG -> POKE BALLS -> 던지기를 대신 누르고, 볼이 줄었는지 확인"""
+    party = [_mon(4, 10, [10, 52])]
+    before = _battle_state(party, bag={"Poke Balls": [("MASTER BALL", 1), ("POKE BALL", 5)]})
+    after = _battle_state(party, bag={"Poke Balls": [("MASTER BALL", 1), ("POKE BALL", 4)]})
+    agent, bridge = _scripted_agent(tmp_path, monkeypatch, [before, after])
+    out = agent.execute("catch", {})
+    assert "Threw a POKE BALL" in out and "4 left" in out          # 마스터볼은 아낀다
+    p = [b for b in bridge.pressed if b != "WAIT"]
+    assert p == (["B", "UP", "LEFT", "RIGHT", "A"] + ["LEFT"] * 5 + ["RIGHT"] * 2 + ["UP"] * 3 + ["DOWN"]
+                 + ["A", "A"] + ["B"] * 10)                       # 별명 질문은 B (= 아니오) 로 넘긴다
+    assert "broke free" in out
+    caught = _overworld(party + [_mon(16, 5, [33])], bag=after.bag)
+    agent, bridge = _scripted_agent(tmp_path, monkeypatch, [before, after, after, caught])
+    assert "PIDGEY was CAUGHT" in agent.execute("catch", {})
+    # 볼이 줄지 않았으면 실패로 알리고 B 로 빠져나온다
+    agent, bridge = _scripted_agent(tmp_path, monkeypatch, [before, before])
+    assert "NOT thrown" in agent.execute("catch", {}) and bridge.pressed[-3:] == ["B", "B", "B"]
+    agent, _ = _scripted_agent(tmp_path, monkeypatch, [_battle_state(party, kind="trainer", bag=before.bag)])
+    with pytest.raises(ValueError, match="TRAINER"):
+        agent.execute("catch", {})
+    agent, _ = _scripted_agent(tmp_path, monkeypatch, [_battle_state(party)])
+    with pytest.raises(ValueError, match="no Poke Balls"):
+        agent.execute("catch", {})
+
+
+def test_heal_and_switch_tools(tmp_path, monkeypatch):
+    char = _mon(4, 10, [10, 52], hp=5, max_hp=20)
+    squirt = _mon(7, 10, [33, 55])
+    geodude = _mon(74, 10, [33], hp=20, max_hp=20)
+    bag = {"Items": [("ANTIDOTE", 1), ("SUPER POTION", 1), ("POTION", 2)]}
+    healed = _battle_state([_mon(4, 10, [10, 52], hp=20, max_hp=20), squirt],
+                           bag={"Items": [("ANTIDOTE", 1), ("SUPER POTION", 1), ("POTION", 1)]})
+    agent, bridge = _scripted_agent(tmp_path, monkeypatch, [_battle_state([char, squirt], bag=bag), healed])
+    out = agent.execute("heal", {"item": "BEST"})                 # 15 부족 -> POTION(20) 이 딱 맞음
+    assert "Used POTION on CHARMANDER (HP 5 -> 20)" in out
+    p = [b for b in bridge.pressed if b != "WAIT"]
+    assert p[5:10] == ["LEFT"] * 5 and p[10:14] == ["UP"] * 4 and p[14:16] == ["DOWN"] * 2 and p[-3:] == ["A"] * 3
+    # 바위 상대에 파이리가 위험 -> BEST 교체는 꼬부기, POKeMON(왼쪽 아래) -> 1칸 아래 -> SHIFT
+    st = _battle_state([char, squirt], enemy=geodude)
+    agent, bridge = _scripted_agent(tmp_path, monkeypatch, [st, _battle_state([char, squirt], active=squirt)])
+    assert "Switched to SQUIRTLE" in agent.execute("switch", {"pokemon": "BEST"})
+    assert bridge.pressed == ["B", "UP", "LEFT", "DOWN", "A", "DOWN", "A", "A"]
+    # 피드백(game2): 내보낼 수 없는 포켓몬 (쓰러짐/없음) 이면 오류 대신 가장 나은 포켓몬으로
+    agent, bridge = _scripted_agent(tmp_path, monkeypatch, [st, _battle_state([char, squirt], active=squirt)])
+    out = agent.execute("switch", {"pokemon": "MEWTWO"})
+    assert "cannot be sent out" in out and "Switched to SQUIRTLE" in out, out
+    with pytest.raises(ValueError, match="heal works in battle"):
+        agent, _ = _scripted_agent(tmp_path, monkeypatch, [_overworld([char])])
+        agent.execute("heal", {"item": "POTION"})
+
+
+def test_learn_tool_answers_the_delete_a_move_question(tmp_path, monkeypatch):
+    """사용자 요청: 새 기술이 기존보다 좋으면 바꾸고, 아니면 그대로"""
+    lv13 = _mon(4, 13, [10, 45, 52, 39])                    # METAL CLAW 을 배우려는 중
+    done = _mon(4, 13, [10, 232, 52, 39])
+    agent, bridge = _scripted_agent(tmp_path, monkeypatch, [_overworld([lv13]), _overworld([done])])
+    out = agent.execute("learn", {"forget": "BEST"})
+    assert "forgot GROWL and learned METAL CLAW" in out
+    assert bridge.pressed == ["A", "DOWN", "A", "A", "A", "A"]   # GROWL = 2번째 칸
+    agent, bridge = _scripted_agent(tmp_path, monkeypatch, [_overworld([lv13])])
+    assert "did not learn" in agent.execute("learn", {"forget": "NONE"})
+    assert bridge.pressed == ["B", "A"]   # 피드백(game4): B(=NO) -> 'Stop learning?' 에 A(=YES)
+    agent, _ = _scripted_agent(tmp_path, monkeypatch, [_overworld([_mon(4, 12, [10, 45, 52, 39])])])
+    with pytest.raises(ValueError, match="no Pokemon is waiting|nothing to learn"):
+        agent.execute("learn", {"forget": "BEST"})
+
+
+def test_buy_tool_only_in_a_mart(tmp_path, monkeypatch):
+    party = [_mon(4, 10, [10, 52])]
+    town = _overworld(party, map_name="CeruleanCity")
+    agent, _ = _scripted_agent(tmp_path, monkeypatch, [town])
+    with pytest.raises(ValueError, match="Poke Mart"):
+        agent.execute("buy", {"quantity": 5})
+    mart = _overworld(party, map_name="CeruleanCity_Mart")
+    mart.money = 3000
+    bought = _overworld(party, map_name="CeruleanCity_Mart", bag={"Poke Balls": [("POKE BALL", 3)]})
+    bought.money = 2400
+    agent, bridge = _scripted_agent(tmp_path, monkeypatch, [mart, bought])
+    agent.do_go_to = lambda t: "go_to shop clerk: arrived (UP 2, faced UP and pressed A)"
+    out = agent.execute("buy", {"quantity": 3})
+    assert "Bought 3 Poke Balls" in out
+    p = [b for b in bridge.pressed if b != "WAIT"]
+    assert p == ["A"] + ["UP"] * 10 + ["A"] + ["UP"] * 2 + ["A", "A", "A", "A", "B", "B", "B"]
+
+
+def test_new_tools_parse_from_the_local_model_and_advice_names_them():
+    from pokemon_ai import advisor
+    from pokemon_ai.hybrid import clean_args, parse_action
+    def act(obj):
+        base = {"thought": "x", "target": "", "direction": "NONE", "steps": 0, "buttons": []}
+        base.update(obj)
+        return parse_action({"message": {"content": json.dumps(base)}})[1]
+    assert act({"tool": "catch"}) == ("catch", {})
+    assert act({"tool": "heal", "target": "POTION"}) == ("heal", {"item": "POTION"})
+    assert act({"tool": "switch", "target": ""}) == ("switch", {"pokemon": "BEST"})
+    assert act({"tool": "learn", "target": "NONE"}) == ("learn", {"forget": "NONE"})
+    assert act({"tool": "buy", "steps": 3}) == ("buy", {"quantity": 3})
+    assert clean_args("buy", {"quantity": "99"}) == {"quantity": 20}
+    # 새 종류는 성격 기준으로 잡을 수 있게 알려 준다 (팀에 이미 있는 종류는 X)
+    st = _battle_state([_mon(4, 10, [10, 52])], bag={"Poke Balls": [("POKE BALL", 3)]},
+                       enemy=_mon(10, 3, [33]))           # CATERPIE (약해서 점수 0)
+    assert any(t.startswith("NEW SPECIES: you do not have CATERPIE") for t in advisor.catch_tips(st, st.battle_enemy))
+    # 상점 안 / 상점 출구가 보일 때 buy 로 안내
+    st = _overworld([_mon(4, 10, [10, 52])], story={"starter": True, "pokedex": True}, map_name="CeruleanCity")
+    st.money = 2000
+    st.nearby = ["EXIT to CeruleanCity_Mart at x=29, y=19 (walk: UP 3)"]
+    assert any("go_to CeruleanCity_Mart, then use buy" in t for t in advisor.overworld_tips(st))
+
+
+def test_one_way_blocked_tiles_are_respected():
+    """pret MB_IMPASSABLE_NORTH(0x32): 북쪽에서 들어갈 수 없는 칸. 피드백: 달맞이산 B2F 14번째 줄이 전부 이것이라
+    동쪽 구역에서 남쪽으로 못 내려가는데 'DOWN' 경로를 안내 -> 몇 시간 맴돎."""
+    from pokemon_ai.pathing import MapGrid
+    w, h = 3, 4
+    blocks = [3 << 12] * (w * h)
+    blocks[1 * w + 1] = (3 << 12) | 5          # (1,1) = 메타타일 5 = IMPASSABLE_NORTH
+    g = MapGrid(w, h, blocks, {0: 0, 5: 0x32})
+    r = g.routes(1, 0, set(), start_z=3)
+    assert len(r[(1, 2)]) == 4                 # 바로 아래로는 못 가고 옆으로 돌아감
+    r = g.routes(1, 3, set(), start_z=3)
+    assert r[(1, 1)] == ["UP", "UP"]           # 남쪽에서 들어가는 건 됨
+    assert len(r[(1, 0)]) == 5                 # 그 칸에서 북쪽으로 나가는 것도 막힘 (pret: 지금 칸의 막힌 면)
+
+
+def test_sea_cottage_steps_and_switch_name_with_level(tmp_path, monkeypatch):
+    """피드백(game3): 빌의 집에서 'go_to Bill' 실패 + 위아래 왕복 (빌은 픽시 모습, PC 는 목록에 없음).
+    피드백(game2/4): 'switch ZUBAT Lv11' -> cannot be sent out."""
+    from pokemon_ai import guide
+    class S:
+        map_name = "Route25_SeaCottage"
+        nearby = ["Pokemon at x=10, y=6 (1 UP; to talk: then face UP and press A)"]
+    assert "go_to Pokemon at x=10, y=6" in guide.now_line("bill", S())
+    S.nearby = ["sign or machine at x=4, y=5 (6 LEFT, 2 UP; to talk: LEFT 6, UP 1, then face UP and press A)"]
+    assert "go_to sign at x=4, y=5" in guide.now_line("bill", S())
+    S.nearby = ["Bill at x=7, y=5 (1 UP)"]
+    assert "S.S. TICKET" in guide.now_line("bill", S())
+    z1, z2 = _mon(41, 10, [141]), _mon(41, 11, [141])
+    st = _battle_state([_mon(4, 12, [10, 52]), z1, z2])
+    agent, bridge = _scripted_agent(tmp_path, monkeypatch, [st, _battle_state([_mon(4, 12, [10, 52]), z1, z2], active=z2)])
+    assert "Switched to ZUBAT Lv11" in agent.execute("switch", {"pokemon": "ZUBAT Lv11"})
+    assert bridge.pressed.count("DOWN") == 3          # POKeMON 1번 + 3번째 칸까지 2번
+
+
+def test_cerulean_south_goes_through_the_robbed_house():
+    """pret CeruleanCity: 남쪽은 Cut 나무가 막음 -> House2 를 지나 뒷문으로. 피드백(game3): 'go_to Route5' 반복."""
+    from pokemon_ai import guide
+    class S:
+        map_name, party = "CeruleanCity", []
+        nearby = ["MAP EDGE SOUTH -> Route5: no walkable path from here"]
+    assert "go_to CeruleanCity_House2 at x=30, y=11" in guide.now_line("ssanne", S())
+    S.nearby = ["MAP EDGE SOUTH -> Route5; walk: DOWN 9, LEFT 3"]
+    assert "go_to SOUTH" in guide.now_line("ssanne", S())
+    S.map_name = "CeruleanCity_House2"
+    assert "x=4, y=1" in guide.now_line("ssanne", S())
+
+
+def test_fight_with_a_fainted_active_mon_switches_instead(tmp_path, monkeypatch):
+    """피드백(game4 STUCK): 트레이너전에서 ZUBAT 기절(HP 0) 인데 'fight LEECH LIFE' 만 반복.
+    같은 종·레벨 ZUBAT 이 둘이면 HP 로 지금 싸우던 쪽을 골라 다른 ZUBAT 을 내보낸다"""
+    dead = _mon(41, 11, [141], hp=0, max_hp=28)
+    ivy = _mon(2, 16, [22], hp=0, max_hp=68)
+    alive = _mon(41, 11, [141], hp=6, max_hp=28)
+    party = [ivy, dead, alive]
+    st = _battle_state(party, kind="trainer", active=dead)
+    agent, bridge = _scripted_agent(tmp_path, monkeypatch, [st, st, _battle_state(party, kind="trainer", active=alive)])
+    out = agent.execute("fight", {"move": "LEECH LIFE"})
+    assert out.startswith("Your Pokemon fainted") and "Switched to ZUBAT Lv11" in out
+    # 파티 화면: 지금 싸우던 ZUBAT(2번 칸)이 첫 칸과 맞바뀜 -> [ZUBAT(0HP), IVYSAUR, ZUBAT(6HP)] -> 2칸 아래
+    # 강제 교체 화면: B x2 (열린 하위 메뉴 닫기) -> LEFT, DOWN, LEFT (커서를 0번 칸으로) -> 2칸 아래
+    assert bridge.pressed == ["B", "B", "LEFT", "DOWN", "LEFT", "DOWN", "DOWN", "A", "A"]
+    # 교체가 안 됐는데 같은 종(ZUBAT)이라 'Switched' 라고 착각하면 안 됨 (game4: 'Switched to ZUBAT' 후에도 HP 0)
+    agent, bridge = _scripted_agent(tmp_path, monkeypatch, [st])
+    assert "Switched" not in agent.execute("switch", {"pokemon": "BEST"})
+
+
+def test_center_guide_in_any_stage_and_no_pp_picks_strongest(tmp_path, monkeypatch):
+    """피드백(game3): 배표 단계 블루시티 센터 안에서 안내 없음 -> 들락날락.
+    피드백(game1): VINE WHIP PP 0 -> SWEET SCENT 로 바뀜"""
+    from pokemon_ai import guide
+    class S:
+        map_name = "CeruleanCity_PokemonCenter_1F"
+        party = [_mon(2, 16, [22], hp=10, max_hp=50)]
+    assert "go_to Nurse" in guide.now_line("ssanne", S())
+    S.party = [_mon(2, 16, [22], hp=50, max_hp=50)]
+    assert "go_to CeruleanCity" in guide.now_line("bill", S())
+    ivy = _mon(2, 16, [230, 22, 33])           # SWEET SCENT, VINE WHIP, TACKLE
+    ivy.moves[1].pp = 0
+    agent, bridge = _scripted_agent(tmp_path, monkeypatch, [_battle_state([ivy], enemy=_mon(74, 10, [33]))])
+    out = agent.execute("fight", {"move": "VINE WHIP"})
+    assert out.startswith("FIGHT -> TACKLE")          # PP 0 인 기술은 점수 0 -> 남은 것 중 가장 센 기술
+
+
+def test_ssanne_route_guide_covers_every_map():
+    """피드백(game3): 지하통로 입구에서 위아래만 걸음 -> 블루시티 남쪽~선장실까지 맵마다 할 일 (pret warp 좌표)"""
+    from pokemon_ai import guide
+    for name, want in [("Route5", "UndergroundPath_NorthEntrance"), ("UndergroundPath_NorthEntrance", "NorthSouthTunnel"),
+                       ("UndergroundPath_NorthSouthTunnel", "SouthEntrance"), ("UndergroundPath_SouthEntrance", "Route6"),
+                       ("VermilionCity", "SSAnne_Exterior"), ("SSAnne_2F_Corridor", "CaptainsOffice"),
+                       ("SSAnne_CaptainsOffice", "Captain")]:
+        class S:
+            map_name = name
+            party = []
+        assert want in guide.now_line("ssanne", S()), name
+
+
+def test_switch_reads_the_open_party_screen_order_and_turns_a_repeat_into_fight(tmp_path, monkeypatch):
+    """피드백(game1): 한 배틀에서 여러 번 바꾼 뒤 파티 화면 순서가 달라 'Chose IVYSAUR' 만 되고 안 나옴.
+    거절('you just switched') 후에도 switch 만 반복 -> 그때는 바로 싸운다"""
+    paras, zubat, ivy = _mon(46, 10, [10]), _mon(41, 9, [141], hp=0, max_hp=24), _mon(2, 29, [22], hp=56, max_hp=78)
+    st = _battle_state([paras, zubat, ivy], kind="trainer", enemy=_mon(23, 14, [35], hp=1, max_hp=33))
+    shown = _battle_state([paras, ivy, zubat], kind="trainer")          # 파티 화면이 열린 동안의 순서
+    agent, bridge = _scripted_agent(tmp_path, monkeypatch, [st, shown, _battle_state([paras, zubat, ivy], active=ivy)])
+    assert "Switched to IVYSAUR" in agent.execute("switch", {"pokemon": "IVYSAUR"})
+    p = bridge.pressed
+    assert p[p.index("A") + 1:] == ["DOWN", "A", "A"]                    # 열린 화면에선 1칸 아래
+    agent, bridge = _scripted_agent(tmp_path, monkeypatch, [st])
+    agent.recent = ['switch {"pokemon": "IVYSAUR"} -> Chose IVYSAUR']
+    agent._did_switch = True
+    assert agent.execute("switch", {"pokemon": "IVYSAUR"}).startswith("You just switched, so this turn you fight")
+
+
+def test_switch_request_turned_into_fight_does_not_block_the_next_switch(tmp_path, monkeypatch):
+    """피드백(game1): 'switch PARAS' -> 'You just switched, so ... fight' 가 계속 반복. 지난번이 실제 교체가 아니라
+    싸움으로 바뀐 요청이었으면 이번엔 진짜로 바꾼다"""
+    venu, paras = _mon(3, 34, [22], hp=50, max_hp=100), _mon(46, 12, [10], hp=30, max_hp=30)
+    st = _battle_state([venu, paras], kind="trainer", enemy=_mon(23, 14, [35], hp=20, max_hp=33))
+    agent, _ = _scripted_agent(tmp_path, monkeypatch, [st])
+    agent.recent = ['switch {"pokemon": "PARAS"} -> You just switched, so this turn you fight instead: ...']
+    agent._did_switch = False
+    out = agent.execute("switch", {"pokemon": "PARAS"})
+    assert not out.startswith("You just switched") and agent._did_switch
+
+
+def test_battle_tools_advance_text_when_the_foe_fainted(tmp_path, monkeypatch):
+    """피드백(game2): 상대 ZUBAT HP 0 인데 heal 만 반복 -> 대사 넘기기(B)"""
+    st = _battle_state([_mon(2, 29, [22], hp=14, max_hp=80)], kind="trainer", enemy=_mon(41, 15, [141], hp=0, max_hp=37))
+    agent, bridge = _scripted_agent(tmp_path, monkeypatch, [st])
+    assert "The foe fainted" in agent.execute("heal", {"item": "BEST"})
+    assert bridge.pressed == ["B", "B", "B"]
+
+
+def test_side_stairs_work_by_walking_sideways():
+    """피드백(game3): 지하통로 입구 (7,4) 계단(MB_DOWN_LEFT_STAIR_WARP 0x6F)에서 'DOWN 1, UP 1' 만 135번.
+    pret IsDirectionalStairWarpMetatileBehavior: 그 칸에 선 채 왼쪽(LEFT/DOWN_LEFT) 또는 오른쪽으로 걸어야 함"""
+    from pokemon_ai.pathing import warp_kind
+    assert warp_kind(0x6F) == "LEFT" and warp_kind(0x6D) == "LEFT"
+    assert warp_kind(0x6C) == "RIGHT" and warp_kind(0x6E) == "RIGHT"
+    assert warp_kind(0x60) == "step"
+
+
+def test_battle_tools_press_a_when_the_whole_party_fainted(tmp_path, monkeypatch):
+    party = [_mon(2, 29, [22], hp=0, max_hp=80), _mon(41, 10, [141], hp=0, max_hp=30)]
+    agent, bridge = _scripted_agent(tmp_path, monkeypatch, [_battle_state(party, kind="trainer")])
+    assert agent.execute("switch", {"pokemon": "ZUBAT"}).startswith("All your Pokemon fainted")
+    assert bridge.pressed == ["A", "A", "A"]
+
+
+def test_declined_move_is_not_asked_again(tmp_path, monkeypatch):
+    """피드백(game2): SWEET SCENT 거절 후에도 같은 레벨이라 상대를 쓰러뜨릴 때마다 learn 을 다시 누름"""
+    from pokemon_ai.gamedata import LEARNSET
+    sid, (lv, mid) = 2, next((l, m) for l, m in LEARNSET[2] if l > 10)
+    ivy = _mon(sid, lv, [22, 33, 45, 75])
+    agent, _ = _scripted_agent(tmp_path, monkeypatch, [_battle_state([ivy])])
+    assert agent._pending_move(_battle_state([ivy]))[0] is not None
+    agent._learn_answered.update((sid, l, m) for l, m in LEARNSET[sid] if l == lv)
+    assert agent._pending_move(_battle_state([ivy]))[0] is None
+
+
+def test_same_fight_state_twice_closes_menus_first(tmp_path, monkeypatch):
+    """피드백(game1): ZUBAT HP/PP 가 그대로인데 'fight LEECH LIFE' 6번 -> 두 번째부터 B x4 로 열린 창을 닫고 다시"""
+    st = _battle_state([_mon(41, 8, [141], hp=24, max_hp=24)], kind="trainer")
+    agent, bridge = _scripted_agent(tmp_path, monkeypatch, [st])
+    agent.execute("fight", {"move": "LEECH LIFE"})
+    bridge.pressed.clear()
+    agent.execute("fight", {"move": "LEECH LIFE"})
+    assert bridge.pressed[:5] == ["B", "B", "B", "B", "B"]
+
+
+def test_heal_and_switch_dead_ends_fight_instead(tmp_path, monkeypatch):
+    """피드백(game1): 다른 포켓몬 전부 기절, 회복약 없음 -> switch/heal 거절만 6번+. 그 턴은 바로 싸운다"""
+    party = [_mon(2, 31, [22], hp=28, max_hp=83), _mon(41, 8, [141], hp=0, max_hp=24)]
+    st = _battle_state(party, kind="trainer")
+    agent, _ = _scripted_agent(tmp_path, monkeypatch, [st])
+    assert agent.execute("switch", {"pokemon": "ZUBAT"}).startswith("No other Pokemon can fight, so you fight")
+    agent, _ = _scripted_agent(tmp_path, monkeypatch, [st])
+    assert agent.execute("heal", {"item": "BEST"}).startswith("You have no healing items, so you fight")
+
+
+def test_learn_outside_battle_teaches_cut_from_the_bag(tmp_path, monkeypatch):
+    """피드백(game4): HM01 을 받은 뒤 'learn forget CUT' 반복 -> 가방 TM CASE 에서 가르친다 (pret 메뉴 순서)"""
+    ivy = _mon(2, 31, [22, 45, 73, 75])                 # VINE WHIP, GROWL, LEECH SEED, RAZOR LEAF
+    zubat = _mon(41, 12, [141])
+    bag = {"Key Items": [("BICYCLE", 1), ("TM CASE", 1)], "TMs & HMs": [("HM01", 1)]}
+    before = _overworld([zubat, ivy], bag=bag)
+    taught = _mon(2, 31, [22, 15, 73, 75])               # GROWL(위력 0) 자리에 CUT
+    after = _overworld([zubat, taught], bag=bag)
+    agent, bridge = _scripted_agent(tmp_path, monkeypatch, [before, before, before, after])
+    out = agent.execute("learn", {"forget": "BEST"})
+    assert out.startswith("Taught CUT to IVYSAUR (forgot GROWL)"), out
+    p = [b for b in bridge.pressed if b != "WAIT"]
+    i = p.index("START")
+    assert p[i + 1:i + 4] == ["DOWN", "DOWN", "A"]     # 시작 메뉴 커서 0 -> BAG(2)
+
+
+def test_cerulean_backyard_does_not_walk_back_into_the_house():
+    """피드백(game1/2): 뒷문 (31,8) 에서 walk DOWN -> (31,9) 문으로 다시 집 안. 공략은 '아래로 걷지 말고 go_to SOUTH'"""
+    from pokemon_ai import guide
+    class S:
+        map_name, x, y = "CeruleanCity", 31, 8
+        nearby = []
+        party = []
+    line = guide.now_line("ssanne", S())
+    assert "Do NOT walk DOWN" in line and "go_to SOUTH" in line
+    from pokemon_ai.agent import Agent
+    assert Agent.BACK_DOORS[("CeruleanCity", 31, 8, "DOWN")] == "SOUTH"
+
+
+def test_surge_stage_teaches_cut_before_the_tree():
+    from pokemon_ai import guide
+    class S:
+        map_name = "VermilionCity"
+        party = [_mon(2, 31, [22, 45, 73, 75])]
+    assert "use the learn tool" in guide.now_line("surge", S())
+    S.party = [_mon(2, 31, [22, 15, 73, 75])]
+    assert "small tree (needs CUT) at x=19, y=24" in guide.now_line("surge", S())
+
+
+def test_vermilion_goes_to_the_gym_when_the_way_is_open():
+    from pokemon_ai import guide
+    class S:
+        map_name = "VermilionCity"
+        party = [_mon(2, 31, [22, 45, 73, 75])]
+        nearby = ["EXIT (door/stairs/mat) at x=14, y=25 -> VermilionCity_Gym (5 LEFT; walk: DOWN 1, LEFT 5, UP 1)"]
+    assert "go_to VermilionCity_Gym" in guide.now_line("surge", S())
+
+
+def test_vermilion_gym_points_at_the_switch_can():
+    """피드백(game1): 체육관에서 238번 헤맴. 스위치 번호(VAR_TEMP_0/1)로 쓰레기통 위치를 짚는다 (pret)"""
+    from pokemon_ai import guide
+    class S:
+        map_name = "VermilionCity_Gym"
+        puzzle = {"switch1": 7, "switch2": 8, "found_first": False, "found_both": False}
+    assert "go_to sign or machine at x=3, y=12" in guide.now_line("surge", S())
+    S.puzzle = {"switch1": 7, "switch2": 12, "found_first": True, "found_both": False}
+    assert "second" in guide.now_line("surge", S()) and "x=3, y=14" in guide.now_line("surge", S())
+    S.puzzle = {"switch1": 7, "switch2": 12, "found_first": True, "found_both": True}
+    assert "Lt. Surge" in guide.now_line("surge", S())
+
+
+def test_repeated_fight_tries_another_move(tmp_path, monkeypatch):
+    """피드백(game3): KADABRA 의 DISABLE 로 VINE WHIP 이 묶여 같은 상태 반복 -> 두 번째엔 다른 기술"""
+    ivy = _mon(2, 34, [33, 45, 73, 22])                 # TACKLE, GROWL, LEECH SEED, VINE WHIP
+    st = _battle_state([ivy], kind="trainer", enemy=_mon(64, 18, [93], hp=10, max_hp=43))
+    agent, _ = _scripted_agent(tmp_path, monkeypatch, [st])
+    first = agent.execute("fight", {"move": "VINE WHIP"})
+    assert "VINE WHIP" in first
+    second = agent.execute("fight", {"move": "VINE WHIP"})
+    assert second.startswith("FIGHT -> TACKLE") and "DISABLED" in second
+
+
+def test_learn_with_nothing_to_learn_follows_the_plan(tmp_path, monkeypatch):
+    """피드백(game1): PARAS 가 CUT 을 이미 아는데 체육관에서 'learn forget CUT' 6번 -> 공략 목표로 대신 간다"""
+    agent, _ = _scripted_agent(tmp_path, monkeypatch, [_overworld([_mon(46, 20, [15, 10])])])
+    monkeypatch.setattr(agent, "_guided_now", lambda: "sign at x=3, y=12")
+    monkeypatch.setattr(agent, "do_go_to", lambda t: f"go_to {t}: arrived")
+    out = agent.execute("learn", {"forget": "CUT"})
+    assert "nothing to learn right now" in out and out.endswith("go_to sign at x=3, y=12: arrived")
+
+
+def test_far_sign_still_has_a_go_to_route():
+    """피드백(game1~4): 갈색 체육관 스위치 쓰레기통이 입구에서 9칸 넘게 떨어져 목록에서 빠지고 go_to 도 no route"""
+    mem, sb1 = build_world()
+    group, num = 4, 0
+    mem.write(sb1, struct.pack("<hhbb", 1, 3, group, num))
+    _put_layout(mem, HOUSE_1F, behaviors={7: 0x65, 8: 0x60})
+    _put_object(mem, 0, 0, 1, 3, group, num, player=True, facing=1)
+    mem.region(0x08350000, 0x100)
+    events, bgs = 0x08350000, 0x08350040
+    mem.write(fr.G_MAP_HEADER + 4, struct.pack("<I", events))
+    mem.write(events, struct.pack("<BBBBIIII", 0, 0, 0, 1, 0, 0, 0, bgs))
+    mem.write(bgs, struct.pack("<hhBBhI", 11, 8, 0, 0, 0, 0))     # (11,8): 10+5 = 15칸
+    m = fr.FireRedMemory(mem)
+    st = m.state()
+    assert not any("x=11, y=8" in n for n in st.nearby)
+    assert "sign or machine at x=11, y=8" in m.routes
+
+
+def test_no_damaging_move_left_switches_to_an_attacker(tmp_path, monkeypatch):
+    """피드백(game1): VENUSAUR 공격기 PP 0 -> BEST 가 SWEET SCENT 만 반복. 칠 수 있는 포켓몬으로 바꾼다"""
+    venu = _mon(3, 40, [230, 45, 22])
+    venu.moves[2].pp = 0
+    paras = _mon(46, 25, [10, 15])
+    st = _battle_state([venu, paras], kind="trainer", enemy=_mon(100, 20, [33], hp=30, max_hp=40))
+    agent, _ = _scripted_agent(tmp_path, monkeypatch, [st])
+    calls = []
+    monkeypatch.setattr(agent, "do_switch", lambda p: calls.append(p) or "Switched to PARAS")
+    out = agent.execute("fight", {"move": "BEST"})
+    assert calls == ["BEST"] and "no move that does damage" in out
+    # 같은 상대에게 두 번째는 교체하지 않는다 (피드백 game2: 6번 반복)
+    agent.execute("fight", {"move": "BEST"})
+    assert calls == ["BEST"]
+
+
+def test_no_attacks_left_and_nobody_else_runs_and_heals(tmp_path, monkeypatch):
+    """피드백(game1): 혼자 남은 VENUSAUR 공격기 PP 0 -> SWEET SCENT 만. 야생이면 도망, 밖에선 센터 안내"""
+    from pokemon_ai import advisor
+    venu = _mon(3, 35, [230, 22])
+    venu.moves[1].pp = 0
+    party = [venu, _mon(41, 10, [141], hp=0, max_hp=30)]
+    st = _battle_state(party, enemy=_mon(74, 15, [33], hp=30, max_hp=30))
+    agent, bridge = _scripted_agent(tmp_path, monkeypatch, [st])
+    out = agent.execute("fight", {"move": "BEST"})
+    assert "RUN was chosen" in out and bridge.pressed[-3:] == ["DOWN", "RIGHT", "A"]
+    assert advisor.lead_out_of_attacks(st)
+    assert any("no PP left for attacking" in t for t in advisor.overworld_tips(st))
+    venu.moves[1].pp = 3
+    assert advisor.lead_low_attacks(st) and not advisor.lead_out_of_attacks(st)
+
+
+def test_trainer_battle_without_attack_pp_uses_leech_seed_then_burns_pp(tmp_path, monkeypatch):
+    """피드백(game1): 트레이너 배틀, VENUSAUR 공격기 PP 0 -> GROWL 만. LEECH SEED 를 먼저, 그다음 PP 적은 기술"""
+    venu = _mon(3, 35, [230, 45, 73, 22])          # SWEET SCENT, GROWL, LEECH SEED, VINE WHIP
+    venu.moves[3].pp = 0
+    venu.moves[1].pp = 3
+    st = _battle_state([venu], kind="trainer", enemy=_mon(74, 15, [33], hp=30, max_hp=30))
+    agent, _ = _scripted_agent(tmp_path, monkeypatch, [st])
+    assert "LEECH SEED" in agent.execute("fight", {"move": "BEST"})
+    assert "GROWL (move 2)" in agent.execute("fight", {"move": "BEST"})
+
+
+def test_lead_with_one_attack_gets_cut_even_if_paras_knows_it(tmp_path, monkeypatch):
+    """피드백(game1): VENUSAUR 공격기가 VINE WHIP 하나 (PARAS 가 CUT 을 앎). HM 은 닳지 않으니 VENUSAUR 에게도 가르친다"""
+    from pokemon_ai import advisor
+    venu = _mon(3, 37, [230, 45, 73, 22])
+    paras = _mon(46, 13, [10, 15])
+    st = _overworld([venu, paras])
+    st.bag = {"TMs & HMs": [("HM01", 1)], "Key Items": [("TM CASE", 1)]}
+    agent, _ = _scripted_agent(tmp_path, monkeypatch, [st])
+    assert agent._cut_to_teach(st) and agent._cut_for_lead(st)[1] is venu
+    assert any("VENUSAUR has only one attacking move" in t for t in advisor.overworld_tips(st))
+    venu.moves[0] = _mon(3, 37, [15]).moves[0]       # CUT 을 배운 뒤
+    assert agent._cut_for_lead(st) is None
+
+
+def test_go_to_with_coordinates_matches_them_exactly(tmp_path, monkeypatch):
+    """피드백(game3): 'sign or machine at x=11, y=1' (포스터) 이 'x=11, y=10' (슬롯머신) 으로 감"""
+    agent, _ = _scripted_agent(tmp_path, monkeypatch, [_overworld([_mon(3, 43, [22])], map_name="CeladonCity_GameCorner")])
+    agent.mem.routes = {"sign or machine at x=11, y=10": ("talk", ["UP"]), "sign or machine at x=11, y=1": ("talk", ["UP", "UP"])}
+    monkeypatch.setattr(agent.mem, "state", lambda: _overworld([_mon(3, 43, [22])], map_name="CeladonCity_GameCorner"))
+    assert agent._find_route("sign or machine at x=11, y=1")[0] == "sign or machine at x=11, y=1"
+    del agent.mem.routes["sign or machine at x=11, y=1"]
+    assert agent._find_route("sign or machine at x=11, y=1") == (None, None)
+    agent.mem.routes = {"rockethideout_b2f": ("exit", ["UP"])}     # 계단 위에 서 있을 때
+    assert agent._find_route("RocketHideout_B2F at x=18, y=2")[0] == "rockethideout_b2f"
+
+
+def test_heal_outside_battle_follows_the_plan(tmp_path, monkeypatch):
+    """피드백(game2 STUCK): 아지트 B3F 에서 배틀 밖 'heal BEST' 만 반복"""
+    agent, _ = _scripted_agent(tmp_path, monkeypatch, [_overworld([_mon(3, 42, [22])], map_name="RocketHideout_B3F")])
+    monkeypatch.setattr(agent, "_guided_now", lambda: "RocketHideout_B4F at x=15, y=18")
+    monkeypatch.setattr(agent, "do_go_to", lambda t: f"go_to {t}: arrived")
+    out = agent.execute("heal", {"item": "BEST"})
+    assert out.endswith("go_to RocketHideout_B4F at x=15, y=18: arrived")
+
+
+def test_go_to_the_map_you_are_in_follows_the_plan(tmp_path, monkeypatch):
+    """피드백(game2/3/4): 체육관 안에서 'go_to VermilionCity_Gym' -> 출구 VermilionCity 로 나갔다 들어오기 반복"""
+    agent, _ = _scripted_agent(tmp_path, monkeypatch, [_overworld([_mon(46, 20, [15])], map_name="VermilionCity_Gym")])
+    monkeypatch.setattr(agent, "_guided_now", lambda: "sign or machine at x=9, y=12")
+    real = agent.do_go_to
+    monkeypatch.setattr(agent, "do_go_to", lambda t: real(t) if t == "VermilionCity_Gym" else f"go_to {t}: arrived")
+    out = agent.execute("go_to", {"target": "VermilionCity_Gym"})
+    assert "already in VermilionCity_Gym" in out and out.endswith("go_to sign or machine at x=9, y=12: arrived")
+
+
+def test_surge_stage_guides_back_from_cerulean():
+    """피드백(game1): 체육관에서 져서 블루시티 센터로 -> 서지 단계에 블루시티 안내가 없어 learn 만 반복"""
+    from pokemon_ai import guide
+    class S:
+        map_name, x, y = "CeruleanCity", 22, 21
+        party = [_mon(46, 25, [15])]
+        nearby = []
+    assert "CeruleanCity_House2" in guide.now_line("surge", S())
+    S.map_name = "Route5"
+    assert "UndergroundPath_NorthEntrance" in guide.now_line("surge", S())
+
+
+def test_celadon_gym_needs_the_cut_tree():
+    """game3 이 셀라돈 도착. pret 지도: 체육관 문 (11,30) 쪽은 (40,35) Cut 나무 너머"""
+    from pokemon_ai import guide
+    class S:
+        map_name, x, y = "CeladonCity", 48, 12
+        party = [_mon(3, 40, [22])]
+        nearby = ["x=11, y=30 -> CeladonCity_Gym (door, no route)"]
+    assert "x=40, y=35" in guide.now_line("erika", S())
+    S.nearby = ["x=11, y=30 -> CeladonCity_Gym (door, walk: LEFT 3)"]
+    assert "battle Erika" in guide.now_line("erika", S())
+
+
+def test_celadon_gym_cuts_the_tree_before_erika():
+    """피드백(game3): 체육관 안에서 'go_to Erika' no route. pret: 에리카 앞은 Cut 나무 (6,8) 너머"""
+    from pokemon_ai import guide
+    class S:
+        map_name, x, y = "CeladonCity_Gym", 6, 18
+        party = [_mon(3, 40, [22])]
+        nearby = ["Erika at x=6, y=4 (14 UP; no walkable path from here)"]
+    assert "x=6, y=8" in guide.now_line("erika", S())
+    S.nearby = ["Erika at x=6, y=4 (14 UP; to talk: UP 13, then face UP and press A; walk: UP 13)"]
+    assert guide.now_line("erika", S()).count("go_to Erika") == 1 and "small tree" not in guide.now_line("erika", S())
+
+
+def test_after_erika_the_tree_is_back_and_the_game_corner_is_next():
+    """피드백(game3): 에리카를 이긴 뒤 (11,32) 에서 게임코너 no route. 나무 (40,35) 를 다시 자른다"""
+    from pokemon_ai import guide
+    class S:
+        map_name, x, y = "CeladonCity", 11, 32
+        party = [_mon(3, 43, [22])]
+        nearby = []
+    assert "x=40, y=35" in guide.now_line("hideout", S())
+    S.party = [_mon(3, 43, [22], hp=10, max_hp=100)]       # 다쳐도 먼저 나무 (피드백 game4: 센터 no route 30번)
+    assert "x=40, y=35" in guide.now_line("hideout", S()) and "x=40, y=35" in guide.now_line("erika", S())
+    S.party = [_mon(3, 43, [22])]
+    S.x, S.y = 40, 20
+    S.nearby = ["EXIT (door/stairs/mat) at x=34, y=21 -> CeladonCity_GameCorner (6 LEFT; walk: LEFT 6, DOWN 1)"]
+    assert "go_to CeladonCity_GameCorner" in guide.now_line("hideout", S())
+    S.map_name, S.nearby = "CeladonCity_GameCorner", ["Team Rocket member at x=11, y=2 (UP 10; walk: UP 9)"]
+    assert "Team Rocket" in guide.now_line("hideout", S())
+    S.party = [_mon(3, 43, [22], hp=20, max_hp=100)]   # 크게 다침 -> 아지트로 내려보내지 않는다 (game2 왕복)
+    assert "heal" in guide.now_line("hideout", S()) and "RocketHideout" not in guide.now_line("hideout", S())
+    S.party = [_mon(3, 43, [22])]
+
+
+def test_spin_tiles_slide_until_a_stop_tile_or_wall():
+    """pret field_player_avatar.c: 화살표 칸(MB_SPIN_*)을 밟으면 멈춤 칸(0x58)이나 벽까지 미끄러진다 (로켓단 아지트)"""
+    from pokemon_ai.pathing import MapGrid
+    # 1줄 7칸: 0 바닥, 1 -> 오른쪽 화살표, 2~3 바닥, 4 멈춤, 5 바닥, 6 벽
+    beh = {0: 0, 1: 0x54, 2: 0x58}
+    row = [0, 1, 0, 0, 2, 0, 0 | (1 << 10)]
+    g = MapGrid(7, 1, row, beh)
+    assert g.step(0, 0, 3, 1, 0, set()) == (4, 0, 0)     # 높이 0 칸 위 (pret: 0 칸에 서면 높이 0)
+    g = MapGrid(7, 1, [0, 1, 0, 0, 0, 0, 0 | (1 << 10)], beh)       # 멈춤 칸 없음 -> 벽 앞에서 선다
+    assert g.step(0, 0, 3, 1, 0, set()) == (5, 0, 0)
+
+
+def test_rocket_hideout_guide_follows_the_lift_key():
+    from pokemon_ai import guide
+    class S:
+        map_name, x, y = "RocketHideout_B1F", 12, 2
+        party = [_mon(3, 43, [22])]
+        nearby = []
+        bag = {"Key Items": []}
+    assert "RocketHideout_B2F at x=17, y=2" in guide.now_line("hideout", S())
+    S.map_name = "RocketHideout_B4F"
+    S.nearby = ["EXIT (door/stairs/mat) at x=11, y=15 -> RocketHideout_B3F (walk: UP 1)"]
+    assert "LIFT KEY" in guide.now_line("hideout", S()) and "x=4, y=2" in guide.now_line("hideout", S())
+    S.nearby = S.nearby + ["Poke Ball (item, or a starter in Oak's lab) at x=3, y=2 (1 LEFT 1 UP; walk: LEFT 1)"]
+    assert "you beat this Rocket" in guide.now_line("hideout", S())
+    S.nearby = S.nearby[:1]
+    S.bag = {"Key Items": [("LIFT KEY", 1)]}
+    assert "elevator" in guide.now_line("hideout", S())
+    S.map_name, S.nearby = "RocketHideout_B2F", []      # 볼 (2,5) 이 화살표 길을 막음 -> 줍고 엘리베이터로
+    assert "x=2, y=5" in guide.now_line("hideout", S())
+    S.map_name = "RocketHideout_B1F"                     # 바리케이드 -> B2F 엘리베이터로
+    assert "barrier" in guide.now_line("hideout", S())
+    S.map_name = "RocketHideout_Elevator"
+    assert "B4F" in guide.now_line("hideout", S())
+    S.map_name, S.nearby = "RocketHideout_B4F", ["EXIT (door/stairs/mat) at x=20, y=23 -> RocketHideout_Elevator (walk: DOWN 1)"]
+    assert "Giovanni" in guide.now_line("hideout", S())
+
+
+def test_vermilion_gym_without_switch_data_does_not_say_open():
+    from pokemon_ai import guide
+    class S:
+        map_name = "VermilionCity_Gym"
+        puzzle = {}
+    out = guide.now_line("surge", S())
+    assert "locks are open" not in out and "go_to sign or machine at x=1, y=10" in out
+
+
+def test_far_live_person_still_has_a_go_to_route():
+    """피드백(game2): 체육관 입구에서 17칸 위 서지가 반경 밖이라 'go_to Lt. Surge' no route"""
+    mem, sb1 = build_world()
+    group, num = 4, 0
+    mem.write(sb1, struct.pack("<hhbb", 1, 3, group, num))
+    _put_layout(mem, HOUSE_1F, behaviors={7: 0x65, 8: 0x60})
+    _put_object(mem, 0, 0, 1, 3, group, num, player=True, facing=1)
+    _put_object(mem, 1, 82, 11, 8, group, num)                  # 82 = Lt. Surge, 10+5 = 15칸 (반경 14 밖)
+    m = fr.FireRedMemory(mem)
+    st = m.state()
+    assert not any("Lt. Surge" in n for n in st.nearby)
+    assert "lt. surge" in m.routes
+
+
+def test_map_grid_uses_the_live_vmap_tiles():
+    """피드백(game1~4): 갈색 체육관 전기 문을 스위치로 꺼도 ROM 레이아웃은 '막힘' -> 서지까지 no route.
+    pret fieldmap.c: 게임은 VMap(RAM, 둘레 7칸 패딩)을 쓰고 setmetatile 은 거기를 바꾼다"""
+    from pokemon_ai import pathing
+    w, h = 3, 2
+    rom = [0x0C01] * (w * h)                       # 전부 막힌 칸
+    xs, ys = w + 15, h + 14
+    live = [0] * (xs * ys)
+    for y in range(h):
+        for x in range(w):
+            live[(y + 7) * xs + x + 7] = 0x0C01
+    live[(0 + 7) * xs + 1 + 7] = 0x0001            # (1,0) 이 열림
+    mem = {0x02000000: struct.pack("<I", 0x08001000),
+           0x08001000: struct.pack("<iiIIII", w, h, 0, 0x08002000, 0, 0),
+           0x08002000: struct.pack(f"<{w * h}H", *rom),
+           pathing.VMAP: struct.pack("<iiI", xs, ys, 0x02020000),
+           0x02020000: struct.pack(f"<{xs * ys}H", *live)}
+    class R:
+        def read(self, a, n):
+            for base, data in mem.items():
+                if base <= a and a + n <= base + len(data):
+                    return data[a - base:a - base + n]
+            raise ValueError(hex(a))
+    g = pathing.MapGrid.read(R(), 0x02000000, {})
+    assert not g.solid(1, 0) and g.solid(0, 0) and g.solid(2, 1)
+    del mem[pathing.VMAP]                          # VMap 을 못 읽으면 ROM 그대로
+    assert pathing.MapGrid.read(R(), 0x02000000, {}).solid(1, 0)
+
+
+def test_erika_stage_guides_through_rock_tunnel():
+    """피드백(game3/4): 서지를 이긴 뒤 8단계 지도별 안내가 없었다. 바위터널 순서는 pret map.json + map.bin 충돌로 구함"""
+    from pokemon_ai import guide
+    class S:
+        map_name, x, y = "VermilionCity_Gym", 5, 3
+        party = [_mon(46, 25, [15])]
+        nearby = []
+    assert "go_to VermilionCity" in guide.now_line("erika", S())
+    S.map_name = "RockTunnel_1F"
+    S.nearby = ["EXIT (door/stairs/mat) at x=17, y=2 -> Route10 (walk: UP 1)",
+                "EXIT (door/stairs/mat) at x=45, y=2 -> RockTunnel_B1F (walk: RIGHT 28)"]
+    assert "go_to RockTunnel_B1F at x=45, y=2" in guide.now_line("erika", S())
+    S.nearby = ["EXIT (door/stairs/mat) at x=4, y=2 -> RockTunnel_B1F (walk: UP 1)",
+                "EXIT (door/stairs/mat) at x=20, y=13 -> RockTunnel_B1F (walk: DOWN 11, RIGHT 16)"]
+    assert "go_to RockTunnel_B1F at x=20, y=13" in guide.now_line("erika", S())
+    S.map_name = "RockTunnel_B1F"
+    S.nearby = ["EXIT (door/stairs/mat) at x=27, y=12 -> RockTunnel_1F (walk: UP 1)",
+                "EXIT (door/stairs/mat) at x=2, y=3 -> RockTunnel_1F (walk: LEFT 25, UP 9)"]
+    assert "go_to RockTunnel_1F at x=2, y=3" in guide.now_line("erika", S())
+    S.map_name, S.y, S.nearby = "Route10", 60, []
+    assert "SOUTH" in guide.now_line("erika", S())
+    S.map_name = "Route8"
+    assert "UndergroundPath_EastEntrance" in guide.now_line("erika", S())
+
+
+def test_wild_battle_catches_new_pokemon_for_a_small_team(tmp_path, monkeypatch):
+    """사용자 요청: 한 마리로는 못 민다. 팀이 4마리 미만이면 처음 보는 야생 포켓몬은 도망 대신 잡는다"""
+    ivy = _mon(2, 30, [22, 45])
+    balls = {"Poke Balls": [("POKE BALL", 5)]}
+    st = _battle_state([ivy], bag=balls, enemy=_mon(16, 5, [33], hp=8, max_hp=20))     # PIDGEY, 체력 절반 이하
+    agent, _ = _scripted_agent(tmp_path, monkeypatch, [st])
+    monkeypatch.setattr(agent, "do_catch", lambda: "Threw a POKE BALL")
+    assert "CATCH this PIDGEY" in agent.execute("run_away", {})
+    assert "CATCH this PIDGEY" in agent.execute("fight", {"move": "BEST"})
+    # 이미 있는 종류는 잡지 않는다
+    st2 = _battle_state([ivy, _mon(16, 5, [33])], bag=balls, enemy=_mon(16, 5, [33], hp=8, max_hp=20))
+    agent, _ = _scripted_agent(tmp_path, monkeypatch, [st2])
+    assert not agent._want_catch(st2)
+
+
+def test_ball_that_will_not_go_twice_stops_the_catch_loop(tmp_path, monkeypatch):
+    """피드백(game2): MEOWTH 에 'POKE BALL was NOT thrown' 만 반복 -> 두 번 실패하면 그 배틀은 싸운다"""
+    ivy = _mon(2, 30, [22, 45])
+    st = _battle_state([ivy], bag={"Poke Balls": [("POKE BALL", 5)]}, enemy=_mon(52, 10, [10], hp=8, max_hp=30))
+    agent, _ = _scripted_agent(tmp_path, monkeypatch, [st])
+    calls = []
+    monkeypatch.setattr(agent, "do_catch", lambda: calls.append(1) or "catch: the POKE BALL was NOT thrown")
+    assert "CATCH" in agent.execute("fight", {"move": "BEST"})
+    assert "fight instead" in agent.execute("fight", {"move": "BEST"})
+    out = agent.execute("fight", {"move": "BEST"})
+    assert len(calls) == 2 and "CATCH" not in out
+
+
+def test_wild_battle_sends_out_a_weak_pokemon_to_train(tmp_path, monkeypatch):
+    """사용자 요청: 약한 포켓몬도 키운다. 센 포켓몬이 나와 있으면 약한 포켓몬으로 바꿔 경험치를 먹인다 (배틀당 한 번)"""
+    ivy, zubat = _mon(2, 30, [22, 45]), _mon(41, 10, [141])
+    party = [ivy, zubat, _mon(46, 12, [10]), _mon(74, 12, [33])]
+    st = _battle_state(party, enemy=_mon(19, 8, [33], hp=20, max_hp=20))    # RATTATA Lv8
+    agent, _ = _scripted_agent(tmp_path, monkeypatch, [st])
+    calls = []
+    monkeypatch.setattr(agent, "do_switch", lambda p: calls.append(p) or "Switched")
+    assert agent.execute("fight", {"move": "BEST"}).startswith("Training: ZUBAT Lv10")
+    assert calls == ["ZUBAT Lv10"]
+    out = agent.execute("fight", {"move": "BEST"})     # 같은 배틀에서는 다시 바꾸지 않는다
+    assert calls == ["ZUBAT Lv10"] and "FIGHT" in out
+
+
+def test_erika_stage_vermilion_tree_and_route11_gate():
+    """피드백(game3): 체육관 앞 나무 구역에서 'go_to Route6' no route. 피드백(game4): 11번도로 관문 동쪽에서 no route"""
+    from pokemon_ai import guide
+    class S:
+        map_name, x, y = "VermilionCity", 14, 27
+        party = [_mon(46, 25, [15])]
+        nearby = ["MAP EDGE NORTH -> Route6: no walkable path from here"]
+    assert "go_to small tree" in guide.now_line("erika", S())
+    S.nearby = ["MAP EDGE NORTH -> Route6; walk: UP 20"]
+    assert "go_to NORTH" in guide.now_line("erika", S())
+    S.map_name, S.x, S.y = "Route11", 66, 10
+    S.nearby = ["MAP EDGE WEST -> VermilionCity: no walkable path from here"]
+    assert "go_to Route11_EastEntrance_1F" in guide.now_line("erika", S())
+
+
+def test_go_to_tree_answers_yes_to_cut(tmp_path, monkeypatch):
+    agent, bridge = _scripted_agent(tmp_path, monkeypatch, [_overworld([_mon(46, 25, [15])], map_name="VermilionCity")])
+    monkeypatch.setattr(agent, "do_go_to", lambda t: "go_to small tree (needs cut): arrived (UP 1, faced UP and pressed A)")
+    out = agent.execute("go_to", {"target": "small tree"})
+    assert "Answered YES" in out and bridge.pressed[-3:] == ["A", "A", "A"]
+
+
+def test_erika_stage_route9_tree():
+    from pokemon_ai import guide
+    class S:
+        map_name, x, y = "Route9", 1, 8
+        party = [_mon(46, 25, [15])]
+        nearby = ["MAP EDGE EAST -> Route10: no walkable path from here"]
+    assert "go_to small tree" in guide.now_line("erika", S())
+
+
+def test_hideout_elevator_rides_to_b4f_and_walks_out():
+    """피드백(4게임): 패널 A 뒤 층 메뉴를 못 다뤄 패널<->EXIT 반복. pret: 메뉴 B1F,B2F,B4F,EXIT, 커서는 지금 층"""
+    from pokemon_ai.agent import Agent as PokemonAgent
+    class St:
+        map_name = "RocketHideout_Elevator"
+        puzzle = {"elevator_to": "RocketHideout_B2F"}
+        bag = {"Key Items": [("LIFT KEY", 1)]}
+        party = [_mon(3, 43, [22])]
+    st = St()
+    a = PokemonAgent.__new__(PokemonAgent)
+    a.mem = type("M", (), {"state": lambda self: st})()
+    pressed, walks, pos = [], [], [0, 0, 0, 3]
+    class B:
+        def press(self, k, hold=6, wait=20):
+            pressed.append(k)
+            if k == "A" and pressed.count("DOWN") == 1:
+                st.puzzle = {"elevator_to": "RocketHideout_B4F"}
+        def wait(self, n):
+            pass
+    a.bridge = B()
+    a._guide_exit = lambda t: t
+    a._find_route = lambda t: ("sign or machine at x=0, y=2", ("sign", []))
+    a._position = lambda: tuple(pos)
+    real_go = PokemonAgent.do_go_to
+    a.do_go_to = lambda t: (real_go(a, t) if not getattr(a, "_riding", False) else "arrived (faced UP and pressed A)")
+    def walk(d, n):
+        walks.append((d, n))
+        if d == "RIGHT":
+            pos[2] += n
+        else:
+            st.map_name = "RocketHideout_B4F"
+        return "ok"
+    a.do_walk = walk
+    out = a.do_go_to("EXIT")
+    assert pressed == ["DOWN", "A"] and walks == [("RIGHT", 2), ("DOWN", 3)]
+    assert "RocketHideout_B4F" in out
+
+
+def test_hideout_b4f_door_grunts_then_giovanni_and_hurt_rides_up():
+    """pret RocketHideout_B4F: 문 앞 단원 (16,14)/(19,14) 둘 다 이겨야 바리케이드가 열림. 다치면 엘리베이터로 B1F"""
+    from pokemon_ai import guide
+    class S:
+        map_name, x, y = "RocketHideout_B4F", 20, 24
+        party = [_mon(3, 43, [22])]
+        nearby = ["EXIT (door/stairs/mat) at x=20, y=23 -> RocketHideout_Elevator (walk: UP 1)"]
+        bag = {"Key Items": [("LIFT KEY", 1)]}
+        puzzle = {"door_grunt_16_14": True, "door_grunt_19_14": False, "giovanni": False}
+    assert "x=19, y=14" in guide.now_line("hideout", S())
+    S.puzzle = {"door_grunt_16_14": True, "door_grunt_19_14": True}
+    assert "Giovanni" in guide.now_line("hideout", S())
+    S.party = [_mon(3, 43, [22], hp=5)]
+    assert "RocketHideout_Elevator at x=20, y=23" in guide.now_line("hideout", S())
+    S.map_name = "RocketHideout_Elevator"
+    assert "up to B1F" in guide.now_line("hideout", S())
+
+
+def test_after_giovanni_leave_the_hideout_and_b1f_barrier_grunt():
+    from pokemon_ai import guide
+    class S:
+        map_name, x, y = "RocketHideout_B4F", 19, 5
+        party = [_mon(3, 43, [22])]
+        nearby = []
+        bag = {"Key Items": [("LIFT KEY", 1), ("SILPH SCOPE", 1)]}
+        puzzle = {}
+    assert "go_to RocketHideout_Elevator at x=20, y=23" in guide.now_line("tower", S())
+    S.map_name = "RocketHideout_Elevator"
+    assert "B1F" in guide.now_line("tower", S())
+    S.map_name, S.puzzle = "RocketHideout_B1F", {"grunt_21_27": False}
+    assert "x=21, y=27" in guide.now_line("tower", S())
+    S.party = [_mon(3, 43, [22], hp=5)]
+    assert "x=21, y=27" in guide.now_line("hideout", S())
+    S.nearby = ["EXIT (door/stairs/mat) at x=12, y=2 -> CeladonCity_GameCorner (walk: UP 3)"]
+    assert "CeladonCity_GameCorner at x=12, y=2" in guide.now_line("hideout", S())
+
+
+def test_tower_stage_route_from_celadon_and_tower_floors():
+    from pokemon_ai import guide
+    class S:
+        map_name, x, y = "Route7", 5, 10
+        party = [_mon(3, 45, [22], hp=100, max_hp=100)]
+        nearby = []
+        bag = {"Key Items": [("SILPH SCOPE", 1)]}
+        puzzle = {}
+    assert "UndergroundPath_WestEntrance" in guide.now_line("tower", S())
+    S.map_name = "UndergroundPath_EastWestTunnel"
+    assert "UndergroundPath_EastEntrance" in guide.now_line("tower", S())
+    S.map_name = "LavenderTown"
+    assert "PokemonTower_1F" in guide.now_line("tower", S())
+    S.map_name = "PokemonTower_6F"
+    assert "MAROWAK" in guide.now_line("tower", S()) and "x=11, y=16" in guide.now_line("tower", S())
+    S.map_name = "PokemonTower_7F"
+    assert "x=11, y=4" in guide.now_line("tower", S())
+    S.map_name = "CeladonCity_DepartmentStore_3F"
+    assert "CeladonCity_DepartmentStore_2F" in guide.now_line("tower", S())
+
+
+def test_ghost_marowak_is_never_caught_or_run_from():
+    from pokemon_ai.agent import Agent
+    class F:
+        species = "MAROWAK"
+    class S:
+        map_name = "PokemonTower_6F"
+        battle_enemy = F()
+    assert Agent._ghost_marowak(S())
+    S.map_name = "Route10"
+    assert not Agent._ghost_marowak(S())
+
+
+def test_tower_stage_celadon_center_heals_and_saffron_gate_is_closed():
+    from pokemon_ai import guide
+    class S:
+        map_name, x, y = "CeladonCity_PokemonCenter_1F", 7, 8
+        party = [_mon(3, 45, [22], hp=30, max_hp=100)]
+        nearby = []
+        bag = {"Key Items": [("SILPH SCOPE", 1)]}
+        puzzle = {}
+    assert "Nurse" in guide.now_line("tower", S())
+    S.map_name = "Route7_EastEntrance"
+    assert "Route7 at x=1, y=5" in guide.now_line("tower", S())
+
+
+def test_trainee_goes_first_and_swaps_out_against_strong_foes():
+    """경험치 나눠 받기: 약한 포켓몬을 맨 앞에 두고, 센 상대면 첫 턴에 센 포켓몬으로 교체"""
+    from pokemon_ai.agent import Agent
+    a = Agent.__new__(Agent)
+    class S:
+        map_name = "Route12"
+        party = [_mon(3, 45, [22]), _mon(41, 10, [141]), _mon(74, 20, [88])]   # VENUSAUR, ZUBAT, GEODUDE
+        battle_player = None
+        battle_enemy = None
+    st = S()
+    assert a._trainee_slot(st) == 2               # GEODUDE: 레벨이 더 높고 (다음 체육관 상성 포함) 공격기 있음
+    st.battle_player, st.battle_enemy = st.party[2], _mon(19, 30, [33])
+    switched = []
+    a.do_switch = lambda name: switched.append(name) or "Switched."
+    assert "Training" in a._swap_out_trainee(st) and switched == ["VENUSAUR Lv45"]
+    assert a._swap_out_trainee(st) is None         # 같은 상대에는 한 번만
+    st.battle_enemy = _mon(19, 22, [33])            # 비슷한 레벨이면 그대로 싸운다
+    assert a._swap_out_trainee(st) is None
+
+
+def test_koga_stage_route_flute_snorlax_and_gates():
+    from pokemon_ai import guide
+    class S:
+        map_name, x, y = "LavenderTown", 10, 12
+        party = [_mon(3, 45, [22], hp=100, max_hp=100)]
+        nearby = []
+        bag = {"Key Items": []}
+        story = {"fuji": True}
+        puzzle = {}
+    assert "Mr. Fuji" in guide.now_line("koga", S())
+    S.story = {"fuji": True, "poke_flute": True, "tm27": True}      # RETURN 우회는 아래 따로
+    assert "SOUTH" in guide.now_line("koga", S())
+    S.map_name, S.y = "Route12", 3
+    assert "Route12_NorthEntrance_1F at x=14, y=15" in guide.now_line("koga", S())
+    S.y = 40
+    assert "Snorlax" in guide.now_line("koga", S())
+    S.story = dict(S.story, snorlax12=True)
+    assert "SOUTH" in guide.now_line("koga", S())
+    S.map_name, S.x, S.y = "Route15", 40, 12
+    assert "Route15_WestEntrance_1F" in guide.now_line("koga", S())
+    S.map_name = "FuchsiaCity_Gym"
+    assert "Koga" in guide.now_line("koga", S())
+
+
+def test_safari_stage_route_to_surf_and_gold_teeth():
+    from pokemon_ai import guide
+    class S:
+        map_name, x, y = "FuchsiaCity", 24, 8
+        party = [_mon(3, 45, [22], hp=100, max_hp=100)]
+        nearby = []
+        money = 5000
+        bag = {"Key Items": []}
+        story = {}
+        puzzle = {}
+    assert "FuchsiaCity_SafariZone_Entrance" in guide.now_line("safari", S())
+    S.map_name, S.y = "SafariZone_Center", 29
+    assert "SafariZone_East" in guide.now_line("safari", S())
+    S.map_name = "SafariZone_East"
+    assert "SafariZone_North at x=8, y=10" in guide.now_line("safari", S())
+    S.map_name = "SafariZone_North"
+    assert "SafariZone_West at x=11, y=34" in guide.now_line("safari", S())
+    S.map_name, S.x, S.y = "SafariZone_West", 31, 6
+    assert "x=28, y=14" in guide.now_line("safari", S())
+    S.bag = {"Key Items": [("GOLD TEETH", 1)]}
+    assert "SafariZone_SecretHouse" in guide.now_line("safari", S())
+    S.story = {"hm03": True}
+    S.map_name = "FuchsiaCity"
+    assert "FuchsiaCity_WardensHouse" in guide.now_line("safari", S())
+
+
+def test_safari_battles_always_run():
+    from pokemon_ai.agent import Agent
+    a = Agent.__new__(Agent)
+    pressed = []
+    a.bridge = type("B", (), {"press": lambda self, k, hold=6, wait=20: pressed.append(k)})()
+    class S:
+        in_battle = True
+        battle_kind = "wild, safari"
+    assert "RUN" in a._safari_run(S()) and pressed[-3:] == ["DOWN", "RIGHT", "A"]
+    S.battle_kind = "wild"
+    assert a._safari_run(S()) == ""
+
+
+def test_tower_stage_picks_up_the_tea_in_celadon():
+    from pokemon_ai import guide
+    class S:
+        map_name, x, y = "CeladonCity", 30, 14
+        party = [_mon(3, 45, [22], hp=100, max_hp=100)]
+        nearby = []
+        bag = {"Key Items": [("SILPH SCOPE", 1)]}
+        story = {}
+        puzzle = {}
+    assert "CeladonCity_Condominiums_1F" in guide.now_line("tower", S())
+    S.story = {"tea": True}
+    assert "EAST" in guide.now_line("tower", S())
+
+
+def test_silph_stage_route_card_key_doors_and_warps():
+    from pokemon_ai import guide
+    class S:
+        map_name, x, y = "FuchsiaCity", 20, 20
+        party = [_mon(3, 45, [22], hp=100, max_hp=100)]
+        nearby = []
+        bag = {"Key Items": []}
+        story = {"tea": True}
+        puzzle = {}
+    now = lambda: guide.now_line("silph", S())
+    assert "EAST" in now()
+    S.map_name, S.x, S.y = "Route15", 3, 10
+    assert "Route15_WestEntrance_1F at x=9, y=11" in now()
+    S.map_name, S.y = "Route12", 40
+    assert "Route12_NorthEntrance_1F at x=14, y=21" in now()
+    S.map_name = "Route8_WestEntrance"
+    assert "SaffronCity at x=1, y=4" in now()
+    S.map_name = "SaffronCity"
+    assert "SilphCo_1F" in now()
+    S.map_name, S.x, S.y = "SilphCo_3F", 28, 3
+    assert "SilphCo_4F at x=30, y=2" in now()
+    S.map_name, S.x, S.y = "SilphCo_5F", 28, 3
+    assert "SilphCo_9F at x=10, y=20" in now()
+    S.map_name, S.x, S.y = "SilphCo_9F", 22, 18
+    assert "walk LEFT 1" in now()
+    S.x = 21
+    assert "SilphCo_5F at x=22, y=18" in now()
+    S.map_name, S.x, S.y = "SilphCo_5F", 10, 20
+    assert "x=22, y=21" in now()
+    S.bag = {"Key Items": [("CARD KEY", 1)]}
+    S.x, S.y = 22, 21
+    assert "SilphCo_9F at x=10, y=20" in now()
+    S.x, S.y = 10, 20
+    assert "SilphCo_3F at x=15, y=7" in now()
+    S.map_name, S.x, S.y = "SilphCo_3F", 4, 6
+    assert "x=21, y=13" in now()
+    S.puzzle = {"door_open": True}
+    assert "SilphCo_7F at x=13, y=14" in now()
+    S.map_name, S.x, S.y = "SilphCo_7F", 5, 4
+    assert "SilphCo_11F at x=5, y=8" in now()
+    S.map_name, S.x, S.y, S.puzzle = "SilphCo_11F", 2, 5, {"door_open": False}
+    assert "x=5, y=17" in now()
+    S.puzzle = {"door_open": True}
+    assert "Giovanni" in now()
+
+
+def test_sabrina_gym_warp_maze_room_by_room():
+    from pokemon_ai import guide
+    class S:
+        map_name, x, y = "SaffronCity_Gym", 14, 22
+        party = [_mon(3, 45, [22], hp=100, max_hp=100)]
+        nearby = []
+        bag = {"Key Items": []}
+        story = {}
+        puzzle = {}
+    now = lambda: guide.now_line("sabrina", S())
+    for (x, y), pad in (((14, 22), "x=18, y=20"), ((28, 23), "x=20, y=20"), ((28, 12), "x=20, y=12"),
+                        ((0, 12), "x=0, y=15"), ((8, 7), "x=0, y=7")):
+        S.x, S.y = x, y
+        assert pad in now()
+    S.x, S.y = 18, 15
+    assert "Sabrina" in now() and "warp" not in now()
+    S.map_name, S.x, S.y = "SilphCo_11F", 6, 14
+    assert "x=9, y=9" in now() and "MASTER BALL" in now()      # 사장님에게 마스터볼 먼저
+    S.story = {"master_ball": True}
+    assert "SilphCo_7F at x=2, y=5" in now()
+
+
+def test_surf_routes_enter_water_only_with_surf_and_land_on_height_3():
+    from pokemon_ai.pathing import MapGrid
+    # 3x1: 땅(높이3) | 물(높이1, behavior 0x10) | 땅(높이3)
+    land, water = (3 << 12) | 1, (1 << 12) | 2
+    g = MapGrid(3, 1, [land, water, land], {1: 0, 2: 0x10})
+    assert (1, 0) not in g.routes(0, 0, set())
+    g.can_surf = True
+    r = g.routes(0, 0, set())
+    assert r[(1, 0)] == ["SURF_RIGHT"] and r[(2, 0)] == ["SURF_RIGHT", "RIGHT"]
+    # 파도타기 중(물 위에서 시작)이면 SURF 없이도 물로 가고 땅에 내린다
+    g.can_surf = False
+    assert g.routes(1, 0, set())[(2, 0)] == ["RIGHT"]
+
+
+def test_silph_7f_gives_lapras_before_leaving():
+    from pokemon_ai import guide
+    class S:
+        map_name, x, y = "SilphCo_7F", 5, 8
+        party = [_mon(3, 45, [22], hp=100, max_hp=100)]
+        nearby = []
+        bag = {"Key Items": []}
+        story = {}
+        puzzle = {}
+    assert "x=0, y=7" in guide.now_line("sabrina", S()) and "LAPRAS" in guide.now_line("sabrina", S())
+    S.story = {"lapras": True}
+    assert "SilphCo_3F at x=5, y=4" in guide.now_line("sabrina", S())
+
+
+def test_learn_teaches_surf_to_lapras_picking_hm03_below_hm01(tmp_path, monkeypatch):
+    lapras = _mon(131, 25, [55, 45, 47, 54])             # WATER GUN, GROWL, SING, MIST
+    venu = _mon(3, 46, [22, 75, 15, 79])                 # CUT 이미 앎
+    bag = {"Key Items": [("TM CASE", 1)], "TMs & HMs": [("HM04", 1), ("HM01", 1), ("HM03", 1)]}
+    before = _overworld([venu, lapras], bag=bag)
+    taught = _mon(131, 25, [55, 57, 47, 54])
+    after = _overworld([venu, taught], bag=bag)
+    agent, bridge = _scripted_agent(tmp_path, monkeypatch, [before, before, before, after])
+    out = agent.do_teach_hm("SURF")
+    assert out.startswith("Taught SURF to LAPRAS (forgot GROWL)"), out
+    p = [b for b in bridge.pressed if b != "WAIT"]
+    # TM CASE 안: 맨 위로 UP 4번 -> HM01, HM03, HM04 순서라 DOWN 1번 -> A
+    j = max(k for k in range(len(p) - 4) if p[k:k + 4] == ["UP"] * 4)
+    assert p[j + 4:j + 6] == ["DOWN", "A"], p[j:j + 8]
+
+
+def _exit_line(x, y, dest):
+    return f"EXIT (door/stairs/mat) at x={x}, y={y} -> {dest} (near; walk: UP 1)"
+
+
+def test_blaine_stage_route_mansion_switch_and_gym_quiz():
+    from pokemon_ai import guide
+    class S:
+        map_name, x, y = "Route2", 17, 12
+        party = [_mon(131, 30, [57], hp=100, max_hp=100)]
+        nearby = []
+        bag = {"Key Items": []}
+        story = {}
+        puzzle = {}
+    now = lambda: guide.now_line("blaine", S())
+    assert "x=18, y=26" in now()
+    S.nearby = [_exit_line(18, 41, "Route2_EastBuilding")]
+    assert "Route2_EastBuilding at x=18, y=41" in now()
+    S.x, S.y, S.nearby = 18, 47, []
+    assert "x=16, y=62" in now()
+    S.map_name = "PalletTown"
+    assert "SOUTH" in now() and "SURF" in now()
+    S.party = [_mon(3, 46, [22], hp=100, max_hp=100)]
+    assert "LAPRAS" in now().upper()
+    S.map_name = "CinnabarIsland"
+    assert "PokemonMansion_1F" in now()
+    # 저택 1F 입구 구역: 스위치 꺼짐 -> 석상, 켜짐 -> 계단
+    S.map_name, S.puzzle = "PokemonMansion_1F", {"switch": False}
+    assert "x=5, y=5" in now()
+    S.puzzle = {"switch": True}
+    assert "PokemonMansion_2F at x=10, y=13" in now()
+    S.nearby = [_exit_line(25, 27, "PokemonMansion_B1F")]
+    assert "PokemonMansion_B1F at x=25, y=27" in now()
+    S.map_name, S.nearby = "PokemonMansion_3F", [_exit_line(18, 18, "PokemonMansion_1F")]
+    assert "PokemonMansion_1F at x=18, y=18" in now()
+    S.map_name, S.nearby = "PokemonMansion_B1F", [_exit_line(34, 29, "PokemonMansion_1F")]
+    assert "x=24, y=29" in now()
+    S.puzzle = {"switch": False}
+    assert "x=27, y=5" in now()
+    S.nearby = []
+    assert "x=5, y=7" in now()
+    S.bag = {"Key Items": [("SECRET KEY", 1)]}
+    assert "x=27, y=5" in now()
+    S.map_name, S.puzzle = "CinnabarIsland_Gym", {"quiz": [True, True, False, False, False, False]}
+    S.party = [_mon(3, 46, [22], hp=100, max_hp=100)]
+    assert "x=13, y=10" in now() and "answer NO" in now()
+    S.puzzle = {"quiz": [True] * 6}
+    assert "Blaine" in now()
+
+
+def test_tower_stage_without_scope_goes_back_west_consistently():
+    from pokemon_ai import guide
+    class S:
+        map_name, x, y = "LavenderTown", 0, 9
+        party = [_mon(3, 45, [22], hp=100, max_hp=100)]
+        nearby = []
+        bag = {"Key Items": []}
+        story = {"hideout_giovanni": True}
+        puzzle = {}
+    now = lambda: guide.now_line("tower", S())
+    assert "WEST" in now()
+    S.map_name = "Route8"
+    assert "UndergroundPath_EastEntrance" in now()
+    S.map_name = "Route7"
+    assert "WEST" in now()
+    S.story = dict(S.story, silph_scope=True)     # 가방을 못 읽어도 플래그가 있으면 스코프 있음
+    S.map_name = "Route8"
+    assert "EAST" in now()
+    S.map_name = "LavenderTown"
+    assert "PokemonTower_1F" in now()
+
+
+def test_run_fights_snorlax_and_gives_up_after_three_failed_runs():
+    from pokemon_ai.agent import Agent
+    a = Agent.__new__(Agent)
+    class Foe:
+        species, species_id, level, max_hp, hp = "SNORLAX", 143, 30, 150, 150
+    class S:
+        in_battle, battle_kind, map_name = True, "wild", "Route12"
+        battle_enemy = Foe()
+        party = []
+    a.mem = type("M", (), {"state": lambda self: S()})()
+    a._foe_down = lambda st: ""
+    a._safari_run = lambda st: ""
+    a._want_catch = lambda st: False
+    a.do_fight = lambda m: "FOUGHT"
+    presses = []
+    a.bridge = type("B", (), {"press": lambda self, *x, **k: presses.append(x[0])})()
+    a._battle_menu_reset = lambda: None
+    assert a.do_run().endswith("FOUGHT")
+    Foe.species, Foe.species_id = "RATTATA", 19
+    outs = [a.do_run() for _ in range(4)]
+    assert outs[:3] == ["RUN chosen. Press A to read the text."] * 3 and outs[3].endswith("FOUGHT")
+
+
+def test_walk_on_arrival_door_goes_to_the_planned_door_instead():
+    from pokemon_ai.agent import Agent
+    a = Agent.__new__(Agent)
+    class S:
+        map_name, x, y = "Route15_WestEntrance_1F", 11, 6
+    a.mem = type("M", (), {"routes": {"route15 at x=11, y=6": ("exit", ["RIGHT"]),
+                                      "route15 at x=1, y=6": ("exit", ["LEFT"] * 10)}})()
+    a._guided_now = lambda: "Route15 at x=1, y=6"
+    a.do_go_to = lambda t: f"WENT {t}"
+    assert a._walk_out_wrong_door(S()).endswith("WENT Route15 at x=1, y=6")
+    S.x = 5                                       # 출구 위가 아니면 그대로 걷는다
+    assert a._walk_out_wrong_door(S()) == ""
+
+
+GATE_1F = """\
+#############
+#...........#
+#M.........M#
+#...........#
+#############""".splitlines()
+
+
+def test_two_doors_on_one_row_to_the_same_map_are_separate_exits():
+    """피드백(game1/4): 15번도로 관문 서쪽 문 (1,6) 과 동쪽 문 (11,6) 이 한 출구로 묶여, 동쪽 문 위에서
+    'Route15 at x=1, y=6' 이 'RIGHT 1' (들어온 문) 이 됨 -> 관문을 들락날락"""
+    mem, sb1 = build_world()
+    group, num = 4, 0
+    mem.write(sb1, struct.pack("<hhbb", 11, 2, group, num))
+    _put_layout(mem, GATE_1F, behaviors={7: 0x62})
+    _put_object(mem, 0, 0, 11, 2, group, num, player=True, facing=3)
+    mem.region(0x08350000, 0x100)
+    events, warps = 0x08350000, 0x08350040
+    mem.write(fr.G_MAP_HEADER + 4, struct.pack("<I", events))
+    mem.write(events, struct.pack("<BBBBIIII", 0, 2, 0, 0, 0, warps, 0, 0))
+    for i, wx in enumerate((1, 11)):
+        mem.write(warps + 8 * i, struct.pack("<hhBBBB", wx, 2, 3, 0, 0, 3))
+    m = fr.FireRedMemory(mem)
+    m.state()
+    dest = fr.map_name(3, 0).lower()
+    kind, path = m.routes[f"{dest} at x=1, y=2"]
+    assert kind == "exit" and path[:10] == ["LEFT"] * 10
+    assert m.routes[f"{dest} at x=11, y=2"][1] == ["RIGHT"]
+
+
+def test_victory_road_chains_are_consistent():
+    """boulders.py: 밀기마다 플레이어가 바위 바로 뒤에 서고, 한 바위의 길이 다른 바위의 처음 자리와 겹치지 않는다."""
+    from pokemon_ai.boulders import CHAINS, STEP, next_push, positions
+    others = {"1F": {(4, 12), (16, 3)}, "2A": {(8, 7)}, "2B": {(8, 7), (2, 19)},
+              "3C": {(19, 15), (33, 18), (35, 13)}, "3D": {(19, 15), (35, 13), (7, 7)}}
+    switches = {"1F": (20, 16), "2A": (2, 19), "2B": (14, 19), "3C": (7, 7), "3D": (34, 18)}
+    for name, chain in CHAINS.items():
+        pos = positions(chain)
+        assert pos[-1] == switches[name]
+        assert not set(pos) & others[name]
+        for i, (px, py, d) in enumerate(chain):
+            dx, dy = STEP[d]
+            assert (px + dx, py + dy) == pos[i] and (px, py) not in (pos[i], pos[i + 1])
+        # 어디까지 밀었는지: 길 위에서 가장 멀리 간 칸
+        assert next_push(chain, {pos[-2]}, pos[-2]) == len(pos) - 2
+    assert next_push(CHAINS["1F"], set(), (40, 2)) == 0       # 화면 밖이면 처음 자리로 가 본다
+    assert next_push(CHAINS["1F"], set(), (8, 18)) is None    # 보이는데 없으면 (손으로 밀어 버림)
+
+
+def test_victory_road_plan_by_floor_and_switch_vars():
+    from pokemon_ai.boulders import plan
+    no = lambda xy: False
+    assert plan("1F", {}, 11, 20, no) == ("1F", "VictoryRoad_2F at x=3, y=2")
+    assert plan("1F", {"vr1": True}, 11, 20, no)[0] is None
+    assert plan("2F", {}, 1, 9, no) == ("2A", "VictoryRoad_3F at x=34, y=9")
+    assert plan("2F", {"vr2a": True}, 5, 19, no) == (None, "VictoryRoad_3F at x=34, y=9")
+    assert plan("2F", {"vr2a": True, "fell": True}, 34, 19, no) == ("2B", "VictoryRoad_3F at x=36, y=17")
+    assert plan("2F", {"vr2a": True, "fell": True}, 38, 9, no) == (None, "Route23 at x=48, y=12")
+    assert plan("3F", {}, 34, 9, no) == ("3C", "VictoryRoad_2F at x=34, y=18")
+    assert plan("3F", {"vr3": True}, 6, 6, no) == ("3D", "VictoryRoad_2F at x=34, y=18")
+    assert plan("3F", {"vr3": True, "fell": True}, 39, 17, lambda xy: xy == (37, 10))[1] == "VictoryRoad_2F at x=37, y=10"
+
+
+def test_victory_road_pushes_the_whole_chain_and_resumes_after_a_battle():
+    from pokemon_ai.agent import Agent
+    from pokemon_ai.boulders import CHAINS, STEP, positions
+    world = {"x": 11, "y": 20, "b": {(7, 18), (4, 12), (16, 3)}, "pz": {}, "battle_after": 5, "pushes": 0,
+             "battle": False}
+
+    class Reach(dict):
+        def get(self, xy, default=None):
+            dx, dy = xy[0] - world["x"], xy[1] - world["y"]
+            return ["RIGHT" if dx > 0 else "LEFT"] * abs(dx) + ["DOWN" if dy > 0 else "UP"] * abs(dy)
+
+    class Mem:
+        def state(self):
+            self.boulders, self.reach = set(world["b"]), Reach()
+            return SimpleNamespace(map_name="VictoryRoad_1F", x=world["x"], y=world["y"], in_battle=world["battle"],
+                                   puzzle=dict(world["pz"]), party=[])
+
+    class Bridge:
+        def press(self, b, hold=6, wait=20):
+            if b == "A":
+                world["pz"]["strength"] = True
+            if b in STEP and world["pz"].get("strength"):
+                dx, dy = STEP[b]
+                at = (world["x"] + dx, world["y"] + dy)
+                if at in world["b"]:
+                    world["b"].remove(at)
+                    world["b"].add((at[0] + dx, at[1] + dy))
+                    world["pushes"] += 1
+                    if (at[0] + dx, at[1] + dy) == (20, 16):
+                        world["pz"]["vr1"] = True
+                    if world["pushes"] == world["battle_after"]:
+                        world["battle"] = True
+
+    a = Agent.__new__(Agent)
+    a.mem, a.bridge = Mem(), Bridge()
+
+    def walk(d, n):
+        dx, dy = STEP[d]
+        world["x"] += dx * n
+        world["y"] += dy * n
+        return f"walk {d}: moved {n}/{n} tiles"
+    a.do_walk = walk
+    a.do_go_to = lambda t: f"WENT {t}"
+    out = a._victory_road(a.mem.state())
+    assert "battle started" in out.lower() and world["pushes"] == 5
+    world["battle"] = False
+    out = a._victory_road(a.mem.state())
+    assert out.endswith("WENT VictoryRoad_2F at x=3, y=2") and world["pushes"] == len(CHAINS["1F"])
+    assert positions(CHAINS["1F"])[-1] in world["b"]
+
+
+def test_league_waits_for_three_pokemon_at_lv40_and_trains_in_the_cave():
+    from pokemon_ai.guide import STAGE_NOW, league_ready
+    mon = lambda lv: SimpleNamespace(level=lv, hp=100, max_hp=100, moves=[], species_id=1, status="")
+    st = SimpleNamespace(map_name="IndigoPlateau_PokemonCenter_1F", x=11, y=10, party=[mon(55), mon(41), mon(20)],
+                         story={}, in_battle=False, battle_player=None, battle_enemy=None)
+    assert not league_ready(st)
+    now = STAGE_NOW["league"]["IndigoPlateau_PokemonCenter_1F"](st)
+    assert "NOT ready" in now and "only 2" in now and "VictoryRoad_2F at x=18, y=28" in now
+    st.map_name, st.x, st.y = "VictoryRoad_2F", 44, 10
+    assert "TRAIN HERE" in STAGE_NOW["league"]["VictoryRoad_2F"](st)
+    st.party[2] = mon(40)
+    assert league_ready(st)
+    assert "boulders" in STAGE_NOW["league"]["VictoryRoad_2F"](st)
+    st.map_name = "IndigoPlateau_PokemonCenter_1F"
+    assert "LoreleisRoom at x=4, y=1" in STAGE_NOW["league"]["IndigoPlateau_PokemonCenter_1F"](st)
+    st.story = {"e4_lorelei": True}
+    assert "BrunosRoom" in STAGE_NOW["league"]["PokemonLeague_LoreleisRoom"](st)
+
+
+def test_go_to_person_straight_ahead_walks_before_facing(tmp_path, monkeypatch):
+    """피드백(game2): 연분홍 센터에서 간호사까지 UP 3 (걸음 2 + 바라보기) 인데 바라보기만 해서 go_to Nurse 가
+    한 번에 한 칸씩만 다가감"""
+    from pokemon_ai.agent import Agent
+    mem, sb1 = build_world()
+    agent = Agent(FakeBridge(mem, sb1), workdir=tmp_path / "game1")
+    agent._find_route = lambda t: ("nurse", ("talk", ["UP", "UP", "UP"]))
+    walks = []
+    agent.do_walk = lambda d, n: walks.append((d, n)) or f"walk {d}: moved {n}/{n} tiles"
+    agent._ensure_trainee_lead = lambda: ""
+    out = agent.do_go_to("Nurse")
+    assert walks == [("UP", 2)] and "faced UP and pressed A" in out
+
+
+def test_no_trainee_lead_when_walking_to_a_gym_leader(tmp_path):
+    """피드백: 독수 앞에서 약한 ZUBAT 이 맨 앞 -> 첫 턴 교체, 'switch VENUSAUR' 를 배틀 밖에서 반복"""
+    from pokemon_ai.agent import Agent
+    mem, sb1 = build_world()
+    agent = Agent(FakeBridge(mem, sb1), workdir=tmp_path / "game1")
+    calls = []
+    agent._ensure_trainee_lead = lambda strongest=False: calls.append(strongest) or ""
+    agent._find_route = lambda t: ("koga", ("talk", ["DOWN"]))
+    agent.do_go_to("Koga")
+    assert calls == [True]                   # 관장 앞: 가장 센 포켓몬을 맨 앞으로
+    agent._find_route = lambda t: ("nurse", ("talk", ["UP"]))
+    agent.do_go_to("Nurse")
+    assert calls == [True, False]
+
+
+def test_giga_drain_tm_goes_to_the_strongest_grass_mon_without_dropping_cut(tmp_path, monkeypatch):
+    """피드백(game1/2): 독수에게 VENUSAUR 가 CUT 으로만 싸우다 짐. 가방의 TM19 GIGA DRAIN 을 가르친다 (CUT 은 HM 기술이라 못 지움)"""
+    venu = _mon(3, 50, [15, 22, 75, 79])                 # CUT, VINE WHIP, RAZOR LEAF, SLEEP POWDER
+    zubat = _mon(41, 15, [141, 48])
+    bag = {"Key Items": [("TM CASE", 1)],
+           "TMs & HMs": [("HM01", 1), ("TM28", 1), ("TM19", 1), ("TM03", 1), ("HM04", 1)]}
+    before = _overworld([zubat, venu], bag=bag)
+    taught = _mon(3, 50, [15, 22, 75, 202])
+    after = _overworld([zubat, taught], bag=bag)
+    agent, bridge = _scripted_agent(tmp_path, monkeypatch, [before, before, before, after])
+    assert agent._tm_to_teach(before) == "GIGA DRAIN"
+    out = agent.do_teach_hm("GIGA DRAIN")
+    assert out.startswith("Taught GIGA DRAIN to VENUSAUR (forgot SLEEP POWDER)"), out
+    p = [b for b in bridge.pressed if b != "WAIT"]
+    # 케이스 순서: HM01, HM04, TM03, TM19, TM28 -> TM19 는 DOWN 3번
+    j = max(k for k in range(len(p) - 6) if p[k:k + 6] == ["UP"] * 6)
+    assert p[j + 6:j + 10] == ["DOWN", "DOWN", "DOWN", "A"], p[j:j + 12]
+    assert agent._tm_to_teach(after) == ""
+
+
+def test_potions_before_koga_and_buy_picks_the_item_row(tmp_path, monkeypatch):
+    """피드백: 4게임 모두 독수에게 회복약 없이 짐. 연분홍 상점 목록 맨 위는 ULTRA BALL 이라 예전 buy 는 그걸 삼"""
+    from pokemon_ai import guide
+    venu = _mon(3, 50, [15, 22, 75, 34])                         # BODY SLAM: 독 타입에 반감 안 됨 -> 우회 없음
+    st = _overworld([venu], map_name="FuchsiaCity", story={"starter": True})
+    st.money = 5000
+    now = guide.STAGE_NOW["koga"]["FuchsiaCity"](st)
+    assert "FuchsiaCity_Mart" in now and "SUPER POTION" in now and "quantity 5" in now
+    st.bag = {"Items": [("SUPER POTION", 5)]}
+    assert "FuchsiaCity_Gym" in guide.STAGE_NOW["koga"]["FuchsiaCity"](st)
+    st.bag, st.money = {}, 500                                   # 돈이 없으면 그냥 체육관
+    assert "FuchsiaCity_Gym" in guide.STAGE_NOW["koga"]["FuchsiaCity"](st)
+    # 상점 안: SUPER POTION 은 세 번째 줄 (ULTRA BALL, GREAT BALL, SUPER POTION)
+    mart = _overworld([venu], map_name="FuchsiaCity_Mart")
+    mart.money = 5000
+    bought = _overworld([venu], map_name="FuchsiaCity_Mart", bag={"Items": [("SUPER POTION", 5)]})
+    bought.money = 1500
+    agent, bridge = _scripted_agent(tmp_path, monkeypatch, [mart, bought])
+    agent.do_go_to = lambda t: "go_to shop clerk: arrived (UP 2, faced UP and pressed A)"
+    out = agent.execute("buy", {"quantity": 5, "item": "super potion"})
+    assert out.startswith("Bought 5 Super Potions"), out
+    p = [b for b in bridge.pressed if b != "WAIT"]
+    assert p[:14] == ["A"] + ["UP"] * 10 + ["DOWN", "DOWN", "A"]
+    # 피드백(게임4): 모델이 item 을 빼먹으면 안내의 회복약 계획을 따른다 (ULTRA BALL 이 아니라)
+    koga = next(s for s in guide.STAGES if s.key == "koga")
+    monkeypatch.setattr(guide, "current", lambda st: (11, koga))
+    agent, bridge = _scripted_agent(tmp_path, monkeypatch, [mart, bought])
+    agent.do_go_to = lambda t: "go_to shop clerk: arrived (UP 2, faced UP and pressed A)"
+    out = agent.execute("buy", {"quantity": 5})
+    assert out.startswith("Bought 5 Super Potions"), out
+    agent, _ = _scripted_agent(tmp_path, monkeypatch, [mart])
+    with pytest.raises(ValueError, match="does not sell"):
+        agent.do_buy(3, "MASTER BALL")
+
+
+def test_fight_uses_a_potion_first_when_the_strong_mon_is_low_in_a_trainer_battle():
+    from pokemon_ai.agent import Agent
+    a = Agent.__new__(Agent)
+    a.do_heal = lambda item: "used SUPER POTION"
+    me = _mon(3, 50, [15], hp=40, max_hp=154)
+    foe = _mon(109, 37, [120], hp=80, max_hp=90)
+    st = SimpleNamespace(battle_player=me, battle_enemy=foe, battle_kind="trainer", party=[me],
+                         bag={"Items": [("SUPER POTION", 3)]})
+    assert "potion was used" in a._battle_heal(st)
+    st.battle_kind = "wild"
+    assert a._battle_heal(st) == ""
+    st.battle_kind, foe.hp = "trainer", 10                     # 상대가 곧 쓰러지면 공격
+    assert a._battle_heal(st) == ""
+    foe.hp = 80
+    for _ in range(a.BATTLE_HEAL_MAX):
+        a._battle_heal(st)
+    assert a._battle_heal(st) == ""                            # 끝없이 회복만 하지 않음
+
+
+def test_safari_entrance_walks_onto_the_counter_row_and_answers_yes_with_a():
+    """피드백(game3): 입구 (4,4) 에서 go_to SafariZone_Center 가 no walkable path 반복 (B 로 NO -> 밀려남)"""
+    from pokemon_ai.agent import Agent
+    a = Agent.__new__(Agent)
+    world = {"map": "FuchsiaCity_SafariZone_Entrance", "a": 0, "money": 3000}
+    class Mem:
+        bad_tiles = {(1, 2): {(4, 3): 9e9}}
+        def state(self):
+            return SimpleNamespace(map_name=world["map"], x=4, y=4, money=world["money"], map_group=1, map_num=2)
+    class Bridge:
+        pressed = []
+        def press(self, b, hold=6, wait=20):
+            self.pressed.append(b)
+            if b == "A":
+                world["a"] += 1
+                if world["a"] == 6:
+                    world["map"] = "SafariZone_Center"
+    a.mem, a.bridge = Mem(), Bridge()
+    a.do_walk = lambda d, n: f"walk {d}: moved {n}/{n}"
+    out = a._enter_safari()
+    assert out.startswith("Paid $500") and a.bridge.pressed[0] == "UP" and "B" not in a.bridge.pressed
+    assert a.mem.bad_tiles == {}
+    world.update(map="FuchsiaCity_SafariZone_Entrance", money=300)
+    assert "costs $500" in a._enter_safari()
+
+
+def test_legendary_battle_master_ball_then_sleep_then_gentle_hits_then_balls(tmp_path, monkeypatch):
+    """사용자 요청: 전설의 새는 잡기. 포획률 3, 쓰러뜨리면 다시 안 나옴 (pret FLAG_FOUGHT_*)"""
+    from pokemon_ai.agent import Agent
+    a = Agent.__new__(Agent)
+    thrown = []
+    a.do_catch = lambda: (thrown.append(getattr(a, "_legend_throwing", False)), "Threw a ball")[1]
+    a.do_run = lambda: "ran"
+    venu = _mon(3, 50, [79, 22, 75, 33], hp=150, max_hp=150)    # SLEEP POWDER, VINE WHIP, RAZOR LEAF, TACKLE
+    venu.stats = (100, 100, 90, 120, 120)
+    zap = _mon(145, 50, [84], hp=160, max_hp=160)
+    zap.stats = (90, 85, 100, 125, 90)
+    st = _battle_state([venu], enemy=zap, bag={"Poke Balls": [("MASTER BALL", 1), ("ULTRA BALL", 5)]})
+    scores = __import__("pokemon_ai.advisor", fromlist=["x"])._move_scores(venu, ["ELECTRIC", "FLYING"], zap)
+    done, pick = a._legend_plan(st, scores, venu.moves)
+    assert "MASTER BALL" in done and thrown == [True]
+    st.bag = {"Poke Balls": [("ULTRA BALL", 5)]}
+    done, pick = a._legend_plan(st, scores, venu.moves)
+    assert done is None and pick[0] == 0 and "sleep" in pick[1]   # 먼저 재운다
+    zap.status = "SLP"
+    done, pick = a._legend_plan(st, scores, venu.moves)
+    assert done is None and "gently" in pick[1]
+    assert 2 * a._max_damage(venu, zap, venu.moves[pick[0]]) < zap.hp
+    zap.hp = 20                                                   # 20% 아래 -> 던진다
+    done, pick = a._legend_plan(st, scores, venu.moves)
+    assert "throwing a ball" in done and pick is None
+    st.bag = {}
+    assert "RUN" in a._legend_plan(st, scores, venu.moves)[0]     # 공이 없으면 도망 (새는 그대로 남음)
+
+
+def test_catch_on_a_legend_first_weakens_and_prefers_ultra_balls(tmp_path, monkeypatch):
+    venu = _mon(3, 50, [22], hp=150, max_hp=150)
+    zap = _mon(145, 50, [84], hp=30, max_hp=160)
+    st = _battle_state([venu], enemy=zap, bag={"Poke Balls": [("POKE BALL", 9), ("ULTRA BALL", 5)]})
+    after = _battle_state([venu], enemy=zap, bag={"Poke Balls": [("POKE BALL", 9), ("ULTRA BALL", 4)]})
+    agent, bridge = _scripted_agent(tmp_path, monkeypatch, [st, st, after])
+    calls = []
+    agent.do_fight = lambda move: (calls.append(move), "fight")[1]
+    assert agent.execute("catch", {}) == "Legendary battle: fight" and calls == ["BEST"]
+    agent, bridge = _scripted_agent(tmp_path, monkeypatch, [st, after])
+    agent._legend_throwing = True
+    out = agent.do_catch()
+    assert "Threw a ULTRA BALL" in out, out
+
+
+def test_legend_fainted_rewinds_to_just_before_the_battle(tmp_path, monkeypatch):
+    """사용자 결정: 쓰러뜨리면 세이브스테이트로 되감아 다시 도전. 잡았으면 (도감 '잡음') 그대로"""
+    venu = _mon(3, 50, [22])
+    near = _overworld([venu], map_name="PowerPlant")
+    agent, bridge = _scripted_agent(tmp_path, monkeypatch, [near])
+    loaded = []
+    bridge.load_state = lambda slot: loaded.append(slot)
+    notes = []
+    assert agent._legend_guard(near, notes) is near and bridge.saved == [agent.LEGEND_SLOT]
+    fight = _battle_state([venu], enemy=_mon(145, 50, [84]), map_name="PowerPlant")
+    agent._legend_guard(fight, notes)
+    assert bridge.saved == [agent.LEGEND_SLOT]                     # 배틀 중에는 저장 안 함
+    beaten = _overworld([venu], map_name="PowerPlant", story={"fought_zapdos": True})
+    agent._legend_guard(beaten, notes)
+    assert loaded == [agent.LEGEND_SLOT] and "REWOUND" in notes[0] and "ZAPDOS" in notes[0]
+    caught = _overworld([venu], map_name="PowerPlant", story={"fought_zapdos": True})
+    caught.dex_owned = bytes(18) + bytes([1 << 0]) + bytes(33)    # 145 -> 비트 144 = 18번째 바이트의 0번 비트
+    assert caught.owns(145) and not caught.owns(144)
+    agent._legend_guard(caught, notes)
+    assert loaded == [agent.LEGEND_SLOT]                           # 잡았으면 되감지 않음 (PC 로 가도)
+    for _ in range(20):
+        agent._legend_guard(beaten, notes)
+    assert len(loaded) == agent.LEGEND_RETRIES                     # 끝없이 되감지 않음
+
+
+def test_zapdos_side_trip_after_sabrina_with_the_master_ball():
+    from pokemon_ai import guide
+    keys = [s.key for s in guide.STAGES]
+    assert keys.index("zapdos") == keys.index("sabrina") + 1 and keys.index("blaine") == keys.index("zapdos") + 1
+    st = _overworld([_mon(3, 50, [22])], map_name="Route10", bag={"Poke Balls": [("MASTER BALL", 1)]})
+    st.x, st.y = 13, 22
+    assert "PowerPlant at x=7, y=40" in guide.STAGE_NOW["zapdos"]["Route10"](st)
+    st.y = 60
+    assert "from the north" in guide.STAGE_NOW["zapdos"]["Route10"](st)
+    st.map_name = "PowerPlant"
+    assert "go_to Zapdos" in guide.STAGE_NOW["zapdos"]["PowerPlant"](st)
+    st.map_name = "SaffronCity"
+    assert "Route5_SouthEntrance" in guide.STAGE_NOW["zapdos"]["SaffronCity"](st)
+    assert "WEST" in guide.STAGE_NOW["blaine"]["Route10"](st)                # 다 끝나면 노랑시티로 돌아가 블레인
+    from pokemon_ai.firered import gfx_name
+    assert gfx_name(136) == "Zapdos"
+
+
+def test_gym_leader_gets_sleep_powder_first(tmp_path, monkeypatch):
+    """피드백(game2/4): 독수에게 VENUSAUR 가 계속 짐 (풀 기술 반감, 맹독/자폭). 체육관에서는 먼저 재운다"""
+    venu = _mon(3, 51, [22, 79, 75, 33], hp=150, max_hp=150)
+    koffing = _mon(109, 37, [120], hp=90, max_hp=90)
+    st = _battle_state([venu], kind="trainer", enemy=koffing, map_name="FuchsiaCity_Gym")
+    agent, bridge = _scripted_agent(tmp_path, monkeypatch, [st])
+    assert "SLEEP POWDER first" in agent.execute("fight", {"move": "RAZOR LEAF"})
+    venu.moves[1].pp -= 1                                         # 빗나감 (PP 만 줄어듦)
+    assert "SLEEP POWDER first" in agent.execute("fight", {"move": "RAZOR LEAF"})
+    venu.moves[1].pp -= 1
+    assert "SLEEP POWDER" not in agent.execute("fight", {"move": "RAZOR LEAF"})   # 2번 빗나가면 공격
+    koffing2 = _mon(110, 43, [120], hp=120, max_hp=120)
+    koffing2.status = "SLP"
+    st2 = _battle_state([venu], kind="trainer", enemy=koffing2, map_name="FuchsiaCity_Gym")
+    agent, bridge = _scripted_agent(tmp_path, monkeypatch, [st2])
+    assert "SLEEP POWDER" not in agent.execute("fight", {"move": "RAZOR LEAF"})   # 이미 잠듦
+    st3 = _battle_state([venu], kind="trainer", enemy=_mon(109, 37, [120], hp=90, max_hp=90), map_name="Route15")
+    agent, bridge = _scripted_agent(tmp_path, monkeypatch, [st3])
+    assert "SLEEP POWDER" not in agent.execute("fight", {"move": "RAZOR LEAF"})   # 길가 트레이너는 그냥
+
+
+def test_map_edge_skips_rows_where_the_next_map_is_a_wall():
+    """피드백(game3): 연분홍시티 (47,23) 에서 'go_to Route15' 가 RIGHT 0 반복. pret: 15번도로 연결 offset 10 이라
+    연분홍 y=23 은 15번도로 (0,13) 벽. 동쪽으로 건널 수 있는 줄은 y=20..22"""
+    from pokemon_ai.pathing import MapGrid, edge_tiles
+    g = MapGrid(48, 40, [0] * (48 * 40), {})
+    tiles, d = edge_tiles(g, "EAST")
+    assert d == "RIGHT" and len(tiles) == 40                       # 바깥을 모르면 예전처럼 전부
+    g.beyond = {(48, y): (0 if 20 <= y <= 22 else 1 << 10) for y in range(-1, 41)}
+    tiles, _ = edge_tiles(g, "EAST")
+    assert tiles == [(47, 20), (47, 21), (47, 22)]
+    g.beyond = {(48, y): 1 << 10 for y in range(-1, 41)}            # 전부 막혀 있으면 (잘못 읽음) 예전처럼
+    assert len(edge_tiles(g, "EAST")[0]) == 40
+
+
+def test_koga_detour_for_tm27_return_when_the_strong_mon_has_no_neutral_move():
+    """피드백(game2): VENUSAUR 기술이 CUT/GROWTH/LEECH SEED/VINE WHIP 뿐 -> 독수에게 계속 짐. pret Route12 관문 2층
+    소녀 (7,5) 가 TM27 RETURN 을 조건 없이 준다. RETURN 위력 = 친밀도 * 10 / 25"""
+    from pokemon_ai import guide
+    from pokemon_ai.firered import _friend_power
+    venu = _mon(3, 52, [15, 74, 73, 22], hp=160, max_hp=160)
+    st = _overworld([venu], map_name="FuchsiaCity", story={"starter": True, "snorlax12": True})
+    st.money = 5000
+    assert guide._needs_return(st)
+    assert "TM27 RETURN" in guide.STAGE_NOW["koga"]["FuchsiaCity"](st) and "EAST" in guide.STAGE_NOW["koga"]["FuchsiaCity"](st)
+    assert "leave" in guide.STAGE_NOW["koga"]["FuchsiaCity_Gym"](st)
+    st.map_name, st.x, st.y = "Route12", 14, 40
+    assert "x=14, y=21" in guide.now_line("koga", st)
+    st.map_name = "Route12_NorthEntrance_1F"
+    assert "Route12_NorthEntrance_2F at x=8, y=10" in guide.now_line("koga", st)
+    st.map_name = "Route12_NorthEntrance_2F"
+    assert "go_to person (the girl" in guide.now_line("koga", st)      # 돌아다녀서 좌표를 쓰지 않음
+    st.story["tm27"] = True                                          # 받은 뒤: 내려가서 다시 남쪽
+    st.money = 0                                                     # (TM43 살 돈은 없음: 아래 따로)
+    assert "x=10, y=9" in guide.now_line("koga", st)
+    st.map_name = "Route12_NorthEntrance_1F"
+    assert "x=5, y=11" in guide.now_line("koga", st)
+    # 친밀도로 위력 계산 -> 독 타입이 반감하지 않는 센 기술이 생기면 우회 끝
+    ret = _friend_power([fr.Move(id=216, name="RETURN", pp=20, power=1, type="NORMAL")], 255)[0]
+    assert ret.power == 102
+    st.story = {"starter": True}
+    venu.moves[1] = ret
+    assert not guide._needs_return(st)
+    # 실프 가는 길 (game3): 관문을 지나면 공짜로 받고 간다
+    st.map_name = "Route12_NorthEntrance_1F"
+    assert "Route12_NorthEntrance_2F" in guide.now_line("silph", st)
+    # 가방에 TM27 이 있으면 가장 센 포켓몬에게 가르친다
+    from pokemon_ai.agent import Agent
+    a = Agent.__new__(Agent)
+    st.bag = {"TMs & HMs": [("TM27", 1)]}
+    venu.moves[1] = fr.Move(id=74, name="GROWTH", pp=40, power=0, type="NORMAL")
+    assert a._tm_to_teach(st) == "RETURN"
+
+
+def test_go_to_a_person_who_walked_away_from_the_given_spot(tmp_path, monkeypatch):
+    """피드백(game1): 관문 소녀가 (7,5) -> (8,4) 로 돌아다녀 'person at x=7, y=5' 가 no route 반복"""
+    st = _overworld([_mon(3, 54, [22])], map_name="Route12_NorthEntrance_2F")
+    agent, _ = _scripted_agent(tmp_path, monkeypatch, [st])
+    agent.mem.routes = {"person": ("talk", ["RIGHT"]), "person at x=8, y=4": ("talk", ["RIGHT"]),
+                        "route12_northentrance_1f at x=10, y=9": ("exit", ["DOWN"])}
+    assert agent._find_route("person at x=7, y=5")[0] == "person at x=8, y=4"
+    assert agent._find_route("sign at x=7, y=5") == (None, None)     # 표지판은 그대로 (움직이지 않음)
+
+
+def test_tm_teach_stops_pressing_a_once_the_party_screen_opens(tmp_path, monkeypatch):
+    """피드백(game2): TM27 RETURN 이 VENUSAUR Lv52 가 아니라 맨 앞 MACHOP Lv22 에게 감. 정해 놓은 A 4번 중 마지막 A 가
+    먼저 열린 파티 화면에서 맨 앞 포켓몬을 골랐다 -> 화면이 바뀌면 A 를 멈추고 DOWN 으로 VENUSAUR 칸까지"""
+    venu = _mon(3, 52, [15, 74, 73, 22])
+    machop = _mon(66, 22, [67, 116, 2])
+    bag = {"Key Items": [("TM CASE", 1)], "TMs & HMs": [("HM01", 1), ("TM27", 1)]}
+    before = _overworld([machop, venu], bag=bag)
+    taught = _mon(3, 52, [15, 216, 73, 22])
+    after = _overworld([machop, taught], bag=bag)
+    agent, bridge = _scripted_agent(tmp_path, monkeypatch, [before, before, before, after])
+    assert agent._tm_to_teach(before) == "RETURN"
+    real_press = bridge.press
+    count = {"a": None}
+    def press(b, **kw):
+        real_press(b, **kw)
+        if count["a"] is not None and b == "A":
+            count["a"] += 1
+    bridge.press = press
+    cb = {"v": 1}
+    from pokemon_ai import agent as agent_mod
+    orig_u32 = agent.mem.u32
+    def u32(addr):
+        if addr == agent_mod.G_MAIN_CB2:
+            if count["a"] is None:
+                count["a"] = 0                       # TM CASE 화면에서 처음 읽음
+            return 1 if count["a"] < 3 else 2        # USE 다음 A 두 번째에 파티 화면 (예전 코드는 A 를 2번 더 누름)
+        return orig_u32(addr)
+    agent.mem.u32 = u32
+    out = agent.do_teach_hm("RETURN")
+    assert out.startswith("Taught RETURN to VENUSAUR (forgot GROWTH)"), out
+    p = [b for b in bridge.pressed if b != "WAIT"]
+    k = len(p) - 1 - p[::-1].index("DOWN")                         # 파티에서 VENUSAUR (2번째) 로 DOWN 1번
+    assert p[k - 3:k] == ["A", "A", "A"] and p[k + 1] == "A", p
+
+
+def test_tm43_secret_power_trip_to_celadon_when_tm27_was_lost(tmp_path, monkeypatch):
+    """피드백(game2): TM27 이 맨 앞 MACHOP 에게 감 -> VENUSAUR 는 여전히 CUT/VINE WHIP 뿐. 사용자 결정: 무지개 백화점
+    2층 TM 점원 (pret (1,6)) 에서 TM43 SECRET POWER (노말 70, 3000원) 를 사 온다"""
+    from pokemon_ai import guide
+    venu = _mon(3, 52, [15, 74, 73, 22], hp=160, max_hp=160)
+    st = _overworld([venu], map_name="FuchsiaCity", story={"starter": True, "snorlax12": True, "tm27": True})
+    st.money = 8000
+    assert not guide._needs_return(st) and guide._needs_tm43(st)
+    assert "TM43" in guide.STAGE_NOW["koga"]["FuchsiaCity"](st)
+    st.map_name, st.x, st.y = "Route12", 14, 40
+    assert "x=14, y=21" in guide.now_line("koga", st)
+    st.map_name = "Route12_NorthEntrance_1F"
+    assert "x=5, y=1" in guide.now_line("koga", st)
+    st.map_name = "LavenderTown"
+    assert "WEST" in guide.now_line("koga", st)
+    st.map_name = "CeladonCity_DepartmentStore_2F"
+    assert "buy with item TM43" in guide.now_line("koga", st)
+    st.money = 1000                                                    # 돈이 없으면 그냥 독수에게
+    assert not guide._needs_tm43(st)
+    st.money = 8000
+    st.bag = {"TMs & HMs": [("TM43", 1)]}                               # 샀으면 돌아가는 길
+    assert "x=3, y=2" in guide.now_line("koga", st)
+    st.map_name = "Route8"
+    assert "EAST" in guide.now_line("koga", st)
+    # 가방의 TM43 은 가장 센 포켓몬에게 (RETURN 이 없을 때만)
+    from pokemon_ai.agent import Agent
+    a = Agent.__new__(Agent)
+    assert a._tm_to_teach(st) == "SECRET POWER"
+    # 상점: 2층 TM 점원 (1,6), TM43 은 다섯 번째 줄
+    shop = _overworld([venu], map_name="CeladonCity_DepartmentStore_2F")
+    shop.money = 8000
+    got = _overworld([venu], map_name="CeladonCity_DepartmentStore_2F", bag={"TMs & HMs": [("TM43", 1)]})
+    got.money = 5000
+    agent, bridge = _scripted_agent(tmp_path, monkeypatch, [shop, got])
+    where = []
+    agent.do_go_to = lambda t: (where.append(t), "go_to: arrived (faced LEFT and pressed A)")[1]
+    out = agent.execute("buy", {"quantity": 1, "item": "TM43"})
+    assert where == ["shop clerk at x=1, y=6"] and out.startswith("Bought 1"), out
+    p = [b for b in bridge.pressed if b != "WAIT"]
+    assert p[:16] == ["A"] + ["UP"] * 10 + ["DOWN"] * 4 + ["A"]
+
+
+def test_talking_to_a_leader_presses_a_until_the_battle_starts(tmp_path, monkeypatch):
+    """피드백(game1/2/4): 독수 대사가 여러 장이라 'go_to Koga' (말 걸고 A 한 번) 를 6번 되풀이 -> 막힘 신고"""
+    venu = _mon(3, 51, [15, 216, 73, 22])
+    talk = _overworld([venu], map_name="FuchsiaCity_Gym")
+    fight = _battle_state([venu], kind="trainer", enemy=_mon(109, 37, [120], hp=76, max_hp=76),
+                          map_name="FuchsiaCity_Gym")
+    agent, bridge = _scripted_agent(tmp_path, monkeypatch, [talk, talk, talk, talk, fight])
+    agent._victory_road_hook = lambda: ""
+    agent.do_go_to = lambda t: "go_to koga: arrived (faced DOWN and pressed A)"
+    out = agent.execute("go_to", {"target": "Koga"})
+    assert "the BATTLE started" in out, out
+    assert [b for b in bridge.pressed if b != "WAIT"].count("A") == 3
+
+
+def test_only_the_newest_agent_writes_the_heartbeat(tmp_path, monkeypatch):
+    """피드백(game3): 'stuck for 249 min while: go to PokemonTower_4F' - 옛 Agent 의 박동 스레드가 옛 정보로 덮어씀"""
+    from pokemon_ai.agent import Agent
+    a, _ = _scripted_agent(tmp_path, monkeypatch, [_overworld([_mon(3, 5, [33])])])
+    b, _ = _scripted_agent(tmp_path, monkeypatch, [_overworld([_mon(3, 5, [33])])])
+    a.set_doing("old")
+    b.set_doing("new")
+    assert Agent._beat_owner[b.workdir.name] is b
+
+
+def test_go_to_a_talk_target_does_not_loop_forever_when_walking_moves_zero(tmp_path, monkeypatch):
+    """피드백(game3/4): 실프 5층 (10,20) 에서 'go_to Poke Ball at x=22, y=21' 이 몇 시간 끝나지 않음. 마지막 한 방향
+    (RIGHT 12) 을 걸을 때 0 칸 (옆 로켓단이 말을 거는 중) 이면 같은 길을 끝없이 다시 계산했다"""
+    st = _overworld([_mon(3, 50, [22])], map_name="SilphCo_5F")
+    agent, bridge = _scripted_agent(tmp_path, monkeypatch, [st])
+    agent._guide_exit = lambda t: t
+    agent._position = lambda: (1, 1, 10, 21)
+    agent._find_route = lambda t: ("poke ball at x=22, y=21", ("talk", ["RIGHT"] * 12))
+    walks = []
+    agent.do_walk = lambda d, n: (walks.append((d, n)), f"walk {d}: moved 0/{n}. stopped: blocked.")[1]
+    import threading
+    done = []
+    t = threading.Thread(target=lambda: done.append(agent.do_go_to("Poke Ball at x=22, y=21")), daemon=True)
+    t.start()
+    t.join(10)
+    assert done, "go_to never returned"
+    assert len(walks) <= 5
+
+
+def test_escape_menus_leaves_the_delete_move_and_stop_learning_loop():
+    """피드백(game1): STRENGTH 가르치기 실패 뒤 'Delete a move?' / 'Stop learning?' 이 B 로 서로를 다시 불러 갇힘"""
+    from pokemon_ai.agent import Agent, G_MAIN_CB2
+    OW, PARTY, SUMMARY = 0x100, 0x200, 0x300
+    for start in ("delete", "stop"):
+        screen = {"s": start}
+
+        class Mem:
+            overworld_cb2 = OW
+
+            def u32(self, addr):
+                assert addr == G_MAIN_CB2
+                return {"ow": OW, "summary": SUMMARY}.get(screen["s"], PARTY)
+
+        class Bridge:
+            def press(self, key, hold=0, wait=0):
+                s = screen["s"]
+                nxt = {("delete", "B"): "stop", ("stop", "B"): "delete", ("delete", "A"): "summary",
+                       ("summary", "B"): "stop", ("summary", "A"): "forgot!", ("stop", "A"): "ow"}
+                screen["s"] = nxt.get((s, key), s)
+
+        agent = Agent.__new__(Agent)
+        agent.mem, agent.bridge = Mem(), Bridge()
+        assert agent._escape_menus() is True
+        assert screen["s"] == "ow"
+
+
+def test_escape_menus_without_a_known_overworld_screen_probes_by_turning():
+    """피드백(game1, 89d1fac): 갇힌 채 새 버전이 떠서 필드 화면 값을 아직 모름 -> 몸 돌리기로 필드인지 확인"""
+    from pokemon_ai.agent import Agent
+    screen = {"s": "delete", "facing": "LEFT"}
+
+    class Mem:
+        def u32(self, addr):
+            return 0x100 if screen["s"] == "ow" else 0x200
+
+        def player_facing(self):
+            return screen["facing"]
+
+    class Bridge:
+        def press(self, key, hold=0, wait=0):
+            s = screen["s"]
+            if s == "ow" and key in ("UP", "DOWN"):
+                screen["facing"] = key
+                return
+            nxt = {("delete", "B"): "stop", ("stop", "B"): "delete", ("delete", "A"): "summary",
+                   ("summary", "B"): "stop", ("summary", "A"): "forgot!", ("stop", "A"): "ow"}
+            screen["s"] = nxt.get((s, key), s)
+
+    agent = Agent.__new__(Agent)
+    agent.mem, agent.bridge = Mem(), Bridge()
+    agent._position = lambda: (1, 1, 8, 10)
+    assert agent._escape_menus() is True
+    assert screen["s"] == "ow" and agent.mem.overworld_cb2 == 0x100
+
+
+def test_hm_teach_waits_for_the_party_screen_when_the_text_is_slow(tmp_path, monkeypatch):
+    """피드백(game1/game2): STRENGTH 가 'not confirmed' 후 메뉴에 갇힘. 글이 느려 A 4번 안에 파티 화면이 안 열리면
+    예전엔 거기서 멈추고 DOWN/A 를 TM CASE 에서 눌렀다 -> 화면이 바뀔 때까지 더 누르고, 끝내 안 열리면 실패로 빠진다"""
+    from pokemon_ai import agent as agent_mod
+    venu = _mon(3, 52, [15, 74, 73, 22])
+    bag = {"Key Items": [("TM CASE", 1)], "TMs & HMs": [("HM04", 1)]}
+    before = _overworld([venu], bag=bag)
+    taught = _mon(3, 52, [15, 70, 73, 22])
+    after = _overworld([taught], bag=bag)
+    for opens_after, ok in ((7, True), (None, False)):
+        agent, bridge = _scripted_agent(tmp_path, monkeypatch, [before, before, before, after])
+        agent._escape_menus = lambda: False
+        count = {"a": None}
+        real_press = bridge.press
+        def press(b, real_press=real_press, count=count, **kw):
+            real_press(b, **kw)
+            if count["a"] is not None and b == "A":
+                count["a"] += 1
+        bridge.press = press
+        orig_u32 = agent.mem.u32
+        def u32(addr, count=count, opens_after=opens_after, orig_u32=orig_u32):
+            if addr == agent_mod.G_MAIN_CB2:
+                if count["a"] is None:
+                    count["a"] = 0
+                if opens_after is None or count["a"] < opens_after:
+                    return 1
+                return 2 if count["a"] < opens_after + 5 else 3        # 파티 -> (지울 기술 고르는) 요약 화면
+            return orig_u32(addr)
+        agent.mem.u32 = u32
+        out = agent.do_teach_hm("STRENGTH")
+        if ok:
+            assert out.startswith("Taught STRENGTH to VENUSAUR"), out
+        else:
+            assert "did not open" in out, out
+
+
+def test_refusing_a_move_closes_the_move_list_if_delete_got_a_yes(tmp_path, monkeypatch):
+    """피드백(game4): SYNTHESIS 거절이 'Delete?' <-> 'Stop?' 를 오감. A 가 'Delete?' 에 YES 로 들어가 기술 고르는
+    화면이 열렸으면 B 로 닫고 (아무것도 안 지움 -> 'Stop learning?') A"""
+    from pokemon_ai import agent as agent_mod
+    lv13 = _mon(4, 13, [10, 45, 52, 39])
+    agent, bridge = _scripted_agent(tmp_path, monkeypatch, [_overworld([lv13])])
+    orig = agent.mem.u32
+    agent.mem.u32 = lambda a: (5 if bridge.pressed.count("A") else 4) if a == agent_mod.G_MAIN_CB2 else orig(a)
+    assert "did not learn" in agent.execute("learn", {"forget": "NONE"})
+    assert bridge.pressed == ["B", "A", "B", "A"]
+
+
+def test_silph_stage_fetches_the_tea_instead_of_bouncing_at_the_route8_gate():
+    """피드백(game1/game2): TEA 없이 8번도로 관문 <-> 8번도로 를 오감 -> 지하통로로 셀라돈 맨션에 다녀온다"""
+    from pokemon_ai import guide
+    st = _overworld([_mon(3, 56, [22])], map_name="Route8", story={"starter": True})
+    assert "UndergroundPath_EastEntrance" in guide.STAGE_NOW["silph"]["Route8"](st)
+    st.map_name = "UndergroundPath_EastWestTunnel"
+    assert "WestEntrance" in guide.STAGE_NOW["silph"][st.map_name](st)
+    st.map_name = "CeladonCity"
+    assert "Condominiums" in guide.STAGE_NOW["silph"][st.map_name](st)
+    st.story["tea"] = True
+    assert "EAST" in guide.STAGE_NOW["silph"]["CeladonCity"](st)
+    assert "Route7_EastEntrance" in guide.STAGE_NOW["silph"]["Route7"](st)
+    assert "Route8_WestEntrance" in guide.STAGE_NOW["silph"]["Route8"](st)
+
+
+def test_buy_gives_up_on_a_mart_after_two_failures(tmp_path, monkeypatch):
+    """피드백(game3): 노랑시티 상점에서 HYPER POTION buy 가 6번 연속 실패 -> 두 번째 실패에 나가고 공략도 다시 안 보낸다"""
+    from pokemon_ai import guide
+    party = [_mon(3, 52, [22], hp=10, max_hp=160)]
+    mart = _overworld(party, map_name="SaffronCity_Mart")
+    mart.money = 9000
+    agent, _ = _scripted_agent(tmp_path, monkeypatch, [mart] * 6)
+    went = []
+    agent.do_go_to = lambda t: (went.append(t), "go_to: arrived (faced UP and pressed A)")[1]
+    try:
+        assert guide._potion_plan(mart, "SaffronCity_Mart")
+        out = agent.execute("buy", {"quantity": 5, "item": "HYPER POTION"})
+        assert "money $9000" in out and "left" not in out
+        out = agent.execute("buy", {"quantity": 5, "item": "HYPER POTION"})
+        assert "gave up buying here" in out and went[-1] == "SaffronCity"
+        assert guide._potion_plan(mart, "SaffronCity_Mart") is None
+    finally:
+        guide.MART_GAVE_UP.clear()
+
+
+def test_hurt_in_sabrinas_gym_walks_back_through_the_pads():
+    """피드백(game3): 사브리나 체육관 (20,12) 에서 다쳐 'go_to SaffronCity' -> 'saffroncity_gym' 바닥에 걸려 40번 왕복"""
+    from pokemon_ai import guide
+    st = _overworld([_mon(3, 52, [22], hp=10, max_hp=160)], map_name="SaffronCity_Gym")
+    st.x, st.y = 20, 12
+    assert "x=28, y=12" in guide._saffron_gym(st)
+    st.x, st.y = 14, 21
+    assert "x=14, y=23" in guide._saffron_gym(st)
+
+
+def test_go_to_a_town_does_not_pick_a_warp_inside_its_gym(tmp_path, monkeypatch):
+    from pokemon_ai.agent import Agent
+    agent = Agent.__new__(Agent)
+
+    class Mem:
+        routes = {"saffroncity_gym at x=20, y=15": ("exit", ["DOWN"] * 3)}
+
+        def state(self):
+            return None
+    agent.mem = Mem()
+    assert agent._find_route("SaffronCity") == (None, None)
+    assert agent._find_route("SaffronCity_Gym")[0] == "saffroncity_gym at x=20, y=15"
+
+
+def test_switch_best_prefers_a_strong_pokemon_over_a_weak_neutral_one(tmp_path, monkeypatch):
+    """피드백(game3): KADABRA Lv38 상대로 CUBONE Lv18 (상성 보통) 을 골라 VENUSAUR Lv53 (에스퍼에 약점) 을 두고 쓰러짐"""
+    kadabra = _mon(64, 38, [60], hp=40, max_hp=78)               # PSYBEAM
+    venu = _mon(3, 53, [216, 22], hp=165, max_hp=165)            # RETURN, VINE WHIP
+    cubone = _mon(104, 18, [125], hp=47, max_hp=47)              # BONE CLUB
+    zubat = _mon(41, 20, [44], hp=0, max_hp=48)
+    for m, stats in ((kadabra, (40, 50, 110, 120, 80)), (venu, (120, 125, 105, 130, 130)),
+                     (cubone, (30, 45, 20, 22, 30)), (zubat, (30, 30, 50, 20, 25))):
+        m.stats = stats
+    st = _battle_state([zubat, cubone, venu], kind="trainer", enemy=kadabra, map_name="SaffronCity_Gym")
+    agent, _ = _scripted_agent(tmp_path, monkeypatch, [st])
+    out = agent.execute("switch", {"pokemon": "BEST"})
+    assert "VENUSAUR" in out and "CUBONE" not in out.split(":")[-1].split(".")[0], out
+
+
+def test_after_sabrina_the_guide_leads_back_through_the_pads():
+    """피드백(game3): 사브리나를 이긴 뒤 (14,12) 에서 'go_to SaffronCity at x=14, y=23' -> no route 반복"""
+    from pokemon_ai import guide
+    st = _overworld([_mon(3, 54, [22])], map_name="SaffronCity_Gym")
+    st.x, st.y = 14, 12
+    for key in ("zapdos", "blaine"):
+        line = guide.STAGE_NOW[key]["SaffronCity_Gym"](st)
+        assert "x=18, y=15" in line, line
+
+
+def test_read_boxes_decodes_species_from_encrypted_box_mons():
+    """pret PokemonStorage: currentBox, boxes 는 +4 부터 80바이트씩. 종 번호는 암호화된 성장 서브구조 첫 u16"""
+    from pokemon_ai.firered import (FireRedMemory, G_POKEMON_STORAGE_PTR, SUBSTRUCT_POSITIONS, BOX_MON_SIZE,
+                                    IN_BOX)
+    base = 0x02029314
+    blob = bytearray(4 + 14 * IN_BOX * BOX_MON_SIZE)
+    blob[0] = 0                                                   # 지금 박스 0
+    p, ot, species = 0x12345677, 0xABCD0001, 131                 # LAPRAS
+    off = 4 + (1 * IN_BOX + 7) * BOX_MON_SIZE                    # 박스 1, 칸 7
+    struct.pack_into("<II", blob, off, p, ot)
+    g = SUBSTRUCT_POSITIONS[p % 24][0] * 12
+    struct.pack_into("<I", blob, off + 0x20 + g, species ^ (p ^ ot))
+
+    class R:
+        def read(self, addr, n):
+            if addr == G_POKEMON_STORAGE_PTR:
+                return struct.pack("<I", base)[:n]
+            assert addr == base
+            return bytes(blob[:n])
+    mem = FireRedMemory.__new__(FireRedMemory)
+    mem.r = R()
+    mem.u32 = lambda a: struct.unpack("<I", mem.r.read(a, 4))[0]
+    assert mem.read_boxes() == (0, [(1, 7, 131)])
+
+
+def test_pc_swap_deposits_the_weakest_and_withdraws_lapras_from_another_box(tmp_path, monkeypatch):
+    """사용자 승인: 파티 6마리에 서핑 포켓몬이 없으면 센터 PC 에서 약한 포켓몬을 맡기고 LAPRAS 를 꺼낸다"""
+    from pokemon_ai.agent import Agent
+    party = [_mon(74, 22, [33]), _mon(41, 20, [44]), _mon(3, 54, [15, 22]), _mon(92, 19, [122]),
+             _mon(93, 25, [122]), _mon(104, 18, [125])]
+    bag = {"TMs & HMs": [("HM01", 1), ("HM03", 1)], "Key Items": [("TM CASE", 1)]}
+    st = _overworld(party, bag=bag, map_name="Route10_PokemonCenter_1F", story={"lapras": True})
+    st.x, st.y = 7, 8
+    after = _overworld(party[:5] + [_mon(131, 25, [55, 45, 47, 54])], bag=bag, map_name="Route10_PokemonCenter_1F", story={"lapras": True})
+    agent = Agent.__new__(Agent)
+    pressed = []
+    box = {"cur": 0}
+
+    class Bridge:
+        def press(self, b, hold=0, wait=0):
+            pressed.append(b)
+            if b == "RIGHT" and hold == 4:
+                box["cur"] += 1
+
+        def wait(self, n):
+            pass
+
+    class Mem:
+        reach = {(11, 2): ["UP"] * 6 + ["RIGHT"] * 4}
+        overworld_cb2 = None
+
+        def __init__(self):
+            self.n = 0
+
+        def state(self):
+            return after if pressed.count("A") >= 11 else st
+
+        def u32(self, a):
+            return 0x200 if 5 <= pressed.count("A") <= 11 else 0x100
+
+        def read_boxes(self):
+            return box["cur"], [(1, 7, 131)]
+
+        def species_name(self, sp):
+            return "LAPRAS"
+    agent.mem, agent.bridge = Mem(), Bridge()
+    walked = []
+    agent.do_walk = lambda d, n: walked.append((d, n)) or "ok"
+    agent._position = lambda: (1, 1, 11, 2) if walked else (1, 1, 7, 8)
+    agent._escape_menus = lambda: False
+    agent.do_teach_hm = lambda move, forget="BEST": f"Taught {move} to {forget}."
+    agent._pc_fails = 0
+    agent._pc_option = 1          # 예전 시도 값이 남아 있어도 새로 켠 PC 는 WITHDRAW 에서 시작
+    out = agent._pc_hook(st)
+    assert walked == [("UP", 6), ("RIGHT", 4)]
+    assert "put CUBONE Lv18 in the PC box" in out and "took LAPRAS out" in out and "Taught SURF to LAPRAS" in out, out
+    # 맡기기: 메뉴 처음 커서 WITHDRAW -> UP 4번 (돌아서) DEPOSIT, 파티 칸 5 (CUBONE) 까지 DOWN 5
+    i = pressed.index("UP", 1)
+    assert pressed[i:i + 5] == ["UP"] * 4 + ["A"]
+    assert pressed[i + 5:i + 10] == ["DOWN"] * 5
+    # 꺼내기: 박스 0 -> 제목 (UP) -> RIGHT 1번 -> DOWN (칸 2) -> 칸 7 = 1줄 아래, 1칸 왼쪽
+    j = pressed.index("RIGHT", i)
+    assert pressed[j - 1] == "UP" and pressed[j + 1:j + 4] == ["DOWN", "DOWN", "LEFT"], pressed
+
+
+def test_pc_hook_reports_why_and_gives_up_after_three_tries():
+    """사용자 피드백: game3 이 센터에서 무한 반복 -> 이유를 결과로 남기고 3번째 실패에 센터 안내를 멈춘다"""
+    from pokemon_ai import guide
+    from pokemon_ai.agent import Agent
+    bag = {"TMs & HMs": [("HM03", 1)]}
+    st = _overworld([_mon(3, 54, [15, 22])] * 6, bag=bag, map_name="Route10_PokemonCenter_1F", story={"lapras": True})
+    agent = Agent.__new__(Agent)
+
+    class Mem:
+        def read_boxes(self):
+            return 0, [(0, 0, 41)]
+    agent.mem = Mem()
+    try:
+        assert "PC try 1/3: no Pokemon that can SURF is in the PC boxes (1 Pokemon" in agent._pc_hook(st)
+        agent._pc_hook(st)
+        assert "Gave up" in agent._pc_hook(st) and guide.PC_GAVE_UP
+        assert agent._pc_hook(st) == ""
+        assert "could not take LAPRAS out" in guide._surfer_line(st)
+    finally:
+        guide.PC_GAVE_UP = False
+
+
+def test_pc_hook_runs_without_hm03_in_the_bag():
+    """사용자 피드백: game3 이 센터에서 간호사만 반복, PC 는 한 번도 안 씀 - 가방에 HM03 이 없어도 PC 를 시도한다"""
+    from pokemon_ai import guide
+    from pokemon_ai.agent import Agent
+    st = _overworld([_mon(3, 54, [15, 22])] * 6, bag={}, map_name="Route10_PokemonCenter_1F", story={"lapras": True})
+    agent = Agent.__new__(Agent)
+
+    class Mem:
+        def read_boxes(self):
+            return 0, []
+    agent.mem = Mem()
+    try:
+        assert "PC try 1/3" in agent._pc_hook(st)
+    finally:
+        guide.PC_GAVE_UP = False
+
+
+def test_pc_gave_up_shows_why_and_retries_later():
+    """사용자 피드백: game3 이 PC 포기 뒤 서핑 없이 발전소로만 가다 멈춤 -> 안내에 이유를 남기고 20분 뒤 다시 시도"""
+    from pokemon_ai import guide
+    from pokemon_ai.agent import Agent
+    st = _overworld([_mon(3, 54, [15, 22])] * 6, bag={}, map_name="Route10_PokemonCenter_1F", story={"lapras": True})
+    agent = Agent.__new__(Agent)
+
+    class Mem:
+        def read_boxes(self):
+            return 0, []
+    agent.mem = Mem()
+    try:
+        for _ in range(3):
+            agent._pc_hook(st)
+        assert guide.PC_GAVE_UP and "no Pokemon that can SURF" in guide.PC_WHY
+        assert agent._pc_hook(st) == ""
+        agent._pc_gave_up_at -= Agent.PC_RETRY_AFTER + 1
+        assert "PC try 1/3" in agent._pc_hook(st)
+        guide.PC_GAVE_UP = True
+        orig = guide._s
+        guide._s = lambda s, k: True
+        try:
+            st.map_name = "Route10"
+            line = guide._surfer_line(st)
+        finally:
+            guide._s = orig
+        assert "could not take LAPRAS out (no Pokemon that can SURF" in line
+    finally:
+        guide.PC_GAVE_UP, guide.PC_WHY = False, ""
+
+
+def test_pc_swap_walks_again_when_someone_blocks_the_way():
+    """센터 안 사람이 좌우로 걸어 다녀 PC 가는 길을 막으면 길을 다시 찾아 걷는다"""
+    from pokemon_ai.agent import Agent
+    st = _overworld([_mon(3, 54, [15, 22])] * 2, bag={}, map_name="Route10_PokemonCenter_1F")
+    st.x, st.y = 7, 4
+    agent = Agent.__new__(Agent)
+    pos = [(7, 4)]
+
+    class Mem:
+        reach = {(11, 2): ["RIGHT"] * 4 + ["UP"] * 2}
+
+        def state(self):
+            return st
+
+        def species_name(self, sp):
+            return "LAPRAS"
+    agent.mem = Mem()
+    tries = []
+
+    def walk(d, n):
+        tries.append(d)
+        if len(tries) == 1:
+            return "walk RIGHT: moved 0/4 tiles, stopped: blocked"
+        if tries.count("UP"):
+            pos[0] = (11, 2)
+        return "ok"
+    agent.do_walk = walk
+    agent._position = lambda: (1, 1) + pos[0]
+    agent.bridge = type("B", (), {"press": lambda self, *a, **k: None, "wait": lambda self, n: None})()
+    agent.mem.u32 = lambda a: 0
+    agent._escape_menus = lambda: False
+    out = agent.do_pc_swap((0, 0, 131))
+    assert tries[0] == "RIGHT" and tries[1] == "RIGHT" and "UP" in tries, tries
+    assert "walked toward the PC" not in out, out
+
+
+def test_zapdos_trip_does_not_turn_back_for_a_small_scratch():
+    """사용자 피드백: game3 이 센터 <-> 발전소 왔다갔다만 -> 약한 포켓몬 하나가 조금 다친 정도로는 되돌아가지 않는다"""
+    from pokemon_ai import guide
+    weak = _mon(41, 20, [44])
+    weak.hp = weak.max_hp // 2
+    st = _overworld([_mon(131, 25, [57, 34]), weak, _mon(3, 54, [15, 22])], map_name="Route10")
+    st.x, st.y = 12, 44
+    assert "go_to PowerPlant" in guide._zapdos_route10(st)
+    st.map_name = "PowerPlant"
+    assert "leave" not in guide._power_plant(st) or "Poke Balls" in guide._power_plant(st)
+    top = st.party[2]
+    top.hp = top.max_hp // 4
+    st.map_name = "Route10"
+    assert "heal first" in guide._zapdos_route10(st)
+
+
+def test_pc_hook_waits_until_lapras_was_given():
+    """피드백(game1/game2): 실프 7층에서 LAPRAS 를 받기 전인데 센터마다 PC 를 열어 행동을 버림"""
+    from pokemon_ai.agent import Agent
+    st = _overworld([_mon(3, 54, [15, 22])] * 6, map_name="LavenderTown_PokemonCenter_1F")
+    agent = Agent.__new__(Agent)
+    assert agent._pc_hook(st) == ""
+
+
+def test_after_zapdos_route9_heals_when_most_fainted_and_cuts_the_tree():
+    """피드백(game3): 9번도로 동쪽에서 5마리 기절한 채 'go_to CeruleanCity' no route 반복 (Cut 나무 (2,8) 가 막음)"""
+    from pokemon_ai import guide
+    from pokemon_ai.agent import Agent
+    party = [_mon(93, 26, [101]), _mon(41, 20, [44]), _mon(3, 54, [22]), _mon(92, 19, [122]),
+             _mon(131, 26, [57]), _mon(74, 22, [88])]
+    for m in party[1:]:
+        m.hp = 0
+    st = _overworld(party, map_name="Route9")
+    st.x, st.y = 71, 8
+    assert "Route 10 Pokemon Center" in guide.STAGE_NOW["blaine"]["Route9"](st)
+    for m in party:
+        m.hp = m.max_hp
+    st.nearby = ["small tree (needs CUT) at x=2, y=8", "MAP EDGE WEST -> CeruleanCity: no walkable path from here"]
+    assert "cut it" in guide.STAGE_NOW["blaine"]["Route9"](st)
+    # 다친 채 센터로 가는 go_to 는 '공략과 다르다' 로 막지 않는다
+    for m in party[1:]:
+        m.hp = 0
+    agent = Agent.__new__(Agent)
+    agent.mem = type("M", (), {"state": lambda self: st})()
+    assert agent._off_plan_exit("Route10_PokemonCenter_1F", "Route10_PokemonCenter_1F", "exit") == ""

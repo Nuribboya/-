@@ -1,0 +1,9 @@
+gbaemu
+gbaemu-sdl
+tests/roms/
+*.sav
+*.state
+screenshot_*.png
+gbaemu.exe
+*.resume.state
+gbaemu_session.txt

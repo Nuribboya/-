@@ -1,0 +1,1797 @@
+"""자동 공략: 게임 진행도(RAM 의 이벤트 플래그·배지)를 보고 '지금 할 일' 을 고른다.
+
+무료(로컬 전용) 모드에서는 계획을 고쳐 줄 Claude 코치가 없어서, 처음 넣어 준 오프닝 계획이 끝나면
+작은 모델이 목표 없이 헤맨다. 그래서 배지 8개 + 챔피언까지 단계별 공략을 넣고, 진행도에 맞는 단계를 보여 준다.
+
+플래그 번호는 pret/pokefirered 의 include/constants/flags.h 와 맵 스크립트에서 확인한 값이다 (firered.STORY_FLAGS).
+"""
+
+from __future__ import annotations
+
+import re
+
+from dataclasses import dataclass
+from typing import Callable
+
+from .firered import GameState
+
+
+@dataclass(frozen=True)
+class Stage:
+    key: str
+    title: str
+    done: Callable[[GameState], bool]
+    goal: str
+    level: int = 0   # 이 단계 상대의 최고 레벨 (FireRed 기준). 우리 팀이 많이 낮으면 훈련하라고 알려 준다
+
+
+def _s(state: GameState, name: str) -> bool:
+    return bool(state.story.get(name))
+
+
+def _badge(name: str) -> Callable[[GameState], bool]:
+    return lambda st: name in st.badges
+
+
+STAGES: list[Stage] = [
+    Stage("starter", "Get your first Pokemon",
+          lambda st: _s(st, "starter") or bool(st.party),
+          "Leave the house (stairs DOWN, then the door at the bottom of 1F). In Pallet Town walk NORTH to the top "
+          "edge, toward Route 1. Professor Oak stops you and takes you to his lab: press A through the talk. "
+          "In the lab the three Poke Balls are on the table right of Oak (x=8..10, y=4): stand on the tile just BELOW "
+          "one (y=5), face UP, press A, then choose YES (Squirtle at x=9 or Bulbasaur at x=8 make the first gyms "
+          "easier). Then walk toward the exit at the bottom: your rival battles you, choose FIGHT and an attack."),
+    Stage("parcel", "Deliver Oak's Parcel",
+          lambda st: _s(st, "pokedex"),
+          "If you are still in Oak's lab, leave through the EXIT at the bottom (x=5..7, y=12). Go NORTH through Route 1 to Viridian City (follow the 'MAP EDGE NORTH -> Route1' route in the Nearby list; walk around fences). Enter the Poke Mart (blue roof) and talk to the clerk to get "
+          "OAK'S PARCEL. Walk back SOUTH to Pallet Town and talk to Professor Oak in his lab. He gives you a Pokedex."),
+    Stage("brock", "Beat Brock (Pewter City)", _badge("Boulder"),
+          "From Viridian City go NORTH: Route 2, then Viridian Forest (a maze of trees, keep heading north), then "
+          "Pewter City. Heal at the Pokemon Center (red roof). Brock uses Rock types: Water or Grass moves are strong "
+          "against him. The gym is in the middle of the city.", 14),
+    Stage("misty", "Beat Misty (Cerulean City)", _badge("Cascade"),
+          "From Pewter City go EAST on Route 3 to Mt. Moon (Pokemon Center at the entrance). Go through the caves "
+          "(use the ladders); near the end take one fossil. Exit to Route 4 and go EAST to Cerulean City. "
+          "Misty uses Water types: Grass or Electric moves are strong.", 21),
+    Stage("bill", "Get the S.S. Ticket from Bill",
+          lambda st: _s(st, "ss_ticket"),
+          "From Cerulean City go NORTH over the bridge (Route 24: trainers and your rival), then EAST along Route 25 "
+          "to Bill's Sea Cottage at the end. Talk to Bill and help him (use the machine/PC when he asks), then talk to "
+          "him again to get the S.S. TICKET."),
+    Stage("ssanne", "Get HM01 Cut on the S.S. Anne",
+          lambda st: _s(st, "hm01"),
+          "From Cerulean City go SOUTH to Route 5, enter the Underground Path building and walk through the tunnel to "
+          "Route 6, then SOUTH to Vermilion City. Go to the harbor at the south, show the ticket and board the "
+          "S.S. Anne. Find the Captain's room upstairs at the far end and talk to him to get HM01 CUT."),
+    Stage("surge", "Beat Lt. Surge (Vermilion City)", _badge("Thunder"),
+          "Teach CUT: use the learn tool (outside battle it teaches HM01 CUT for you). A small tree blocks the gym: "
+          "go_to the small tree, press A and answer YES to cut it. Lt. Surge uses Electric types: Ground types (Diglett, from Diglett's Cave east "
+          "of Vermilion) are immune. In the gym, search the trash cans with A to find two hidden switches.", 24),
+    Stage("erika", "Beat Erika (Celadon City)", _badge("Rainbow"),
+          "Go back to Cerulean City and go EAST onto Route 9 (cut the small tree). Follow Route 10 SOUTH to Rock "
+          "Tunnel (Pokemon Center outside); the tunnel is dark, keep going south. Exit to Lavender Town, go WEST on "
+          "Route 8 into the Underground Path, through it to Route 7, then WEST to Celadon City. Erika uses Grass "
+          "types: Fire, Flying, Ice and Poison moves are strong. Cut the tree in front of the gym.", 29),
+    Stage("hideout", "Defeat Team Rocket under the Game Corner",
+          lambda st: _s(st, "hideout_giovanni"),
+          "In Celadon City enter the Game Corner. A Rocket guards a poster at the back: beat him, then press A on the "
+          "poster to open the stairs. Go down to the bottom floor (some floors have arrow tiles that slide you). "
+          "A Rocket there drops the LIFT KEY; use the elevator to reach Giovanni. Beat him and pick up the SILPH "
+          "SCOPE he drops. Also: in Celadon Mansion (big building) 1F the old lady gives you TEA, needed later.", 29),
+    Stage("tower", "Rescue Mr. Fuji (Pokemon Tower, Lavender Town)",
+          lambda st: _s(st, "fuji"),
+          "Have the SILPH SCOPE in your bag. In Lavender Town climb the Pokemon Tower to the top (7F). On 6F a ghost "
+          "blocks the stairs: the Silph Scope shows it is a Marowak, beat it. Beat the Rockets on 7F and talk to "
+          "Mr. Fuji. He then gives you the POKE FLUTE in his house in Lavender Town.", 30),
+    Stage("koga", "Beat Koga (Fuchsia City)", _badge("Soul"),
+          "If you do not have the POKE FLUTE, talk to Mr. Fuji in his house in Lavender Town. From Lavender go SOUTH "
+          "on Route 12. A sleeping Snorlax blocks the road: face it, press A, use the Poke Flute, then win or catch it. "
+          "Keep going along Routes 12, 13, 14 and 15 to Fuchsia City. Koga uses Poison types: Psychic and Ground moves "
+          "are strong. The gym has invisible walls.", 43),
+    Stage("safari", "Get HM03 Surf and HM04 Strength (Fuchsia City)",
+          lambda st: _s(st, "hm03") and _s(st, "hm04"),
+          "Enter the Safari Zone (north side of Fuchsia City, $500, limited steps). Reach the far area and enter the "
+          "Secret House to get HM03 SURF. Find the GOLD TEETH on the ground in the west area. Give the Gold Teeth to "
+          "the Warden (house in Fuchsia City) to get HM04 STRENGTH. Teach both to your Pokemon."),
+    Stage("silph", "Free Silph Co. (Saffron City)",
+          lambda st: _s(st, "silph_freed"),
+          "You need the TEA (Celadon Mansion 1F, the old lady). Walk into any gate house around Saffron City and the "
+          "guard takes the tea and lets you in. Enter Silph Co. (the tallest building). Find the CARD KEY on 5F to "
+          "open locked doors; use the warp tiles. Beat your rival on 7F and Giovanni on 11F.", 41),
+    Stage("sabrina", "Beat Sabrina (Saffron City)", _badge("Marsh"),
+          "Saffron Gym is a maze of warp tiles: step on them to move between rooms. Sabrina uses Psychic types: Bug "
+          "and Ghost moves help, Dark types are safe.", 43),
+    Stage("zapdos", "Catch ZAPDOS (Power Plant, Route 10)", lambda st: _s(st, "fought_zapdos"),
+          "A side trip for the legendary bird ZAPDOS (Lv50). From Saffron go NORTH through the gate to Route 5 and "
+          "Cerulean City, then EAST on Route 9 to Route 10. Surf down the river south of the Pokemon Center to the "
+          "Power Plant. Inside, walk to ZAPDOS (far west side) and press A. Throw the MASTER BALL (from the Silph "
+          "President) right away. If it gets knocked out, the game rewinds to just before the battle.", 50),
+    Stage("blaine", "Beat Blaine (Cinnabar Island)", _badge("Volcano"),
+          "Teach SURF. From Pallet Town go SOUTH to the water, face it, press A and Surf down Route 21 to Cinnabar "
+          "Island. The gym is locked: get the SECRET KEY on B1F of the Pokemon Mansion (burned building). Blaine uses "
+          "Fire types: Water and Ground moves are strong. If Bill asks you to sail to One Island, answer NO: it is "
+          "not needed to finish the game.", 47),
+    Stage("giovanni", "Beat Giovanni (Viridian City)", _badge("Earth"),
+          "The Viridian City Gym opens once you have 7 badges. Go to Viridian City (Surf back north to Pallet Town, "
+          "then Route 1 north). Giovanni uses Ground types: Water, Grass and Ice moves are strong.", 50),
+    Stage("league", "Become Champion (Indigo Plateau)",
+          lambda st: st.game_clear,
+          "From Viridian City go WEST on Route 22, then NORTH on Route 23 (guards check your badges). Victory Road needs "
+          "STRENGTH: push boulders onto the floor switches. At Indigo Plateau heal and buy Full Restores and Revives. "
+          "Beat Lorelei (Ice), Bruno (Fighting), Agatha (Ghost/Poison), Lance (Dragon) and the Champion, your rival.", 63),
+]
+
+
+# pret data/maps/ViridianCity_Mart/scripts.inc: 상점에 처음 들어가면 점원이 먼저 불러서 소포를 자동으로 준다
+PARCEL_GET = ("You do NOT have OAK'S PARCEL yet. If you are still in Oak's lab, leave through the EXIT at the bottom. "
+              "Go NORTH: go_to NORTH in Pallet Town (Route 1), go_to NORTH again on Route 1 (Viridian City), then "
+              "go_to ViridianCity_Mart (the Poke Mart, blue roof). Just walking in starts a scene: the clerk calls you "
+              "and gives you the parcel. Press A through the text.")
+PARCEL_DELIVER = ("You HAVE OAK'S PARCEL. Do not stay in the Mart. Take it back to Professor Oak: in the Mart go_to "
+                  "ViridianCity (exit), in Viridian City go_to SOUTH (Route 1), on Route 1 go_to SOUTH (Pallet Town), "
+                  "then go_to PalletTown_ProfessorOaksLab and go_to Professor Oak. He takes the parcel and gives you "
+                  "a Pokedex.")
+
+
+# 피드백(16:30): 소포 없이 연구소 앞에서 'Go NORTH' 를 보고 walk UP 1 -> 바로 위 연구소 문으로 다시 들어감,
+# 연구소 안에서는 'leave' 를 보고 다시 나감 -> 몇 시간 동안 들락날락. 작은 모델에게는 지금 맵에서 할 일 하나만 준다.
+PARCEL_GET_NOW = {
+    "PalletTown_ProfessorOaksLab": "you are in Oak's lab, but you cannot deliver anything yet. Leave: go_to PalletTown.",
+    "PalletTown": "use go_to NORTH (it walks around the buildings to Route 1). Do NOT walk UP into the lab door "
+                  "or any house door: that just goes back inside.",
+    "Route1": "use go_to NORTH (to Viridian City). Wild battles may start in the grass: win or RUN, then go_to NORTH again.",
+    "ViridianCity": "use go_to ViridianCity_Mart (the Poke Mart). Walking in starts the parcel scene.",
+    "ViridianCity_Mart": "press A through the clerk's text: he gives you the parcel.",
+}
+PARCEL_DELIVER_NOW = {
+    "ViridianCity_Mart": "leave the Mart: go_to ViridianCity.",
+    "ViridianCity": "use go_to SOUTH (to Route 1). Do NOT enter buildings here.",
+    "Route1": "use go_to SOUTH (to Pallet Town).",
+    "PalletTown": "use go_to PalletTown_ProfessorOaksLab (Oak's lab, the big building).",
+    "PalletTown_ProfessorOaksLab": "use go_to Professor Oak, then press A through his text. Do NOT walk DOWN: "
+                                   "the mat at the bottom takes you back outside.",
+}
+
+
+# 다른 단계도 같은 문제 (스크린샷: Brock 단계에서 연구소 앞 'head north' -> walk UP -> 연구소로 다시 들어감)
+STAGE_NOW = {
+    "brock": {
+        "PalletTown": "use go_to NORTH (to Route 1). Do NOT walk UP into the lab door: that goes back inside.",
+        "Route1": "use go_to NORTH (to Viridian City).",
+        "ViridianCity": "use go_to NORTH (to Route 2). Heal first at the Pokemon Center if HP is low.",
+        "Route2": "use go_to Route2_ViridianForest_SouthEntrance (the gate building to the north), then walk through it.",
+        "Route2_ViridianForest_SouthEntrance": "use go_to ViridianForest (the exit at the top).",
+        "ViridianForest": "keep going NORTH through the trees: use go_to Route2_ViridianForest_NorthEntrance.",
+        "Route2_ViridianForest_NorthEntrance": "use go_to Route2 (the exit at the top), then go_to NORTH to Pewter City.",
+    },
+}
+
+
+def _exit_open(state: GameState, x: int, y: int) -> bool:
+    """Nearby 목록에서 그 출구(x, y)까지 걸어갈 길이 있는지"""
+    for n in getattr(state, "nearby", []) or []:
+        if n.startswith("EXIT") and f"y={y} " in n and "walk:" in n:
+            m = re.search(r"at x=(\d+)(?:\.\.(\d+))?,", n)
+            if m and int(m.group(1)) <= x <= int(m.group(2) or m.group(1)):
+                return True
+    return False
+
+
+# 달맞이산: pret 맵 데이터로 사다리 연결과 각 층의 이어진 구역을 계산해 둔 길
+# 1F (5,6) -> B1F (3,3) 구역 -> (22,18) -> B2F (25,21) 구역 -> (5,10) -> B1F (39,4) 구역 -> (45,4) Route4 동쪽
+def _mt_moon_b1f(st):
+    # pret 지도 + 타일 동작(한쪽 방향 막힘 포함)으로 다시 계산: B1F (17,5) 사다리는 B2F 동쪽 막다른 곳 (31,11) 로,
+    # (26,36) 은 B2F (17,31) 막다른 곳으로 간다. 진짜 길은 1F (5,6) -> B1F (3,3) 구역의 (22,18) 뿐
+    back = " to climb back to 1F, then go_to MtMoon_B1F at x=5, y=6 (the ladder in the top-left of 1F)."
+    for (x, y, how) in ((45, 4, "go_to Route4 at x=45, y=4: the way OUT to Route 4 and Cerulean City."),
+                        (22, 18, "go_to MtMoon_B2F at x=22, y=18 (ladder down; the right way to the fossils)."),
+                        (25, 4, "this part only leads to a dead end below. go_to MtMoon_1F at x=25, y=4" + back),
+                        (43, 21, "this part only leads to a dead end below. go_to MtMoon_1F at x=43, y=21" + back)):
+        if _exit_open(st, x, y):
+            return how
+    return "find a ladder in the Nearby list and use go_to with it."
+
+
+def _mt_moon_b2f(st):
+    if _exit_open(st, 5, 10):
+        return ("go_to MtMoon_B1F at x=5, y=10 (ladder on the far left; it leads to the exit). A Super Nerd guards "
+                "two fossils on the way: beat him and take one fossil.")
+    # 피드백(스크린샷): 동쪽 (31,11) 구역은 14번째 줄이 '북쪽에서 못 들어감' 이라 남쪽으로 못 내려간다 = 막다른 곳.
+    # 화석 쪽은 B1F (22,18) 사다리로 내려온 (25,21) 구역에서만 갈 수 있다
+    for (x, y) in ((31, 11), (17, 31)):
+        if _exit_open(st, x, y) and not _exit_open(st, 25, 21):
+            return (f"this part is a DEAD END (it does not connect to the fossils or the exit). go_to MtMoon_B1F at "
+                    f"x={x}, y={y} to climb back, go up to 1F, take the top-left ladder (x=5, y=6) down to B1F and then "
+                    "the ladder at x=22, y=18 down to here.")
+    # 피드백(game3 STUCK, B2F (13,14)): 화석 두 개가 북쪽 통로 (13,7)(14,7) 를 막고 있다 (pret MtMoon_B2F).
+    # 과학자(미구엘)를 이기고 화석 하나를 가져가야 길이 열린다
+    return ("two FOSSILS block the only path to the exit. go_to person at x=13, y=11 (the scientist) and press A "
+            "through his battle (skip if already beaten). Then go_to Fossil at x=13, y=7, press A and answer YES (A) "
+            "to take it. Do NOT climb the ladder: the exit ladder (x=5, y=10) opens after you take a fossil.")
+
+
+def _hurt(st) -> bool:
+    from .advisor import lead_low_attacks
+    return any(m.hp < m.max_hp * 0.7 for m in getattr(st, "party", []) or []) or lead_low_attacks(st)
+
+
+# 피드백(4게임 모두): 독수에게 VENUSAUR 혼자 회복약 없이 싸우다 전멸 (연막/작아지기로 빗나가고 자폭에 맞음).
+# 관장 전에 그 마을 상점에서 회복약을 산다 (pret 상점 목록: advisor.MART_ITEMS)
+POTIONS_BEFORE_GYM, POTIONS_TO_BUY = 4, 5
+
+
+# 피드백(game3): 노랑시티 상점에서 buy 가 계속 실패 -> agent.do_buy 가 두 번 실패한 상점을 여기 넣고, 공략은 그 상점을
+# 다시 안내하지 않는다 (상점 <-> 시내 왕복 방지)
+MART_GAVE_UP: set = set()
+
+
+def _potion_plan(st, mart: str):
+    """(살 회복약 이름, 개수) 또는 None: 회복약이 적고 돈이 있을 때."""
+    from .advisor import HEAL_HP, MART_ITEMS, PRICES, bag_count
+    if mart in MART_GAVE_UP:
+        return None
+    item = next((n for n in ("HYPER POTION", "SUPER POTION", "POTION") if n in MART_ITEMS.get(mart, [])), None)
+    if not item or bag_count(st, tuple(HEAL_HP)) >= POTIONS_BEFORE_GYM:
+        return None
+    n = min(POTIONS_TO_BUY, getattr(st, "money", 0) // PRICES[item])
+    return (item, n) if n >= 2 else None
+
+
+def _town_with_gym(center: str, gym: str, mart: str | None = None):
+    def now(st):
+        if _hurt(st):
+            return f"your Pokemon are hurt: go_to {center} and talk to the Nurse first."
+        plan = _potion_plan(st, mart) if mart else None
+        if plan:
+            return (f"buy potions first: go_to {mart} and use buy with item {plan[0]} and quantity {plan[1]}. "
+                    "In the leader battle, use the heal tool when your strongest Pokemon's HP is low.")
+        return f"go_to {gym} and battle the leader."
+    return now
+
+
+def _mart_before_gym(town: str):
+    def now(st):
+        plan = _potion_plan(st, st.map_name)
+        if plan:
+            return f"use buy with item {plan[0]} and quantity {plan[1]}, then leave with go_to {town}."
+        return f"you have potions: leave with go_to {town}, then go to the gym."
+    return now
+
+
+def _gym(town: str, leader: str):
+    return lambda st: (f"your Pokemon are hurt: leave (go_to {town}) and heal at the Pokemon Center first." if _hurt(st)
+                       else f"go_to {leader} and battle (use fight with the BEST MOVE). Beat the trainers in the way.")
+
+
+def _center(town: str):
+    return lambda st: (f"go_to Nurse and press A through her text to heal." if _hurt(st)
+                       else f"you are healed: leave with go_to {town}.")
+
+
+# 피드백: 체육관 안(웅 바로 앞)에서 'go_to PokemonCenter' 40번 -> 지금 맵 기준으로 할 일 하나
+STAGE_NOW["brock"].update({
+    "PewterCity": _town_with_gym("PewterCity_PokemonCenter_1F", "PewterCity_Gym"),
+    "PewterCity_Gym": _gym("PewterCity", "Brock"),
+    "PewterCity_PokemonCenter_1F": _center("PewterCity"),
+})
+
+STAGE_NOW["misty"] = {
+    "PewterCity": "use go_to EAST (to Route 3). Heal at the Pokemon Center first if your HP is low.",
+    "Route3": "use go_to NORTH (to Route 4 and the Mt. Moon cave). Trainers here will battle you.",
+    "Route4": lambda st: ("use go_to MtMoon_1F (the cave entrance). There is a Pokemon Center next to it."
+                          if st.x < 26 else "use go_to EAST (to Cerulean City)."),
+    "Route4_PokemonCenter_1F": "heal with the Nurse if needed, then leave: go_to Route4.",
+    "MtMoon_1F": "use go_to MtMoon_B1F at x=5, y=6 (the ladder in the top-left of the cave).",
+    "MtMoon_B1F": _mt_moon_b1f,
+    "MtMoon_B2F": _mt_moon_b2f,
+    "CeruleanCity": _town_with_gym("CeruleanCity_PokemonCenter_1F", "CeruleanCity_Gym"),
+    "CeruleanCity_Gym": _gym("CeruleanCity", "Misty"),
+    "CeruleanCity_PokemonCenter_1F": _center("CeruleanCity"),
+    "PewterCity_PokemonCenter_1F": _center("PewterCity"),
+}
+
+
+# pret data/maps/Route25_SeaCottage: 빌은 처음에 픽시(포켓몬 모습, (10,6))로 있다. 말 걸고 YES -> 빌이 전송기로 들어감
+# -> PC (표지판 이벤트 (4,5), 위를 보고 A) 로 분리 실행 -> 사람 빌이 나옴 -> 다시 말 걸면 배표
+def _sea_cottage(st):
+    near = getattr(st, "nearby", []) or []
+    if any(n.startswith("Pokemon at x=10, y=6") for n in near):
+        return ("the Pokemon at x=10, y=6 IS Bill (he turned into a Pokemon). go_to Pokemon at x=10, y=6, press A "
+                "through his talk and answer YES (A).")
+    if any(n.startswith("Bill at") for n in near):
+        return "go_to Bill and press A through his text: he gives you the S.S. TICKET."
+    return ("Bill went into the machine. go_to sign at x=4, y=5 (Bill's PC on the left wall), press A and keep pressing "
+            "A through the text to run the separation. Then talk to Bill when he comes out.")
+
+
+STAGE_NOW.setdefault("bill", {})["Route25_SeaCottage"] = _sea_cottage
+# 피드백(game2): 24번도로 (11,15) 에서 'go_to Route25' no route 반복. pret Route24: 다리 끝 (10..11,15) 을 밟으면 로켓단
+# (12,15) 이 말을 걸고 배틀 (지면 다시 밟을 때 또). 다리 위에서 위로 y=9 까지 간 뒤 오른쪽 끝이 25번도로
+STAGE_NOW["bill"].update({
+    "CeruleanCity": "go_to NORTH (Route 24, the bridge above the city).",
+    "Route24": "walk north over the bridge (5 trainers). At the end a man (Team Rocket) talks to you: press A "
+               "through his text and beat him. Then go UP to the wide path (y=9) and go_to EAST (Route 25).",
+    "Route25": "go_to EAST to the end of Route 25 and enter the Sea Cottage (Route25_SeaCottage).",
+})
+
+
+def _edge_open(st, direction: str) -> bool:
+    return any(n.startswith(f"MAP EDGE {direction}") and "walk:" in n for n in getattr(st, "nearby", []) or [])
+
+
+# pret data/maps/CeruleanCity: 남쪽 길(Route 5)은 (26,32) Cut 나무가 막고 있고, 도둑맞은 집(House2, 문 (30,11))을
+# 지나 뒷문 (31,8) 로 나가 동쪽 가장자리(x=39~40)로 내려가야 이어진다. 피드백(game3): 'go_to Route5' no route 반복
+def _cerulean_south(st):
+    if getattr(st, "y", 99) <= 8 and 28 <= getattr(st, "x", 0) <= 36:
+        # 피드백(game1/2): 뒷문으로 나와 (31,8) 에서 'walk DOWN' -> 바로 아래 (31,9) 가 다시 집으로 들어가는 문이라 왕복
+        return ("you are BEHIND the house. Do NOT walk DOWN (the door right below you leads back into the house). "
+                "go_to SOUTH: the path goes RIGHT along the back of the house, then down the east side of the city.")
+    if _edge_open(st, "SOUTH"):
+        return "go_to SOUTH (Route 5), then keep going south to Route 5 and the Underground Path building."
+    if _hurt(st):
+        return "your Pokemon are hurt: go_to CeruleanCity_PokemonCenter_1F and talk to the Nurse first."
+    return ("the direct way south is blocked by a small tree. go_to CeruleanCity_House2 at x=30, y=11 (the house "
+            "with the police officer in front), walk through it and leave by the hole in its back wall (top). "
+            "Behind the house, beat the Team Rocket member, then the way SOUTH is down the east side.")
+
+
+STAGE_NOW.setdefault("ssanne", {}).update({
+    "CeruleanCity": _cerulean_south,
+    "CeruleanCity_House2": "go_to CeruleanCity at x=4, y=1 (the hole in the back wall, at the top of the room).",
+    # 피드백(game2): 배표를 받고 25번도로 (51,6) 에서 'go_to EXIT' 만 반복 (배표 단계에 이 맵 안내가 없었음)
+    "Route25_SeaCottage": "you have the S.S. TICKET: leave with go_to Route25.",
+    "Route25": "go_to WEST (Route 24), then back south over the bridge to Cerulean City.",
+    "Route24": "go_to SOUTH (Cerulean City).",
+    # 피드백(game3): 지하통로 입구에서 위아래로 걷기만 함. 좌표는 pret data/maps/*/map.json 의 warp_events
+    "Route5": "go_to UndergroundPath_NorthEntrance (the small building at x=31, y=31). The gate straight south is "
+              "closed, so take the Underground Path.",
+    "UndergroundPath_NorthEntrance": "go_to UndergroundPath_NorthSouthTunnel (the stairs at x=7, y=4: stand on them "
+                                     "and walk LEFT).",
+    "UndergroundPath_NorthSouthTunnel": "go_to UndergroundPath_SouthEntrance (the stairs at the far south end, "
+                                        "x=3, y=60). It is one long tunnel: keep going down.",
+    "UndergroundPath_SouthEntrance": "go_to Route6 (the door at the bottom, y=8).",
+    "Route6": "go_to SOUTH (Vermilion City).",
+    "VermilionCity": "go_to SSAnne_Exterior at x=23, y=34 (the harbor at the bottom; the sailor checks your "
+                     "S.S. TICKET, press A through the text).",
+    "SSAnne_Exterior": "go_to SSAnne_1F_Corridor (the ship's door).",
+    "SSAnne_1F_Corridor": "go_to SSAnne_2F_Corridor at x=3, y=8 (the stairs on the left).",
+    "SSAnne_2F_Corridor": "go_to SSAnne_CaptainsOffice at x=30, y=2 (the door at the far right end). Your rival "
+                          "may stop you for a battle first.",
+    "SSAnne_CaptainsOffice": "go_to person at x=5, y=4 (the Captain) and press A through all the text: he gives "
+                             "you HM01 CUT.",
+})
+
+
+# 피드백(game1): 체육관에서 지고 마지막 센터(블루시티)로 돌아감 -> 서지 단계에 블루시티 안내가 없어 'learn' 만 반복.
+# 블루시티~갈색시티 길 안내는 배표 단계와 같다
+for _k in ("CeruleanCity", "CeruleanCity_House2", "Route5", "UndergroundPath_NorthEntrance",
+           "UndergroundPath_NorthSouthTunnel", "UndergroundPath_SouthEntrance", "Route6"):
+    STAGE_NOW.setdefault("surge", {}).setdefault(_k, STAGE_NOW["ssanne"][_k])
+STAGE_NOW["surge"].setdefault("Route24", "go_to SOUTH (Cerulean City), then south to Vermilion City.")
+STAGE_NOW["surge"].setdefault("Route25", "go_to WEST (Route 24), then south to Cerulean City and Vermilion City.")
+
+
+def _knows_cut(st) -> bool:
+    return any(mv.id == 15 for m in getattr(st, "party", []) or [] for mv in m.moves)
+
+
+def _vermilion_surge(st):
+    # pret VermilionCity map.json: 체육관 문 (14,25), 풀베기 나무 (19,24)
+    # 피드백(game4): 체육관 문까지 이미 길이 있는데 나무 앞에서 A 만 반복 -> 길이 있으면 체육관부터
+    if any("-> VermilionCity_Gym" in n and "walk:" in n for n in getattr(st, "nearby", []) or []):
+        return "go_to VermilionCity_Gym (the door at x=14, y=25). The way is open."
+    if not _knows_cut(st):
+        return ("none of your Pokemon knows CUT yet: use the learn tool now (outside battle it teaches HM01 CUT "
+                "from your bag).")
+    return ("go_to small tree (needs CUT) at x=19, y=24, press A and answer YES to cut it, then go_to "
+            "VermilionCity_Gym (the door at x=14, y=25).")
+
+
+def _trash_can_xy(n: int) -> tuple[int, int]:
+    """pret VermilionCity_Gym map.json bg_events: TrashCan1..15 = (1,10),(3,10)..(9,10),(1,12)..(9,14)"""
+    return 1 + 2 * ((n - 1) % 5), 10 + 2 * ((n - 1) // 5)
+
+
+def _vermilion_gym(st):
+    pz = getattr(st, "puzzle", {}) or {}
+    if not pz:  # 스위치 정보를 못 읽음 (예전엔 '열렸다' 고 해서 입구에서 'go_to Lt. Surge' no route 반복)
+        return ("(switch data unknown) check the trash cans (sign or machine) with A to find the two hidden "
+                "switches: start with go_to sign or machine at x=1, y=10. Then go_to Lt. Surge at the top.")
+    if pz.get("found_both"):
+        return "the locks are open: go_to Lt. Surge (at the top of the gym) and beat him."
+    key = "switch2" if pz.get("found_first") else "switch1"
+    n = pz.get(key, 0)
+    if not 1 <= n <= 15:
+        return "search the trash cans (sign or machine) with A to find the hidden switches."
+    x, y = _trash_can_xy(n)
+    which = "second" if key == "switch2" else "first"
+    return (f"the {which} hidden switch is in the trash can at x={x}, y={y}: go_to sign or machine at x={x}, y={y} and press "
+            "A. (Checking a wrong can after the first switch resets the locks.)")
+
+
+STAGE_NOW.setdefault("surge", {}).update({
+    "VermilionCity_Gym": _vermilion_gym,
+    "VermilionCity": _vermilion_surge,
+    "SSAnne_CaptainsOffice": "you have HM01: leave the ship (go_to SSAnne_2F_Corridor, then down to the exit).",
+    "SSAnne_2F_Corridor": "go_to SSAnne_1F_Corridor at x=2, y=2 (the stairs at the far left).",
+    "SSAnne_1F_Corridor": "go_to SSAnne_Exterior (the door at the top right) to leave the ship.",
+    "SSAnne_Exterior": "go_to VermilionCity.",
+})
+
+
+def _exit_walkable(st, coords: str, dest: str) -> bool:
+    """Nearby 에 'x=.., y=.. -> dest (... walk: ...)' 출구가 걸어갈 수 있게 나와 있는지"""
+    return any(f"{coords} -> {dest} " in n and "walk:" in n for n in getattr(st, "nearby", []) or [])
+
+
+def _rock_tunnel(floor: str):
+    """pret RockTunnel_1F/B1F map.json warp_events + map.bin 충돌로 구한 순서 (막히지 않은 칸끼리 이어진 덩어리):
+    1F (17,2) 입구 -> 1F (45,2) -> B1F (38,28) ~ (33,3) -> 1F (4,2) ~ (20,13) -> B1F (27,12) ~ (2,3)
+    -> 1F (45,21) ~ (18,37) 출구 -> Route10 (8,57). 지금 갈 수 있는 출구 중 가장 앞선 것을 고른다."""
+    order = ([("x=18, y=37", "Route10", "the exit at the bottom"),
+              ("x=20, y=13", "RockTunnel_B1F", "the ladder in the middle"),
+              ("x=45, y=2", "RockTunnel_B1F", "the ladder at the top right")] if floor == "1F" else
+             [("x=2, y=3", "RockTunnel_1F", "the ladder at the top left"),
+              ("x=33, y=3", "RockTunnel_1F", "the ladder at the top")])
+
+    def now(st):
+        for coords, dest, what in order:
+            if _exit_walkable(st, coords, dest):
+                return (f"go_to {dest} at {coords} ({what}). The tunnel is dark; trainers may stop you. "
+                        "Rock Tunnel order: 1F top right ladder -> B1F top ladder -> 1F middle ladder -> B1F top "
+                        "left ladder -> 1F exit at the bottom.")
+        coords, dest, what = order[-1]
+        return f"go_to {dest} at {coords} ({what})."
+    return now
+
+
+def _cerulean_east(st):
+    # pret CeruleanCity: 남쪽 Cut 나무 (26,32), 동쪽 9번도로 입구 나무 (Route9 (2,8))
+    if _edge_open(st, "EAST"):
+        return "go_to EAST (Route 9). If a small tree blocks the way, go_to it, press A and answer YES to cut it."
+    if getattr(st, "y", 0) >= 30:
+        return ("you are south of the small tree: go_to small tree (needs CUT) at x=26, y=32, press A and answer "
+                "YES to cut it, then go north into the city and go_to EAST (Route 9).")
+    if _hurt(st):
+        return "your Pokemon are hurt: go_to CeruleanCity_PokemonCenter_1F and talk to the Nurse first."
+    return ("the way EAST (Route 9) is blocked by a small tree at the east side of the city: go_to small tree, "
+            "press A and answer YES to cut it, then go_to EAST.")
+
+
+def _vermilion_north(st):
+    # 피드백(game3): 체육관 앞 (14,27) 은 Cut 나무 (19,24) 로 막힌 구역. 맵에 다시 들어오면 나무가 다시 생긴다 (pret)
+    if _edge_open(st, "NORTH"):
+        return "go_to NORTH (Route 6)."
+    return ("the small tree at x=19, y=24 closes this area again: go_to small tree, press A and answer YES to cut "
+            "it, then go_to NORTH (Route 6).")
+
+
+def _celadon_sw_closed(st) -> bool:
+    """체육관 앞 남서쪽 구역 안에 있고 센터로 가는 길이 닫힘 (나무 (40,35) 가 다시 생김). 피드백(game3/4): 여기서
+    '센터부터' 안내 -> 'go_to CeladonCity_PokemonCenter_1F' no route 30번"""
+    return st.y >= 30 and st.x <= 41 and not _exit_walkable(st, "x=48, y=11", "CeladonCity_PokemonCenter_1F")
+
+
+def _celadon(st):
+    # pret CeladonCity map.json + map.bin: 체육관 문 (11,30) 이 있는 남서쪽 구역은 Cut 나무 (40,35) 로만 이어짐
+    # (센터 (48,11) 에서 걸어서 닿는 칸을 구해 보면 나무 없이 체육관 앞 (11,31) 에 못 감). 나무는 (40,34) 에서 아래를 보고 자른다
+    if _celadon_sw_closed(st):
+        if _hurt(st):
+            return ("you are in the closed south-west corner: go_to small tree (needs CUT) at x=40, y=35, press A and "
+                    "answer YES to cut it, then go_to CeladonCity_PokemonCenter_1F to heal.")
+        if _exit_walkable(st, "x=11, y=30", "CeladonCity_Gym"):
+            return "go_to CeladonCity_Gym (the door at x=11, y=30) and battle Erika."
+    if _hurt(st):
+        return "your Pokemon are hurt: go_to CeladonCity_PokemonCenter_1F and talk to the Nurse first."
+    if _exit_walkable(st, "x=11, y=30", "CeladonCity_Gym"):
+        return "go_to CeladonCity_Gym (the door at x=11, y=30) and battle Erika."
+    return ("the gym (door at x=11, y=30, south-west) is behind a small tree: go_to small tree (needs CUT) at "
+            "x=40, y=35, press A and answer YES to cut it, then go_to CeladonCity_Gym.")
+
+
+def _celadon_gym(st):
+    # pret CeladonCity_Gym: 에리카 (6,4) 구역은 Cut 나무 (6,8)(3,5)(9,6) 로 막힘 (피드백 game3: 'go_to Erika' no route).
+    # 입구에서 바로 닿는 것은 (6,8): (6,9) 에서 위를 보고 자른다
+    if _hurt(st):
+        return "your Pokemon are hurt: leave (go_to CeladonCity) and heal at the Pokemon Center first."
+    if any(n.startswith("Erika at") and "walk:" in n for n in getattr(st, "nearby", []) or []):
+        return "go_to Erika and battle (use fight with the BEST MOVE). Beat the trainers in the way."
+    return ("Erika is behind small trees: go_to small tree (needs CUT) at x=6, y=8, press A and answer YES to cut "
+            "it, then go_to Erika.")
+
+
+def _route11_back(st):
+    # pret Route11: 관문 Route11_EastEntrance_1F 문 (58,10)(65,10). 관문 동쪽에서는 서쪽 가장자리로 바로 못 간다
+    # (피드백 game4: (66,10) 에서 'go_to VermilionCity' no route 반복)
+    if _edge_open(st, "WEST"):
+        return "this is the wrong way: go_to WEST (Vermilion City), then NORTH to Route 6."
+    return ("this is the wrong way: go_to Route11_EastEntrance_1F (the gate building), walk through it and leave "
+            "by its west door, then go_to WEST (Vermilion City).")
+
+
+def _route9(st):
+    # pret Route9 object_events: Cut 나무 (2,8) 가 블루시티 쪽 입구를 막는다 (피드백 game2/3: (1,8)(1,9) 에서 맴돎)
+    if _edge_open(st, "EAST"):
+        return "go_to EAST (Route 10). Trainers here will battle you."
+    return ("the small tree at x=2, y=8 blocks the way: go_to small tree, press A and answer YES to cut it, then "
+            "go_to EAST (Route 10).")
+
+
+def _route10(st):
+    if getattr(st, "y", 0) >= 45:   # 바위터널을 나온 남쪽 (출구 (8,57))
+        return "you are through Rock Tunnel: go_to SOUTH (Lavender Town)."
+    # 피드백(사용자): game3 이 센터 <-> 발전소를 왔다갔다만. 70% 기준 (_hurt) 이면 강을 타고 내려가는 길의 야생/트레이너
+    # 한 번에 누군가 70% 아래가 되어 다시 센터로 감 -> 가장 센 포켓몬이 많이 다쳤을 때만 되돌아간다
+    if _badly_hurt(st):
+        return "heal first: go_to Route10_PokemonCenter_1F (x=13, y=20) and talk to the Nurse."
+    return "go_to RockTunnel_1F at x=8, y=19 (the cave entrance next to the Pokemon Center)."
+
+
+# pret map.json 좌표 (warp_events). 갈색시티 -> 지하통로 -> 블루시티 -> 9/10번도로 -> 바위터널 -> 보라타운 ->
+# 8번도로 지하통로 -> 7번도로 -> 무지개시티. 피드백(game3/4): 서지를 이긴 뒤 8단계 안내가 지도별로 없었다
+STAGE_NOW.setdefault("erika", {}).update({
+    "VermilionCity_Gym": "you have the Thunder Badge: leave with go_to VermilionCity.",
+    "VermilionCity": _vermilion_north,
+    "Route6": "go_to UndergroundPath_SouthEntrance (the small building at x=19, y=13). The gate north is closed.",
+    "UndergroundPath_SouthEntrance": "go_to UndergroundPath_NorthSouthTunnel (the stairs at x=7, y=4: stand on "
+                                     "them and walk LEFT).",
+    "UndergroundPath_NorthSouthTunnel": "go_to UndergroundPath_NorthEntrance (the stairs at the far north end, "
+                                        "x=4, y=3). It is one long tunnel: keep going up.",
+    "UndergroundPath_NorthEntrance": "go_to Route5 (the door at the bottom, y=8).",
+    "Route5": "go_to NORTH (Cerulean City).",
+    "CeruleanCity": _cerulean_east,
+    "CeruleanCity_House2": "go_to CeruleanCity at x=4, y=1 (the hole in the back wall, at the top of the room).",
+    "Route9": _route9,
+    "Route10": _route10,
+    "RockTunnel_1F": _rock_tunnel("1F"),
+    "RockTunnel_B1F": _rock_tunnel("B1F"),
+    "LavenderTown": "go_to WEST (Route 8).",
+    "Route8": "go_to UndergroundPath_EastEntrance (the small building at x=13, y=4). The gate west is closed.",
+    "UndergroundPath_EastEntrance": "go_to UndergroundPath_EastWestTunnel (the stairs at x=7, y=4: stand on them "
+                                    "and walk LEFT).",
+    "UndergroundPath_EastWestTunnel": "go_to UndergroundPath_WestEntrance (the stairs at the far west end, x=3, "
+                                      "y=4). It is one long tunnel: keep going left.",
+    "UndergroundPath_WestEntrance": "go_to Route7 (the door at the bottom, y=8).",
+    "Route7": "go_to WEST (Celadon City).",
+    "CeladonCity": lambda st: _celadon(st),
+    "CeladonCity_Gym": lambda st: _celadon_gym(st),
+    # 피드백(game4): 갈색시티 동쪽 11번도로 관문 2층 (10,9) 계단에서 1층<->2층 왕복. 이 길은 무지개시티로 안 간다
+    "Route11": _route11_back,
+    "Route11_EastEntrance_1F": "this gate is the wrong way: go_to Route11 at x=1, y=6 (the west door), then WEST.",
+    "Route11_EastEntrance_2F": "go_to Route11_EastEntrance_1F (the stairs), then leave by the west door.",
+    "DiglettsCave_SouthEntrance": "this cave is the wrong way: go_to Route11, then WEST to Vermilion City.",
+})
+
+
+def _celadon_to(st, coords: str, dest: str, label: str) -> str:
+    """셀라돈 남서쪽(체육관 앞)은 Cut 나무 (40,35) 로만 이어짐. 체육관에서 나오면 맵을 다시 읽어 나무가 다시 생긴다
+    (피드백 game3: 에리카를 이긴 뒤 (11,32) 에서 'go_to CeladonCity_GameCorner' no route 반복)"""
+    if _celadon_sw_closed(st) and not _exit_walkable(st, coords, dest):
+        then = "CeladonCity_PokemonCenter_1F to heal" if _hurt(st) else f"{dest} ({label})"
+        return ("this south-west corner is closed by a small tree: go_to small tree (needs CUT) at x=40, y=35, "
+                f"press A and answer YES to cut it, then go_to {then}.")
+    if _hurt(st):
+        return "your Pokemon are hurt: go_to CeladonCity_PokemonCenter_1F and talk to the Nurse first."
+    if _exit_walkable(st, coords, dest):
+        return f"go_to {dest} ({label})."
+    if st.y >= 30 and st.x <= 41:
+        return ("this south-west corner is closed by a small tree: go_to small tree (needs CUT) at x=40, y=35, "
+                f"press A and answer YES to cut it, then go_to {dest} ({label}).")
+    return f"go_to {dest} ({label}, door at {coords})."
+
+
+def _game_corner(st):
+    # pret CeladonCity_GameCorner: 로켓단원 (11,2) 이 포스터 (11,1) 앞을 막음. 이기면 사라지고, 포스터를 A 로 보면
+    # 계단 (15,2) -> RocketHideout_B1F 가 열린다
+    if _badly_hurt(st):
+        # 피드백(game2): 아지트는 '올라가서 회복', 게임코너는 '아지트로' -> 계단을 오르내리기만 반복
+        return "your Pokemon are badly hurt: leave (go_to CeladonCity) and heal at the Celadon Pokemon Center first."
+    if _exit_walkable(st, "x=15, y=2", "RocketHideout_B1F"):
+        return "go_to RocketHideout_B1F (the stairs at the back, x=15, y=2) and beat the Rockets."
+    if any(n.endswith("at x=11, y=2") or " at x=11, y=2 (" in n for n in getattr(st, "nearby", []) or []
+           if not n.startswith("EXIT")):
+        return ("a Team Rocket member stands at x=11, y=2: go_to Team Rocket member, press A and beat "
+                "him. Then go_to sign or machine at x=11, y=1 (the poster) and press A.")
+    # 사람이 많아 Nearby 목록에서 로켓단원이 빠질 수 있다 (피드백 game3) -> 둘 다 적는다
+    return ("if a Team Rocket member stands at x=11, y=2, go_to Team Rocket member, press A and beat him first. "
+            "Then go_to sign or machine at x=11, y=1 (the poster at the back wall) and press A: the stairs at "
+            "x=15, y=2 open. Then go_to RocketHideout_B1F.")
+
+
+def _key(st, name: str) -> bool:
+    return any(n == name for n, q in (getattr(st, "bag", {}) or {}).get("Key Items", []))
+
+
+def _scope(st) -> bool:
+    """가방 또는 줍기 플래그 (FLAG_HIDE_SILPH_SCOPE). 피드백(game3/4): 보라타운에서 '스코프 없음' -> 서쪽 <-> 8번도로
+    '동쪽' 왕복. 가방 읽기만 믿지 않고 플래그도 본다"""
+    return _key(st, "SILPH SCOPE") or _s(st, "silph_scope")
+
+
+# pret RocketHideout_B1F..B4F map.json + map.bin (화살표 바닥 MB_SPIN 포함 BFS 로 확인):
+#   B1F (17,2) -> B2F (28,2) ... B2F (21,2) -> B3F (18,2) ... B3F (15,18) -> B4F (11,15)
+#   B4F 계단 쪽: 로켓단원 (4,2) 을 이기면 LIFT KEY (3,2). 비주기 (19,4) 구역은 엘리베이터 문 (20,23) 쪽에서만 닿음
+#   엘리베이터: B1F (24,25), B2F (28,16). 안의 패널 (0,2) 메뉴 순서 B1F, B2F, B4F, EXIT (커서는 지금 층)
+def _badly_hurt(st) -> bool:
+    """던전 깊은 곳에서는 70% 기준이면 계속 되돌아감 (피드백 game2: 아지트 B3F 에서 'heal' 만 반복).
+    가장 센 포켓몬의 HP 가 40% 아래이거나 공격기 PP 가 바닥일 때만"""
+    from .advisor import lead_low_attacks
+    full = getattr(st, "party", []) or []
+    party = [m for m in full if m.hp > 0]
+    if not party or len(party) * 2 <= len(full) and len(full) > 1:
+        return True     # 피드백(game3): 6마리 중 5마리 기절인데 남은 한 마리가 멀쩡하다고 계속 감
+    top = max(party, key=lambda m: m.level)
+    return top.hp < top.max_hp * 0.4 or lead_low_attacks(st)
+
+
+def _b1f_out(st, why: str, then: str) -> str:
+    """B1F 에서 게임 코너로 나가는 길. 엘리베이터 쪽에 있으면 (21,27) 단원을 이겨야 바리케이드가 열린다
+    (피드백 game3/4: 다쳐서 엘리베이터로 B1F 에 올라왔는데 게임 코너 출구 no route)"""
+    pz = getattr(st, "puzzle", {}) or {}
+    if not _exit_walkable(st, "x=12, y=2", "CeladonCity_GameCorner") and pz.get("grunt_21_27") is False:
+        return (f"{why} a barrier blocks the way from the elevator to the stairs until you beat the Team Rocket "
+                f"member at x=21, y=27: go_to Team Rocket member at x=21, y=27 and press A.")
+    return f"{why} go_to CeladonCity_GameCorner at x=12, y=2 (the stairs up), {then}"
+
+
+def _hideout(floor: str):
+    def now(st):
+        if _badly_hurt(st) and floor != "B4F":
+            if floor == "B1F":
+                return _b1f_out(st, "your Pokemon are hurt:", "then heal at the Celadon Pokemon Center first.")
+            return "your Pokemon are hurt: go back up toward B1F and heal first."
+        key = _key(st, "LIFT KEY")
+        # pret: B1F 엘리베이터 통로 (20~21, 19~20) 는 바리케이드 (OnLoad SetBarrier, 엘리베이터 쪽 단원 (21,27) 을 이기기
+        # 전까지). B2F 엘리베이터 (28,16) 는 화살표 길 끝의 아이템 볼 (2,5) 이 막고 있어, 볼을 (2,4) 에서 아래를 보고
+        # 주우면 닿는다 (아이템 볼까지 넣은 BFS 로 확인). 피드백 game2/3/4: B1F/B2F 에서 엘리베이터 no route
+        if floor == "B1F":
+            if not key:
+                return "go_to RocketHideout_B2F at x=17, y=2 (the stairs at the top)."
+            if _exit_walkable(st, "x=24, y=25", "RocketHideout_Elevator"):
+                return "you have the LIFT KEY: go_to RocketHideout_Elevator at x=24, y=25 and ride it to B4F."
+            return ("you have the LIFT KEY, but a barrier closes the way to this floor's elevator. go_to "
+                    "RocketHideout_B2F at x=17, y=2 and take the elevator on B2F (x=28, y=16).")
+        if floor == "B2F":
+            if not key:
+                return "go_to RocketHideout_B3F at x=21, y=2. The arrow tiles slide you: go_to plans the slides."
+            if _exit_walkable(st, "x=28, y=16", "RocketHideout_Elevator"):
+                return "you have the LIFT KEY: go_to RocketHideout_Elevator at x=28, y=16 and ride it to B4F."
+            return ("you have the LIFT KEY. An item (Poke Ball at x=2, y=5) blocks the arrow path to the elevator: "
+                    "go_to Poke Ball at x=2, y=5 and press A to pick it up (stand above it at x=2, y=4, face DOWN). "
+                    "Then go_to RocketHideout_Elevator at x=28, y=16.")
+        if floor == "B3F":
+            return ("you have the LIFT KEY: go back up with go_to RocketHideout_B2F at x=18, y=2 and take the "
+                    "elevator on B2F." if key else "go_to RocketHideout_B4F at x=15, y=18 (the stairs down).")
+        # B4F
+        if _exit_walkable(st, "x=11, y=15", "RocketHideout_B3F") and not _exit_walkable(st, "x=20, y=23",
+                                                                                        "RocketHideout_Elevator"):
+            if key:
+                return ("you have the LIFT KEY. Giovanni's room is reached only by the elevator: go_to "
+                        "RocketHideout_B3F at x=11, y=15, go up to B2F and take the elevator there (x=28, y=16) "
+                        "to B4F.")
+            # pret RocketHideout_B4F_EventScript_DefeatedGrunt1: 이겨도 단원은 그 자리에 남고, LIFT KEY 볼 (3,2) 이 생긴다
+            # (피드백 game3/4: 이긴 단원에게 'go_to Team Rocket member' 만 반복)
+            if any(n.startswith("Poke Ball") and " at x=3, y=2 " in n for n in getattr(st, "nearby", []) or []):
+                return ("you beat this Rocket and the LIFT KEY lies next to him: go_to Poke Ball at x=3, y=2 "
+                        "(stand below it at x=3, y=3, face UP) and press A to pick it up.")
+            return ("beat the Team Rocket member at x=4, y=2 (go_to Team Rocket member at x=4, y=2 and press A). "
+                    "He stays there after the battle, but a Poke Ball (the LIFT KEY) appears at x=3, y=2: pick it "
+                    "up with go_to Poke Ball at x=3, y=2 and press A.")
+        if _badly_hurt(st):
+            return ("your Pokemon are badly hurt: go_to RocketHideout_Elevator at x=20, y=23 (it takes you up to "
+                    "B1F for you), then heal at the Celadon Pokemon Center.")
+        pz = getattr(st, "puzzle", {}) or {}
+        for spot in ("16_14", "19_14"):
+            if pz.get(f"door_grunt_{spot}") is False:
+                x, y = spot.split("_")
+                return (f"a barrier blocks the way to Giovanni until both Rockets at the door are beaten: beat the "
+                        f"Team Rocket member at x={x}, y={y} (go_to Team Rocket member at x={x}, y={y} and press A).")
+        return ("go_to Giovanni (x=19, y=4) and beat him (fight with the BEST MOVE). Beat the Rockets in the way. "
+                "Then pick up the SILPH SCOPE: go_to Poke Ball at x=20, y=5.")
+    return now
+
+
+def _hideout_elevator(st):
+    if not _key(st, "LIFT KEY"):
+        return "the elevator needs the LIFT KEY (from a Rocket on B4F, by the stairs): leave and take the stairs."
+    to = (getattr(st, "puzzle", {}) or {}).get("elevator_to", "")
+    if _badly_hurt(st):
+        return ("your Pokemon are badly hurt: go_to sign or machine at x=0, y=2 (the floor panel): the ride up to "
+                "B1F and walking out are done for you. Then heal at the Celadon Pokemon Center.")
+    if to == "RocketHideout_B4F":
+        return ("the elevator is set to B4F: go_to sign or machine at x=0, y=2 (this walks you out of the door "
+                "to B4F for you).")
+    return ("go_to sign or machine at x=0, y=2 (the floor panel): the ride to B4F and walking out of the door "
+            "are done for you. Do not press buttons in the elevator.")
+
+
+STAGE_NOW["hideout"] = {
+    "CeladonCity_Gym": "you have the Rainbow Badge: leave with go_to CeladonCity.",
+    "CeladonCity": lambda st: _celadon_to(st, "x=34, y=21", "CeladonCity_GameCorner", "the Game Corner"),
+    "CeladonCity_GameCorner": _game_corner,
+    "RocketHideout_B1F": _hideout("B1F"),
+    "RocketHideout_B2F": _hideout("B2F"),
+    "RocketHideout_B3F": _hideout("B3F"),
+    "RocketHideout_B4F": _hideout("B4F"),
+    "RocketHideout_Elevator": _hideout_elevator,
+}
+# 비주기를 이기면 바로 다음 단계(tower). 실프스코프를 아직 안 주웠으면 줍는다
+STAGE_NOW.setdefault("tower", {})["RocketHideout_B4F"] = lambda st: (
+    "you beat Giovanni: pick up the SILPH SCOPE first (go_to Poke Ball at x=20, y=5 and press A)."
+    if not _scope(st) else "you have the SILPH SCOPE: leave the hideout. go_to RocketHideout_Elevator "
+    "at x=20, y=23 (the ride up to B1F is done for you), then go to Lavender Town.")
+# 피드백(game2): 비주기 뒤 B4F 에서 'go_to RocketHideout_Elevator' 가 '목표에서 멀어짐' 으로 막힘 -> 나가는 길 안내
+STAGE_NOW["tower"]["RocketHideout_Elevator"] = (
+    "go_to sign or machine at x=0, y=2 (the floor panel): the ride up to B1F and walking out are done for you.")
+STAGE_NOW["tower"]["RocketHideout_B1F"] = lambda st: _b1f_out(st, "you have the SILPH SCOPE:",
+                                                               "then leave the Game Corner and go to Lavender Town.")
+STAGE_NOW["tower"]["RocketHideout_B2F"] = "go up: go_to RocketHideout_B1F at x=28, y=2."
+STAGE_NOW["tower"]["RocketHideout_B3F"] = "go up: go_to RocketHideout_B2F at x=18, y=2."
+STAGE_NOW["tower"]["CeladonCity_GameCorner"] = "go_to CeladonCity, then head EAST to Route 7 and Lavender Town."
+
+
+def _celadon_east(st):
+    if _celadon_sw_closed(st):
+        return ("this south-west corner is closed by a small tree: go_to small tree (needs CUT) at x=40, y=35, "
+                "press A and answer YES to cut it, then go_to EAST (Route 7).")
+    if _hurt(st):
+        return "your Pokemon are hurt: go_to CeladonCity_PokemonCenter_1F and talk to the Nurse first."
+    if not _s(st, "tea"):
+        # pret CeladonCity_Condominiums_1F_EventScript_TeaWoman: 노랑시티 관문 경비원에게 줄 TEA. 13단계에 필요하니
+        # 셀라돈을 지날 때 미리 받는다 (나중엔 연분홍에서 한참 돌아와야 함)
+        return ("first get the TEA (the Saffron City gate guards need it later): go_to CeladonCity_Condominiums_1F "
+                "at x=30, y=11 (the big mansion), then go_to person at x=2, y=9 (the old woman) and press A.")
+    return "go_to EAST (Route 7), on the way to Lavender Town."
+
+
+def _tower(floor: int):
+    """pret PokemonTower_1F..7F map.json: 층마다 계단 두 개 (올라가는 쪽 좌표). 스크립트 바리케이드 없음"""
+    up = {1: "PokemonTower_2F at x=18, y=9", 2: "PokemonTower_3F at x=4, y=10", 3: "PokemonTower_4F at x=18, y=10",
+          4: "PokemonTower_5F at x=4, y=10", 5: "PokemonTower_6F at x=18, y=10", 6: "PokemonTower_7F at x=11, y=16"}
+    down = {2: "PokemonTower_1F", 3: "PokemonTower_2F", 4: "PokemonTower_3F", 5: "PokemonTower_4F",
+            6: "PokemonTower_5F", 7: "PokemonTower_6F"}
+
+    def now(st):
+        if not _scope(st):
+            return ("you need the SILPH SCOPE (from Giovanni under the Celadon Game Corner) to see the ghosts: "
+                    "go back to Celadon City first.")
+        if _badly_hurt(st):
+            if floor == 5:
+                # pret PokemonTower_5F coord_events (10~12, 8~10): 정화된 자리, 밟으면 모두 회복
+                return ("your Pokemon are hurt: step into the purified zone in the middle (walk onto x=11, y=10); "
+                        "it heals your whole team. Then go on.")
+            if floor <= 4:
+                return f"your Pokemon are hurt: go back down (go_to {down.get(floor, 'LavenderTown')}) and heal " \
+                       f"at the Lavender Pokemon Center."
+        if floor == 6:
+            return ("go_to PokemonTower_7F at x=11, y=16 (the stairs at the bottom). A ghost MAROWAK blocks them: "
+                    "fight it with the BEST MOVE (it cannot be caught and you cannot run). Beat the Channelers in "
+                    "the way.")
+        if floor == 7:
+            return ("beat the Team Rocket members (go_to Team Rocket member and press A), then go_to person at "
+                    "x=11, y=4 (Mr. Fuji, at the top) and press A to talk to him.")
+        extra = " Your rival may stop you here: fight him." if floor == 2 else ""
+        return f"go_to {up[floor]} (the stairs up). Beat the Channelers in the way.{extra}"
+    return now
+
+
+def _lavender_tower(st):
+    if not _scope(st):
+        # 피드백(game3/4): 타워에 들어갔다 바로 나와 상점으로 감. 스코프가 없으면 어디로 갈지 적는다
+        return ("you do NOT have the SILPH SCOPE, so the tower ghosts cannot be beaten. Go back for it: go_to WEST "
+                "(Route 8), through the Underground Path to Celadon City, then the Game Corner stairs down to the "
+                "hideout B4F (it lies where Giovanni stood, x=20, y=5). Do not enter the tower now.")
+    if _hurt(st):
+        return "heal first: go_to LavenderTown_PokemonCenter_1F (x=6, y=5) and talk to the Nurse."
+    return "go_to PokemonTower_1F (the tall tower at x=18, y=6) and climb it to the top."
+
+
+# 피드백(game1/2): 비주기 뒤 셀라돈에서 Route7 갔다 돌아옴 / 백화점 엘리베이터 왕복 -> 10단계 길 안내가 없었다.
+# 셀라돈 -> 7번도로 -> 지하통로 (서->동) -> 8번도로 -> 보라타운 (pret map.json warp 좌표)
+STAGE_NOW["tower"].update({
+    "CeladonCity": _celadon_east,
+    # 피드백(game2/3): 센터 안 안내가 '나가라' 고정이라 다친 채 나감 -> 셀라돈은 '다쳤으면 센터' -> 왕복
+    "CeladonCity_PokemonCenter_1F": _center("CeladonCity"),
+    # 피드백(game1): 7번도로 동쪽 관문 (노랑시티 쪽). 경비원이 막아 못 지나간다 -> 서쪽 문으로 나가 지하통로로
+    "Route7_EastEntrance": "this gate to Saffron City is closed (the guard stops you): go_to Route7 at x=1, y=5 "
+                           "(the west door), then go_to UndergroundPath_WestEntrance.",
+    "Route8_WestEntrance": "this gate to Saffron City is closed: go_to Route8 at x=11, y=5 (the east door), then "
+                           "EAST to Lavender Town.",
+    "Route7": "go_to UndergroundPath_WestEntrance (the small building at x=7, y=14). The gate east is closed.",
+    "CeladonCity_Condominiums_1F": lambda st: (
+        "go_to person at x=2, y=9 (the old woman) and press A: she gives you TEA." if not _s(st, "tea")
+        else "you have the TEA: leave with go_to CeladonCity at x=12, y=18 (the front door)."),
+    "UndergroundPath_WestEntrance": "go_to UndergroundPath_EastWestTunnel at x=7, y=4 (the stairs).",
+    "UndergroundPath_EastWestTunnel": "go_to UndergroundPath_EastEntrance (the stairs at the far east end, x=76, "
+                                      "y=3). It is one long tunnel: keep going right.",
+    "UndergroundPath_EastEntrance": "go_to Route8 (the door at the bottom, y=8).",
+    "Route8": "go_to EAST (Lavender Town). The gate west is closed.",
+    "LavenderTown": _lavender_tower,
+    **{f"PokemonTower_{i}F": _tower(i) for i in range(1, 8)},
+})
+STAGE_NOW["tower"]["CeladonCity_DepartmentStore_1F"] = "go_to CeladonCity (the door at the bottom), then EAST."
+for _n in range(2, 6):
+    STAGE_NOW["tower"][f"CeladonCity_DepartmentStore_{_n}F"] = (
+        f"go_to CeladonCity_DepartmentStore_{_n - 1}F (the stairs down; do not take the elevator), then leave the "
+        f"store and go EAST.")
+STAGE_NOW["tower"]["CeladonCity_DepartmentStore_Roof"] = "go_to CeladonCity_DepartmentStore_5F (the stairs down)."
+STAGE_NOW["tower"]["CeladonCity_DepartmentStore_Elevator"] = (
+    "walk DOWN out of the elevator door (walk DOWN 2), take the stairs down and leave the store.")
+
+
+# 피드백(game3): 파티 6마리 중 SURF 를 쓸 포켓몬이 없는데 'go_to PowerPlant (surf down the river)' -> no route 46번.
+# 실프 7층 LAPRAS (파티가 꽉 차면 PC 로 감) 를 포켓몬센터 PC 에서 꺼낸다 (agent._pc_hook 이 센터 안에서 자동으로)
+SURF_STAGES = ("zapdos", "blaine")
+CENTER_TOWNS = ("PalletTown", "ViridianCity", "PewterCity", "CeruleanCity", "VermilionCity", "LavenderTown",
+                "CeladonCity", "FuchsiaCity", "SaffronCity", "CinnabarIsland", "Route4", "Route10")
+
+
+def _no_surfer(st) -> bool:
+    from .agent import Agent
+    if not getattr(st, "party", None):
+        return False
+    return not any(m.species_id in Agent.SURF_SPECIES or any(mv.id == Agent.SURF_ID for mv in m.moves)
+                   for m in st.party)
+
+
+AFTER_SURF = ("CinnabarIsland", "PokemonMansion", "Route21", "Route20", "Route19", "SeafoamIslands", "PowerPlant")
+
+
+PC_GAVE_UP = False      # agent._pc_hook 이 3번 실패하면 True: 센터로 다시 보내지 않는다 (무한 반복 방지)
+PC_WHY = ""             # 마지막 PC 실패 이유. 피드백(game3): 포기한 뒤 서핑 없이 발전소로만 가서 멈춤, 이유는 안 보임
+
+
+def _surfer_line(st) -> str | None:
+    if st.map_name.startswith(AFTER_SURF) or not _no_surfer(st):
+        return None
+    if PC_GAVE_UP:
+        if not _s(st, "lapras"):
+            return None
+        return (f"none of your Pokemon can SURF and the PC could not take LAPRAS out ({PC_WHY or 'unknown'}). "
+                "Train your Pokemon on the grass nearby for now; the PC is tried again later in a Pokemon Center.")
+    if not _s(st, "lapras"):
+        return ("none of your Pokemon can SURF. Get LAPRAS first: go back to Silph Co. in Saffron City, take the "
+                "warp tiles to 7F and talk to the worker at x=0, y=7 (the far left).")
+    if st.map_name.endswith("_PokemonCenter_1F"):
+        return ("none of your Pokemon in the party can SURF, but LAPRAS is in the PC box. Stay in this Pokemon "
+                "Center (talk to the Nurse): after your next action the PC takes LAPRAS out of the box by itself.")
+    town = next((t for t in CENTER_TOWNS if st.map_name == t), None)
+    if town:
+        return (f"none of your Pokemon in the party can SURF, but LAPRAS is in the PC box: go_to "
+                f"{town}_PokemonCenter_1F; at its PC LAPRAS is taken out of the box by itself.")
+    return ("none of your Pokemon in the party can SURF, but LAPRAS is in the PC box: walk to the nearest "
+            "Pokemon Center (go_to the nearest town); at its PC LAPRAS is taken out of the box by itself.")
+
+
+def now_line(stage_key: str, state: GameState) -> str:
+    if stage_key in SURF_STAGES and not getattr(state, "in_battle", False):
+        surf = _surfer_line(state)
+        if surf:
+            return f"RIGHT NOW ({state.map_name}): {surf}"
+    now = STAGE_NOW.get(stage_key, {}).get(state.map_name)
+    if callable(now):
+        now = now(state)
+    if now is None and state.map_name.endswith("_PokemonCenter_1F"):
+        # 피드백(game3): 배표 단계에서 블루시티 센터 안 안내가 없어 들어갔다 나왔다 반복 -> 어느 단계든 센터 안 할 일
+        now = _center(state.map_name[:-len("_PokemonCenter_1F")])(state)
+    if now is None and state.map_name.startswith("PalletTown_") and stage_key == "brock":
+        now = "leave this building: go_to PalletTown."
+    return f"RIGHT NOW ({state.map_name}): {now}" if now else ""
+
+
+BATTLE_NOW = ("RIGHT NOW: you are in a BATTLE. go_to and walk do not work here. When the menu shows FIGHT/BAG/"
+              "POKEMON/RUN, use the fight tool with the BEST MOVE from the Advice (it moves the cursor for you), or "
+              "the run tool in a wild battle if your Pokemon is weak. When battle text is showing, press A. "
+              "After the battle, continue the plan below.")
+
+
+def parcel_goal(state: GameState, has: bool) -> str:
+    table, text = (PARCEL_DELIVER_NOW, PARCEL_DELIVER) if has else (PARCEL_GET_NOW, PARCEL_GET)
+    if state.in_battle:
+        return f"{BATTLE_NOW}\nWhole plan: {text}"
+    now = table.get(state.map_name)
+    if now is None and state.map_name.startswith("PalletTown_"):  # 집 안 등
+        now = "leave this building: go_to PalletTown."
+    return f"RIGHT NOW ({state.map_name}): {now}\nWhole plan: {text}" if now else text
+
+
+def current(state: GameState) -> tuple[int, Stage | None]:
+    """아직 안 끝난 첫 단계. 다 끝났으면 (len, None)"""
+    for i, stage in enumerate(STAGES):
+        if not stage.done(state):
+            return i, stage
+    return len(STAGES), None
+
+
+def goal_text(state: GameState) -> str:
+    if getattr(state, "in_intro", False):
+        return ""
+    i, stage = current(state)
+    if stage is None:
+        return "The game is finished (you are the Champion)."
+    goal = stage.goal
+    if stage.key == "parcel":  # 소포를 받았는지는 가방(중요한 물건)으로 안다. 받은 뒤엔 '받으러 가라'를 빼야 맴돌지 않음
+        has = any(n == "OAK'S PARCEL" for n, _ in getattr(state, "bag", {}).get("Key Items", []))
+        goal = parcel_goal(state, has)
+    elif state.in_battle:  # 피드백: 배틀 중에도 'go_to ...' 안내가 보여서 배틀에서 go_to 만 반복
+        goal = f"{BATTLE_NOW}\nWhole plan: {goal}"
+    elif (now := now_line(stage.key, state)):
+        goal = f"{now}\nWhole plan: {goal}"
+    lines = [f"Step {i + 1}/{len(STAGES)}: {stage.title}", goal]
+    if stage.level and state.party:
+        best = max(m.level for m in state.party)
+        target = stage.level + 1
+        if best < target - 3:
+            lines.append(f"Your strongest Pokemon is Lv{best}, but this needs about Lv{target}. Train first: battle "
+                         "wild Pokemon in tall grass near a Pokemon Center and heal there when HP is low.")
+        else:
+            lines.append(f"Level check: your strongest is Lv{best}, the strongest enemy here is about Lv{stage.level}.")
+    return "\n".join(lines)
+
+
+# ---- 11단계 (독수) : pret map.json + map.bin + 오브젝트까지 넣은 BFS 로 확인한 길 ----------------------------------
+# 보라타운 남쪽 -> Route12: 북쪽 관문 건물 (14,15) 로 들어가 아래 문 (14,21) 로 나옴 -> 잠만보 (14,70) 가 유일한 길을
+# 막음 (위 (14,69) 에서 아래를 보고 A, 포켓몬 피리 YES). CUT 나무 (11,100)(12,111) 는 없어도 아래 끝 (14,119) 에 닿음.
+# Route13 (위 x=62) -> 서쪽 끝 -> Route14 -> 서쪽 끝 (y 47~59) -> Route15 -> 서쪽 관문 건물 (16,11) 을 지나 (9,11) ->
+# 서쪽 끝 -> 연분홍시티. 체육관의 '보이지 않는 벽' 은 충돌 데이터라 go_to 가 피해 간다 (문 (7,20) 에서 독수 앞까지 닿음)
+def _flute_first(st):
+    return not _s(st, "poke_flute")
+
+
+def _lavender_koga(st):
+    if _flute_first(st):
+        return ("get the POKE FLUTE from Mr. Fuji first: go_to LavenderTown_VolunteerPokemonHouse (the house at x=10, "
+                "y=11), then go_to Mr. Fuji and press A.")
+    if _hurt(st):
+        return "heal first: go_to LavenderTown_PokemonCenter_1F (x=6, y=5) and talk to the Nurse."
+    return "go_to SOUTH (Route 12), on the way to Fuchsia City."
+
+
+def _route12(st):
+    if _flute_first(st):
+        return "you need the POKE FLUTE from Mr. Fuji in Lavender Town first: go_to NORTH (Lavender Town)."
+    if st.y <= 15:
+        return ("go_to Route12_NorthEntrance_1F at x=14, y=15 (the gate building on the road) and walk through it: "
+                "you come out below it.")
+    if not _s(st, "snorlax12") and st.y < 70:
+        return ("a sleeping Snorlax blocks the road at x=14, y=70: go_to Snorlax, press A and answer YES (press A) "
+                "to play the POKE FLUTE. Then battle it (catching it is great: it is strong).")
+    return "go_to SOUTH (Route 13)."
+
+
+def _route15(st):
+    if st.x >= 16:
+        return ("go_to Route15_WestEntrance_1F at x=16, y=11 (the gate building) and walk through it, then leave by "
+                "its west door.")
+    return "go_to WEST (Fuchsia City)."
+
+
+STAGE_NOW["koga"] = {
+    "PokemonTower_7F": "go_to PokemonTower_6F (the stairs), then go down and leave the tower.",
+    "LavenderTown_VolunteerPokemonHouse": lambda st: (
+        "go_to Mr. Fuji and press A: he gives you the POKE FLUTE." if _flute_first(st)
+        else "you have the POKE FLUTE: leave with go_to LavenderTown."),
+    "LavenderTown": _lavender_koga,
+    "LavenderTown_PokemonCenter_1F": _center("LavenderTown"),
+    "Route12": _route12,
+    "Route12_NorthEntrance_1F": "go_to Route12 at x=5, y=11 (the door at the bottom).",
+    "Route13": "go_to WEST (Route 14). Trainers here will battle you.",
+    "Route14": "go_to WEST (Route 15).",
+    "Route15": _route15,
+    "Route15_WestEntrance_1F": "go_to Route15 at x=1, y=6 (the west door), then WEST to Fuchsia City.",
+    "FuchsiaCity": _town_with_gym("FuchsiaCity_PokemonCenter_1F", "FuchsiaCity_Gym", "FuchsiaCity_Mart"),
+    "FuchsiaCity_Mart": _mart_before_gym("FuchsiaCity"),
+    "FuchsiaCity_PokemonCenter_1F": _center("FuchsiaCity"),
+    "FuchsiaCity_Gym": lambda st: (
+        _gym("FuchsiaCity", "Koga")(st) + " The gym has invisible walls: go_to finds the way around them."),
+}
+# ---- 독수 전에 TM27 RETURN (피드백 game2: VENUSAUR 기술 CUT/GROWTH/LEECH SEED/VINE WHIP 뿐 -> 독 타입이 풀을 반감해 계속 짐)
+# pret Route12_NorthEntrance_2F: 소녀 (7,5) 가 FLAG_GOT_TM27 0x25B 없으면 TM27 을 준다 (조건 없음). 관문 1F 계단 (8,10),
+# 2F 계단 (10,9). Route12 관문 아래 문 (14,21). 연분홍 -> 15번 (관문 동쪽 문) -> 14 -> 13 -> 12 북쪽
+NO_RETURN = {10, 11, 13, 14, 129, 132, 201, 202, 235}     # pret tmhm_learnsets.h 에 TM27 이 없는 종 (251 번까지)
+POISON_RESISTS = {"GRASS", "POISON", "BUG", "FIGHT", "FIGHTING"}   # 이 코드의 타입 이름은 FIGHT
+
+
+def _weak_vs_poison(st) -> bool:
+    """가장 센 포켓몬에게 독 타입이 반감하지 않는 위력 60+ 기술이 없음 (TM27/TM43 을 배울 수 있는 종만)"""
+    if not st.party:
+        return False
+    top = max(st.party, key=lambda m: m.level)
+    if top.species_id in NO_RETURN:
+        return False
+    return not any(m.power >= 60 and (m.type or "").upper() not in POISON_RESISTS for m in top.moves)
+
+
+def _needs_return(st) -> bool:
+    """TM27 을 아직 안 받았고 약하면 (12번도로 관문)"""
+    return not _s(st, "tm27") and _weak_vs_poison(st)
+
+
+TM43_PRICE = 3000
+
+
+def _needs_tm43(st) -> bool:
+    """피드백(game2): TM27 이 엉뚱한 포켓몬 (맨 앞 MACHOP) 에게 감 -> 여전히 약함. 무지개 백화점 2층에서 TM43
+    SECRET POWER (pret: 노말 70, 3000원, TM27 과 같은 종이 배움) 를 사 온다. 가방에 이미 있으면 가르치기만"""
+    from .advisor import bag_count
+    return (_s(st, "tm27") and _weak_vs_poison(st) and not bag_count(st, ("TM43",))
+            and getattr(st, "money", 0) >= TM43_PRICE)
+
+
+def _gate12_2f(st):
+    if not _s(st, "tm27"):
+        # 피드백(game1): pret 상 이 소녀는 MOVEMENT_TYPE_WANDER_AROUND (반경 1) 라 (8,4) 등으로 움직임 -> 좌표 없이
+        return ("go_to person (the girl walking around in this room; she moves, so do not use x/y) and press A "
+                "through her text: she gives you TM27 RETURN for free.")
+    return "you have TM27: go_to Route12_NorthEntrance_1F at x=10, y=9 (the stairs down)."
+
+
+def _gate12_1f_up(rest: str):
+    def now(st):
+        if not _s(st, "tm27"):
+            return ("first go_to Route12_NorthEntrance_2F at x=8, y=10 (the stairs up): a girl upstairs gives TM27 "
+                    "RETURN for free.")
+        return rest
+    return now
+
+
+def _route12_to_gate(st):
+    if not _s(st, "snorlax12"):
+        return _route12(st)                        # 잠자는 잠만보부터 (보라타운에서 내려오는 중)
+    if st.y >= 21:
+        return "go_to Route12_NorthEntrance_1F at x=14, y=21 (the gate building on the road, bottom door)."
+    return "go_to Route12_NorthEntrance_1F at x=14, y=15 (the gate building, top door)."
+
+
+RETURN_TRIP = {
+    "FuchsiaCity": lambda st: (
+        "your Pokemon are hurt: go_to FuchsiaCity_PokemonCenter_1F and talk to the Nurse first." if _hurt(st) else
+        "Koga's Poison types resist your strongest Pokemon's moves. A girl on Route 12 (the gate building, 2nd "
+        "floor) gives TM27 RETURN for free (a strong Normal move): go_to EAST (Route 15), then Routes 14 and 13 "
+        "north to Route 12."),
+    "FuchsiaCity_Gym": ("Koga's Poison types resist your strongest Pokemon's moves: leave with go_to FuchsiaCity "
+                        "and get TM27 RETURN on Route 12 first (free, from a girl in the gate building)."),
+    "Route15": lambda st: _route15_east(st),   # 아래에서 정의
+    "Route15_WestEntrance_1F": "go_to Route15 at x=11, y=6 (the east door), then EAST.",
+    "Route14": "go_to EAST (Route 13).",
+    "Route13": "go_to NORTH (Route 12).",
+    "Route12": _route12_to_gate,
+    "Route12_NorthEntrance_1F": "go_to Route12_NorthEntrance_2F at x=8, y=10 (the stairs up).",
+    "Route12_NorthEntrance_2F": _gate12_2f,
+}
+
+
+# 무지개시티 백화점까지: 연분홍 -> 15, 14, 13, 12번도로 (관문 위 문) -> 보라타운 -> 8번도로 지하통로 -> 7번도로 -> 무지개.
+# pret: 백화점 문 CeladonCity (11,14), 1F 계단 (4,2) -> 2F, 2F TM 점원 (1,6). 자전거길 (17번도로) 은 자전거가 있어야 해서 안 씀
+TM43_TRIP = dict(RETURN_TRIP)
+TM43_TRIP.update({
+    "FuchsiaCity": lambda st: (
+        "your Pokemon are hurt: go_to FuchsiaCity_PokemonCenter_1F and talk to the Nurse first." if _hurt(st) else
+        "Koga's Poison types resist your strongest Pokemon's moves. The Celadon Dept. Store (2nd floor) sells TM43 "
+        "SECRET POWER (a Normal move, $3000): go_to EAST (Route 15), then north on Routes 14, 13 and 12 to Lavender "
+        "Town, then west to Celadon City."),
+    "FuchsiaCity_Gym": ("Koga's Poison types resist your strongest Pokemon's moves: leave with go_to FuchsiaCity "
+                        "and buy TM43 SECRET POWER at the Celadon Dept. Store first."),
+    "Route12": lambda st: _route12_north(st),
+    "Route12_NorthEntrance_1F": "go_to Route12 at x=5, y=1 (the door at the top), then NORTH to Lavender Town.",
+    "Route12_NorthEntrance_2F": "go_to Route12_NorthEntrance_1F at x=10, y=9 (the stairs down).",
+    "LavenderTown": "go_to WEST (Route 8).",
+    "LavenderTown_PokemonCenter_1F": _center("LavenderTown"),
+    "Route8": "go_to UndergroundPath_EastEntrance (the small building at x=13, y=4). The gate west is closed.",
+    "UndergroundPath_EastEntrance": "go_to UndergroundPath_EastWestTunnel (the stairs at x=7, y=4: stand on them "
+                                    "and walk LEFT).",
+    "UndergroundPath_EastWestTunnel": "go_to UndergroundPath_WestEntrance (the stairs at the far west end, x=3, "
+                                      "y=4). It is one long tunnel: keep going left.",
+    "UndergroundPath_WestEntrance": "go_to Route7 (the door at the bottom, y=8).",
+    "Route7": "go_to WEST (Celadon City).",
+    "CeladonCity": "go_to CeladonCity_DepartmentStore_1F at x=11, y=14 (the big store).",
+    "CeladonCity_DepartmentStore_1F": "go_to CeladonCity_DepartmentStore_2F at x=4, y=2 (the stairs up).",
+    "CeladonCity_DepartmentStore_2F": ("use buy with item TM43 and quantity 1 (the clerk at x=1, y=6 sells TMs). "
+                                       "Then go_to any place: TM43 is taught by itself."),
+})
+# TM43 을 산 뒤 독수에게 돌아가는 길 (koga 단계 평소 안내): 무지개 -> 7번 -> 지하통로 -> 8번 -> 보라타운 (아래로)
+STAGE_NOW["koga"].update({
+    "CeladonCity_DepartmentStore_2F": "go_to CeladonCity_DepartmentStore_1F at x=3, y=2 (the stairs down).",
+    "CeladonCity_DepartmentStore_1F": "go_to CeladonCity (the door at the bottom), then EAST.",
+    "CeladonCity": "go_to EAST (Route 7), toward Lavender Town.",
+    "Route7": "go_to UndergroundPath_WestEntrance (the small building at x=7, y=14). The gate east is closed.",
+    "UndergroundPath_WestEntrance": "go_to UndergroundPath_EastWestTunnel (the stairs at x=7, y=4: stand on them "
+                                    "and walk LEFT).",
+    "UndergroundPath_EastWestTunnel": "go_to UndergroundPath_EastEntrance (the stairs at the far east end, x=76, "
+                                      "y=3). It is one long tunnel: keep going right.",
+    "UndergroundPath_EastEntrance": "go_to Route8 (the door at the bottom, y=8).",
+    "Route8": "go_to EAST (Lavender Town).",
+})
+
+
+def _detour(key: str, normal):
+    def now(st):
+        trip = RETURN_TRIP if _needs_return(st) else TM43_TRIP if _needs_tm43(st) else None
+        if trip is not None and key in trip:
+            v = trip[key]
+            return v(st) if callable(v) else v
+        return normal(st) if callable(normal) else normal
+    return now
+
+
+STAGE_NOW["koga"]["Route12_NorthEntrance_2F"] = _gate12_2f
+for _k in set(RETURN_TRIP) | set(TM43_TRIP):
+    STAGE_NOW["koga"][_k] = _detour(_k, STAGE_NOW["koga"].get(_k, ""))
+for _n in range(1, 7):
+    STAGE_NOW["koga"][f"PokemonTower_{_n}F"] = (f"go_to PokemonTower_{_n - 1}F (the stairs down) and leave the tower."
+                                                if _n > 1 else "go_to LavenderTown (the door at the bottom).")
+
+
+# ---- 12단계 (사파리존: HM03 파도타기 + HM04 괴력) -------------------------------------------------------------
+# pret map.json + map.bin + 오브젝트 BFS (바위 계단 = 높이 0 칸 규칙 포함). 600걸음 안에 가야 하는 길:
+#   입구 -> 센터 (26,30) -> 동쪽 문 (43,16) 28걸음 -> 동쪽 구역 (8,26) -> 북쪽 문 (8,10) 107걸음 -> 북쪽 구역 (48,32)
+#   -> 서쪽 문 A (11,34) 120걸음 (B (21,34) 쪽 서쪽 구역은 비밀의 집과 이어지지 않음) -> 서쪽 구역 (31,5):
+#   금이빨 볼 (28,14) 8걸음, 비밀의 집 (12,7) 23걸음 -> HM03. 돌아오는 길은 북 -> 동 -> 센터 아래 (약 280걸음).
+#   걸음이 다 떨어지면 입구로 자동으로 돌아간다 (pret ExitWarpIn). 금이빨을 원장(관리인)에게 주면 HM04 (WardensHouse)
+def _safari_have(st):
+    return _s(st, "hm03"), _key(st, "GOLD TEETH") or _s(st, "hm04")
+
+
+def _safari_fuchsia(st):
+    surf, teeth = _safari_have(st)
+    if _s(st, "hm03") and _key(st, "GOLD TEETH"):
+        return ("give the GOLD TEETH to the Safari Zone Warden: go_to FuchsiaCity_WardensHouse (x=33, y=31), then "
+                "go_to person (the old man at x=3, y=5) and press A. He gives you HM04 STRENGTH.")
+    if not surf or not teeth:
+        if st.money < 500:
+            return "the Safari Zone costs $500: beat trainers on Route 15 for money first."
+        return ("go_to FuchsiaCity_SafariZone_Entrance (the building at the top, x=24, y=5). Walk up to the counter, "
+                "press A through the text and answer YES to pay $500.")
+    return "you have HM03 and HM04."
+
+
+def _safari_center(st):
+    surf, teeth = _safari_have(st)
+    if surf and teeth:
+        if st.y < 14:
+            return "this top part does not lead to the exit: go_to SafariZone_North (the gate at the top)."
+        return "you have both: go_to FuchsiaCity_SafariZone_Entrance (the gate at the bottom) to leave."
+    if st.y < 14:
+        return "go_to SafariZone_North (the gate at the top), then the LEFT gate at the bottom-left of that area."
+    return ("go_to SafariZone_East (the gate on the right side, x=43, y=16). Steps are limited: do not wander. In "
+            "battles here you RUN.")
+
+
+def _safari_east(st):
+    surf, teeth = _safari_have(st)
+    if surf and teeth:
+        return "you have both: go_to SafariZone_Center at x=8, y=27 (the lower gate on the left) to go back."
+    return "go_to SafariZone_North at x=8, y=10 (the upper gate on the left side)."
+
+
+def _safari_north(st):
+    surf, teeth = _safari_have(st)
+    if surf and teeth:
+        return "you have both: go_to SafariZone_East at x=48, y=32 (the gate on the right side) to go back."
+    return ("go_to SafariZone_West at x=11, y=34 (the LEFT one of the two gates at the bottom, not the one at "
+            "x=21).")
+
+
+def _safari_west(st):
+    surf, teeth = _safari_have(st)
+    if not _exit_walkable(st, "x=12, y=7", "SafariZone_SecretHouse") and st.x >= 33:
+        return ("this part of the West area does not reach the Secret House: go_to SafariZone_North at x=38, y=5, "
+                "then come back through the gate at x=11, y=34 of that area.")
+    if not teeth:
+        return ("go_to Poke Ball at x=28, y=14 and press A: it is the GOLD TEETH (the Warden in Fuchsia wants "
+                "them).")
+    if not surf:
+        return "go_to SafariZone_SecretHouse (the small house at x=12, y=7) and talk to the man inside: HM03 SURF."
+    return ("you have both: go back with go_to SafariZone_North at x=31, y=5. If the steps run out you are taken "
+            "back to the gate, that is fine.")
+
+
+STAGE_NOW["safari"] = {
+    "FuchsiaCity": _safari_fuchsia,
+    "FuchsiaCity_PokemonCenter_1F": _center("FuchsiaCity"),
+    "FuchsiaCity_Gym": "you have the Soul Badge: leave with go_to FuchsiaCity.",
+    "FuchsiaCity_SafariZone_Entrance": lambda st: (
+        "you have both: leave with go_to FuchsiaCity (the door at the bottom)." if all(_safari_have(st))
+        else "go_to SafariZone_Center (walk up to the counter), press A through the text and answer YES."),
+    "SafariZone_Center": _safari_center,
+    "SafariZone_East": _safari_east,
+    "SafariZone_North": _safari_north,
+    "SafariZone_West": _safari_west,
+    "SafariZone_SecretHouse": lambda st: (
+        "you have HM03 SURF: leave with go_to SafariZone_West." if _s(st, "hm03")
+        else "go_to person (the man at x=6, y=5) and press A through the text: he gives you HM03 SURF."),
+    "FuchsiaCity_WardensHouse": lambda st: (
+        "go_to person (the old man at x=3, y=5) and press A: give him the GOLD TEETH for HM04 STRENGTH."
+        if _key(st, "GOLD TEETH") else "leave with go_to FuchsiaCity."),
+}
+for _r in ("Center", "East", "North", "West"):
+    STAGE_NOW["safari"][f"SafariZone_{_r}_RestHouse"] = f"leave with go_to SafariZone_{_r}."
+
+
+# ---- 13단계 (실프주식회사) : pret SilphCo_1F..11F map.json + map.bin + silphco_doors.inc 로 BFS 확인 ---------------
+# 연분홍 -> Route15 (서쪽 관문 (9,11) -> 동쪽 문) -> Route14 동쪽 -> Route13 북쪽 -> Route12 관문 아래 문 (14,21) -> 위 문
+# -> 보라타운 -> Route8 관문 (7,10): 홍차가 있으면 경비가 마시고 통과 (Route8_WestEntrance GuardTrigger) -> 노랑시티.
+# 실프: 1F (31,2) -> 2F (28,2) -> 3F (30,2) -> 4F (28,2) -> 5F. 5F 카드키 (22,21) 복도는 위쪽에서 걸어서 못 감
+# (로켓단원 (9,21)(35,7) 이 막음): 5F 워프 (10,20) -> 9F (22,18) 에서 한 칸 비켰다 다시 밟으면 5F (10,20) 에 '도착'
+# 해서 복도로 내려선다. 카드키 뒤: 5F (15,7) -> 3F (4,6) -> 3F 문2 (20~21, 11~13, 오른쪽 (22,13) 에서 A) ->
+# 3F 워프 (13,14) -> 7F (5,4) -> 7F 워프 (5,8) -> 11F (2,5) -> 11F 문 (5~6, 16~17, 아래 (5,18) 에서 A) -> 지오반니
+def _card(st) -> bool:
+    return _key(st, "CARD KEY")
+
+
+def _silph_hurt(st):
+    return ("your Pokemon are badly hurt: go back down the stairs to 1F (2F x=30, y=2; 3F x=28, y=2; 4F x=30, y=2; "
+            "5F x=28, y=2) and heal at the Saffron City Pokemon Center.") if _badly_hurt(st) else ""
+
+
+def _door_open(st) -> bool:
+    return bool((getattr(st, "puzzle", {}) or {}).get("door_open"))
+
+
+def _silph(floor: str):
+    def now(st):
+        if (hurt := _silph_hurt(st)) and floor != "1F":
+            return hurt
+        card = _card(st)
+        if floor == "1F":
+            if _badly_hurt(st):
+                return "your Pokemon are badly hurt: go_to SaffronCity (the door at the bottom) and heal first."
+            return "go_to SilphCo_2F (the stairs at the top right, x=31, y=2). Beat the Team Rocket members on the way."
+        if floor == "2F":
+            return "go_to SilphCo_3F at x=28, y=2 (the stairs up)."
+        if floor == "3F":
+            if not card:
+                return "go_to SilphCo_4F at x=30, y=2 (the stairs up). The CARD KEY is on 5F."
+            if _door_open(st) or _exit_walkable(st, "x=13, y=14", "SilphCo_7F"):
+                return "go_to SilphCo_7F at x=13, y=14 (the warp tile in the middle room): it takes you to 7F."
+            return ("a locked door blocks the middle room. go_to sign or machine at x=21, y=13 and press A: the "
+                    "CARD KEY opens the door. Then go_to SilphCo_7F at x=13, y=14 (warp tile).")
+        if floor == "4F":
+            if card:
+                return "you have the CARD KEY: go_to SilphCo_3F at x=30, y=2 (the stairs down)."
+            return "go_to SilphCo_5F at x=28, y=2 (the stairs up). The CARD KEY is on 5F."
+        if floor == "5F":
+            corridor = (st.y >= 20 and st.x >= 10) or (st.x == 35 and st.y >= 8)
+            if not card:
+                if corridor:
+                    return ("go_to Poke Ball at x=22, y=21 and press A: it is the CARD KEY (it opens locked doors).")
+                return ("the CARD KEY lies in the bottom hallway, but Team Rocket blocks the way down. go_to SilphCo_9F "
+                        "at x=10, y=20 (the warp tile at the bottom of the left hallway). On 9F step off the warp tile "
+                        "and back on: you come back here INTO the bottom hallway.")
+            if corridor and (st.x, st.y) != (10, 20):
+                return ("you have the CARD KEY. go_to SilphCo_9F at x=10, y=20 (the warp tile), then on 9F step off "
+                        "it and back on: you come back here on the warp tile, outside the hallway.")
+            return ("you have the CARD KEY: go_to SilphCo_3F at x=15, y=7 (the warp tile near the top middle) to reach "
+                    "3F.")
+        if floor == "9F":
+            if (st.x, st.y) == (22, 18):
+                return ("you arrived on the warp tile: walk LEFT 1 step, then go_to SilphCo_5F at x=22, y=18 to step "
+                        "back on it.")
+            return "go_to SilphCo_5F at x=22, y=18 (the warp tile)."
+        if floor == "7F":
+            return ("go_to SilphCo_11F at x=5, y=8 (the warp tile just below you): it takes you to Giovanni's floor. "
+                    "If your rival stops you, battle him.")
+        if floor == "11F":
+            if not _door_open(st):
+                return ("a locked door blocks the way to Giovanni. go_to sign or machine at x=5, y=17 (the door, from "
+                        "below) and press A: the CARD KEY opens it. Then go_to Giovanni.")
+            return "go_to Giovanni (walk up through the open door) and battle him. Then talk to the President."
+        if not card:
+            return f"this floor ({floor}) is not on the way: go back with the stairs and go up to 5F for the CARD KEY."
+        return f"this floor ({floor}) is not on the way: go to 3F and the warp tile at x=13, y=14 there."
+    return now
+
+
+def _saffron(st):
+    if _badly_hurt(st) or _hurt(st):
+        return "your Pokemon are hurt: go_to SaffronCity_PokemonCenter_1F (x=24, y=38) and talk to the Nurse."
+    return "go_to SilphCo_1F (the tall building in the middle, door at x=33, y=30)."
+
+
+def _route12_north(st):
+    if st.y >= 21:
+        return ("go_to Route12_NorthEntrance_1F at x=14, y=21 (the gate building on the road) and walk through it: "
+                "leave by its top door.")
+    return "go_to NORTH (Lavender Town)."
+
+
+def _route15_east(st):
+    if st.x < 16:
+        return ("go_to Route15_WestEntrance_1F at x=9, y=11 (the gate building) and walk through it, then leave by "
+                "its east door.")
+    return "go_to EAST (Route 14)."
+
+
+def _lavender_silph(st):
+    if _hurt(st):
+        return "heal first: go_to LavenderTown_PokemonCenter_1F (x=6, y=5) and talk to the Nurse."
+    return "go_to WEST (Route 8), then the gate building into Saffron City."
+
+
+STAGE_NOW["silph"] = {
+    "FuchsiaCity": lambda st: ("your Pokemon are hurt: go_to FuchsiaCity_PokemonCenter_1F and talk to the Nurse."
+                               if _hurt(st) else "go_to EAST (Route 15), on the way back north to Saffron City."),
+    "FuchsiaCity_PokemonCenter_1F": _center("FuchsiaCity"),
+    "FuchsiaCity_WardensHouse": "leave with go_to FuchsiaCity.",
+    "FuchsiaCity_SafariZone_Entrance": "leave with go_to FuchsiaCity (the door at the bottom).",
+    "FuchsiaCity_Gym": "leave with go_to FuchsiaCity.",
+    "Route15": _route15_east,
+    "Route15_WestEntrance_1F": "go_to Route15 at x=11, y=6 (the east door), then EAST.",
+    "Route14": "go_to EAST (Route 13).",
+    "Route13": "go_to NORTH (Route 12).",
+    "Route12": _route12_north,
+    # 지나가는 길에 TM27 RETURN 도 (공짜)
+    "Route12_NorthEntrance_1F": _gate12_1f_up("go_to Route12 at x=5, y=1 (the door at the top), then NORTH to "
+                                              "Lavender Town."),
+    "Route12_NorthEntrance_2F": _gate12_2f,
+    "LavenderTown": _lavender_silph,
+    "LavenderTown_PokemonCenter_1F": _center("LavenderTown"),
+    "Route8": "go_to Route8_WestEntrance (the gate building at x=7, y=10).",
+    "Route8_WestEntrance": lambda st: (
+        "go_to SaffronCity at x=1, y=4 (the west door). The guard stops you and takes your TEA, then lets you pass."
+        if _s(st, "tea") else
+        "the guard only lets you in if you bring TEA (the old lady in Celadon Mansion 1F): go_to Route8 and go WEST "
+        "to Celadon City through the Underground Path."),
+    "Route7_EastEntrance": "go_to SaffronCity at x=11, y=5 (the east door). The guard takes your TEA.",
+    "SaffronCity": _saffron,
+    "SaffronCity_PokemonCenter_1F": _center("SaffronCity"),
+}
+for _f in ("1F", "2F", "3F", "4F", "5F", "6F", "7F", "8F", "9F", "10F", "11F"):
+    STAGE_NOW["silph"][f"SilphCo_{_f}"] = _silph(_f)
+
+
+# 피드백(game1/game2): TEA 없이 8번도로 관문에 도착 -> 관문 안 '8번도로로 나가 서쪽' / 8번도로 '관문으로' 를 오감.
+# TEA 가 없으면 지하통로로 셀라돈 맨션 1층 (pret CeladonCity_Condominiums_1F 할머니 (2,9)) 에 다녀온다. 받은 뒤엔
+# 7번도로 동쪽 관문 (Route7 (15,10) -> Route7_EastEntrance -> SaffronCity) 이 가장 가깝다
+def _tea(has: str, need: str):
+    return lambda st: has if _s(st, "tea") else need
+
+
+STAGE_NOW["silph"].update({
+    "Route8": _tea("go_to Route8_WestEntrance (the gate building at x=7, y=10).",
+                   "you need the TEA for the gate guard first: go_to UndergroundPath_EastEntrance (the small building "
+                   "at x=13, y=4) and go WEST under the ground to Celadon City."),
+    "UndergroundPath_EastEntrance": _tea("go_to Route8 (the door at the bottom, y=8), then the gate building west.",
+                                         "go_to UndergroundPath_EastWestTunnel (the stairs at x=7, y=4: stand on them "
+                                         "and walk LEFT)."),
+    "UndergroundPath_EastWestTunnel": _tea("go_to UndergroundPath_EastEntrance (the stairs at the far east end, x=76, "
+                                           "y=3). It is one long tunnel: keep going right.",
+                                           "go_to UndergroundPath_WestEntrance (the stairs at the far west end, x=3, "
+                                           "y=4). It is one long tunnel: keep going left."),
+    "UndergroundPath_WestEntrance": "go_to Route7 (the door at the bottom, y=8).",
+    "Route7": _tea("go_to Route7_EastEntrance at x=15, y=10 (the gate building east): the guard takes your TEA.",
+                   "go_to WEST (Celadon City) and get the TEA in the big mansion."),
+    "CeladonCity": lambda st: (
+        "your Pokemon are hurt: go_to CeladonCity_PokemonCenter_1F and talk to the Nurse first." if _hurt(st) else
+        "you have the TEA: go_to EAST (Route 7), then the gate building into Saffron City." if _s(st, "tea") else
+        "go_to CeladonCity_Condominiums_1F at x=30, y=11 (the big mansion), then go_to person at x=2, y=9 "
+        "(the old woman) and press A: she gives you TEA."),
+    "CeladonCity_PokemonCenter_1F": _center("CeladonCity"),
+    "CeladonCity_Condominiums_1F": STAGE_NOW["tower"]["CeladonCity_Condominiums_1F"],
+})
+
+
+# ---- 14단계 (사브리나) : pret SaffronCity_Gym map.json + map.bin, 방 9개 사이 워프 BFS -------------------------------
+# 입구방 (14,22) -> (18,20) -> 오른쪽 아래방 (28,23) -> (28,20) -> 오른쪽 가운데 (28,12) -> (28,15) -> 왼쪽 가운데 (0,12)
+# -> (0,15) -> 왼쪽 위 (8,7) -> (0,7) -> 가운데 방 (18,15) = 사브리나 (14,11). 방마다 가장 짧은 다음 워프:
+# 방 = (x // 10, y // 8). 실프에서 나오는 길: 11F (2,5) -> 7F (5,4) -> 3F (28,2) -> 2F (30,2) -> 1F
+SABRINA_PADS = {(0, 0): (0, 7), (0, 1): (0, 15), (0, 2): (0, 20), (1, 0): (12, 4), (1, 2): (18, 20),
+                (2, 0): (20, 7), (2, 1): (20, 12), (2, 2): (20, 20)}
+
+
+# 출구 쪽 (입구방 (1,2), 문 (14,23)) 으로 가는 워프: pret warp_events 로 방 그래프를 거꾸로 BFS.
+# 피드백(game3): 다쳤을 때 'leave (go_to SaffronCity)' -> 출구는 입구방에만 있어 'saffroncity_gym' 바닥 두 개를 40번 오감
+EXIT_PADS = {(0, 0): (0, 4), (0, 1): (0, 12), (0, 2): (8, 20), (1, 0): (12, 4), (1, 1): (18, 15),
+             (2, 0): (28, 4), (2, 1): (28, 12), (2, 2): (28, 23)}
+
+
+def _leave_saffron_gym(st, why: str) -> str:
+    """피드백(game3): 사브리나를 이긴 뒤 가운데 방에서 'go_to SaffronCity at x=14, y=23' -> 길 없음 반복.
+    출구는 입구방에만 있다: 방마다 입구 쪽 워프 (EXIT_PADS)"""
+    room = (st.x // 10, st.y // 8)
+    if room == (1, 2):
+        return f"{why}: leave with go_to SaffronCity at x=14, y=23 (the door at the bottom)."
+    pad = EXIT_PADS.get(room)
+    if pad is None:
+        return f"{why}: leave the gym (the door is in the entrance room at the bottom)."
+    return (f"{why}: walk back to the entrance through the warp tiles. go_to SaffronCity_Gym at x={pad[0]}, "
+            f"y={pad[1]} (the warp tile toward the entrance room at the bottom).")
+
+
+def _saffron_gym(st):
+    room = (st.x // 10, st.y // 8)
+    if _hurt(st):
+        return _leave_saffron_gym(st, "your Pokemon are hurt, heal at the Pokemon Center first")
+    if room == (1, 1):
+        return "go_to Sabrina and battle (use fight with the BEST MOVE)."
+    pad = SABRINA_PADS.get(room)
+    if pad is None:
+        return "go_to Sabrina: step on the warp tiles to move between rooms."
+    return (f"the gym is a maze of warp tiles. go_to SaffronCity_Gym at x={pad[0]}, y={pad[1]} (the warp tile that "
+            "leads toward Sabrina's room in the middle). Do not step on other warp tiles.")
+
+
+def _silph_11f(st):
+    # pret SilphCo_11F President (9,9): FLAG_GOT_MASTER_BALL_FROM_SILPH 0x250 이 없으면 MASTER BALL 을 준다
+    if not _s(st, "master_ball"):
+        return ("go_to person at x=9, y=9 (the Silph President) and press A through his text: he gives you the "
+                "MASTER BALL. Keep it for the legendary bird ZAPDOS.")
+    return "Silph Co. is free. go_to SilphCo_7F at x=2, y=5 (the warp tile at the top left) to go down."
+
+
+STAGE_NOW["sabrina"] = {
+    "SilphCo_11F": _silph_11f,
+    # pret SilphCo_7F LaprasGuy (0,7): givemon LAPRAS Lv25. 우리 팀에는 SURF 를 배울 포켓몬이 없다 (이상해꽃/주뱃/
+    # 꼬마돌/알통몬/파라스는 tmhm_learnsets 에 HM03 이 없음) -> 홍련섬 가는 물길에 필요
+    "SilphCo_7F": lambda st: (
+        "go_to person at x=0, y=7 (the Silph worker on the far left) and press A through his text: he gives you "
+        "LAPRAS, which can learn SURF (needed later to reach Cinnabar Island)." if not _s(st, "lapras") else
+        "go_to SilphCo_3F at x=5, y=4 (the warp tile at the top left)."),
+    "SilphCo_3F": "go_to SilphCo_2F at x=28, y=2 (the stairs down at the top right).",
+    "SilphCo_2F": "go_to SilphCo_1F at x=30, y=2 (the stairs down).",
+    "SilphCo_1F": "go_to SaffronCity (the door at the bottom), then the gym.",
+    "SilphCo_4F": "go_to SilphCo_3F at x=30, y=2 (the stairs down).",
+    "SilphCo_5F": "go_to SilphCo_4F at x=28, y=2 (the stairs down at the top).",
+    "SilphCo_9F": "go_to SilphCo_5F at x=22, y=18 (the warp tile), then the stairs down.",
+    "SaffronCity": _town_with_gym("SaffronCity_PokemonCenter_1F", "SaffronCity_Gym", "SaffronCity_Mart"),
+    "SaffronCity_Mart": _mart_before_gym("SaffronCity"),
+    "SaffronCity_PokemonCenter_1F": _center("SaffronCity"),
+    "SaffronCity_Gym": _saffron_gym,
+}
+
+
+# ---- 썬더 (사용자 요청: 전설의 새를 잡을 수 있으면 잡기) ------------------------------------------------------------
+# pret Route10: 무인발전소 문 (7,40). 강 (x=19..21) 은 북쪽 y=1..3 물에서 남쪽 y=47..49 까지 이어지고, 문 앞 땅 (y=41..46)
+# 은 x=17,18 (y=31..46) 로 강과 닿는다. 남쪽 (y>=56, 보라타운 쪽) 은 막혀 있어 북쪽 (9번도로 쪽) 에서 파도타기로만 간다.
+# PowerPlant: 썬더 (5,11) Lv50, 입구 (4..6,39). 노랑시티 북쪽 관문 (34,5) -> Route5_SouthEntrance (4,1) -> 5번도로 -> 블루시티
+def _zapdos_saffron(st):
+    if _hurt(st):
+        return "your Pokemon are hurt: go_to SaffronCity_PokemonCenter_1F and talk to the Nurse."
+    return ("side trip for the legendary ZAPDOS: go_to Route5_SouthEntrance (the gate building at the top, "
+            "x=34, y=5), then NORTH to Cerulean City.")
+
+
+def _zapdos_route10(st):
+    if getattr(st, "y", 0) >= 50:
+        return ("this south part does not reach the Power Plant (walls in between). The way is from the north: "
+                "Cerulean City -> Route 9 -> Route 10 north, then surf down the river.")
+    # 피드백(사용자): game3 이 센터 <-> 발전소를 왔다갔다만. 70% 기준 (_hurt) 이면 강을 타고 내려가는 길의 야생/트레이너
+    # 한 번에 누군가 70% 아래가 되어 다시 센터로 감 -> 가장 센 포켓몬이 많이 다쳤을 때만 되돌아간다
+    if _badly_hurt(st):
+        return "heal first: go_to Route10_PokemonCenter_1F (x=13, y=20) and talk to the Nurse."
+    return ("go_to PowerPlant at x=7, y=40 (the door south of the river). go_to surfs down the river by itself "
+            "(the river starts at the top, north of the Pokemon Center).")
+
+
+def _power_plant(st):
+    from .advisor import BALLS, bag_count
+    if _badly_hurt(st):
+        return "your Pokemon are hurt: leave (go_to Route10) and heal at the Route 10 Pokemon Center first."
+    if not bag_count(st, BALLS):
+        return "you have no Poke Balls: leave and buy ULTRA BALLs first (Fuchsia or Cinnabar Mart)."
+    return ("go_to Zapdos (the bird at x=5, y=11, on the far west side) and press A. In the battle: catch throws "
+            "the MASTER BALL if you have it; otherwise fight puts it to sleep and weakens it gently, then catch. "
+            "Items that look like Poke Balls here may be ELECTRODE.")
+
+
+STAGE_NOW["zapdos"] = {
+    "SilphCo_11F": _silph_11f,
+    "SaffronCity_Gym": lambda st: _leave_saffron_gym(st, "you have the Marsh Badge"),
+    "SaffronCity": _zapdos_saffron,
+    "SaffronCity_PokemonCenter_1F": _center("SaffronCity"),
+    "Route5_SouthEntrance": "go_to Route5 at x=4, y=1 (the door at the top).",
+    "Route5": "go_to NORTH (Cerulean City).",
+    "CeruleanCity": _cerulean_east,
+    "CeruleanCity_PokemonCenter_1F": _center("CeruleanCity"),
+    "Route9": _route9,
+    "Route10": _zapdos_route10,
+    "Route10_PokemonCenter_1F": _center("Route10"),
+    "PowerPlant": _power_plant,
+}
+# ---- 15단계 (블레인) : pret 지도 BFS ------------------------------------------------------------------------------
+# 노랑시티 남쪽 관문 (34,46) -> Route6 -> 갈색시티 동쪽 -> Route11 디그다굴 (6,7) -> B1F (82,71)->(3,3) -> Route2 동쪽
+# (17,11): CUT 나무 (18,26) -> 동쪽 건물 (18,41) 위 문 -> 아래 문 -> Route2 (18,46) -> CUT 나무 (16,62) -> 서쪽 길 남쪽 끝
+# -> 상록시티 -> Route1 -> 태초마을 -> Route21 (파도타기, 북쪽 y=10 부터 물) -> 홍련섬.
+# 포켓몬 저택: 석상 스위치 하나가 모든 층의 벽을 바꾼다 (상태 포함 4층 BFS). 1F 입구 구역: 스위치 꺼짐 -> 석상 (5,5),
+# 켜짐 -> 계단 (10,13) -> 2F (27,17) [꺼짐이면 (9,3)] -> 3F 구멍 (18..20,18) -> 1F 동쪽 -> B1F (25,27) -> B1F: 꺼짐이면
+# 석상 (27,5), 켜짐이면 석상 (24,29) -> 열쇠 (5,7). 나올 때: 열쇠 구역 석상 (27,5) -> 계단 구역 꺼짐이면 석상 (24,29) ->
+# 켜짐에서 계단 (34,29) -> 1F 동쪽 출구 (34,33).
+# 체육관: 퀴즈 1~6 이 차례로 문을 연다. 정답 YES, NO, NO, NO, YES, NO (pret CinnabarIsland_Gym/scripts.inc). 틀리면
+# 트레이너와 싸우고 그래도 문이 열린다
+CINNABAR_QUIZ = [((22, 10), "YES"), ((15, 2), "NO"), ((13, 10), "NO"), ((13, 17), "NO"), ((1, 18), "YES"),
+                 ((1, 10), "NO")]
+
+
+def _surfer(st) -> bool:
+    from .agent import Agent
+    return any(m.species_id in Agent.SURF_SPECIES or any(mv.id == 57 for mv in m.moves)
+               for m in getattr(st, "party", []) or [])
+
+
+def _route2_south(st):
+    if st.y < 41 and st.x >= 13:
+        if _exit_open(st, 18, 41):
+            return ("go_to Route2_EastBuilding at x=18, y=41 (the small building on this path) and walk through it "
+                    "to its bottom door.")
+        return ("a small tree blocks this path: go_to small tree at x=18, y=26, press A and answer YES to CUT it. "
+                "Then go_to Route2_EastBuilding at x=18, y=41.")
+    if st.x >= 16 and st.y >= 46:
+        if _edge_open(st, "SOUTH"):
+            return "go_to SOUTH (Viridian City)."
+        return ("a small tree blocks the way west: go_to small tree at x=16, y=62, press A and answer YES to CUT "
+                "it. Then go_to SOUTH (Viridian City).")
+    return "go_to SOUTH (Viridian City)."
+
+
+def _mansion(floor: str):
+    def now(st):
+        on = bool((getattr(st, "puzzle", {}) or {}).get("switch"))
+        key = _key(st, "SECRET KEY") or _s(st, "secret_key")
+        sw = lambda x, y: (f"go_to sign or machine at x={x}, y={y} (the statue), press A and answer YES: it is a "
+                           "secret switch that opens other walls.")
+        if floor == "1F":
+            if key:
+                if _exit_open(st, 34, 33):
+                    return "you have the SECRET KEY: go_to CinnabarIsland at x=34, y=33 (the side door) and then the gym."
+                if _exit_open(st, 25, 27):
+                    return "go_to PokemonMansion_B1F at x=25, y=27 (stairs down) and press the switch there to get out."
+                return "you have the SECRET KEY: go_to CinnabarIsland (the door at the bottom), then the gym."
+            if _exit_open(st, 25, 27):
+                return "go_to PokemonMansion_B1F at x=25, y=27 (the stairs down). The SECRET KEY is in the basement."
+            if not on:
+                return sw(5, 5)
+            return "go_to PokemonMansion_2F at x=10, y=13 (the stairs up)."
+        if floor == "2F":
+            for x, y in ((27, 17), (34, 22), (9, 3)):
+                if _exit_open(st, x, y):
+                    return f"go_to PokemonMansion_3F at x={x}, y={y} (stairs up)."
+            return sw(2, 16)
+        if floor == "3F":
+            for x in (18, 19, 20):
+                if _exit_open(st, x, 18):
+                    return (f"go_to PokemonMansion_1F at x={x}, y=18 (the hole in the floor): you fall to the part "
+                            "of 1F with the stairs to the basement.")
+            if _exit_open(st, 11, 11) and not _exit_open(st, 8, 3):
+                return "this room is a dead end: go_to PokemonMansion_2F at x=11, y=11 (stairs down)."
+            return sw(12, 5)
+        if floor == "B1F":
+            up = _exit_open(st, 34, 29)
+            if not key:
+                if not up:
+                    return ("go_to Poke Ball at x=5, y=7 and press A: it is the SECRET KEY (it opens the Cinnabar Gym).")
+                return sw(24, 29) if on else sw(27, 5)
+            if not up:
+                return sw(27, 5)
+            if not on:
+                return sw(24, 29)
+            return "you have the SECRET KEY: go_to PokemonMansion_1F at x=34, y=29 (the stairs up)."
+        return "go back down to 1F."
+    return now
+
+
+def _cinnabar_gym(st):
+    if _hurt(st):
+        return "your Pokemon are hurt: leave (go_to CinnabarIsland) and heal at the Pokemon Center first."
+    quiz = (getattr(st, "puzzle", {}) or {}).get("quiz") or []
+    for i, ((x, y), ans) in enumerate(CINNABAR_QUIZ):
+        if i < len(quiz) and not quiz[i]:
+            return (f"a quiz machine opens the next door: go_to sign or machine at x={x}, y={y}, press A and answer "
+                    f"{ans} (quiz {i + 1} of 6). A wrong answer starts a trainer battle; the door opens after it.")
+    return "go_to Blaine and battle (use fight with the BEST MOVE). Water and Ground moves are strong."
+
+
+def _pallet_south(st):
+    if not _surfer(st):
+        return ("you need a Pokemon that can learn SURF to cross the sea to Cinnabar Island (Lapras from the Silph "
+                "worker on Silph Co. 7F). Get it, then come back.")
+    return "go_to SOUTH: it crosses the water by itself with SURF (Route 21) to Cinnabar Island."
+
+
+def _cinnabar(st):
+    if _hurt(st):
+        return "your Pokemon are hurt: go_to CinnabarIsland_PokemonCenter_1F (x=14, y=11) and talk to the Nurse."
+    if not (_key(st, "SECRET KEY") or _s(st, "secret_key")):
+        return ("the gym is locked. go_to PokemonMansion_1F (the burned house at x=8, y=3): the SECRET KEY is in its "
+                "basement.")
+    return "go_to CinnabarIsland_Gym (x=20, y=4): the SECRET KEY opens it."
+
+
+STAGE_NOW["blaine"] = {
+    "SaffronCity": lambda st: ("your Pokemon are hurt: go_to SaffronCity_PokemonCenter_1F and talk to the Nurse."
+                               if _hurt(st) else
+                               "go_to Route6_NorthEntrance (the gate building at the bottom, x=34, y=46), then south."),
+    "SaffronCity_PokemonCenter_1F": _center("SaffronCity"),
+    "SaffronCity_Gym": lambda st: _leave_saffron_gym(st, "you have the Marsh Badge"),
+    "Route6_NorthEntrance": "go_to Route6 (the door at the bottom), then SOUTH to Vermilion City.",
+    "Route6": "go_to SOUTH (Vermilion City).",
+    "VermilionCity": lambda st: ("your Pokemon are hurt: go_to VermilionCity_PokemonCenter_1F first." if _hurt(st)
+                                 else "go_to EAST (Route 11) toward Diglett's Cave."),
+    "VermilionCity_PokemonCenter_1F": _center("VermilionCity"),
+    "Route11": "go_to DiglettsCave_SouthEntrance (the cave house at x=6, y=7).",
+    "DiglettsCave_SouthEntrance": "go_to DiglettsCave_B1F (the ladder down).",
+    "DiglettsCave_B1F": "go_to DiglettsCave_NorthEntrance (the ladder at the far top left, x=3, y=3).",
+    "DiglettsCave_NorthEntrance": "go_to Route2 (the exit).",
+    "Route2": _route2_south,
+    "Route2_EastBuilding": "go_to Route2 at x=7, y=10 (the door at the bottom).",
+    "ViridianCity": lambda st: ("your Pokemon are hurt: go_to ViridianCity_PokemonCenter_1F first." if _hurt(st)
+                                else "go_to SOUTH (Route 1), toward Pallet Town and the sea."),
+    "ViridianCity_PokemonCenter_1F": _center("ViridianCity"),
+    "Route1": "go_to SOUTH (Pallet Town).",
+    "PalletTown": _pallet_south,
+    "Route21_North": "go_to SOUTH (keep surfing to Cinnabar Island).",
+    "Route21_South": "go_to SOUTH (Cinnabar Island).",
+    "CinnabarIsland": _cinnabar,
+    "CinnabarIsland_PokemonCenter_1F": _center("CinnabarIsland"),
+    "CinnabarIsland_Gym": _cinnabar_gym,
+}
+for _f in ("1F", "2F", "3F", "B1F"):
+    STAGE_NOW["blaine"][f"PokemonMansion_{_f}"] = _mansion(_f)
+
+# 피드백(game3): 썬더 뒤 9번도로 동쪽 끝에서 5마리 기절한 채 'go_to CeruleanCity' no route 반복 -
+# 서쪽 끝 Cut 나무 (2,8) 가 다시 자라 길이 막혔고, 바로 옆 10번도로 센터로 회복하러 가려던 것도 '공략과 다름' 으로 막힘
+def _blaine_route10(st):
+    if _badly_hurt(st):
+        return "heal first: go_to Route10_PokemonCenter_1F (x=13, y=20) and talk to the Nurse."
+    return "go_to WEST (Route 9). go_to surfs back up the river by itself."
+
+
+def _blaine_route9(st):
+    if _badly_hurt(st):
+        return ("your Pokemon are badly hurt: go_to EAST (Route 10) and heal at the Route 10 Pokemon Center "
+                "(x=13, y=20) first.")
+    if _edge_open(st, "WEST"):
+        return "go_to WEST (Cerulean City)."
+    return ("the small tree at x=2, y=8 blocks the way: go_to small tree, press A and answer YES to cut it, then "
+            "go_to WEST (Cerulean City).")
+
+
+# 썬더를 만난 뒤 홍련섬으로: 10번도로 -> 9번도로 -> 블루시티 -> 5번도로 -> 노랑시티 (블레인 안내로 이어짐)
+STAGE_NOW["blaine"].update({
+    "PowerPlant": "go_to Route10 (the exit at the bottom, x=5, y=39).",
+    "Route10": _blaine_route10,
+    "Route10_PokemonCenter_1F": _center("Route10"),
+    "Route9": _blaine_route9,
+    "CeruleanCity": "go_to SOUTH (Route 5), then the gate into Saffron City.",
+    "CeruleanCity_PokemonCenter_1F": _center("CeruleanCity"),
+    "Route5": "go_to Route5_SouthEntrance (the gate building at x=24, y=32), then Saffron City.",
+    "Route5_SouthEntrance": "go_to SaffronCity (the door at the bottom).",
+})
+
+
+# ---- 16단계 (상록 체육관 지오반니) : 홍련섬 -> Route21 북쪽 (파도타기) -> 태초마을 -> Route1 -> 상록시티 체육관 (36,10).
+# 체육관 바닥 화살표 (MB_SPIN) 포함 BFS 로 입구 (17,21) 에서 지오반니 (2,2) 옆까지 길이 있다 (go_to 가 한 칸마다 다시 계산)
+STAGE_NOW["giovanni"] = {
+    "CinnabarIsland_Gym": "you have the Volcano Badge: leave with go_to CinnabarIsland.",
+    "CinnabarIsland": lambda st: ("your Pokemon are hurt: go_to CinnabarIsland_PokemonCenter_1F first." if _hurt(st)
+                                  else "go_to NORTH: it surfs up Route 21 to Pallet Town by itself."),
+    "CinnabarIsland_PokemonCenter_1F": _center("CinnabarIsland"),
+    "Route21_South": "go_to NORTH (keep surfing to Pallet Town).",
+    "Route21_North": "go_to NORTH (Pallet Town).",
+    "PalletTown": "go_to NORTH (Route 1), then Viridian City.",
+    "Route1": "go_to NORTH (Viridian City).",
+    "ViridianCity": _town_with_gym("ViridianCity_PokemonCenter_1F", "ViridianCity_Gym", "ViridianCity_Mart"),
+    "ViridianCity_Mart": _mart_before_gym("ViridianCity"),
+    "ViridianCity_PokemonCenter_1F": _center("ViridianCity"),
+    "ViridianCity_Gym": lambda st: (
+        _gym("ViridianCity", "Giovanni")(st) + " The arrow tiles slide you: go_to finds the way around them."),
+}
+for _f in ("1F", "2F", "3F", "B1F"):
+    STAGE_NOW["giovanni"][f"PokemonMansion_{_f}"] = "go_to the stairs down and leave the mansion: the gym is done."
+
+
+# 피드백(game3/4): 스코프 없이 보라타운에 옴 -> 보라 '서쪽' / 8번도로 '동쪽' 왕복. 스코프가 없으면 아지트 B4F 로 되돌아가는 길
+_BACK_FOR_SCOPE = {
+    "LavenderTown": "go_to WEST (Route 8): you must go back to the Rocket Hideout for the SILPH SCOPE.",
+    "Route8": "you do NOT have the SILPH SCOPE: go_to UndergroundPath_EastEntrance (the small building at x=13, y=4) "
+              "and walk through the tunnel back to Celadon City.",
+    "UndergroundPath_EastEntrance": "go_to UndergroundPath_EastWestTunnel (the stairs at x=7, y=4).",
+    "UndergroundPath_EastWestTunnel": "go_to UndergroundPath_WestEntrance (the stairs at the far west end, x=3, y=4).",
+    "UndergroundPath_WestEntrance": "go_to Route7 (the door at the bottom, y=8), then WEST to Celadon City.",
+    "Route7": "go_to WEST (Celadon City), then the Game Corner: the SILPH SCOPE is in the hideout B4F.",
+    "CeladonCity": lambda st: _celadon_to(st, "x=34, y=21", "CeladonCity_GameCorner",
+                                          "the Game Corner, to go back down for the SILPH SCOPE"),
+    "CeladonCity_GameCorner": _game_corner,
+    "RocketHideout_B1F": STAGE_NOW["hideout"]["RocketHideout_B1F"],
+    "RocketHideout_B2F": STAGE_NOW["hideout"]["RocketHideout_B2F"],
+    "RocketHideout_B3F": STAGE_NOW["hideout"]["RocketHideout_B3F"],
+    "RocketHideout_Elevator": STAGE_NOW["hideout"]["RocketHideout_Elevator"],
+}
+
+
+def _unless_scope(back, orig):
+    def now(st):
+        if not _scope(st):
+            return back(st) if callable(back) else back
+        return orig(st) if callable(orig) else (orig or "")
+    return now
+
+
+for _m, _b in _BACK_FOR_SCOPE.items():
+    STAGE_NOW["tower"][_m] = _unless_scope(_b, STAGE_NOW["tower"].get(_m))
+
+
+# ---- 17단계 (챔피언) : 상록시티 서쪽 Route22 -> 관문 -> Route23 (배지 검사, 파도타기) -> 챔피언로드 (바위 퍼즐은
+# agent._victory_road 가 boulders.py 순서로 민다) -> 석영고원. 사천왕 전에 훈련: 3마리 Lv40+ (피드백: 이상해꽃 혼자 Lv49,
+# 나머지 Lv11~23). 챔피언로드 2F 출구 쪽 (석영고원 센터에서 가까움, 야생 Lv34~48) 에서 약한 포켓몬을 앞에 세워 훈련
+LEAGUE_LEVEL, LEAGUE_COUNT = 40, 3
+
+
+def league_ready(st) -> bool:
+    lv = sorted((m.level for m in getattr(st, "party", []) or []), reverse=True)
+    return len(lv) >= LEAGUE_COUNT and lv[LEAGUE_COUNT - 1] >= LEAGUE_LEVEL
+
+
+def _train_note(st) -> str:
+    n = sum(1 for m in getattr(st, "party", []) or [] if m.level >= LEAGUE_LEVEL)
+    return (f"Your team is NOT ready for the Elite Four: only {n} of your Pokemon are Lv{LEAGUE_LEVEL}+, you need "
+            f"{LEAGUE_COUNT}. Train first.")
+
+
+TRAIN_CAVE = "go_to VictoryRoad_2F at x=18, y=28 (the cave mouth just south) to train"
+
+
+def _plateau_center(st):
+    if _hurt(st):
+        return "go_to Nurse and press A through her text to heal."
+    if not league_ready(st):
+        return f"{_train_note(st)} go_to IndigoPlateau_Exterior, then go_to SOUTH (Route 23) and {TRAIN_CAVE}."
+    return ("you are ready: go_to PokemonLeague_LoreleisRoom at x=4, y=1 (the door at the top) to start the Elite "
+            "Four. You cannot come back to heal between battles: use the heal tool with potions when HP is low.")
+
+
+def _plateau_outside(st):
+    if _hurt(st) or league_ready(st):
+        return "go_to IndigoPlateau_PokemonCenter_1F (the big building)."
+    return f"{_train_note(st)} go_to SOUTH (Route 23), then {TRAIN_CAVE}."
+
+
+def _route23(st):
+    north = st.y <= 27 or (st.y <= 32 and st.x >= 15)
+    if north:
+        if _hurt(st) or league_ready(st):
+            return "go_to NORTH (Indigo Plateau) and heal at the Pokemon Center."
+        return f"{_train_note(st)} {TRAIN_CAVE}."
+    return ("go_to VictoryRoad_1F at x=5, y=28 (the cave). The guards only check your badges; go_to surfs across the "
+            "water by itself.")
+
+
+def _vr2f(st):
+    from .boulders import in_2f_exit_area
+    if in_2f_exit_area(st.x, st.y) and not league_ready(st):
+        if _hurt(st):
+            return "your Pokemon are hurt: go_to Route23 at x=48, y=12, then NORTH to heal at Indigo Plateau."
+        return (f"{_train_note(st)} TRAIN HERE: walk LEFT 4, then walk RIGHT 4, again and again. Wild Pokemon appear "
+                "in the cave; your weakest Pokemon goes first and shares the EXP. Heal at Indigo Plateau when hurt.")
+    return _VR_GO
+
+
+_VR_GO = ("use go_to with any target (for example go_to Route23): it pushes the boulders onto the floor switches with "
+          "STRENGTH in the right order and takes the right ladder. If a battle starts, fight it, then go_to again.")
+
+
+def _e4_room(boss: str, flag: str, nxt: str):
+    return lambda st: (f"you beat {boss}: go_to {nxt} (the door ahead)." if st.story.get(flag)
+                       else f"go_to {boss} and battle (fight with the BEST MOVE). Heal with the heal tool if HP is low.")
+
+
+STAGE_NOW["league"] = {
+    "ViridianCity_Gym": "you have the Earth Badge: leave with go_to ViridianCity.",
+    "ViridianCity": lambda st: ("your Pokemon are hurt: go_to ViridianCity_PokemonCenter_1F first." if _hurt(st)
+                                else "go_to WEST (Route 22), toward the Pokemon League."),
+    "ViridianCity_PokemonCenter_1F": _center("ViridianCity"),
+    "Route22": "go_to Route22_NorthEntrance at x=8, y=5 (the gate building on the north side).",
+    "Route22_NorthEntrance": "go_to Route23 at x=7, y=1 (the north door). The guard only checks your badge.",
+    "Route23": _route23,
+    "VictoryRoad_1F": _VR_GO,
+    "VictoryRoad_2F": _vr2f,
+    "VictoryRoad_3F": _VR_GO,
+    "IndigoPlateau_Exterior": _plateau_outside,
+    "IndigoPlateau_PokemonCenter_1F": _plateau_center,
+    "PokemonLeague_LoreleisRoom": _e4_room("Lorelei", "e4_lorelei", "PokemonLeague_BrunosRoom at x=6, y=2"),
+    "PokemonLeague_BrunosRoom": _e4_room("Bruno", "e4_bruno", "PokemonLeague_AgathasRoom at x=6, y=2"),
+    "PokemonLeague_AgathasRoom": _e4_room("Agatha", "e4_agatha", "PokemonLeague_LancesRoom at x=6, y=2"),
+    "PokemonLeague_LancesRoom": _e4_room("Lance", "e4_lance", "PokemonLeague_ChampionsRoom at x=6, y=5"),
+    "PokemonLeague_ChampionsRoom": lambda st: ("you are the Champion: follow Professor Oak (press A through the text)."
+                                               if st.story.get("e4_champ")
+                                               else "your rival is the Champion: go_to your rival and battle."),
+}

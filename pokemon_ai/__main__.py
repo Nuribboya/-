@@ -1,0 +1,314 @@
+"""사용법:
+  python -m pokemon_ai check                 # mGBA 연결/롬 확인 + 현재 게임 상태 출력 (API 키 불필요)
+  python -m pokemon_ai press A A START       # 버튼 수동 테스트
+  python -m pokemon_ai play --max-actions 300
+  python -m pokemon_ai stats                 # 판별 성적 비교 (배지를 몇 번째 행동에 땄는지)
+  python -m pokemon_ai lessons               # 지금까지 쌓인 교훈 보기
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+from pathlib import Path
+
+from .bridge import MGBABridge
+from .firered import FireRedMemory
+
+
+def check_rom(bridge: MGBABridge) -> bool:
+    code = bridge.game_code()
+    version = bridge.u8(0x080000BC)  # GBA 롬 헤더의 software version
+    print(f"게임 코드: {code}, 롬 버전: 1.{version}")
+    if "BPRE" not in code:
+        print("경고: 파이어레드 영문판(BPRE)이 아닙니다. 메모리 주소가 맞지 않습니다.")
+        return False
+    if version != 0:
+        print("경고: v1.0 롬이 아닙니다. 이 프로그램의 RAM/ROM 주소는 v1.0 기준이라 값이 틀릴 수 있습니다.")
+        return False
+    return True
+
+
+def main(argv: list[str] | None = None) -> int:
+    p = argparse.ArgumentParser(prog="pokemon_ai", description="Claude로 포켓몬 파이어레드를 플레이")
+    p.add_argument("--host", default="127.0.0.1")
+    p.add_argument("--port", type=int, default=8888)
+    sub = p.add_subparsers(dest="cmd", required=True)
+
+    sub.add_parser("check", help="연결 확인 및 상태 출력")
+    st = sub.add_parser("stats", help="판별 성적 비교")
+    st.add_argument("--workdir", default="pokemon_ai_run")
+    dn = sub.add_parser("donate", help="후원 기록 (방송 계기판에 반영)")
+    dn.add_argument("amount", type=float, help="금액 (USD)")
+    dn.add_argument("name", nargs="?", default="", help="후원자 이름 (영문 권장, 화면에 표시)")
+    dn.add_argument("--root", default="pokemon_ai_run")
+    sl = sub.add_parser("streamlabs", help="Streamlabs 후원을 자동으로 계기판에 반영 (켜 두기)")
+    sl.add_argument("--set-token", default=None, help="Streamlabs Socket API 토큰 저장 (한 번만)")
+    sl.add_argument("--root", default="pokemon_ai_run")
+    mt = sub.add_parser("meter", help="오늘/이번 달 AI 비용과 후원 합계 보기")
+    mt.add_argument("--root", default="pokemon_ai_run")
+    jn = sub.add_parser("journal", help="누적 플레이 일지(JOURNAL.md) 보기")
+    jn.add_argument("--workdir", default="pokemon_ai_run")
+    ls = sub.add_parser("lessons", help="쌓인 교훈 보기")
+    ls.add_argument("--workdir", default="pokemon_ai_run")
+    pp = sub.add_parser("press", help="버튼 수동 입력")
+    pp.add_argument("buttons", nargs="+")
+
+    au = sub.add_parser("autostart", help="한 번에 시작: Ollama -> 에뮬레이터 -> 게임마다 AI 창")
+    au.add_argument("--mode", choices=["free", "hybrid", "claude"], default="free",
+                    help="free: 로컬 모델만(무료), hybrid: 로컬 + Claude 코치, claude: Claude 만")
+    au.add_argument("--count", type=int, default=0, help="AI 를 붙일 게임 수 (0 = 떠 있는 게임 전부)")
+    au.add_argument("--emu", default=None, help="gbaemu.exe 경로 (처음 한 번만, 이후 기억)")
+    au.add_argument("--emu-args", default="--stream --ai")
+    au.add_argument("--local-model", default="qwen3-vl:4b-instruct")
+    au.add_argument("--local-ctx", type=int, default=4096)
+    au.add_argument("--coach-model", default="claude-haiku-5-5")
+    au.add_argument("--max-actions", type=int, default=1000)
+    au.add_argument("--workdir", default="pokemon_ai_run")
+    au.add_argument("--many-windows", action="store_true", help="예전처럼 AI 마다 창을 따로 연다 (기본: 창 하나)")
+    au.add_argument("play_args", nargs=argparse.REMAINDER, help="-- 뒤에 각 AI 의 play 옵션 추가")
+    sub.add_parser("update", help="GitHub 에서 새 버전을 받아 pokemon_ai 폴더에 적용")
+    fb = sub.add_parser("feedback", help="막힘/오류를 모아서 GitHub 피드백 스레드에 올림 (켜 두기)")
+    fb.add_argument("--root", default="pokemon_ai_run")
+    fb.add_argument("--setup", action="store_true", help="GitHub 토큰 저장")
+    mu = sub.add_parser("multi", help="직접 만든 에뮬레이터에 여러 판을 띄우고 판마다 AI 하나씩 (방송용)")
+    mu.add_argument("--rom", required=True, help="파이어레드 ROM 경로")
+    mu.add_argument("--count", type=int, default=4, help="동시에 돌릴 판 수 (최대 16)")
+    mu.add_argument("--emu", default=None, help="gbaemu-sdl 실행 파일 경로 (기본: gba_emu/gbaemu-sdl)")
+    mu.add_argument("--workdir", default="pokemon_ai_run", help="판별 기록 폴더의 상위 폴더")
+    mu.add_argument("--emu-args", default="--stream", help="에뮬레이터에 넘길 옵션 (기본: --stream)")
+    mu.add_argument("play_args", nargs=argparse.REMAINDER, help="-- 뒤에 각 AI 의 play 옵션")
+
+    pl = sub.add_parser("play", help="AI 플레이 시작")
+    pl.add_argument("--model", default="claude-opus-5-5")
+    pl.add_argument("--effort", default="medium", choices=["low", "medium", "high", "xhigh", "max"])
+    pl.add_argument("--max-actions", type=int, default=500, help="이 횟수만큼 행동하면 종료 (비용 상한용)")
+    pl.add_argument("--episode-turns", type=int, default=30, help="대화를 리셋하기 전 턴 수")
+    pl.add_argument("--save-every", type=int, default=50, help="N 행동마다 세이브스테이트")
+    pl.add_argument("--save-slot", type=int, default=1)
+    pl.add_argument("--load-slot", type=int, default=None, help="시작 전에 이 슬롯의 세이브스테이트 불러오기")
+    pl.add_argument("--workdir", default="pokemon_ai_run", help="노트/로그 저장 폴더")
+    pl.add_argument("--force", action="store_true", help="롬 확인 경고를 무시하고 실행")
+    pl.add_argument("--stuck-threshold", type=int, default=40, help="진척 없이 이만큼 행동하면 막힘 경고")
+    pl.add_argument("--checkpoint-slot", type=int, default=2, help="새 맵 첫 방문/배지 획득 때 저장할 슬롯")
+    pl.add_argument("--rewind-on-whiteout", action="store_true", help="전멸하면 마지막 체크포인트로 되돌림")
+    pl.add_argument("--persona", default="auto", choices=["auto", "none", "explorer", "speedrunner", "careful", "wildcard"],
+                    help="플레이 성격. auto: game1=explorer, game2=speedrunner, game3=careful, game4=wildcard")
+    pl.add_argument("--local-temp", type=float, default=None,
+                    help="로컬 모델 무작위성 (기본: 성격별 0.2~0.9, 성격 없으면 0.3)")
+    pl.add_argument("--auto-update", action="store_true",
+                    help="10분마다 새 버전을 확인해서, 있으면 받아 적용하고 스스로 다시 시작")
+    pl.add_argument("--keep-going", action="store_true",
+                    help="--max-actions 에 닿으면 일지를 쓰고 같은 게임을 다음 판으로 이어서 계속 (방송용)")
+    pl.add_argument("--no-share", action="store_true",
+                    help="여러 판을 같이 돌릴 때 교훈/지도를 나눠 쓰지 않고 각자 따로 배움")
+    pl.add_argument("--local-model", default=None,
+                    help="로컬 모델(Ollama) 이름. 주면 혼합 모드: 평소엔 로컬, 중요할 때만 Claude 코치 (예: qwen3-vl:8b)")
+    pl.add_argument("--ollama-url", default="http://127.0.0.1:11434")
+    pl.add_argument("--local-only", action="store_true", help="Claude 를 전혀 부르지 않음 (API 요금 0원)")
+    pl.add_argument("--claude-every", type=int, default=100, help="혼합 모드: 로컬 행동 N번마다 Claude 점검")
+    pl.add_argument("--coach-turns", type=int, default=8, help="혼합 모드: 막혔을 때 Claude 가 직접 플레이할 최대 턴")
+    pl.add_argument("--local-ctx", type=int, default=4096,
+                    help="로컬 모델 문맥 크기. 그래픽 메모리가 모자라면(ollama ps 에 CPU 가 섞이면) 줄이세요")
+    pl.add_argument("--local-think", choices=["auto", "on", "off"], default="auto",
+                    help="로컬 모델의 생각 모드 (thinking 모델에서 off 로 두면 빨라짐)")
+
+    args = p.parse_args(argv)
+
+    if args.cmd == "feedback":
+        from . import feedback
+        if args.setup:
+            feedback.setup(Path(args.root))
+            return 0
+        from .updater import Watcher
+        rc = feedback.run_poster(Path(args.root), watcher=Watcher())
+        if rc == feedback.RESTART:  # 피드백 창도 새 코드로 다시 시작 (예전 코드로 계속 돌지 않게)
+            return restart_with_new_code(argv)
+        return rc
+    if args.cmd == "update":
+        from .updater import update
+        update()
+        return 0
+    if args.cmd == "stats":
+        from .learning import RunLog
+        print(RunLog.report(Path(args.workdir) / "runs.json"))
+        return 0
+    if args.cmd == "streamlabs":
+        from .streamlabs import run_listener, token_path
+        root = Path(args.root)
+        if args.set_token:
+            root.mkdir(parents=True, exist_ok=True)
+            token_path(root).write_text(args.set_token.strip(), encoding="utf-8")
+            print(f"토큰을 저장했습니다: {token_path(root)}  (이 파일은 남에게 보여주지 마세요)")
+            return 0
+        return run_listener(root)
+    if args.cmd in ("donate", "meter"):
+        from .costs import Ledger, add_donation
+        if args.cmd == "donate":
+            add_donation(Path(args.root), args.amount, args.name)
+            print(f"후원 기록: ${args.amount:.2f} {args.name} (AI 가 다음 행동 때 화면에 반영합니다)")
+        lg = Ledger(Path(args.root), "-")
+        ct, cm = lg.cost_totals()
+        dt, dm, last = lg.donation_totals()
+        print(f"오늘  AI 비용 ${ct:.2f} / 후원 ${dt:.2f}\n이번 달 AI 비용 ${cm:.2f} / 후원 ${dm:.2f}\n마지막 후원: {last or '-'}")
+        return 0
+    if args.cmd == "journal":
+        jp = Path(args.workdir) / "JOURNAL.md"
+        print(jp.read_text(encoding="utf-8") if jp.exists() else "아직 일지가 없습니다 (판이 한 번 끝나면 생깁니다).")
+        return 0
+    if args.cmd == "lessons":
+        from .learning import ai_label
+        path = Path(args.workdir) / "lessons.json"
+        if not path.exists() and (Path(args.workdir) / "shared" / "lessons.json").exists():
+            path = Path(args.workdir) / "shared" / "lessons.json"  # 여러 판이 같이 쓰는 교훈
+        items = json.loads(path.read_text(encoding="utf-8")) if path.exists() else []
+        for x in items:
+            by = f" ({ai_label(x['by'])}{', 자동' if x.get('auto') else ''})" if x.get("by") else ""
+            print(f"#{x['id']} [{x['map'] or 'general'}/{x['context']}]{by} {x['situation']}\n    -> {x['lesson']}")
+        print(f"총 {len(items)}개 ({path})")
+        return 0
+    if args.cmd == "autostart":
+        from .autostart import run_autostart
+        extra = args.play_args[1:] if args.play_args[:1] == ["--"] else args.play_args
+        return run_autostart(mode=args.mode, count=args.count, base_port=args.port, emu=args.emu,
+                             emu_args=args.emu_args, local_model=args.local_model, local_ctx=args.local_ctx,
+                             coach_model=args.coach_model, max_actions=args.max_actions,
+                             workdir_root=args.workdir, extra=extra, one_window=not args.many_windows)
+    if args.cmd == "multi":
+        from .multi import DEFAULT_EMU, run_multi
+        play_args = args.play_args[1:] if args.play_args[:1] == ["--"] else args.play_args
+        count = max(1, min(args.count, 16))
+        return run_multi(args.emu or str(DEFAULT_EMU), args.rom, count, args.port, args.workdir, args.emu_args, play_args)
+    bridge = MGBABridge(args.host, args.port)
+    if not bridge.ping():
+        print("브리지 응답이 없습니다.")
+        return 1
+
+    if args.cmd == "check":
+        check_rom(bridge)
+        print(FireRedMemory(bridge).state().summary())
+        return 0
+
+    if args.cmd == "press":
+        for b in args.buttons:
+            bridge.press(b.upper())
+        return 0
+
+    if not check_rom(bridge) and not args.force:
+        print("--force 로 강제 실행할 수 있지만 상태 정보가 틀릴 수 있습니다.")
+        return 1
+    if args.load_slot is not None:
+        bridge.load_state(args.load_slot)
+
+    from .agent import Agent  # anthropic 패키지는 play 에서만 필요
+
+    common = dict(model=args.model, effort=args.effort, episode_turns=args.episode_turns,
+                  save_every=args.save_every, save_slot=args.save_slot, workdir=args.workdir,
+                  stuck_threshold=args.stuck_threshold, checkpoint_slot=args.checkpoint_slot,
+                  rewind_on_whiteout=args.rewind_on_whiteout, share=not args.no_share, persona=args.persona)
+    if args.local_only and not args.local_model:
+        print("--local-only 는 --local-model 과 같이 써야 합니다 (예: --local-model qwen3-vl:8b)")
+        return 1
+    local = None
+    if args.local_model:
+        from .hybrid import HybridAgent, OllamaModel
+        think = {"auto": False, "on": True, "off": False}[args.local_think]  # auto: 끄기를 시도하고, 지원 안 하면 기본값
+        local = OllamaModel(args.local_model, args.ollama_url, think=think, num_ctx=args.local_ctx)
+        print(f"혼합 모드: 로컬 {args.local_model}" + (" 단독 (Claude 안 씀)" if args.local_only else f" + Claude 코치 {args.model}"))
+
+    def make_agent():
+        if local is not None:
+            return HybridAgent(bridge, local, claude_every=args.claude_every, coach_turns=args.coach_turns,
+                               local_only=args.local_only, local_temp=args.local_temp, **common)
+        return Agent(bridge, **common)
+
+    from .updater import UpdateAvailable, Watcher
+    watcher = Watcher() if args.auto_update else None
+    restart = False
+    crash_times: list[float] = []
+    while True:
+        crashed = False
+        agent = make_agent()  # 판마다 새로 만든다: 새 판 번호, 지난 판 일지/조언을 다시 읽음
+        agent.update_watcher = watcher
+        interrupted = False
+        try:
+            agent.run(max_actions=args.max_actions)
+        except UpdateAvailable:
+            restart = True
+        except Exception as e:  # 오류는 피드백으로 바로 올린다
+            from . import feedback
+            from .updater import local_version
+            feedback.record(Path(args.workdir).resolve().parent, "crash", Path(args.workdir).name,
+                            error=feedback.crash_text(e), version=local_version())
+            if not args.keep_going:
+                raise
+            # 방송용(--keep-going): 오류로 AI 가 꺼져 있지 않도록, 기록하고 잠깐 쉰 뒤 새 판으로 다시 시작
+            import time as _time
+            import traceback as _tb
+            _tb.print_exc()
+            crash_times = [t for t in crash_times if _time.time() - t < 1800] + [_time.time()]
+            if len(crash_times) > 5:
+                print("\n30분 안에 오류가 6번 났습니다. 같은 오류가 반복되는 것 같아 멈춥니다 (피드백에 올라감).")
+                raise
+            print(f"\n[자동 복구] 오류가 나서 30초 뒤 다시 시작합니다 ({len(crash_times)}/5)...")
+            _time.sleep(CRASH_WAIT)
+            crashed = True
+        except KeyboardInterrupt:
+            interrupted = True
+            print("\n중단됨. 세이브스테이트 저장 중...")
+            try:
+                bridge.save_state(args.save_slot)
+            except Exception:
+                pass
+        finally:
+            try:
+                agent.finish_run()  # 판 보고서 + 다음 판 조언
+            except KeyboardInterrupt:
+                interrupted = True
+            except Exception as e:
+                print(f"[일지] 작성 실패: {e}")
+        if restart or interrupted or not args.keep_going:
+            break
+        if crashed:
+            try:
+                bridge.ping()  # 연결이 끊겼으면 여기서 다시 붙는다 (bridge 가 알아서 재연결)
+            except Exception as e:
+                print(f"[자동 복구] 에뮬레이터 연결 확인 실패: {e}")
+            continue
+        if watcher is not None and watcher.newer():  # 판 사이에도 한 번 확인
+            restart = True
+            break
+        try:
+            if agent.mem.state().game_clear:
+                break
+        except Exception:
+            pass
+        print("\n=== 다음 판으로 이어서 계속합니다 (--keep-going) ===")
+    print(f"토큰 사용량: {agent.usage}")
+    if restart:
+        # 에뮬레이터는 포트마다 AI 하나만 받는다. 이전 프로세스가 연결을 쥔 채로 새 프로세스를 띄우면
+        # 새 AI 는 영영 응답을 못 받아 "AI not connected" 가 된다 -> 먼저 연결을 놓는다.
+        try:
+            bridge.close()
+        except Exception:
+            pass
+        return restart_with_new_code(argv)
+    return 0
+
+
+CRASH_WAIT = 30  # 초
+
+
+def restart_with_new_code(argv: list[str] | None) -> int:
+    """새 버전을 받아(다른 AI 가 이미 받았으면 그대로) 같은 옵션으로 다시 실행한다."""
+    import subprocess
+    from .updater import update
+    update()
+    args = list(argv) if argv is not None else sys.argv[1:]
+    print("[업데이트] 새 코드로 다시 시작합니다...\n")
+    return subprocess.call([sys.executable, "-m", "pokemon_ai"] + args)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

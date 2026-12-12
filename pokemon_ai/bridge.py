@@ -1,0 +1,160 @@
+"""mGBA 에서 돌아가는 mgba_bridge.lua 와 TCP 로 통신하는 클라이언트."""
+
+from __future__ import annotations
+
+import re
+import socket
+import struct
+import time
+import unicodedata
+
+VALID_KEYS = ("A", "B", "SELECT", "START", "RIGHT", "LEFT", "UP", "DOWN", "R", "L")
+
+
+class BridgeError(RuntimeError):
+    pass
+
+
+def ascii_text(text: str) -> str:
+    """방송 자막용: 영문 ASCII 한 줄로 정리 (악센트는 떼고, 그 외 비ASCII 는 버림)."""
+    text = text.replace("\u2019", "'").replace("\u2018", "'").replace("\u201c", '"').replace("\u201d", '"')
+    text = text.replace("\u2014", "-").replace("\u2013", "-").replace("\u2026", "...").replace("\u00e9", "e")
+    text = unicodedata.normalize("NFKD", text).encode("ascii", "ignore").decode()
+    text = re.sub(r"[*_`#]+", "", text)  # 마크다운 기호
+    return re.sub(r"\s+", " ", text).strip()
+
+
+class MGBABridge:
+    RECONNECT_FOR = 600.0  # 초: 에뮬레이터가 멈추거나 다시 켜지는 동안 이만큼 다시 붙어 본다
+
+    def __init__(self, host: str = "127.0.0.1", port: int = 8888, timeout: float = 30.0):
+        self.host, self.port, self.timeout = host, port, timeout
+        self.sock = socket.create_connection((host, port), timeout=timeout)
+        self._buf = b""
+        self.trouble = ""  # 연결 문제가 있으면 설명 (피드백용)
+        self.captions = True  # 자막 명령을 지원하는 에뮬레이터인지 (mGBA 브리지는 미지원)
+
+    def close(self) -> None:
+        self.sock.close()
+
+    def _reconnect(self, why: Exception) -> None:
+        """연결이 끊기거나 응답이 없을 때 (창을 끌거나, PC 가 잠깐 멈추거나, 에뮬레이터를 다시 켠 경우)
+        바로 죽지 않고 다시 붙는다. 오래 안 되면 BridgeError."""
+        print(f"  [연결] 에뮬레이터 응답 없음 ({type(why).__name__}: {why}). 다시 연결합니다...")
+        try:
+            self.sock.close()
+        except OSError:
+            pass
+        self._buf = b""
+        end = time.time() + self.RECONNECT_FOR
+        wait = 2.0
+        self.trouble = f"reconnecting to the emulator since {time.strftime('%H:%M:%S')} ({type(why).__name__})"
+        while True:
+            try:
+                self.sock = socket.create_connection((self.host, self.port), timeout=self.timeout)
+                print("  [연결] 다시 연결됐습니다.")
+                self.trouble = ""
+                return
+            except OSError as e:
+                if time.time() + wait > end:
+                    raise BridgeError(f"에뮬레이터(포트 {self.port})에 다시 연결하지 못했습니다: {e}") from e
+                time.sleep(wait)
+                wait = min(wait * 2, 30.0)
+
+    def _cmd(self, line: str) -> str:
+        for attempt in range(3):
+            try:
+                text = self._exchange(line)
+                break
+            except (OSError, BridgeError) as e:  # socket.timeout, 연결 끊김 등
+                if attempt == 2:
+                    raise BridgeError(f"에뮬레이터와 통신 실패: {e}") from e
+                self._reconnect(e)
+        if text.startswith("ERR"):
+            raise BridgeError(f"{line!r} -> {text}")
+        return text
+
+    def _exchange(self, line: str) -> str:
+        self.sock.sendall(line.encode() + b"\n")
+        while b"\n" not in self._buf:
+            chunk = self.sock.recv(65536)
+            if not chunk:
+                raise BridgeError("에뮬레이터 연결이 끊겼습니다")
+            self._buf += chunk
+        resp, self._buf = self._buf.split(b"\n", 1)
+        return resp.decode().strip()
+
+    # --- 기본 명령 ---------------------------------------------------------
+    def ping(self) -> bool:
+        return self._cmd("PING") == "PONG"
+
+    def game_code(self) -> str:
+        return self._cmd("CODE")[3:].strip()
+
+    READ_CHUNK = 1024  # 에뮬레이터는 응답을 한 번에 보내려다 소켓 버퍼가 차면 잘라 버린다 -> 큰 읽기는 나눠서
+
+    def read(self, addr: int, length: int) -> bytes:
+        out = bytearray()
+        while length > 0:
+            n = min(length, self.READ_CHUNK)
+            data = bytes.fromhex(self._cmd(f"READ {addr:x} {n}")[3:])
+            if len(data) != n:
+                raise BridgeError(f"READ {addr:x} {n}: got {len(data)} bytes")
+            out += data
+            addr += n
+            length -= n
+        return bytes(out)
+
+    def screenshot(self, path: str) -> None:
+        self._cmd(f"SHOT {path}")
+
+    def press(self, keys: str, hold: int = 6, wait: int = 20) -> None:
+        for k in keys.split("+"):
+            if k.upper() not in VALID_KEYS:
+                raise ValueError(f"알 수 없는 버튼: {k}")
+        self._cmd(f"PRESS {keys.upper()} {hold} {wait}")
+
+    def wait(self, frames: int) -> None:
+        self._cmd(f"WAIT {frames}")
+
+    # --- 방송 자막 (직접 만든 에뮬레이터 gba_emu 에서만 표시) ---
+    def _caption(self, line: str) -> None:
+        if not self.captions:
+            return
+        try:
+            self._cmd(line)
+        except BridgeError:
+            self.captions = False
+
+    def who(self, name: str) -> None:
+        self._caption(f"WHO {ascii_text(name)[:40]}")
+
+    def think(self) -> None:
+        self._caption("THINK")
+
+    def say(self, text: str) -> None:
+        t = ascii_text(text)
+        if t:
+            self._caption(f"SAY {t[:390]}")
+
+    def meter(self, line: str) -> None:
+        self._caption(f"METER {ascii_text(line)[:300]}")
+
+    def act(self, text: str) -> None:
+        self._caption(f"ACT {ascii_text(text)[:90]}")
+
+    def save_state(self, slot: int = 1) -> None:
+        self._cmd(f"SAVE {slot}")
+
+    def load_state(self, slot: int = 1) -> None:
+        self._cmd(f"LOAD {slot}")
+
+    # --- 편의 함수 ---------------------------------------------------------
+    def u8(self, addr: int) -> int:
+        return self.read(addr, 1)[0]
+
+    def u16(self, addr: int) -> int:
+        return struct.unpack("<H", self.read(addr, 2))[0]
+
+    def u32(self, addr: int) -> int:
+        return struct.unpack("<I", self.read(addr, 4))[0]
