@@ -1081,6 +1081,10 @@ class Agent:
                         return k, v
             return None, None
         for k, v in routes.items():  # 'viridian city' -> 'viridiancity', 'oak' -> 'professor oak'
+            # 피드백(game3): 사브리나 체육관에서 'go_to SaffronCity' 가 'saffroncity_gym' 순간이동 바닥에 걸려
+            # (20,12) <-> (20,4) 를 40번 오감. 다른 맵 (이름 뒤에 _ 가 더 붙은 맵) 의 출구는 고르지 않는다
+            if k.split(" at ")[0].startswith(t.replace(" ", "") + "_"):
+                continue
             if simple(t) and (simple(t) in simple(k) or simple(k) in simple(t)):
                 return k, v
         return None, None

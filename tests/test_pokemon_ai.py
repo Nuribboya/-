@@ -4510,3 +4510,27 @@ def test_buy_gives_up_on_a_mart_after_two_failures(tmp_path, monkeypatch):
         assert guide._potion_plan(mart, "SaffronCity_Mart") is None
     finally:
         guide.MART_GAVE_UP.clear()
+
+
+def test_hurt_in_sabrinas_gym_walks_back_through_the_pads():
+    """피드백(game3): 사브리나 체육관 (20,12) 에서 다쳐 'go_to SaffronCity' -> 'saffroncity_gym' 바닥에 걸려 40번 왕복"""
+    from pokemon_ai import guide
+    st = _overworld([_mon(3, 52, [22], hp=10, max_hp=160)], map_name="SaffronCity_Gym")
+    st.x, st.y = 20, 12
+    assert "x=28, y=12" in guide._saffron_gym(st)
+    st.x, st.y = 14, 21
+    assert "x=14, y=23" in guide._saffron_gym(st)
+
+
+def test_go_to_a_town_does_not_pick_a_warp_inside_its_gym(tmp_path, monkeypatch):
+    from pokemon_ai.agent import Agent
+    agent = Agent.__new__(Agent)
+
+    class Mem:
+        routes = {"saffroncity_gym at x=20, y=15": ("exit", ["DOWN"] * 3)}
+
+        def state(self):
+            return None
+    agent.mem = Mem()
+    assert agent._find_route("SaffronCity") == (None, None)
+    assert agent._find_route("SaffronCity_Gym")[0] == "saffroncity_gym at x=20, y=15"

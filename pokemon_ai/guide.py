@@ -1328,10 +1328,23 @@ SABRINA_PADS = {(0, 0): (0, 7), (0, 1): (0, 15), (0, 2): (0, 20), (1, 0): (12, 4
                 (2, 0): (20, 7), (2, 1): (20, 12), (2, 2): (20, 20)}
 
 
+# 출구 쪽 (입구방 (1,2), 문 (14,23)) 으로 가는 워프: pret warp_events 로 방 그래프를 거꾸로 BFS.
+# 피드백(game3): 다쳤을 때 'leave (go_to SaffronCity)' -> 출구는 입구방에만 있어 'saffroncity_gym' 바닥 두 개를 40번 오감
+EXIT_PADS = {(0, 0): (0, 4), (0, 1): (0, 12), (0, 2): (8, 20), (1, 0): (12, 4), (1, 1): (18, 15),
+             (2, 0): (28, 4), (2, 1): (28, 12), (2, 2): (28, 23)}
+
+
 def _saffron_gym(st):
-    if _hurt(st):
-        return "your Pokemon are hurt: leave (go_to SaffronCity) and heal at the Pokemon Center first."
     room = (st.x // 10, st.y // 8)
+    if _hurt(st):
+        if room == (1, 2):
+            return ("your Pokemon are hurt: leave with go_to SaffronCity at x=14, y=23 (the door at the bottom) and "
+                    "heal at the Pokemon Center first.")
+        pad = EXIT_PADS.get(room)
+        if pad:
+            return (f"your Pokemon are hurt: walk back to the entrance through the warp tiles. go_to SaffronCity_Gym "
+                    f"at x={pad[0]}, y={pad[1]} (the warp tile toward the entrance room at the bottom), then leave "
+                    "and heal at the Pokemon Center.")
     if room == (1, 1):
         return "go_to Sabrina and battle (use fight with the BEST MOVE)."
     pad = SABRINA_PADS.get(room)
