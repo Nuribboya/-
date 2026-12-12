@@ -2877,7 +2877,20 @@ def test_switch_reads_the_open_party_screen_order_and_turns_a_repeat_into_fight(
     assert p[p.index("A") + 1:] == ["DOWN", "A", "A"]                    # 열린 화면에선 1칸 아래
     agent, bridge = _scripted_agent(tmp_path, monkeypatch, [st])
     agent.recent = ['switch {"pokemon": "IVYSAUR"} -> Chose IVYSAUR']
+    agent._did_switch = True
     assert agent.execute("switch", {"pokemon": "IVYSAUR"}).startswith("You just switched, so this turn you fight")
+
+
+def test_switch_request_turned_into_fight_does_not_block_the_next_switch(tmp_path, monkeypatch):
+    """피드백(game1): 'switch PARAS' -> 'You just switched, so ... fight' 가 계속 반복. 지난번이 실제 교체가 아니라
+    싸움으로 바뀐 요청이었으면 이번엔 진짜로 바꾼다"""
+    venu, paras = _mon(3, 34, [22], hp=50, max_hp=100), _mon(46, 12, [10], hp=30, max_hp=30)
+    st = _battle_state([venu, paras], kind="trainer", enemy=_mon(23, 14, [35], hp=20, max_hp=33))
+    agent, _ = _scripted_agent(tmp_path, monkeypatch, [st])
+    agent.recent = ['switch {"pokemon": "PARAS"} -> You just switched, so this turn you fight instead: ...']
+    agent._did_switch = False
+    out = agent.execute("switch", {"pokemon": "PARAS"})
+    assert not out.startswith("You just switched") and agent._did_switch
 
 
 def test_battle_tools_advance_text_when_the_foe_fainted(tmp_path, monkeypatch):

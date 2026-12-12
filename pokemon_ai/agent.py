@@ -886,6 +886,9 @@ class Agent:
                 "to 'change POKeMON?'). The next foe comes out, or the battle ends.")
 
     def do_fight(self, move: str) -> str:
+        # 피드백(game1): 'switch PARAS' 가 매번 '방금 바꿨으니 싸운다'로 바뀌어 교체가 영영 안 됨 (지난 '요청'만 보고 막음).
+        # 실제로 교체한 직후만 막도록, 싸우면 표시를 지운다
+        self._did_switch = False
         st = self.mem.state()
         down = self._foe_down(st)
         if down:
@@ -1179,9 +1182,10 @@ class Agent:
         fainted = bool(me and me.hp == 0)
         # 피드백(game1): switch IVYSAUR -> PARAS -> IVYSAUR ... 교체만 반복하며 턴을 버림. 방금 바꿨으면 싸운다
         last = (list(getattr(self, "recent", None) or self.learn.progress.recent)[-1:] or [""])[0]
-        if not fainted and str(last).startswith("switch"):
+        if not fainted and str(last).startswith("switch") and getattr(self, "_did_switch", False):
             # 피드백(game1): 거절 메시지를 무시하고 'switch IVYSAUR' 만 반복 (상대 EKANS HP 1). 거절 대신 바로 싸운다
             return "You just switched, so this turn you fight instead: " + self.do_fight("BEST")
+        self._did_switch = True
         if fainted:
             if "wild" in st.battle_kind:    # 'Use next POKeMON?' -> YES
                 self.bridge.press("A", hold=6, wait=90)
