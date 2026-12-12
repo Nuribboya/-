@@ -4427,3 +4427,39 @@ def test_escape_menus_without_a_known_overworld_screen_probes_by_turning():
     agent._position = lambda: (1, 1, 8, 10)
     assert agent._escape_menus() is True
     assert screen["s"] == "ow" and agent.mem.overworld_cb2 == 0x100
+
+
+def test_hm_teach_waits_for_the_party_screen_when_the_text_is_slow(tmp_path, monkeypatch):
+    """피드백(game1/game2): STRENGTH 가 'not confirmed' 후 메뉴에 갇힘. 글이 느려 A 4번 안에 파티 화면이 안 열리면
+    예전엔 거기서 멈추고 DOWN/A 를 TM CASE 에서 눌렀다 -> 화면이 바뀔 때까지 더 누르고, 끝내 안 열리면 실패로 빠진다"""
+    from pokemon_ai import agent as agent_mod
+    venu = _mon(3, 52, [15, 74, 73, 22])
+    bag = {"Key Items": [("TM CASE", 1)], "TMs & HMs": [("HM04", 1)]}
+    before = _overworld([venu], bag=bag)
+    taught = _mon(3, 52, [15, 70, 73, 22])
+    after = _overworld([taught], bag=bag)
+    for opens_after, ok in ((7, True), (None, False)):
+        agent, bridge = _scripted_agent(tmp_path, monkeypatch, [before, before, before, after])
+        agent._escape_menus = lambda: False
+        count = {"a": None}
+        real_press = bridge.press
+        def press(b, real_press=real_press, count=count, **kw):
+            real_press(b, **kw)
+            if count["a"] is not None and b == "A":
+                count["a"] += 1
+        bridge.press = press
+        orig_u32 = agent.mem.u32
+        def u32(addr, count=count, opens_after=opens_after, orig_u32=orig_u32):
+            if addr == agent_mod.G_MAIN_CB2:
+                if count["a"] is None:
+                    count["a"] = 0
+                if opens_after is None or count["a"] < opens_after:
+                    return 1
+                return 2 if count["a"] < opens_after + 5 else 3        # 파티 -> (지울 기술 고르는) 요약 화면
+            return orig_u32(addr)
+        agent.mem.u32 = u32
+        out = agent.do_teach_hm("STRENGTH")
+        if ok:
+            assert out.startswith("Taught STRENGTH to VENUSAUR"), out
+        else:
+            assert "did not open" in out, out

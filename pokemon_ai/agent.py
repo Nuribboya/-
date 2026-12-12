@@ -2089,12 +2089,21 @@ class Agent:
         # 대사 -> 'Teach CUT to a POKeMON?' YES -> 파티 화면. 피드백(game2): A 4번을 정해 놓고 누르면 파티 화면이 먼저
         # 열렸을 때 마지막 A 가 맨 앞 포켓몬 (훈련용 MACHOP Lv22) 을 골라 TM27 RETURN 이 그쪽으로 감.
         # 화면(gMain.callback2)이 바뀌면 바로 멈춘다
-        for _ in range(4):
+        # 피드백(game1/game2): STRENGTH 가 두 번 연속 'not confirmed'. 'Booted up an HM. / It contained STRENGTH. /
+        # Teach STRENGTH to a POKeMON?' 글이 느리게 찍히면 A 4번으론 파티 화면까지 못 가고, 그 뒤 DOWN(지울 기술)
+        # 과 A 가 파티 화면의 다른 포켓몬을 고름 -> 'Delete a move?' 에 갇힘. 화면이 바뀔 때까지 (최대 10번) 누른다
+        for _ in range(10):
             if self.mem.u32(G_MAIN_CB2) != case_cb:
                 break
             press("A", 70)
         self.bridge.wait(40)
         before_cb = self.mem.u32(G_MAIN_CB2)
+        if before_cb == case_cb and case_cb:                # 0 = 못 읽음 (그때는 예전처럼 계속)
+            self._escape_menus()
+            for _ in range(5):
+                press("B", 40)
+            return (f"Tried to teach {move} from the bag but the Pokemon list did not open. Press B until the map "
+                    "shows, then try again.")
         for _ in range(slot):
             press("DOWN", 12)
         press("A", 60)                                      # 이 포켓몬에게
