@@ -2389,9 +2389,10 @@ class Agent:
     def _needs_surfer(self, st) -> bool:
         if not st.party or st.in_battle:
             return False
-        if any(m.species_id in self.SURF_SPECIES or any(mv.id == self.SURF_ID for mv in m.moves) for m in st.party):
-            return False
-        return any(n == "HM03" for n, _q in st.bag.get("TMs & HMs", []))
+        # HM03 이 가방에 있는지는 보지 않는다 (피드백: game3 이 센터에서 PC 를 한 번도 안 쓰고 간호사만 반복 -
+        # 조용히 건너뛸 조건을 줄이고, 꺼낸 뒤 가르치기가 안 되면 그 이유를 결과로 남긴다)
+        return not any(m.species_id in self.SURF_SPECIES or any(mv.id == self.SURF_ID for mv in m.moves)
+                       for m in st.party)
 
     def _pc_hook(self, st) -> str:
         """센터 안이고 파티에 서핑 포켓몬이 없으면 PC 에서 꺼낸다. 피드백(사용자): game3 이 센터에서 무한 반복 ->

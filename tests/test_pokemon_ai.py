@@ -4665,3 +4665,20 @@ def test_pc_hook_reports_why_and_gives_up_after_three_tries():
         assert guide._surfer_line(st) is None
     finally:
         guide.PC_GAVE_UP = False
+
+
+def test_pc_hook_runs_without_hm03_in_the_bag():
+    """사용자 피드백: game3 이 센터에서 간호사만 반복, PC 는 한 번도 안 씀 - 가방에 HM03 이 없어도 PC 를 시도한다"""
+    from pokemon_ai import guide
+    from pokemon_ai.agent import Agent
+    st = _overworld([_mon(3, 54, [15, 22])] * 6, bag={}, map_name="Route10_PokemonCenter_1F")
+    agent = Agent.__new__(Agent)
+
+    class Mem:
+        def read_boxes(self):
+            return 0, []
+    agent.mem = Mem()
+    try:
+        assert "PC try 1/3" in agent._pc_hook(st)
+    finally:
+        guide.PC_GAVE_UP = False
