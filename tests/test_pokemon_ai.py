@@ -3582,3 +3582,17 @@ def test_safari_battles_always_run():
     assert "RUN" in a._safari_run(S()) and pressed[-3:] == ["DOWN", "RIGHT", "A"]
     S.battle_kind = "wild"
     assert a._safari_run(S()) == ""
+
+
+def test_tower_stage_picks_up_the_tea_in_celadon():
+    from pokemon_ai import guide
+    class S:
+        map_name, x, y = "CeladonCity", 30, 14
+        party = [_mon(3, 45, [22], hp=100, max_hp=100)]
+        nearby = []
+        bag = {"Key Items": [("SILPH SCOPE", 1)]}
+        story = {}
+        puzzle = {}
+    assert "CeladonCity_Condominiums_1F" in guide.now_line("tower", S())
+    S.story = {"tea": True}
+    assert "EAST" in guide.now_line("tower", S())

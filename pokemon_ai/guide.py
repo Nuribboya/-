@@ -684,6 +684,11 @@ def _celadon_east(st):
                 "press A and answer YES to cut it, then go_to EAST (Route 7).")
     if _hurt(st):
         return "your Pokemon are hurt: go_to CeladonCity_PokemonCenter_1F and talk to the Nurse first."
+    if not _s(st, "tea"):
+        # pret CeladonCity_Condominiums_1F_EventScript_TeaWoman: 노랑시티 관문 경비원에게 줄 TEA. 13단계에 필요하니
+        # 셀라돈을 지날 때 미리 받는다 (나중엔 연분홍에서 한참 돌아와야 함)
+        return ("first get the TEA (the Saffron City gate guards need it later): go_to CeladonCity_Condominiums_1F "
+                "at x=30, y=11 (the big mansion), then go_to person at x=2, y=9 (the old woman) and press A.")
     return "go_to EAST (Route 7), on the way to Lavender Town."
 
 
@@ -738,6 +743,9 @@ STAGE_NOW["tower"].update({
     "Route8_WestEntrance": "this gate to Saffron City is closed: go_to Route8 at x=11, y=5 (the east door), then "
                            "EAST to Lavender Town.",
     "Route7": "go_to UndergroundPath_WestEntrance (the small building at x=7, y=14). The gate east is closed.",
+    "CeladonCity_Condominiums_1F": lambda st: (
+        "go_to person at x=2, y=9 (the old woman) and press A: she gives you TEA." if not _s(st, "tea")
+        else "you have the TEA: leave with go_to CeladonCity at x=12, y=18 (the front door)."),
     "UndergroundPath_WestEntrance": "go_to UndergroundPath_EastWestTunnel (the stairs at x=7, y=4: stand on them "
                                     "and walk LEFT).",
     "UndergroundPath_EastWestTunnel": "go_to UndergroundPath_EastEntrance (the stairs at the far east end, x=76, "
