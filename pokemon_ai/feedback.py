@@ -156,6 +156,11 @@ def render(items: list[dict], statuses: dict[str, dict], with_status: bool, root
                          f"{scrub(str(s.get('party', ''))).replace('|', '/')[:80]} | {s.get('actions', '')} | "
                          f"{s.get('stuck_alerts', '')} | {s.get('reply_s', '')}s | "
                          f"{'(battle) ' if s.get('battle') else ''}{scrub(str(s.get('last', ''))).replace('|', '/')[:60]} |")
+        nows = [(g, s.get("now")) for g, s in sorted(statuses.items()) if s.get("now")]
+        if nows:
+            lines += ["", "<details><summary>guide RIGHT NOW per game</summary>", ""]
+            lines += [f"- {g}: {scrub(str(n))[:200]}" for g, n in nows]
+            lines += ["", "</details>"]
         detail = [(g, s.get("recent"), s.get("version", "")) for g, s in sorted(statuses.items()) if s.get("recent")]
         if detail:
             lines += ["", "<details><summary>last 3 actions per game</summary>", ""]

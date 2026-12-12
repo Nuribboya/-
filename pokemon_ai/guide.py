@@ -725,7 +725,10 @@ def _tower(floor: int):
 
 def _lavender_tower(st):
     if not _key(st, "SILPH SCOPE"):
-        return "you need the SILPH SCOPE first (from Giovanni under the Celadon Game Corner)."
+        # 피드백(game3/4): 타워에 들어갔다 바로 나와 상점으로 감. 스코프가 없으면 어디로 갈지 적는다
+        return ("you do NOT have the SILPH SCOPE, so the tower ghosts cannot be beaten. Go back for it: go_to WEST "
+                "(Route 8), through the Underground Path to Celadon City, then the Game Corner stairs down to the "
+                "hideout B4F (it lies where Giovanni stood, x=20, y=5). Do not enter the tower now.")
     if _hurt(st):
         return "heal first: go_to LavenderTown_PokemonCenter_1F (x=6, y=5) and talk to the Nurse."
     return "go_to PokemonTower_1F (the tall tower at x=18, y=6) and climb it to the top."

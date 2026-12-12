@@ -399,6 +399,11 @@ class Agent:
         from . import feedback
         from .guide import current
         idx, stage = current(state)
+        try:   # 피드백 진단: 그 판이 지금 받은 공략 한 줄 (모델이 왜 그 행동을 했는지)
+            from .guide import goal_text
+            now_line = next((ln for ln in goal_text(state).splitlines() if ln.startswith("RIGHT NOW")), "")
+        except Exception:
+            now_line = ""
         feedback.write_status(self.workdir.parent, self.workdir.name,
                               persona=self.persona.title if self.persona else "",
                               goal=f"{idx + 1}. {stage.title}" if stage else "done",
@@ -408,6 +413,7 @@ class Agent:
                               stuck_alerts=self.learn.runlog.run.get("stuck_alerts", 0),
                               reply_s=round(self.last_reply_s, 1) if self.last_reply_s else "",
                               battle=state.in_battle, last=self._doing[0][:60], version=_version(),
+                              now=now_line[:200],
                               # 사용자 요청: 잡아서 키우는지 보이게 (종류+레벨, 기절은 x)
                               party=" ".join(f"{m.species.title()}{m.level}" + ("x" if m.hp == 0 else "")
                                              for m in state.party),
