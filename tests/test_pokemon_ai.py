@@ -3453,3 +3453,36 @@ def test_after_giovanni_leave_the_hideout_and_b1f_barrier_grunt():
     assert "x=21, y=27" in guide.now_line("hideout", S())
     S.nearby = ["EXIT (door/stairs/mat) at x=12, y=2 -> CeladonCity_GameCorner (walk: UP 3)"]
     assert "CeladonCity_GameCorner at x=12, y=2" in guide.now_line("hideout", S())
+
+
+def test_tower_stage_route_from_celadon_and_tower_floors():
+    from pokemon_ai import guide
+    class S:
+        map_name, x, y = "Route7", 5, 10
+        party = [_mon(3, 45, [22], hp=100, max_hp=100)]
+        nearby = []
+        bag = {"Key Items": [("SILPH SCOPE", 1)]}
+        puzzle = {}
+    assert "UndergroundPath_WestEntrance" in guide.now_line("tower", S())
+    S.map_name = "UndergroundPath_EastWestTunnel"
+    assert "UndergroundPath_EastEntrance" in guide.now_line("tower", S())
+    S.map_name = "LavenderTown"
+    assert "PokemonTower_1F" in guide.now_line("tower", S())
+    S.map_name = "PokemonTower_6F"
+    assert "MAROWAK" in guide.now_line("tower", S()) and "x=11, y=16" in guide.now_line("tower", S())
+    S.map_name = "PokemonTower_7F"
+    assert "x=11, y=4" in guide.now_line("tower", S())
+    S.map_name = "CeladonCity_DepartmentStore_3F"
+    assert "CeladonCity_DepartmentStore_2F" in guide.now_line("tower", S())
+
+
+def test_ghost_marowak_is_never_caught_or_run_from():
+    from pokemon_ai.agent import Agent
+    class F:
+        species = "MAROWAK"
+    class S:
+        map_name = "PokemonTower_6F"
+        battle_enemy = F()
+    assert Agent._ghost_marowak(S())
+    S.map_name = "Route10"
+    assert not Agent._ghost_marowak(S())

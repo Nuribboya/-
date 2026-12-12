@@ -675,7 +675,80 @@ STAGE_NOW["tower"]["RocketHideout_B1F"] = lambda st: _b1f_out(st, "you have the 
                                                                "then leave the Game Corner and go to Lavender Town.")
 STAGE_NOW["tower"]["RocketHideout_B2F"] = "go up: go_to RocketHideout_B1F at x=28, y=2."
 STAGE_NOW["tower"]["RocketHideout_B3F"] = "go up: go_to RocketHideout_B2F at x=18, y=2."
-STAGE_NOW["tower"].setdefault("CeladonCity_GameCorner", "go_to CeladonCity, then head east to Lavender Town.")
+STAGE_NOW["tower"]["CeladonCity_GameCorner"] = "go_to CeladonCity, then head EAST to Route 7 and Lavender Town."
+
+
+def _celadon_east(st):
+    if _celadon_sw_closed(st):
+        return ("this south-west corner is closed by a small tree: go_to small tree (needs CUT) at x=40, y=35, "
+                "press A and answer YES to cut it, then go_to EAST (Route 7).")
+    if _hurt(st):
+        return "your Pokemon are hurt: go_to CeladonCity_PokemonCenter_1F and talk to the Nurse first."
+    return "go_to EAST (Route 7), on the way to Lavender Town."
+
+
+def _tower(floor: int):
+    """pret PokemonTower_1F..7F map.json: 층마다 계단 두 개 (올라가는 쪽 좌표). 스크립트 바리케이드 없음"""
+    up = {1: "PokemonTower_2F at x=18, y=9", 2: "PokemonTower_3F at x=4, y=10", 3: "PokemonTower_4F at x=18, y=10",
+          4: "PokemonTower_5F at x=4, y=10", 5: "PokemonTower_6F at x=18, y=10", 6: "PokemonTower_7F at x=11, y=16"}
+    down = {2: "PokemonTower_1F", 3: "PokemonTower_2F", 4: "PokemonTower_3F", 5: "PokemonTower_4F",
+            6: "PokemonTower_5F", 7: "PokemonTower_6F"}
+
+    def now(st):
+        if not _key(st, "SILPH SCOPE"):
+            return ("you need the SILPH SCOPE (from Giovanni under the Celadon Game Corner) to see the ghosts: "
+                    "go back to Celadon City first.")
+        if _badly_hurt(st):
+            if floor == 5:
+                # pret PokemonTower_5F coord_events (10~12, 8~10): 정화된 자리, 밟으면 모두 회복
+                return ("your Pokemon are hurt: step into the purified zone in the middle (walk onto x=11, y=10); "
+                        "it heals your whole team. Then go on.")
+            if floor <= 4:
+                return f"your Pokemon are hurt: go back down (go_to {down.get(floor, 'LavenderTown')}) and heal " \
+                       f"at the Lavender Pokemon Center."
+        if floor == 6:
+            return ("go_to PokemonTower_7F at x=11, y=16 (the stairs at the bottom). A ghost MAROWAK blocks them: "
+                    "fight it with the BEST MOVE (it cannot be caught and you cannot run). Beat the Channelers in "
+                    "the way.")
+        if floor == 7:
+            return ("beat the Team Rocket members (go_to Team Rocket member and press A), then go_to person at "
+                    "x=11, y=4 (Mr. Fuji, at the top) and press A to talk to him.")
+        extra = " Your rival may stop you here: fight him." if floor == 2 else ""
+        return f"go_to {up[floor]} (the stairs up). Beat the Channelers in the way.{extra}"
+    return now
+
+
+def _lavender_tower(st):
+    if not _key(st, "SILPH SCOPE"):
+        return "you need the SILPH SCOPE first (from Giovanni under the Celadon Game Corner)."
+    if _hurt(st):
+        return "heal first: go_to LavenderTown_PokemonCenter_1F (x=6, y=5) and talk to the Nurse."
+    return "go_to PokemonTower_1F (the tall tower at x=18, y=6) and climb it to the top."
+
+
+# 피드백(game1/2): 비주기 뒤 셀라돈에서 Route7 갔다 돌아옴 / 백화점 엘리베이터 왕복 -> 10단계 길 안내가 없었다.
+# 셀라돈 -> 7번도로 -> 지하통로 (서->동) -> 8번도로 -> 보라타운 (pret map.json warp 좌표)
+STAGE_NOW["tower"].update({
+    "CeladonCity": _celadon_east,
+    "CeladonCity_PokemonCenter_1F": "go_to CeladonCity, then EAST to Route 7.",
+    "Route7": "go_to UndergroundPath_WestEntrance (the small building at x=7, y=14). The gate east is closed.",
+    "UndergroundPath_WestEntrance": "go_to UndergroundPath_EastWestTunnel (the stairs at x=7, y=4: stand on them "
+                                    "and walk LEFT).",
+    "UndergroundPath_EastWestTunnel": "go_to UndergroundPath_EastEntrance (the stairs at the far east end, x=76, "
+                                      "y=3). It is one long tunnel: keep going right.",
+    "UndergroundPath_EastEntrance": "go_to Route8 (the door at the bottom, y=8).",
+    "Route8": "go_to EAST (Lavender Town). The gate west is closed.",
+    "LavenderTown": _lavender_tower,
+    **{f"PokemonTower_{i}F": _tower(i) for i in range(1, 8)},
+})
+STAGE_NOW["tower"]["CeladonCity_DepartmentStore_1F"] = "go_to CeladonCity (the door at the bottom), then EAST."
+for _n in range(2, 6):
+    STAGE_NOW["tower"][f"CeladonCity_DepartmentStore_{_n}F"] = (
+        f"go_to CeladonCity_DepartmentStore_{_n - 1}F (the stairs down; do not take the elevator), then leave the "
+        f"store and go EAST.")
+STAGE_NOW["tower"]["CeladonCity_DepartmentStore_Roof"] = "go_to CeladonCity_DepartmentStore_5F (the stairs down)."
+STAGE_NOW["tower"]["CeladonCity_DepartmentStore_Elevator"] = (
+    "walk DOWN out of the elevator door (walk DOWN 2), take the stairs down and leave the store.")
 
 
 def now_line(stage_key: str, state: GameState) -> str:

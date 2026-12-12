@@ -624,10 +624,20 @@ class Agent:
     TEAM_TARGET = 4          # 이 수보다 적으면 처음 보는 종류는 잡는다
     TRAIN_GAP = 6            # 가장 센 포켓몬보다 이만큼 이상 낮으면 '키울 포켓몬'
 
+    @staticmethod
+    def _ghost_marowak(st) -> bool:
+        """pret PokemonTower_6F_EventScript_MarowakGhost: 계단 앞 유령 마로왁. 잡을 수 없고(공을 피함), 도망치면 위로
+        밀려나 다시 막힌다 -> 반드시 싸워서 이긴다"""
+        foe = getattr(st, "battle_enemy", None)
+        return (getattr(st, "map_name", "") == "PokemonTower_6F" and foe is not None
+                and str(getattr(foe, "species", "")).upper() == "MAROWAK")
+
     def _want_catch(self, st) -> bool:
         from .advisor import BALLS, WEAK_BST, bag_count, catch_value
         from .gamedata import SPECIES
         foe = st.battle_enemy
+        if self._ghost_marowak(st):
+            return False
         if not st.in_battle or "wild" not in st.battle_kind or not foe or foe.hp == 0:
             return False
         if len(st.party) >= 6 or not bag_count(st, BALLS):
@@ -1085,7 +1095,7 @@ class Agent:
                             "so a Pokemon that can attack was sent out: " + self.do_switch("BEST"))
                 finally:
                     self._no_dmg_switching = False
-            if "wild" in st.battle_kind:
+            if "wild" in st.battle_kind and not self._ghost_marowak(st):
                 # 피드백(game1): 혼자 남은 VENUSAUR 가 공격기 PP 0 으로 SWEET SCENT 만 씀 -> 야생이면 도망쳐 회복하러
                 self._battle_menu_reset()
                 self.bridge.press("DOWN", hold=4, wait=8)
@@ -1175,6 +1185,8 @@ class Agent:
             raise ValueError("not in a battle")
         if st.battle_kind.startswith("trainer"):
             raise ValueError("you cannot run from a TRAINER battle: use fight")
+        if self._ghost_marowak(st):
+            return "Not running: this ghost MAROWAK blocks the stairs and must be beaten. " + self.do_fight("BEST")
         if self._want_catch(st):
             # 사용자 요청: 잡아서 키워야 한다. 처음 보는 포켓몬이면 도망 대신 잡는다
             return "Not running: this Pokemon is worth catching. " + self.do_fight("BEST")
@@ -1218,6 +1230,8 @@ class Agent:
             raise ValueError("catch works only in a WILD battle. Walk in tall grass or caves to meet wild Pokemon.")
         if st.battle_kind.startswith("trainer"):
             raise ValueError("you cannot catch a TRAINER's Pokemon: use fight")
+        if self._ghost_marowak(st):
+            return "Not catching: this ghost MAROWAK cannot be caught, it must be beaten. " + self.do_fight("BEST")
         if len(st.party) >= 6:
             note = " (your party is full: it goes to the PC box)"
         else:
