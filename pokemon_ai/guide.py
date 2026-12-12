@@ -791,8 +791,7 @@ STAGE_NOW["tower"].update({
     "CeladonCity_Condominiums_1F": lambda st: (
         "go_to person at x=2, y=9 (the old woman) and press A: she gives you TEA." if not _s(st, "tea")
         else "you have the TEA: leave with go_to CeladonCity at x=12, y=18 (the front door)."),
-    "UndergroundPath_WestEntrance": "go_to UndergroundPath_EastWestTunnel (the stairs at x=7, y=4: stand on them "
-                                    "and walk LEFT).",
+    "UndergroundPath_WestEntrance": "go_to UndergroundPath_EastWestTunnel at x=7, y=4 (the stairs).",
     "UndergroundPath_EastWestTunnel": "go_to UndergroundPath_EastEntrance (the stairs at the far east end, x=76, "
                                       "y=3). It is one long tunnel: keep going right.",
     "UndergroundPath_EastEntrance": "go_to Route8 (the door at the bottom, y=8).",
@@ -932,17 +931,33 @@ STAGE_NOW["koga"] = {
 # pret Route12_NorthEntrance_2F: 소녀 (7,5) 가 FLAG_GOT_TM27 0x25B 없으면 TM27 을 준다 (조건 없음). 관문 1F 계단 (8,10),
 # 2F 계단 (10,9). Route12 관문 아래 문 (14,21). 연분홍 -> 15번 (관문 동쪽 문) -> 14 -> 13 -> 12 북쪽
 NO_RETURN = {10, 11, 13, 14, 129, 132, 201, 202, 235}     # pret tmhm_learnsets.h 에 TM27 이 없는 종 (251 번까지)
-POISON_RESISTS = {"GRASS", "POISON", "BUG", "FIGHTING"}
+POISON_RESISTS = {"GRASS", "POISON", "BUG", "FIGHT", "FIGHTING"}   # 이 코드의 타입 이름은 FIGHT
 
 
-def _needs_return(st) -> bool:
-    """가장 센 포켓몬에게 독 타입이 반감하지 않는 위력 60+ 기술이 없고, TM27 을 아직 안 받았으면"""
-    if _s(st, "tm27") or not st.party:
+def _weak_vs_poison(st) -> bool:
+    """가장 센 포켓몬에게 독 타입이 반감하지 않는 위력 60+ 기술이 없음 (TM27/TM43 을 배울 수 있는 종만)"""
+    if not st.party:
         return False
     top = max(st.party, key=lambda m: m.level)
     if top.species_id in NO_RETURN:
         return False
     return not any(m.power >= 60 and (m.type or "").upper() not in POISON_RESISTS for m in top.moves)
+
+
+def _needs_return(st) -> bool:
+    """TM27 을 아직 안 받았고 약하면 (12번도로 관문)"""
+    return not _s(st, "tm27") and _weak_vs_poison(st)
+
+
+TM43_PRICE = 3000
+
+
+def _needs_tm43(st) -> bool:
+    """피드백(game2): TM27 이 엉뚱한 포켓몬 (맨 앞 MACHOP) 에게 감 -> 여전히 약함. 무지개 백화점 2층에서 TM43
+    SECRET POWER (pret: 노말 70, 3000원, TM27 과 같은 종이 배움) 를 사 온다. 가방에 이미 있으면 가르치기만"""
+    from .advisor import bag_count
+    return (_s(st, "tm27") and _weak_vs_poison(st) and not bag_count(st, ("TM43",))
+            and getattr(st, "money", 0) >= TM43_PRICE)
 
 
 def _gate12_2f(st):
@@ -988,18 +1003,62 @@ RETURN_TRIP = {
 }
 
 
-def _or_return_trip(key: str, normal):
+# 무지개시티 백화점까지: 연분홍 -> 15, 14, 13, 12번도로 (관문 위 문) -> 보라타운 -> 8번도로 지하통로 -> 7번도로 -> 무지개.
+# pret: 백화점 문 CeladonCity (11,14), 1F 계단 (4,2) -> 2F, 2F TM 점원 (1,6). 자전거길 (17번도로) 은 자전거가 있어야 해서 안 씀
+TM43_TRIP = dict(RETURN_TRIP)
+TM43_TRIP.update({
+    "FuchsiaCity": lambda st: (
+        "your Pokemon are hurt: go_to FuchsiaCity_PokemonCenter_1F and talk to the Nurse first." if _hurt(st) else
+        "Koga's Poison types resist your strongest Pokemon's moves. The Celadon Dept. Store (2nd floor) sells TM43 "
+        "SECRET POWER (a Normal move, $3000): go_to EAST (Route 15), then north on Routes 14, 13 and 12 to Lavender "
+        "Town, then west to Celadon City."),
+    "FuchsiaCity_Gym": ("Koga's Poison types resist your strongest Pokemon's moves: leave with go_to FuchsiaCity "
+                        "and buy TM43 SECRET POWER at the Celadon Dept. Store first."),
+    "Route12": lambda st: _route12_north(st),
+    "Route12_NorthEntrance_1F": "go_to Route12 at x=5, y=1 (the door at the top), then NORTH to Lavender Town.",
+    "Route12_NorthEntrance_2F": "go_to Route12_NorthEntrance_1F at x=10, y=9 (the stairs down).",
+    "LavenderTown": "go_to WEST (Route 8).",
+    "LavenderTown_PokemonCenter_1F": _center("LavenderTown"),
+    "Route8": "go_to UndergroundPath_EastEntrance (the small building at x=13, y=4). The gate west is closed.",
+    "UndergroundPath_EastEntrance": "go_to UndergroundPath_EastWestTunnel (the stairs at x=7, y=4: stand on them "
+                                    "and walk LEFT).",
+    "UndergroundPath_EastWestTunnel": "go_to UndergroundPath_WestEntrance (the stairs at the far west end, x=3, "
+                                      "y=4). It is one long tunnel: keep going left.",
+    "UndergroundPath_WestEntrance": "go_to Route7 (the door at the bottom, y=8).",
+    "Route7": "go_to WEST (Celadon City).",
+    "CeladonCity": "go_to CeladonCity_DepartmentStore_1F at x=11, y=14 (the big store).",
+    "CeladonCity_DepartmentStore_1F": "go_to CeladonCity_DepartmentStore_2F at x=4, y=2 (the stairs up).",
+    "CeladonCity_DepartmentStore_2F": ("use buy with item TM43 and quantity 1 (the clerk at x=1, y=6 sells TMs). "
+                                       "Then go_to any place: TM43 is taught by itself."),
+})
+# TM43 을 산 뒤 독수에게 돌아가는 길 (koga 단계 평소 안내): 무지개 -> 7번 -> 지하통로 -> 8번 -> 보라타운 (아래로)
+STAGE_NOW["koga"].update({
+    "CeladonCity_DepartmentStore_2F": "go_to CeladonCity_DepartmentStore_1F at x=3, y=2 (the stairs down).",
+    "CeladonCity_DepartmentStore_1F": "go_to CeladonCity (the door at the bottom), then EAST.",
+    "CeladonCity": "go_to EAST (Route 7), toward Lavender Town.",
+    "Route7": "go_to UndergroundPath_WestEntrance (the small building at x=7, y=14). The gate east is closed.",
+    "UndergroundPath_WestEntrance": "go_to UndergroundPath_EastWestTunnel (the stairs at x=7, y=4: stand on them "
+                                    "and walk LEFT).",
+    "UndergroundPath_EastWestTunnel": "go_to UndergroundPath_EastEntrance (the stairs at the far east end, x=76, "
+                                      "y=3). It is one long tunnel: keep going right.",
+    "UndergroundPath_EastEntrance": "go_to Route8 (the door at the bottom, y=8).",
+    "Route8": "go_to EAST (Lavender Town).",
+})
+
+
+def _detour(key: str, normal):
     def now(st):
-        if _needs_return(st):
-            v = RETURN_TRIP[key]
+        trip = RETURN_TRIP if _needs_return(st) else TM43_TRIP if _needs_tm43(st) else None
+        if trip is not None and key in trip:
+            v = trip[key]
             return v(st) if callable(v) else v
         return normal(st) if callable(normal) else normal
     return now
 
 
 STAGE_NOW["koga"]["Route12_NorthEntrance_2F"] = _gate12_2f
-for _k in RETURN_TRIP:
-    STAGE_NOW["koga"][_k] = _or_return_trip(_k, STAGE_NOW["koga"].get(_k, ""))
+for _k in set(RETURN_TRIP) | set(TM43_TRIP):
+    STAGE_NOW["koga"][_k] = _detour(_k, STAGE_NOW["koga"].get(_k, ""))
 for _n in range(1, 7):
     STAGE_NOW["koga"][f"PokemonTower_{_n}F"] = (f"go_to PokemonTower_{_n - 1}F (the stairs down) and leave the tower."
                                                 if _n > 1 else "go_to LavenderTown (the door at the bottom).")

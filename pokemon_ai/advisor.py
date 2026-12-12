@@ -39,10 +39,14 @@ MART_ITEMS = {
                           "ESCAPE ROPE", "SUPER REPEL"],
     "FuchsiaCity_Mart": ["ULTRA BALL", "GREAT BALL", "SUPER POTION", "REVIVE", "FULL HEAL", "MAX REPEL"],
     "SaffronCity_Mart": ["GREAT BALL", "HYPER POTION", "REVIVE", "FULL HEAL", "ESCAPE ROPE", "MAX REPEL"],
+    # pret CeladonCity_DepartmentStore_2F: 점원 둘. TM 점원 (1,6) 목록 (아이템 점원 (1,8) 은 따로)
+    "CeladonCity_DepartmentStore_2F": ["TM05", "TM15", "TM28", "TM31", "TM43", "TM45"],
     "CinnabarIsland_Mart": ["ULTRA BALL", "GREAT BALL", "HYPER POTION", "REVIVE", "FULL HEAL", "ESCAPE ROPE",
                             "MAX REPEL"],
 }
-PRICES = {"POKE BALL": 200, "GREAT BALL": 600, "ULTRA BALL": 1200, "POTION": 300, "SUPER POTION": 700,
+MART_CLERK = {"CeladonCity_DepartmentStore_2F": "shop clerk at x=1, y=6"}   # 점원이 여럿인 가게: MART_ITEMS 를 파는 점원
+PRICES = {"TM05": 1000, "TM15": 7500, "TM28": 2000, "TM31": 3000, "TM43": 3000, "TM45": 3000,   # pret items.json
+          "POKE BALL": 200, "GREAT BALL": 600, "ULTRA BALL": 1200, "POTION": 300, "SUPER POTION": 700,
           "HYPER POTION": 1200, "REVIVE": 1500, "FULL HEAL": 600, "ANTIDOTE": 100, "PARLYZ HEAL": 200,
           "AWAKENING": 250, "BURN HEAL": 250, "ICE HEAL": 250, "ESCAPE ROPE": 550, "REPEL": 350, "SUPER REPEL": 500,
           "MAX REPEL": 700}

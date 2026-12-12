@@ -4003,8 +4003,8 @@ def test_giga_drain_tm_goes_to_the_strongest_grass_mon_without_dropping_cut(tmp_
 def test_potions_before_koga_and_buy_picks_the_item_row(tmp_path, monkeypatch):
     """피드백: 4게임 모두 독수에게 회복약 없이 짐. 연분홍 상점 목록 맨 위는 ULTRA BALL 이라 예전 buy 는 그걸 삼"""
     from pokemon_ai import guide
-    venu = _mon(3, 50, [15, 22, 75, 202])
-    st = _overworld([venu], map_name="FuchsiaCity", story={"starter": True, "tm27": True})
+    venu = _mon(3, 50, [15, 22, 75, 34])                         # BODY SLAM: 독 타입에 반감 안 됨 -> 우회 없음
+    st = _overworld([venu], map_name="FuchsiaCity", story={"starter": True})
     st.money = 5000
     now = guide.STAGE_NOW["koga"]["FuchsiaCity"](st)
     assert "FuchsiaCity_Mart" in now and "SUPER POTION" in now and "quantity 5" in now
@@ -4220,6 +4220,7 @@ def test_koga_detour_for_tm27_return_when_the_strong_mon_has_no_neutral_move():
     st.map_name = "Route12_NorthEntrance_2F"
     assert "go_to person (the girl" in guide.now_line("koga", st)      # 돌아다녀서 좌표를 쓰지 않음
     st.story["tm27"] = True                                          # 받은 뒤: 내려가서 다시 남쪽
+    st.money = 0                                                     # (TM43 살 돈은 없음: 아래 따로)
     assert "x=10, y=9" in guide.now_line("koga", st)
     st.map_name = "Route12_NorthEntrance_1F"
     assert "x=5, y=11" in guide.now_line("koga", st)
@@ -4283,3 +4284,45 @@ def test_tm_teach_stops_pressing_a_once_the_party_screen_opens(tmp_path, monkeyp
     p = [b for b in bridge.pressed if b != "WAIT"]
     k = len(p) - 1 - p[::-1].index("DOWN")                         # 파티에서 VENUSAUR (2번째) 로 DOWN 1번
     assert p[k - 3:k] == ["A", "A", "A"] and p[k + 1] == "A", p
+
+
+def test_tm43_secret_power_trip_to_celadon_when_tm27_was_lost(tmp_path, monkeypatch):
+    """피드백(game2): TM27 이 맨 앞 MACHOP 에게 감 -> VENUSAUR 는 여전히 CUT/VINE WHIP 뿐. 사용자 결정: 무지개 백화점
+    2층 TM 점원 (pret (1,6)) 에서 TM43 SECRET POWER (노말 70, 3000원) 를 사 온다"""
+    from pokemon_ai import guide
+    venu = _mon(3, 52, [15, 74, 73, 22], hp=160, max_hp=160)
+    st = _overworld([venu], map_name="FuchsiaCity", story={"starter": True, "snorlax12": True, "tm27": True})
+    st.money = 8000
+    assert not guide._needs_return(st) and guide._needs_tm43(st)
+    assert "TM43" in guide.STAGE_NOW["koga"]["FuchsiaCity"](st)
+    st.map_name, st.x, st.y = "Route12", 14, 40
+    assert "x=14, y=21" in guide.now_line("koga", st)
+    st.map_name = "Route12_NorthEntrance_1F"
+    assert "x=5, y=1" in guide.now_line("koga", st)
+    st.map_name = "LavenderTown"
+    assert "WEST" in guide.now_line("koga", st)
+    st.map_name = "CeladonCity_DepartmentStore_2F"
+    assert "buy with item TM43" in guide.now_line("koga", st)
+    st.money = 1000                                                    # 돈이 없으면 그냥 독수에게
+    assert not guide._needs_tm43(st)
+    st.money = 8000
+    st.bag = {"TMs & HMs": [("TM43", 1)]}                               # 샀으면 돌아가는 길
+    assert "x=3, y=2" in guide.now_line("koga", st)
+    st.map_name = "Route8"
+    assert "EAST" in guide.now_line("koga", st)
+    # 가방의 TM43 은 가장 센 포켓몬에게 (RETURN 이 없을 때만)
+    from pokemon_ai.agent import Agent
+    a = Agent.__new__(Agent)
+    assert a._tm_to_teach(st) == "SECRET POWER"
+    # 상점: 2층 TM 점원 (1,6), TM43 은 다섯 번째 줄
+    shop = _overworld([venu], map_name="CeladonCity_DepartmentStore_2F")
+    shop.money = 8000
+    got = _overworld([venu], map_name="CeladonCity_DepartmentStore_2F", bag={"TMs & HMs": [("TM43", 1)]})
+    got.money = 5000
+    agent, bridge = _scripted_agent(tmp_path, monkeypatch, [shop, got])
+    where = []
+    agent.do_go_to = lambda t: (where.append(t), "go_to: arrived (faced LEFT and pressed A)")[1]
+    out = agent.execute("buy", {"quantity": 1, "item": "TM43"})
+    assert where == ["shop clerk at x=1, y=6"] and out.startswith("Bought 1"), out
+    p = [b for b in bridge.pressed if b != "WAIT"]
+    assert p[:16] == ["A"] + ["UP"] * 10 + ["DOWN"] * 4 + ["A"]

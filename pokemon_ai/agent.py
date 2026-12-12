@@ -1965,7 +1965,7 @@ class Agent:
                                     168, 169, 177, 178, 182, 187, 188, 189, 191, 192, 193, 204, 205, 249, 250, 251])
     # pret tmhm_learnsets.h TM27_RETURN: 251 번까지 거의 전부 (캐터피/뿔충이 계열, 잉어킹, 메타몽, 안농, 마자용, 루브도 빼고)
     RETURN_SPECIES = frozenset(set(range(1, 252)) - {10, 11, 13, 14, 129, 132, 201, 202, 235})
-    TMS = {"GIGA DRAIN": ("TM19", 202), "RETURN": ("TM27", 216)}
+    TMS = {"GIGA DRAIN": ("TM19", 202), "RETURN": ("TM27", 216), "SECRET POWER": ("TM43", 290)}
     HM_MOVE_IDS = frozenset({15, 19, 57, 70, 127, 148, 249, 291})  # 게임이 지우지 못하게 하는 HM 기술
 
     def _tm_to_teach(self, st) -> str:
@@ -1974,8 +1974,11 @@ class Agent:
         if not st.party:
             return ""
         top = max(st.party, key=lambda m: m.level)
-        for move, species in (("GIGA DRAIN", self.GIGA_DRAIN_SPECIES), ("RETURN", self.RETURN_SPECIES)):
+        for move, species in (("GIGA DRAIN", self.GIGA_DRAIN_SPECIES), ("RETURN", self.RETURN_SPECIES),
+                              ("SECRET POWER", self.RETURN_SPECIES)):   # pret: TM43 도 TM27 과 같은 종이 배움
             tm, mid = self.TMS[move]
+            if move == "SECRET POWER" and any(mv.id == self.TMS["RETURN"][1] for mv in top.moves):
+                continue                                   # 둘 다 노말: RETURN 이 있으면 필요 없음
             if tm in tms and top.species_id in species and not any(mv.id == mid for mv in top.moves):
                 return move
         return ""
@@ -1991,7 +1994,8 @@ class Agent:
         st = self.mem.state()
         hm, move_id = self.HMS.get(move) or self.TMS[move]
         species = {"CUT": self.CUT_SPECIES, "SURF": self.SURF_SPECIES, "STRENGTH": self.STRENGTH_SPECIES,
-                   "GIGA DRAIN": self.GIGA_DRAIN_SPECIES, "RETURN": self.RETURN_SPECIES}[move]
+                   "GIGA DRAIN": self.GIGA_DRAIN_SPECIES, "RETURN": self.RETURN_SPECIES,
+                   "SECRET POWER": self.RETURN_SPECIES}[move]
         if st.in_battle:
             raise ValueError(f"teach {move} outside of battle")
         cands = [(i, m) for i, m in enumerate(st.party) if m.species_id in species]
@@ -2091,7 +2095,8 @@ class Agent:
                    "STRENGTH": "To push a boulder: face it, press A, choose YES, then walk into it.",
                    "GIGA DRAIN": "It is a strong special Grass move that also heals you.",
                    "RETURN": "It is a strong Normal move (stronger the more your Pokemon likes you): Poison types "
-                             "do not resist it."}[move]
+                             "do not resist it.",
+                   "SECRET POWER": "It is a Normal move (power 70) that Poison types do not resist."}[move]
             return f"Taught {move} to {mon.species}{gone}. {use}"
         return (f"Tried to teach {move} from the bag but it is not confirmed. Press B until the map shows, then try "
                 "learn again.")
@@ -2160,9 +2165,9 @@ class Agent:
                 "list is still open press B; press A to read the text.")
 
     def do_buy(self, quantity: int, item: str = "") -> str:
-        from .advisor import BALLS, MART_ITEMS, PRICES, bag_count
+        from .advisor import BALLS, MART_CLERK, MART_ITEMS, PRICES, bag_count
         st = self.mem.state()
-        if st.in_battle or not st.map_name.endswith("_Mart"):
+        if st.in_battle or not (st.map_name.endswith("_Mart") or st.map_name in MART_ITEMS):
             raise ValueError("buy works inside a Poke Mart (a map ending in _Mart). go_to the town's Mart first.")
         stock = MART_ITEMS.get(st.map_name, ["POKE BALL"])
         simple = lambda v: "".join(ch for ch in v.upper() if ch.isalnum())
@@ -2189,7 +2194,7 @@ class Agent:
             raise ValueError(f"you have only ${st.money}: a {name} costs {price}. Win trainer battles first.")
         quantity = max(1, min(int(quantity or 5), st.money // price, 20))
         before = bag_count(st, (name,))
-        out = self.do_go_to("shop clerk")                # 점원에게 가서 A -> BUY / SELL / SEE YA
+        out = self.do_go_to(MART_CLERK.get(st.map_name, "shop clerk"))   # 점원에게 가서 A -> BUY / SELL / SEE YA
         if "pressed A" not in out:
             return "buy: could not reach the shop clerk: " + out
         self.bridge.wait(60)                             # 'May I help you?' 글이 다 나오고 메뉴가 뜰 때까지
