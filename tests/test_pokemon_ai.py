@@ -5156,3 +5156,17 @@ def test_no_balls_for_zapdos_goes_to_cerulean_mart_instead_of_door_loop():
     assert "just beat it" in now(S(map_name="PowerPlant", bag={}, money=100))
     assert "CeruleanCity_Mart" in now(S(map_name="CeruleanCity", bag={}, money=5000))
     assert "quantity 20" in now(S(map_name="CeruleanCity_Mart", bag={}, money=5000))
+
+
+def test_seafoam_floors_agree_when_badly_hurt():
+    """피드백(game3/4): B4F '올라가라' / B3F '내려가라' 로 사다리 (12,9) 에서 왕복 -> 모두 밖 (연분홍 센터) 쪽"""
+    from pokemon_ai import guide
+    hurt = [_mon(3, 57, [22], hp=0, max_hp=170), _mon(145, 51, [84], hp=0, max_hp=160), _mon(131, 33, [57])]
+    S = lambda **k: SimpleNamespace(**{"story": {"lapras": True}, "badges": [], "party": hurt, "nearby": [],
+                                       "bag": {}, "in_battle": False, "money": 9000, **k})
+    now = lambda st: guide.now_line("articuno", st)
+    assert "B2F at x=8, y=14" in now(S(map_name="SeafoamIslands_B3F", x=12, y=9, puzzle={"b3f_done": True}))
+    assert "B3F at x=15, y=9" in now(S(map_name="SeafoamIslands_B4F", x=15, y=9, puzzle={"stopped4": True}))
+    assert "Route20 at x=6, y=21" in now(S(map_name="SeafoamIslands_1F", x=10, y=6, puzzle={}))
+    assert "EAST (Route 19)" in now(S(map_name="Route20", x=60, y=9, puzzle={}))
+    assert "NORTH (Fuchsia" in now(S(map_name="Route19", x=10, y=30, puzzle={}))

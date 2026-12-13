@@ -1892,6 +1892,8 @@ def _art_fuchsia_mart(st):
 
 
 def _art_route20(st):
+    if st.x >= 52 and _badly_hurt(st):
+        return "your Pokemon are badly hurt: go_to EAST (Route 19), then NORTH to the Fuchsia City Pokemon Center."
     if st.x >= 52:
         return ("go_to SeafoamIslands_1F at x=60, y=8 (the cave on the island). go_to surfs there by itself; "
                 "swimmers on the way will battle you.")
@@ -1901,8 +1903,17 @@ def _art_route20(st):
 
 
 def _seafoam(floor: str):
+    # 피드백(game3/4): B4F 는 '많이 다쳤으면 올라가라', B3F 는 '내려가라' -> 사다리 (12,9) 에서 왕복. 많이 다쳤으면 모든 층이
+    # 같은 쪽 (밖으로, 연분홍시티 센터) 을 가리킨다. B4F 물살은 이미 멈춰 있어 20번도로를 지나도 퍼즐은 그대로다
+    out = {"B4F": "SeafoamIslands_B3F at x=15, y=9", "B3F": "SeafoamIslands_B2F at x=8, y=14",
+           "B2F": "SeafoamIslands_B1F at x=17, y=9", "B1F": "SeafoamIslands_1F at x=10, y=6",
+           "1F": "Route20 at x=6, y=21"}[floor]
+
     def now(st):
         pz = getattr(st, "puzzle", {}) or {}
+        if _badly_hurt(st) and (floor != "B3F" or pz.get("b3f_done")):
+            return (f"your Pokemon are badly hurt: go_to {out} (the way out), then heal at the Fuchsia City "
+                    "Pokemon Center and come back.")
         if floor == "1F":
             if _exit_open(st, 10, 6):
                 return "go_to SeafoamIslands_B1F at x=10, y=6 (the ladder down)."
@@ -1924,9 +1935,6 @@ def _seafoam(floor: str):
                     "starts, fight it, then go_to again. Do NOT walk into the holes yourself.")
         # B4F
         if pz.get("stopped4"):
-            if _badly_hurt(st):
-                return ("your Pokemon are badly hurt: go back up (go_to SeafoamIslands_B3F at x=15, y=9) and heal "
-                        "at the Fuchsia City Pokemon Center first.")
             return ("go_to Articuno (the bird at x=9, y=2, top left). go_to surfs there by itself. In the battle: "
                     "catch throws the MASTER BALL if you have it; otherwise fight puts it to sleep and weakens it "
                     "gently, then catch.")
@@ -1960,7 +1968,10 @@ STAGE_NOW["articuno"] = {
     "FuchsiaCity": _art_fuchsia,
     "FuchsiaCity_Mart": _art_fuchsia_mart,
     "FuchsiaCity_PokemonCenter_1F": _center("FuchsiaCity"),
-    "Route19": "go_to WEST (Route 20): it surfs south through the water by itself. Swimmers will battle you.",
+    "Route19": lambda st: ("your Pokemon are badly hurt: go_to NORTH (Fuchsia City) and heal at the Pokemon Center."
+                           if _badly_hurt(st) else
+                           "go_to WEST (Route 20): it surfs south through the water by itself. Swimmers will battle "
+                           "you."),
     "Route20": _art_route20,
     # 서쪽 (홍련섬) 으로 잘못 온 게임
     "CinnabarIsland": lambda st: ("your Pokemon are hurt: go_to CinnabarIsland_PokemonCenter_1F first." if _hurt(st)

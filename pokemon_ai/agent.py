@@ -2082,8 +2082,14 @@ class Agent:
             # 피드백(game1): 거절 메시지를 무시하고 'switch IVYSAUR' 만 반복 (상대 EKANS HP 1). 거절 대신 바로 싸운다
             return "You just switched, so this turn you fight instead: " + self.do_fight("BEST")
         self._did_switch = True
+        sig = (getattr(st.battle_enemy, "species_id", None), getattr(st.battle_enemy, "hp", None),
+               tuple(m.hp for m in st.party))
+        again = fainted and getattr(self, "_faint_switch_sig", None) == sig
+        self._faint_switch_sig = sig if fainted and not again else None   # A 길과 B 길을 번갈아 쓴다
         if fainted:
-            if "wild" in st.battle_kind:    # 'Use next POKeMON?' -> YES
+            if "wild" in st.battle_kind and not again:    # 'Use next POKeMON?' -> YES
+                # 피드백(game2 STUCK): 같은 자리에서 'Chose ZUBAT' 6번. 이미 파티 화면이면 이 A 가 기절한 칸의 하위
+                # 메뉴를 열어 아래 커서 이동이 그 안에서 움직임 -> 두 번째부터는 A 없이 B 로 하위 메뉴만 닫는다
                 self.bridge.press("A", hold=6, wait=90)
             else:
                 # 피드백(game2/4): 기절 후 교체 화면에서 반복 감지의 A x3 가 0번 칸(기절) 하위 메뉴를 열어 둔 채라
