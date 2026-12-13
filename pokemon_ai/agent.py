@@ -2379,7 +2379,10 @@ class Agent:
         return bool(facing) and facing != direction
 
     def do_update_notes(self, notes: str) -> str:
-        self.notes_path.write_text(notes, encoding="utf-8")
+        try:
+            self.notes_path.write_text(notes, encoding="utf-8")
+        except OSError as e:          # 다른 프로그램이 파일을 잡고 있어도 AI 가 멈추지 않게
+            return f"Notes not saved this time ({type(e).__name__}); try again later."
         return "Notes saved."
 
     # ---- 포켓몬센터 PC: 서핑 포켓몬을 박스에서 꺼낸다 (사용자 승인) ------------------------------------------------
@@ -2705,8 +2708,16 @@ class Agent:
     def log(self, **entry) -> None:
         entry["t"] = time.strftime("%Y-%m-%d %H:%M:%S")
         entry["run"] = self.learn.runlog.run["id"]
-        with self.log_path.open("a", encoding="utf-8") as f:
-            f.write(json.dumps(entry, ensure_ascii=False) + "\n")
+        line = json.dumps(entry, ensure_ascii=False) + "\n"
+        # 피드백(game1 CRASH): Windows 에서 다른 프로그램(백신, 동기화, 피드백 수집)이 log.jsonl 을 잠깐 잡고 있으면
+        # PermissionError 로 AI 가 통째로 멈춤 -> 몇 번 다시 해 보고, 그래도 안 되면 이 한 줄만 버리고 계속 진행
+        for i in range(5):
+            try:
+                with self.log_path.open("a", encoding="utf-8") as f:
+                    f.write(line)
+                return
+            except OSError:
+                time.sleep(0.2 * (i + 1))
 
     # ---- 메인 루프 --------------------------------------------------------
     def push_meter(self, force: bool = False) -> None:

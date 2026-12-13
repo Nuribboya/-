@@ -4797,3 +4797,27 @@ def test_after_zapdos_route9_heals_when_most_fainted_and_cuts_the_tree():
     agent = Agent.__new__(Agent)
     agent.mem = type("M", (), {"state": lambda self: st})()
     assert agent._off_plan_exit("Route10_PokemonCenter_1F", "Route10_PokemonCenter_1F", "exit") == ""
+
+
+def test_log_survives_a_locked_log_file(tmp_path, monkeypatch):
+    """피드백(game1 CRASH): PermissionError: log.jsonl - 다른 프로그램이 잡고 있으면 다시 해 보고 안 되면 건너뛴다"""
+    from pathlib import Path
+    from pokemon_ai.agent import Agent
+    agent = Agent.__new__(Agent)
+    agent.learn = type("L", (), {"runlog": type("R", (), {"run": {"id": 1}})()})()
+    agent.log_path = tmp_path / "log.jsonl"
+    calls = []
+    real = Path.open
+
+    def flaky(self, *a, **k):
+        if self.name == "log.jsonl" and len(calls) < 2:
+            calls.append(1)
+            raise PermissionError(13, "Permission denied")
+        return real(self, *a, **k)
+    monkeypatch.setattr(Path, "open", flaky)
+    monkeypatch.setattr("time.sleep", lambda s: None)
+    agent.log(event="x")
+    assert '"event": "x"' in agent.log_path.read_text(encoding="utf-8")
+    calls.clear()
+    monkeypatch.setattr(Path, "open", lambda self, *a, **k: (_ for _ in ()).throw(PermissionError(13, "denied")))
+    agent.log(event="y")          # 계속 잠겨 있어도 예외 없이 지나간다
