@@ -904,6 +904,25 @@ class Agent:
             return (good, any(mv.power for mv in m.moves), m.level)
         return max(cands, key=score)[0]
 
+    @staticmethod
+    def _types(mon):
+        try:
+            from .advisor import types_of
+            return tuple(types_of(mon))
+        except Exception:
+            return ()
+
+    @classmethod
+    def _matchup(cls, m, ftypes) -> float:
+        """상대 타입에 대한 상성 점수: 가장 센 공격기 배율 - 상대 타입에게 맞는 가장 큰 배율 (높을수록 좋음)"""
+        if not ftypes:
+            return 0.0
+        from .advisor import mult
+        mine = cls._types(m)
+        off = max((mult(mv.type, ftypes) for mv in m.moves if mv.power and mv.pp > 0 and mv.type), default=0.0)
+        dfn = max((mult(t, mine) for t in ftypes), default=1.0) if mine else 1.0
+        return off - dfn
+
     def _swap_out_trainee(self, st):
         """배틀 중 맨 앞의 약한 포켓몬이 센 상대와 마주하면 한 번 센 포켓몬으로 바꾼다 (교체는 공격보다 먼저 일어남)"""
         me, foe = getattr(st, "battle_player", None), getattr(st, "battle_enemy", None)
@@ -915,8 +934,11 @@ class Agent:
         key = (foe.species_id, foe.level, foe.max_hp)
         if getattr(self, "_swap_key", None) == key:
             return None
+        # 피드백(game3): 강연(불꽃) 전에 레벨만 보고 VENUSAUR 를 내보내 쓰러짐 (ZAPDOS Lv50 이 있었는데).
+        # 센 포켓몬들 중 상성(때리는 쪽 + 맞는 쪽)이 좋은 쪽을 고른다
+        ftypes = self._types(foe)
         strong = max((m for m in st.party if m.hp > 0 and m.level > top - self.TRAIN_GAP),
-                     key=lambda m: (m.level, m.hp), default=None)
+                     key=lambda m: (self._matchup(m, ftypes), m.level, m.hp), default=None)
         if strong is None:
             return None
         self._swap_key = key
@@ -930,8 +952,17 @@ class Agent:
         if st.in_battle or st.map_name.startswith("SafariZone") or not st.party:
             return ""
         if strongest:
+            # 피드백(game3): 강연전에 VENUSAUR(풀) 가 선두 -> 센 포켓몬들(최고 레벨 - TRAIN_GAP 이내) 중 관장 타입 상성이 좋은 쪽
+            try:
+                from .advisor import next_gym
+                gym = next_gym(st)
+                gtypes = tuple(gym[2]) if gym else ()
+            except Exception:
+                gtypes = ()
             alive = [(i, m) for i, m in enumerate(st.party) if m.hp > 0]
-            slot = max(alive, key=lambda im: (im[1].level, -im[0]))[0] if alive else None
+            top = max((m.level for _, m in alive), default=0)
+            strong = [(i, m) for i, m in alive if m.level > top - self.TRAIN_GAP]
+            slot = max(strong, key=lambda im: (self._matchup(im[1], gtypes), im[1].level, -im[0]))[0] if strong else None
         else:
             slot = self._trainee_slot(st)
         if not slot:      # None 이거나 이미 맨 앞(0)
@@ -2226,6 +2257,9 @@ class Agent:
                     return f"({why}, so went to {guided} as the plan says) " + self.do_go_to(guided)
                 raise ValueError(f"nothing to learn [{getattr(self, '_guided_dbg', '')}] " + why[len("nothing to learn"):]
                                  + ". Only HM01 CUT can be taught with this tool.")
+            # 피드백(game1): 상대가 쓰러진 뒤 'learn forget SYNTHESIS' 만 6번 -> 오류 대신 대사를 넘긴다
+            if st.in_battle and (down := self._foe_down(st)):
+                return "(no Pokemon is waiting to learn a move) " + down
             raise ValueError("no Pokemon is waiting to learn a new move right now. Press A to read the text.")
         new = MOVES[mid][0]
         simple = lambda v: "".join(ch for ch in v.upper() if ch.isalnum())

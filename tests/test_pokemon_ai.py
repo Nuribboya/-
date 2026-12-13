@@ -4967,3 +4967,35 @@ def test_legend_in_the_pc_box_is_taken_into_the_party():
     out = agent._pc_hook(st)
     assert calls == [(0, 1, 145)] and "Took ZAPDOS out" in out
     assert agent._pc_hook(st) == ""      # 이미 파티에 있음
+
+
+def test_swap_out_picks_type_matchup_not_level():
+    """피드백(game3): 강연의 불꽃 포켓몬에게 VENUSAUR Lv55 를 내보내 쓰러짐 -> ZAPDOS Lv50 이 맞다"""
+    from pokemon_ai.agent import Agent
+    a = Agent.__new__(Agent)
+    class S:
+        map_name = "CinnabarIsland_Gym"
+        party = [_mon(131, 30, [57]), _mon(3, 55, [22, 75]), _mon(145, 50, [85, 65])]   # LAPRAS, VENUSAUR, ZAPDOS
+        battle_player = None
+        battle_enemy = None
+    st = S()
+    st.battle_player, st.battle_enemy = st.party[0], _mon(126, 47, [53])           # MAGMAR
+    switched = []
+    a.do_switch = lambda name: switched.append(name) or "Switched."
+    assert "Training" in a._swap_out_trainee(st) and switched == ["ZAPDOS Lv50"]
+
+
+def test_learn_in_battle_with_nothing_to_learn_reads_text():
+    """피드백(game1): 상대가 쓰러진 뒤 'learn forget SYNTHESIS' 6번 오류 -> 대사를 넘긴다"""
+    from pokemon_ai.agent import Agent
+    a = Agent.__new__(Agent)
+    st = SimpleNamespace(in_battle=True, party=[_mon(3, 65, [22])], battle_player=None,
+                         battle_enemy=_mon(65, 35, [94], hp=0, max_hp=87), map_name="SilphCo_7F", x=2, y=5)
+    st.battle_player = st.party[0]
+    a.mem = SimpleNamespace(state=lambda: st)
+    a._pending_move = lambda s: (None, None)
+    pass
+    pressed = []
+    a.bridge = SimpleNamespace(press=lambda b, **k: pressed.append(b))
+    out = a.do_learn("SYNTHESIS")
+    assert "no Pokemon is waiting" in out and "B" in pressed
