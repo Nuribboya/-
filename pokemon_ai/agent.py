@@ -2563,6 +2563,22 @@ class Agent:
             return out
         return f"(PC: {', '.join(log) or 'nothing done'}; {name} is not in the party yet, will try again.)"
 
+    def _mansion_switch_yes(self) -> str:
+        """피드백(game3/4): 저택 석상 앞에서 go_to 만 반복 - A 한 번이면 'A secret switch! Press it?' YES/NO 가 뜨고,
+        다음 go_to 의 방향키가 커서를 NO 로 옮겨 매번 '안 누름'. 글이 다 나오면 YES(기본 커서) 를 A 로 고르고,
+        'Who wouldn't?' 는 B 로 닫는다 (A 를 또 누르면 석상에 다시 말을 걸어 스위치가 되돌아감)"""
+        st0 = self.mem.state()
+        if not str(st0.map_name).startswith("PokemonMansion") or st0.in_battle:
+            return ""
+        before = bool((st0.puzzle or {}).get("switch"))
+        self.bridge.wait(120)
+        self.bridge.press("A", hold=6, wait=120)
+        self.bridge.press("B", hold=6, wait=60)
+        self.bridge.press("B", hold=6, wait=30)
+        after = bool((self.mem.state().puzzle or {}).get("switch"))
+        return (f" Answered YES: the secret switch is now {'ON' if after else 'OFF'} (walls changed)."
+                if after != before else " Tried to answer YES, but the switch did not change.")
+
     def execute(self, name: str, args: dict) -> str:
         self.set_doing(self.describe(name, args))
         last = getattr(self, "_last_state", None)
@@ -2621,6 +2637,8 @@ class Agent:
                     for _ in range(3):
                         self.bridge.press("A", hold=6, wait=60)
                     out += " Answered YES to CUT the tree (pressed A x3)."
+            if "sign or machine" in args["target"].lower() and "pressed A" in out:
+                out += self._mansion_switch_yes()
             if any(b in args["target"].lower() for b in self.BOSSES) and "pressed A" in out:
                 # 피드백(game1/2/4): 독수에게 말을 건 뒤 대사가 여러 장이라 'go_to Koga' (A 한 번) 를 6번 되풀이 -> 막힘 신고.
                 # 배틀이 시작될 때까지 A 로 대사를 넘긴다

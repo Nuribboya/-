@@ -4821,3 +4821,25 @@ def test_log_survives_a_locked_log_file(tmp_path, monkeypatch):
     calls.clear()
     monkeypatch.setattr(Path, "open", lambda self, *a, **k: (_ for _ in ()).throw(PermissionError(13, "denied")))
     agent.log(event="y")          # 계속 잠겨 있어도 예외 없이 지나간다
+
+
+def test_mansion_statue_answers_yes():
+    """피드백(game3/4): 저택 1F 석상 (5,5) 앞에서 go_to 만 반복 - YES 를 안 눌러 스위치가 안 바뀜"""
+    from pokemon_ai.agent import Agent
+    st = _overworld([_mon(3, 54, [22])], map_name="PokemonMansion_1F")
+    st.puzzle = {"switch": False}
+    agent = Agent.__new__(Agent)
+    pressed = []
+
+    class Bridge:
+        def press(self, b, hold=0, wait=0):
+            pressed.append(b)
+            if b == "A":
+                st.puzzle = {"switch": True}
+
+        def wait(self, n):
+            pass
+    agent.bridge = Bridge()
+    agent.mem = type("M", (), {"state": lambda self: st})()
+    out = agent._mansion_switch_yes()
+    assert pressed == ["A", "B", "B"] and "switch is now ON" in out, (pressed, out)
