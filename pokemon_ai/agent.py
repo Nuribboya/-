@@ -2563,6 +2563,24 @@ class Agent:
             return out
         return f"(PC: {', '.join(log) or 'nothing done'}; {name} is not in the party yet, will try again.)"
 
+    def _mansion_statue_target(self, target: str) -> str:
+        """피드백(game4): 저택 B1F 에서 공략은 '(24,29) 석상' 인데 가까운 (27,5) 만 눌러 켰다 껐다 30번.
+        저택에서 다른 석상을 고르면 공략의 석상으로 바꿔 간다 (석상마다 하는 일이 달라 엉뚱한 것은 길을 다시 막는다)"""
+        if "sign or machine at" not in target.lower():
+            return target
+        try:
+            st = self.mem.state()
+            if not str(st.map_name).startswith("PokemonMansion"):
+                return target
+            from .guide import goal_text
+            now = next((ln for ln in goal_text(st).splitlines() if ln.startswith("RIGHT NOW")), "")
+        except Exception:
+            return target
+        m = re.search(r"go_to (sign or machine at x=\d+, y=\d+)", now)
+        if m and m.group(1).lower() != target.strip().lower():
+            return m.group(1)
+        return target
+
     def _mansion_switch_yes(self) -> str:
         """피드백(game3/4): 저택 석상 앞에서 go_to 만 반복 - A 한 번이면 'A secret switch! Press it?' YES/NO 가 뜨고,
         다음 go_to 의 방향키가 커서를 NO 로 옮겨 매번 '안 누름'. 글이 다 나오면 YES(기본 커서) 를 A 로 고르고,
@@ -2636,7 +2654,10 @@ class Agent:
             vr = self._victory_road_hook()
             if vr:
                 return vr
-            out = self.do_go_to(args["target"])
+            target = self._mansion_statue_target(args["target"])
+            out = self.do_go_to(target)
+            if target != args["target"]:
+                out = f"(the plan's statue is {target[len('sign or machine at '):]}, so went there instead) " + out
             if "small tree" in out.lower() and "pressed A" in out:
                 # 피드백(game2/3): 나무 앞에서 A 를 누른 뒤 'Would you like to CUT it?' YES/NO 에서 멈추고 'fight CUT' 등을
                 # 반복. YES 가 기본 커서라 A 로 답하고 자르는 장면을 넘긴다 (나무 밖에서 A 는 아무 일도 안 함)

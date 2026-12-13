@@ -3754,11 +3754,12 @@ def test_blaine_stage_route_mansion_switch_and_gym_quiz():
     assert "x=5, y=7" in now()
     S.bag = {"Key Items": [("SECRET KEY", 1)]}
     assert "x=27, y=5" in now()
-    # 피드백(game4): 열쇠를 들고 꺼짐 상태 (계단 열림) 에서 '(24,29) 를 눌러라' -> (27,5) 만 켰다 껐다 30번
+    # 열쇠를 들고: 꺼짐 + 계단 열림 -> (24,29) 를 켠 뒤 계단 (1F (25,27) 은 켜짐일 때만 옆문과 이어짐)
     S.nearby = [_exit_line(34, 29, "PokemonMansion_1F")]
-    for on in (False, True):
-        S.puzzle = {"switch": on}
-        assert "stairs up" in now() and "statue" not in now()
+    S.puzzle = {"switch": False}
+    assert "x=24, y=29" in now()
+    S.puzzle = {"switch": True}
+    assert "stairs up" in now()
     S.map_name, S.puzzle = "CinnabarIsland_Gym", {"quiz": [True, True, False, False, False, False]}
     S.party = [_mon(3, 46, [22], hp=100, max_hp=100)]
     assert "x=13, y=10" in now() and "answer NO" in now()
@@ -4880,3 +4881,18 @@ def test_mansion_b1f_standing_on_the_stairs_counts_as_reachable():
                  "Poke Ball (item, or a starter in Oak's lab) at x=5, y=7 (29 LEFT, 22 UP; no walkable path from here)"]
     line = guide.STAGE_NOW["blaine"]["PokemonMansion_B1F"](st)
     assert "x=24, y=29" in line, line
+
+
+def test_mansion_wrong_statue_goes_to_the_plans_statue(monkeypatch):
+    """피드백(game4): B1F 에서 공략은 (24,29) 인데 가까운 (27,5) 만 눌러 스위치를 켰다 껐다 30번"""
+    from pokemon_ai import guide
+    from pokemon_ai.agent import Agent
+    st = _overworld([_mon(3, 54, [22])], map_name="PokemonMansion_B1F")
+    agent = Agent.__new__(Agent)
+    agent.mem = type("M", (), {"state": lambda self: st})()
+    monkeypatch.setattr(guide, "goal_text", lambda s: "RIGHT NOW (PokemonMansion_B1F): go_to sign or machine at x=24, "
+                        "y=29 (the statue), press A and answer YES")
+    assert agent._mansion_statue_target("sign or machine at x=27, y=5") == "sign or machine at x=24, y=29"
+    assert agent._mansion_statue_target("Poke Ball at x=5, y=7") == "Poke Ball at x=5, y=7"
+    st.map_name = "SilphCo_3F"
+    assert agent._mansion_statue_target("sign or machine at x=27, y=5") == "sign or machine at x=27, y=5"

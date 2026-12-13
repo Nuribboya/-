@@ -1564,12 +1564,12 @@ def _mansion(floor: str):
                 if not up:
                     return ("go_to Poke Ball at x=5, y=7 and press A: it is the SECRET KEY (it opens the Cinnabar Gym).")
                 return sw(24, 29) if on else sw(27, 5)
-            # pret 지도로 다시 계산 (석상은 모두 NORTH 전용): 스위치 꺼짐이면 계단·두 석상이 한 구역, 켜짐이면 열쇠 구역 =
-            # 석상 (27,5) 쪽, 계단 구역 = 석상 (24,29) 쪽. 열쇠를 들고 계단에 닿으면 바로 올라간다.
-            # 피드백(game4): 예전엔 '꺼짐이면 (24,29) 를 눌러라' 였는데 꺼짐이면 계단이 이미 열려 있어, 가까운 (27,5) 만
-            # 켰다 껐다 30번 반복
+            # pret 지도로 다시 계산 (석상은 모두 NORTH 전용): 열쇠 구역 -> (27,5) 로 끄기 -> 계단 구역 (24,29) 로 켜기 -> 계단
+            # -> 1F (25,27) 은 켜짐일 때만 옆문 (34,33) 과 이어진다. 그래서 계단에 닿아도 꺼짐이면 먼저 (24,29) 를 켠다
             if not up:
                 return sw(27, 5)
+            if not on:
+                return sw(24, 29) + " (NOT the statue at x=27, y=5: that one closes the way again.)"
             return "you have the SECRET KEY: go_to PokemonMansion_1F at x=34, y=29 (the stairs up)."
         return "go back down to 1F."
     return now
