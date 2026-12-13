@@ -3754,6 +3754,11 @@ def test_blaine_stage_route_mansion_switch_and_gym_quiz():
     assert "x=5, y=7" in now()
     S.bag = {"Key Items": [("SECRET KEY", 1)]}
     assert "x=27, y=5" in now()
+    # 피드백(game4): 열쇠를 들고 꺼짐 상태 (계단 열림) 에서 '(24,29) 를 눌러라' -> (27,5) 만 켰다 껐다 30번
+    S.nearby = [_exit_line(34, 29, "PokemonMansion_1F")]
+    for on in (False, True):
+        S.puzzle = {"switch": on}
+        assert "stairs up" in now() and "statue" not in now()
     S.map_name, S.puzzle = "CinnabarIsland_Gym", {"quiz": [True, True, False, False, False, False]}
     S.party = [_mon(3, 46, [22], hp=100, max_hp=100)]
     assert "x=13, y=10" in now() and "answer NO" in now()
