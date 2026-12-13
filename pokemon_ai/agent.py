@@ -641,6 +641,36 @@ class Agent:
     # (맵, x, y, 방향) -> 대신 갈 목표. 나오자마자 그 방향으로 걸으면 방금 나온 문으로 되돌아가는 자리 (pret 워프 좌표)
     BACK_DOORS = {("CeruleanCity", 31, 8, "DOWN"): "SOUTH"}
 
+    def _walk_into_exit_off_plan(self, st, direction: str, steps: int) -> str:
+        """피드백(game2): 무인발전소에 들어오자마자 'walk DOWN 3' 으로 입구 매트를 밟고 다시 10번도로로 나감 ->
+        'go_to PowerPlant' -> 또 'walk DOWN 3' 을 몇 시간 반복 (공략은 'go_to Zapdos'). 걷는 길 위에 출구가 있고
+        그 출구의 맵이 공략의 RIGHT NOW 에 없으면 공략 목표로 대신 간다"""
+        dx, dy = {"UP": (0, -1), "DOWN": (0, 1), "LEFT": (-1, 0), "RIGHT": (1, 0)}[direction]
+        path = {(st.x + dx * i, st.y + dy * i) for i in range(1, max(1, min(int(steps), 15)) + 1)}
+        dest = None
+        for n in getattr(st, "nearby", []) or []:
+            m = re.match(r"EXIT .*?at x=(\d+)(?:\.\.(\d+))?, y=(\d+) -> (\w+)", n)
+            if not m:
+                continue
+            x0, x1, y = int(m.group(1)), int(m.group(2) or m.group(1)), int(m.group(3))
+            if any(x0 <= px <= x1 and py == y for px, py in path):
+                dest = m.group(4)
+                break
+        if not dest:
+            return ""
+        try:
+            from .guide import goal_text
+            now = next((ln for ln in goal_text(st).splitlines() if ln.startswith("RIGHT NOW")), "")
+        except Exception:
+            return ""
+        if "go_to" not in now or dest.lower() in now.lower():
+            return ""
+        guided = self._guided_now()
+        if not guided or guided.lower() == dest.lower():
+            return ""
+        return (f"(walking {direction} here goes out through the exit to {dest}, but the plan says go_to {guided}, "
+                f"so went there instead) " + self.do_go_to(guided))
+
     def _walk_out_wrong_door(self, st) -> str:
         """피드백(game1): 15번도로 관문 동쪽 문 (11,6) 에 도착 -> Nearby 의 '출구 위에 서 있음: RIGHT 1 더' 를 보고
         walk RIGHT -> 방금 들어온 문으로 나감 -> 다시 들어옴 반복 (공략은 서쪽 문 x=1, y=6). 출구 칸 위에서 걷는데
@@ -2663,7 +2693,8 @@ class Agent:
                 # 피드백(game1/2): 블루시티 경찰 집 뒷문 (31,8) 에서 'walk DOWN' -> 다시 집 안 -> 'go_to CeruleanCity' 왕복
                 return (f"(walking {args['direction']} here goes back through the door you just came out of, so "
                         f"went to {back} as the plan says) " + self.do_go_to(back))
-            redirect = self._victory_road_hook() or self._walk_out_wrong_door(st)
+            redirect = (self._victory_road_hook() or self._walk_out_wrong_door(st)
+                        or self._walk_into_exit_off_plan(st, args["direction"], args["steps"]))
             if redirect:
                 return redirect
             out = self.do_walk(args["direction"], args["steps"])

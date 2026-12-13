@@ -4919,3 +4919,21 @@ def test_cinnabar_quiz_reads_the_rules_and_answers_no():
     out = agent._cinnabar_quiz("sign or machine at x=16, y=2")
     assert pressed == ["A"] * 5 + ["DOWN", "A"] and "quiz 2: the door opened" in out, (pressed, out)
     assert agent._cinnabar_quiz("sign or machine at x=23, y=20") == ""      # 입구 석상은 퀴즈가 아님
+
+
+def test_walk_out_of_the_power_plant_goes_to_zapdos_instead(monkeypatch):
+    """피드백(game2): 발전소 입구 (5,38) 에서 'walk DOWN 3' -> 10번도로로 나감 -> 다시 들어옴, 몇 시간 반복"""
+    from pokemon_ai import guide
+    from pokemon_ai.agent import Agent
+    st = _overworld([_mon(3, 54, [22])], map_name="PowerPlant")
+    st.x, st.y = 5, 38
+    st.nearby = ["EXIT (door/stairs/mat) at x=4..6, y=39 -> Route10 (1 DOWN; walk: DOWN 1)"]
+    agent = Agent.__new__(Agent)
+    agent.mem = type("M", (), {"state": lambda self: st})()
+    monkeypatch.setattr(guide, "goal_text", lambda s: "RIGHT NOW (PowerPlant): go_to Zapdos (the bird at x=5, y=11)")
+    agent._guided_now = lambda: "Zapdos"
+    went = []
+    agent.do_go_to = lambda t: went.append(t) or f"go_to {t}: arrived"
+    out = agent._walk_into_exit_off_plan(st, "DOWN", 3)
+    assert went == ["Zapdos"] and "plan says go_to Zapdos" in out
+    assert agent._walk_into_exit_off_plan(st, "UP", 3) == ""          # 출구가 아닌 쪽은 그대로 걷는다
