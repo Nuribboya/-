@@ -2570,7 +2570,7 @@ class Agent:
             return target
         try:
             st = self.mem.state()
-            if not str(st.map_name).startswith("PokemonMansion"):
+            if not (str(st.map_name).startswith("PokemonMansion") or st.map_name == "CinnabarIsland_Gym"):
                 return target
             from .guide import goal_text
             now = next((ln for ln in goal_text(st).splitlines() if ln.startswith("RIGHT NOW")), "")
@@ -2580,6 +2580,42 @@ class Agent:
         if m and m.group(1).lower() != target.strip().lower():
             return m.group(1)
         return target
+
+    def _cinnabar_quiz(self, target: str) -> str:
+        """피드백(game3/4): 홍련 체육관에서 퀴즈 기계에 말을 건 뒤 규칙 글 5장 + YES/NO 를 못 넘김.
+        pret CinnabarIsland_Gym: 규칙 msgbox 5장 -> 질문 MSGBOX_YESNO (커서 YES) -> 맞으면 문이 열리고 FLAG_CINNABAR_GYM_QUIZ_n,
+        틀리면 트레이너 배틀 (그 뒤에도 문이 열림). 느린 글자 속도에서도 한 장이 다 나오게 기다린다"""
+        st0 = self.mem.state()
+        if st0.map_name != "CinnabarIsland_Gym" or st0.in_battle:
+            return ""
+        m = re.search(r"x=(\d+), y=(\d+)", target)
+        if not m:
+            return ""
+        from .guide import CINNABAR_QUIZ
+        x, y = int(m.group(1)), int(m.group(2))
+        idx = next((i for i, ((qx, qy), _a) in enumerate(CINNABAR_QUIZ) if qy == y and x in (qx, qx + 1)), None)
+        if idx is None:
+            return ""
+        ans = CINNABAR_QUIZ[idx][1]
+        done = lambda: bool(((self.mem.state().puzzle or {}).get("quiz") or [False] * 6)[idx])
+        if done():
+            return ""
+        self.bridge.wait(400)
+        for _ in range(5):                                  # 규칙 글 5장
+            self.bridge.press("A", hold=6, wait=400)
+        if ans == "NO":
+            self.bridge.press("DOWN", hold=4, wait=30)
+        self.bridge.press("A", hold=6, wait=300)
+        for _ in range(4):                                  # 'Correct! Go on through.' 등 닫기 (B 는 다시 말을 걸지 않음)
+            st = self.mem.state()
+            if st.in_battle or done():
+                break
+            self.bridge.press("B", hold=6, wait=150)
+        st = self.mem.state()
+        if st.in_battle:
+            return f" Answered {ans} to quiz {idx + 1}: it was judged wrong, a trainer battle started (the door opens after it)."
+        return (f" Answered {ans} to quiz {idx + 1}: the door opened." if done()
+                else f" Tried to answer {ans} to quiz {idx + 1}, but the door did not open yet.")
 
     def _mansion_switch_yes(self) -> str:
         """피드백(game3/4): 저택 석상 앞에서 go_to 만 반복 - A 한 번이면 'A secret switch! Press it?' YES/NO 가 뜨고,
@@ -2666,8 +2702,8 @@ class Agent:
                     for _ in range(3):
                         self.bridge.press("A", hold=6, wait=60)
                     out += " Answered YES to CUT the tree (pressed A x3)."
-            if "sign or machine" in args["target"].lower() and "pressed A" in out:
-                out += self._mansion_switch_yes()
+            if "sign or machine" in target.lower() and "pressed A" in out:
+                out += self._mansion_switch_yes() + self._cinnabar_quiz(target)
             if any(b in args["target"].lower() for b in self.BOSSES) and "pressed A" in out:
                 # 피드백(game1/2/4): 독수에게 말을 건 뒤 대사가 여러 장이라 'go_to Koga' (A 한 번) 를 6번 되풀이 -> 막힘 신고.
                 # 배틀이 시작될 때까지 A 로 대사를 넘긴다

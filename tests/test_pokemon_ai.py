@@ -4896,3 +4896,26 @@ def test_mansion_wrong_statue_goes_to_the_plans_statue(monkeypatch):
     assert agent._mansion_statue_target("Poke Ball at x=5, y=7") == "Poke Ball at x=5, y=7"
     st.map_name = "SilphCo_3F"
     assert agent._mansion_statue_target("sign or machine at x=27, y=5") == "sign or machine at x=27, y=5"
+
+
+def test_cinnabar_quiz_reads_the_rules_and_answers_no():
+    """피드백(game3/4): 홍련 체육관 퀴즈 - 규칙 글 5장 넘기고 정답 (2번 = NO) 을 고른다"""
+    from pokemon_ai.agent import Agent
+    st = _overworld([_mon(3, 54, [22])], map_name="CinnabarIsland_Gym")
+    st.puzzle = {"quiz": [True, False, False, False, False, False]}
+    agent = Agent.__new__(Agent)
+    pressed = []
+
+    class Bridge:
+        def press(self, b, hold=0, wait=0):
+            pressed.append(b)
+            if pressed[-2:] == ["DOWN", "A"]:
+                st.puzzle = {"quiz": [True, True, False, False, False, False]}
+
+        def wait(self, n):
+            pass
+    agent.bridge = Bridge()
+    agent.mem = type("M", (), {"state": lambda self: st})()
+    out = agent._cinnabar_quiz("sign or machine at x=16, y=2")
+    assert pressed == ["A"] * 5 + ["DOWN", "A"] and "quiz 2: the door opened" in out, (pressed, out)
+    assert agent._cinnabar_quiz("sign or machine at x=23, y=20") == ""      # 입구 석상은 퀴즈가 아님
