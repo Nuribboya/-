@@ -1423,8 +1423,29 @@ class Agent:
                         break
                     kind, path = route
                     continue
+                # 피드백(game1): 노랑시티 (33,31) 에서 실프 문 (33,30) 으로 UP 이 3번 무시됨 (계단 도착 칸에서도 같은 일).
+                # 한 칸 물러났다가 다시 들어가 본다
+                back = {"UP": "DOWN", "DOWN": "UP", "LEFT": "RIGHT", "RIGHT": "LEFT"}[d]
+                if "moved 1/" in self.do_walk(back, 1):
+                    out = self.do_walk(d, 2)
+                    if "map changed" in out or "moved 2/" in out:
+                        log.append(f"stepped {back} and back, {d}")
+                        if "map changed" in out:
+                            path = []
+                            break
+                        _, route = self._find_route(key)
+                        if route is None:
+                            break
+                        kind, path = route
+                        continue
                 st = self.mem.state()
                 dx, dy = {"UP": (0, -1), "DOWN": (0, 1), "LEFT": (-1, 0), "RIGHT": (1, 0)}[d]
+                try:
+                    ow = getattr(self.mem, "overworld_cb2", None)
+                    log.append(f"dbg facing={self.mem.player_facing() or '?'} field="
+                               f"{'?' if not isinstance(ow, int) else int(self.mem.u32(G_MAIN_CB2) == ow)}")
+                except Exception:
+                    pass
                 bad = getattr(self.mem, "bad_tiles", None)
                 if isinstance(bad, dict) and not st.in_battle:
                     # 잠깐만 피한다 (BAD_TILE_SECONDS). 피드백: 트레이너가 말을 걸어 입력이 막힌 칸까지 영구히 '못 가는 칸'

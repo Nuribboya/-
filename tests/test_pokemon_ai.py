@@ -4999,3 +4999,30 @@ def test_learn_in_battle_with_nothing_to_learn_reads_text():
     a.bridge = SimpleNamespace(press=lambda b, **k: pressed.append(b))
     out = a.do_learn("SYNTHESIS")
     assert "no Pokemon is waiting" in out and "B" in pressed
+
+
+def test_go_to_steps_back_when_input_is_ignored_on_arrival(tmp_path, monkeypatch):
+    """피드백(game1): 노랑시티 (33,31) 에서 실프 문으로 UP 이 계속 무시됨 -> 한 칸 물러났다가 다시 들어간다"""
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "test")
+    from pokemon_ai.agent import Agent
+    mem, sb1 = build_world()
+    mem.write(sb1, struct.pack("<hhbb", 16, 17, 3, 0))
+    _put_layout(mem, PALLET)
+    _put_object(mem, 0, 0, 16, 17, 3, 0, player=True, facing=2)
+
+    class Sticky(GridBridge):
+        stuck, first = True, None
+        def press(self, key, hold=6, wait=20):
+            x, y = struct.unpack("<hh", self.mem.read(self.sb1, 4))
+            if key in ("UP", "DOWN", "LEFT", "RIGHT") and Sticky.first is None:
+                Sticky.first = key
+            if self.stuck and key == Sticky.first and (x, y) == (16, 17):
+                self.pressed.append(key)
+                return
+            super().press(key, hold, wait)
+            if struct.unpack("<hh", self.mem.read(self.sb1, 4)) != (x, y):
+                Sticky.stuck = False
+    bridge = Sticky(mem, sb1, PALLET)
+    agent = Agent(bridge, workdir=tmp_path / "game1")
+    out = agent.execute("go_to", {"target": "NORTH"})
+    assert "arrived" in out and "stepped RIGHT and back, LEFT" in out, out
