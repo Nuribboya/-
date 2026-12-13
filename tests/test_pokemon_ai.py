@@ -4834,7 +4834,7 @@ def test_mansion_statue_answers_yes():
     class Bridge:
         def press(self, b, hold=0, wait=0):
             pressed.append(b)
-            if b == "A":
+            if b == "B" and "A" in pressed:
                 st.puzzle = {"switch": True}
 
         def wait(self, n):
@@ -4842,4 +4842,4 @@ def test_mansion_statue_answers_yes():
     agent.bridge = Bridge()
     agent.mem = type("M", (), {"state": lambda self: st})()
     out = agent._mansion_switch_yes()
-    assert pressed == ["A", "B", "B"] and "switch is now ON" in out, (pressed, out)
+    assert pressed == ["A", "B"] and "switch is now ON" in out, (pressed, out)

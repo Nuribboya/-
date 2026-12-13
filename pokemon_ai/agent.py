@@ -2570,12 +2570,18 @@ class Agent:
         st0 = self.mem.state()
         if not str(st0.map_name).startswith("PokemonMansion") or st0.in_battle:
             return ""
+        # 피드백(game4): game3 은 됐는데 game4 는 '안 바뀜' 반복 - 게임마다 글자 속도 설정이 달라, 느린 글은 120 프레임에
+        # 다 안 나옴 -> A 는 글만 빨리 끝내고 뒤이은 B 가 YES/NO 에서 NO 를 고름. 느림 (8 프레임/글자) 기준으로 기다린다.
+        # 스위치 깃발은 'Who wouldn't?' 를 닫은 뒤에 바뀐다 -> B 로 닫고 (A 는 석상에 다시 말을 걺) 바뀔 때까지 확인
         before = bool((st0.puzzle or {}).get("switch"))
-        self.bridge.wait(120)
-        self.bridge.press("A", hold=6, wait=120)
-        self.bridge.press("B", hold=6, wait=60)
-        self.bridge.press("B", hold=6, wait=30)
-        after = bool((self.mem.state().puzzle or {}).get("switch"))
+        self.bridge.wait(400)
+        self.bridge.press("A", hold=6, wait=400)
+        after = before
+        for _ in range(3):
+            self.bridge.press("B", hold=6, wait=120)
+            after = bool((self.mem.state().puzzle or {}).get("switch"))
+            if after != before:
+                break
         return (f" Answered YES: the secret switch is now {'ON' if after else 'OFF'} (walls changed)."
                 if after != before else " Tried to answer YES, but the switch did not change.")
 
