@@ -5057,7 +5057,7 @@ def test_articuno_route_lines_follow_pret_maps():
     from pokemon_ai import guide
     S = lambda **k: SimpleNamespace(**{"story": {}, "badges": [], "party": [_mon(3, 60, [22]), _mon(131, 30, [57])],
                                        "nearby": [],
-                                       "bag": {}, "puzzle": {}, "in_battle": False, "money": 30000, **k})
+                                       "bag": {"Poke Balls": [("ULTRA BALL", 12)]}, "puzzle": {}, "in_battle": False, "money": 30000, **k})
     now = lambda st: guide.now_line("articuno", st)
     # Route2: 동쪽 길은 Cut 나무 (16,62) 뒤, 건물 위 문 (18,41) 에서 나오면 Cut 나무 (18,26) 뒤 디그다굴 (17,11)
     assert "x=16, y=62" in now(S(map_name="Route2", x=12, y=70))
@@ -5065,7 +5065,7 @@ def test_articuno_route_lines_follow_pret_maps():
     near = ["EXIT (door/stairs/mat) at x=17, y=11 -> DiglettsCave_NorthEntrance (up; walk: UP 29)"]
     assert "DiglettsCave_NorthEntrance at x=17, y=11" in now(S(map_name="Route2", x=18, y=40, nearby=near))
     # 연분홍: 마스터볼도 공도 없으면 하이퍼볼부터
-    assert "ULTRA BALL and quantity 15" in now(S(map_name="FuchsiaCity", x=40, y=20))
+    assert "ULTRA BALL and quantity 15" in now(S(map_name="FuchsiaCity", x=40, y=20, bag={}))
     balls = {"Poke Balls": [("MASTER BALL", 1)]}
     assert "SOUTH (Route 19" in now(S(map_name="FuchsiaCity", x=40, y=20, bag=balls))
     # 20번 수로: 동쪽에서만 바위 퍼즐에 닿는다
@@ -5208,3 +5208,41 @@ def test_shiny_check_follows_pret_formula():
     assert fr.is_shiny(0x12345678 ^ 0x0, (0x1234 << 16) | 0x5678) is True     # 전부 상쇄 -> 0
     assert fr.is_shiny(0x00000007, 0) is True and fr.is_shiny(0x00000008, 0) is False
     assert fr.Mon(1, "B", "", 5, 1, 1, "").shiny is False
+
+
+def test_legend_that_flew_away_comes_back_when_the_floor_is_entered_again():
+    """피드백(game3): 프리저에게서 도망친 뒤 B4F (9,1) 에서 'walk UP' 만 반복. pret EventScript_MonFlewAway 가
+    FLAG_HIDE_ARTICUNO 를 켜고, 층에 다시 들어오면 OnTransition 이 끈다 -> 한 층 올라갔다 바로 내려온다"""
+    from pokemon_ai import guide
+    from types import SimpleNamespace as S
+    lapras = _mon(131, 34, [57], hp=100, max_hp=100)
+    st = _overworld([lapras, _mon(3, 57, [22], hp=150, max_hp=150)], map_name="SeafoamIslands_B4F",
+                    bag={"Poke Balls": [("ULTRA BALL", 5)]})
+    st.puzzle = {"stopped4": True, "b3f_done": True}
+    st.story = {"hide_articuno": True}
+    now = guide.STAGE_NOW["articuno"]["SeafoamIslands_B4F"]
+    assert "flew away" in now(st) and "SeafoamIslands_B3F at x=15, y=9" in now(st)
+    st.story = {}
+    assert "go_to Articuno" in now(st)
+    # 공이 없고 하이퍼볼 값이 있으면 모든 층/길이 연분홍 상점 쪽을 가리킨다
+    st.bag, st.money = {}, 3000
+    assert "no Poke Balls" in now(st) and "SeafoamIslands_B3F at x=15, y=9" in now(st)
+    st.map_name = "SeafoamIslands_B3F"
+    assert "SeafoamIslands_B2F" in guide.STAGE_NOW["articuno"]["SeafoamIslands_B3F"](st)
+    assert "NORTH" in guide.STAGE_NOW["articuno"]["Route19"](st)
+    assert guide._ball_plan(st) == 2                                # 공이 없으면 3개 미만이라도 산다
+    # 썬더도 같은 방식
+    st.story, st.bag = {"hide_zapdos": True}, {"Poke Balls": [("ULTRA BALL", 5)]}
+    assert "flew away" in guide._power_plant(st)
+
+
+def test_articuno_runs_for_balls_only_with_ultra_ball_money():
+    from pokemon_ai.agent import Agent
+    a = Agent.__new__(Agent)
+    a.do_run = lambda: "ran"
+    lapras = _mon(131, 34, [57], hp=100, max_hp=100)
+    art = _mon(144, 50, [58], hp=100, max_hp=160)
+    st = _battle_state([lapras], enemy=art, bag={}, money=1100)
+    assert a._legend_plan(st, [], lapras.moves) == (None, None)      # 하이퍼볼 1개도 못 사면 싸워서 지나간다
+    st.money = 1300
+    assert "RUN" in a._legend_plan(st, [], lapras.moves)[0]

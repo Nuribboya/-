@@ -1176,7 +1176,9 @@ class Agent:
             return f"Legendary {name}! Throwing the MASTER BALL (it never misses): " + self._legend_throw(), None
         if not bag_count(st, BALLS):
             from .guide import BALL_MONEY
-            if getattr(st, "money", 0) < BALL_MONEY:
+            # 프리저는 연분홍 상점의 하이퍼볼 (1200) 로 다녀온다 (guide._art_ball_trip 과 같은 기준)
+            need = 1200 if name.upper() == "ARTICUNO" else BALL_MONEY
+            if getattr(st, "money", 0) < need:
                 # 피드백(game2): 공도 돈도 없으면 도망만 반복 -> 쓰러뜨리고 지나간다 (FLAG_FOUGHT_* 가 켜짐)
                 return None, None
             return (f"No Poke Balls left for the legendary {name}, so RUN (it stays here and you can come back "

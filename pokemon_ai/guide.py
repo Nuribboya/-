@@ -1491,6 +1491,10 @@ def _power_plant(st):
         return "your Pokemon are hurt: leave (go_to Route10) and heal at the Route 10 Pokemon Center first."
     if not bag_count(st, BALLS):
         return "you have no Poke Balls: leave and buy ULTRA BALLs first (Fuchsia or Cinnabar Mart)."
+    story = getattr(st, "story", {}) or {}
+    if story.get("hide_zapdos") and not story.get("fought_zapdos"):
+        return ("ZAPDOS flew away when you ran from the battle. It comes back when you enter the Power Plant again: "
+                "go_to Route10, then come straight back in with go_to PowerPlant.")
     return ("go_to Zapdos (the bird at x=5, y=11, on the far west side) and press A. In the battle: catch throws "
             "the MASTER BALL if you have it; otherwise fight puts it to sleep and weakens it gently, then catch. "
             "Items that look like Poke Balls here may be ELECTRODE.")
@@ -1837,7 +1841,19 @@ def _ball_plan(st):
     if balls.get("MASTER BALL", 0) > 0 or bag_count(st, BALLS) >= 10:
         return 0
     n = min(ARTICUNO_BALLS, getattr(st, "money", 0) // 1200)
+    if not bag_count(st, BALLS):
+        return n          # 피드백(game3): 공이 하나도 없으면 1개라도 산다 (3개 미만이라 안 사면 프리저 앞에서 도망만 반복)
     return n if n >= 3 else 0
+
+
+def _art_ball_trip(st) -> bool:
+    """공이 없고 하이퍼볼 1개 값 (1200) 이 있으면 연분홍 상점에 다녀온다 (agent._legend_plan 은 그때 도망친다)"""
+    from .advisor import BALLS, bag_count
+    return not bag_count(st, BALLS) and getattr(st, "money", 0) >= 1200 and not _badly_hurt(st)
+
+
+def _art_out(st) -> bool:
+    return _badly_hurt(st) or _art_ball_trip(st)
 
 
 def _art_viridian(st):
@@ -1892,6 +1908,8 @@ def _art_fuchsia_mart(st):
 
 
 def _art_route20(st):
+    if st.x >= 52 and _art_ball_trip(st):
+        return "you have no Poke Balls for ARTICUNO: go_to EAST (Route 19), then NORTH to the Fuchsia City Mart."
     if st.x >= 52 and _badly_hurt(st):
         return "your Pokemon are badly hurt: go_to EAST (Route 19), then NORTH to the Fuchsia City Pokemon Center."
     if st.x >= 52:
@@ -1911,6 +1929,9 @@ def _seafoam(floor: str):
 
     def now(st):
         pz = getattr(st, "puzzle", {}) or {}
+        if _art_ball_trip(st) and (floor != "B3F" or pz.get("b3f_done")):
+            return (f"you have no Poke Balls for ARTICUNO: go_to {out} (the way out), then buy ULTRA BALLs at the "
+                    "Fuchsia City Mart and come back.")
         if _badly_hurt(st) and (floor != "B3F" or pz.get("b3f_done")):
             return (f"your Pokemon are badly hurt: go_to {out} (the way out), then heal at the Fuchsia City "
                     "Pokemon Center and come back.")
@@ -1934,6 +1955,12 @@ def _seafoam(floor: str):
                     "the holes with STRENGTH in the right order, which stops the current on B4F. If a battle "
                     "starts, fight it, then go_to again. Do NOT walk into the holes yourself.")
         # B4F
+        story = getattr(st, "story", {}) or {}
+        if pz.get("stopped4") and story.get("hide_articuno") and not story.get("fought_articuno"):
+            # 피드백(game3): 프리저에게서 도망친 뒤 (9,1) 에서 'walk UP' 만 반복 -> 새는 이 층을 다시 들어와야 나타난다
+            return ("ARTICUNO flew away when you ran from the battle. It comes back when you enter this floor again: "
+                    "go_to SeafoamIslands_B3F at x=15, y=9 (the ladder up), then come straight back down with go_to "
+                    "SeafoamIslands_B4F.")
         if pz.get("stopped4"):
             return ("go_to Articuno (the bird at x=9, y=2, top left). go_to surfs there by itself. In the battle: "
                     "catch throws the MASTER BALL if you have it; otherwise fight puts it to sleep and weakens it "
@@ -1968,7 +1995,9 @@ STAGE_NOW["articuno"] = {
     "FuchsiaCity": _art_fuchsia,
     "FuchsiaCity_Mart": _art_fuchsia_mart,
     "FuchsiaCity_PokemonCenter_1F": _center("FuchsiaCity"),
-    "Route19": lambda st: ("your Pokemon are badly hurt: go_to NORTH (Fuchsia City) and heal at the Pokemon Center."
+    "Route19": lambda st: ("you have no Poke Balls for ARTICUNO: go_to NORTH (Fuchsia City) and buy ULTRA BALLs."
+                           if _art_ball_trip(st) else
+                           "your Pokemon are badly hurt: go_to NORTH (Fuchsia City) and heal at the Pokemon Center."
                            if _badly_hurt(st) else
                            "go_to WEST (Route 20): it surfs south through the water by itself. Swimmers will battle "
                            "you."),

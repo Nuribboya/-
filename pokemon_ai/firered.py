@@ -113,6 +113,9 @@ STORY_FLAGS = {
     "master_ball": 0x250,
     "tm27": 0x25B,              # FLAG_GOT_TM27 (12번도로 북쪽 관문 2층 소녀: RETURN)       # FLAG_GOT_MASTER_BALL_FROM_SILPH (실프 11층 사장)
     "fought_mewtwo": 0x2BC, "fought_moltres": 0x2BD, "fought_articuno": 0x2BE, "fought_zapdos": 0x2BF,
+    # pret flags.h FLAG_HIDE_*: 배틀에서 도망치면 EventScript_MonFlewAway 의 removeobject 로 켜짐 (같은 층에 머무는 동안
+    # 새가 안 보임). 층에 다시 들어오면 OnTransition 이 FOUGHT 가 아닐 때 다시 끈다
+    "hide_articuno": 0x082, "hide_zapdos": 0x05D, "hide_moltres": 0x052,
     "hm03": 0x239,              # FLAG_GOT_HM03 (Surf)
     "hm04": 0x23A,              # FLAG_GOT_HM04 (Strength)
     "hideout_giovanni": 0x038,  # FLAG_HIDE_HIDEOUT_GIOVANNI: 로켓 아지트 지오반니를 이기면 사라짐
