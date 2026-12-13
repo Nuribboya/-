@@ -2827,6 +2827,38 @@ class Agent:
         return (f" Answered {ans} to quiz {idx + 1}: the door opened." if done()
                 else f" Tried to answer {ans} to quiz {idx + 1}, but the door did not open yet.")
 
+    # (맵, 사람 좌표) -> 받으면 켜지는 story 플래그
+    GIFT_MONS = {("SilphCo_7F", 0, 7): ("lapras", "LAPRAS")}
+
+    def _gift_mon_text(self, target: str) -> str:
+        """선물 포켓몬: pret SilphCo_7F LaprasGuy 는 givemon 뒤 'Give a nickname?' YES/NO (기본 YES) 를 묻고 마지막에야
+        FLAG_GOT_LAPRAS_FROM_SILPH 를 켠다. 피드백(game1): A 만 눌러 이름 짓는 화면에 들어가 (0,8) 에서 go_to 3번+.
+        B 는 글을 넘기고 YES/NO 에는 NO 로 답한다. 이미 이름 화면이면 START (OK 로) -> A 로 기본 이름으로 끝낸다"""
+        m = re.search(r"x=(\d+), y=(\d+)", target)
+        xy = (int(m.group(1)), int(m.group(2))) if m else None
+        if xy is None or not any(k[1:] == xy for k in self.GIFT_MONS):
+            return ""
+        st = self.mem.state()
+        gift = self.GIFT_MONS.get((st.map_name, *xy))
+        if not gift or st.story.get(gift[0]):
+            return ""
+        flag, name = gift
+        got = lambda: bool(self.mem.state().story.get(flag))
+        for i in range(14):
+            if i == 8:
+                self.bridge.press("START", hold=6, wait=30)   # 이름 화면: 커서를 OK 로
+                self.bridge.press("A", hold=6, wait=90)
+                continue
+            self.bridge.wait(40)
+            if got():
+                break
+            self.bridge.press("B", hold=6, wait=40)
+        for _ in range(3):
+            self.bridge.press("B", hold=6, wait=30)
+        if got():
+            return f" Got {name} (answered NO to the nickname question); it is in your party or the PC."
+        return f" Pressed B through the text, but {name} is not confirmed yet: press A on him again."
+
     def _mansion_switch_yes(self) -> str:
         """피드백(game3/4): 저택 석상 앞에서 go_to 만 반복 - A 한 번이면 'A secret switch! Press it?' YES/NO 가 뜨고,
         다음 go_to 의 방향키가 커서를 NO 로 옮겨 매번 '안 누름'. 글이 다 나오면 YES(기본 커서) 를 A 로 고르고,
@@ -2913,6 +2945,8 @@ class Agent:
                     for _ in range(3):
                         self.bridge.press("A", hold=6, wait=60)
                     out += " Answered YES to CUT the tree (pressed A x3)."
+            if "pressed A" in out:
+                out += self._gift_mon_text(target)
             if "sign or machine" in target.lower() and "pressed A" in out:
                 out += self._mansion_switch_yes() + self._cinnabar_quiz(target)
             if any(b in args["target"].lower() for b in self.BOSSES) and "pressed A" in out:

@@ -5118,3 +5118,23 @@ def test_seafoam_b3f_pushes_both_boulders_into_the_holes():
     out = a._seafoam_b3f()
     assert world["fell3"] and world["fell6"], out
     assert went == ["SeafoamIslands_B4F at x=12, y=9"] and "pushed 9 boulder(s)" in out, out
+
+
+def test_gift_lapras_answers_no_to_the_nickname_question():
+    """피드백(game1): 실프 7층 라프라스 직원 앞 (0,8) 에서 A 만 눌러 이름 짓는 화면에 갇힘 -> B 로 NO"""
+    from pokemon_ai.agent import Agent
+    a = Agent.__new__(Agent)
+    story = {}
+    pressed = []
+    st = lambda: SimpleNamespace(map_name="SilphCo_7F", x=0, y=8, story=dict(story))
+    a.mem = SimpleNamespace(state=st)
+
+    def press(b, **k):
+        pressed.append(b)
+        if pressed.count("B") == 4:
+            story["lapras"] = True
+    a.bridge = SimpleNamespace(press=press, wait=lambda n: None)
+    out = a._gift_mon_text("person at x=0, y=7")
+    assert "Got LAPRAS" in out and "START" not in pressed
+    assert a._gift_mon_text("person at x=0, y=7") == ""           # 이미 받음
+    assert a._gift_mon_text("person at x=3, y=3") == ""
