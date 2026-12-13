@@ -897,6 +897,19 @@ class FireRedMemory:
                 st.puzzle = pz
             except Exception:
                 pass
+        if st.map_name.startswith("SeafoamIslands_") and all_flags:
+            # pret SeafoamIslands_B3F/B4F scripts.inc (boulders.py SEAFOAM_B3F): 구멍에 떨어진 바위는 아래층 숨김 플래그를 끈다
+            try:
+                from .boulders import (FLAG_HIDE_B4F_BOULDER_1, FLAG_HIDE_B4F_BOULDER_2, FLAG_STOPPED_B4F_CURRENT,
+                                       FLAG_USE_STRENGTH)
+                bit = lambda f: bool(all_flags[f // 8] >> (f % 8) & 1)
+                fell6, fell3 = not bit(FLAG_HIDE_B4F_BOULDER_1), not bit(FLAG_HIDE_B4F_BOULDER_2)
+                stopped = bit(FLAG_STOPPED_B4F_CURRENT)
+                st.puzzle = {"fell3": fell3 or stopped, "fell6": fell6 or stopped,
+                             "b3f_done": stopped or (fell3 and fell6), "stopped4": stopped,
+                             "strength": bit(FLAG_USE_STRENGTH)}
+            except Exception:
+                pass
         if st.map_name.endswith("_Elevator") and not in_intro:
             # pret include/global.h: SaveBlock1 /*0x14*/ dynamicWarp (mapGroup, mapNum, ...). 엘리베이터 문은 MAP_DYNAMIC
             # 이라, 탄 층(field_control_avatar.c SetupWarp) 또는 고른 층(setdynamicwarp)이 여기 남는다 -> 내리면 갈 곳

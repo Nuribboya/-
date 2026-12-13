@@ -93,3 +93,20 @@ def plan(floor: str, puzzle: dict, x: int, y: int, reachable) -> tuple[str | Non
             return "3C", "VictoryRoad_2F at x=34, y=18"
         return (None if puzzle.get("fell") else "3D"), "VictoryRoad_2F at x=34, y=18"
     return None, None
+
+
+# ---- 쌍둥이섬 (Seafoam Islands) B3F: 프리저 가는 길 --------------------------------------------------------------------
+# pret SeafoamIslands_B4F/scripts.inc: B4F 바위 둘 (FLAG_HIDE_SEAFOAM_B4F_BOULDER_1/2 0x04C/0x04D 이 꺼짐) 이 보이면
+# 들어올 때 FLAG_STOPPED_SEAFOAM_B4F_CURRENT 0x2D3 -> 물살이 멈춘 지도 (프리저 (9,2) 까지 파도타기로 감).
+# B3F 바위 (object_events 의 trainer_type = 아래층에 나타날 바위의 숨김 플래그, field_control_avatar.c
+# HandleBoulderFallThroughHole): (12,16) -> B4F_BOULDER_2, (6,17) -> B4F_BOULDER_1. 구멍 (MB_FALL_WARP) (6,18), (9,18).
+# Route20 에 들어가면 (OnTransition) B4F 물살이 안 멈췄을 때 모두 처음으로 돌아간다.
+# Sokoban BFS (pret 지도, 물살 칸은 막힘) 로 구한 9번 밀기. 사슬은 이 순서대로 (5, 4 가 3 의 길을 비킨다)
+SEAFOAM_B3F = [
+    ("5", [(8, 16, "RIGHT")]),
+    ("4", [(13, 17, "UP"), (13, 16, "UP")]),
+    ("3", [(12, 15, "DOWN"), (13, 17, "LEFT"), (12, 17, "LEFT"), (11, 17, "LEFT"), (9, 16, "DOWN")]),
+    ("6", [(6, 16, "DOWN")]),
+]
+FLAG_HIDE_B4F_BOULDER_1, FLAG_HIDE_B4F_BOULDER_2 = 0x04C, 0x04D
+FLAG_STOPPED_B3F_CURRENT, FLAG_STOPPED_B4F_CURRENT = 0x2D2, 0x2D3

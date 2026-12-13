@@ -722,6 +722,12 @@ class Agent:
     def _victory_road_hook(self) -> str:
         try:
             st = self.mem.state()
+            if st.map_name == "SeafoamIslands_B3F" and not st.in_battle:
+                from .guide import current
+                stage = current(st)[1]
+                if stage is not None and stage.key == "articuno" and not (st.puzzle or {}).get("b3f_done"):
+                    return self._seafoam_b3f()
+                return ""
             if not st.map_name.startswith("VictoryRoad_"):
                 return ""
             from .guide import current
@@ -731,6 +737,96 @@ class Agent:
         except Exception as e:  # 바위 밀기가 실패해도 보통 go_to/walk 는 된다
             self._guided_dbg = f"victory road error {type(e).__name__}: {e}"[:80]
             return ""
+
+    def _walk_path(self, path) -> str:
+        """reach 경로(방향 목록)를 같은 방향끼리 묶어 걷는다. 다 걸으면 '', 막히면 그 이유"""
+        i = 0
+        while i < len(path):
+            n = 1
+            while i + n < len(path) and path[i + n] == path[i]:
+                n += 1
+            out = self.do_walk(path[i], n)
+            if f"moved {n}/" not in out:
+                return out.split("stopped: ")[-1].split(".")[0] if "stopped: " in out else "blocked"
+            i += n
+        return ""
+
+    def _push_once(self, d: str, strength_on: bool) -> None:
+        """바위 쪽을 보고 방향키. STRENGTH 를 아직 안 썼으면 A -> YES 로 켠다 (맵을 옮기면 꺼짐)"""
+        if not strength_on:
+            self.bridge.press(d, hold=6, wait=12)
+            for b, w in (("A", 60), ("A", 60), ("A", 150), ("B", 40), ("B", 40)):
+                self.bridge.press(b, hold=6, wait=w)
+        self.bridge.press(d, hold=8, wait=48)
+
+    def _seafoam_b3f(self) -> str:
+        """쌍둥이섬 B3F: 바위 둘 (12,16)/(6,17) 을 구멍에 밀어 B4F 물살을 멈춘다 (boulders.SEAFOAM_B3F, Sokoban BFS).
+        배틀로 끊겨도 바위 위치와 게임 플래그로 어디까지 했는지 다시 알아내 이어 간다."""
+        from .boulders import SEAFOAM_B3F, next_push, positions
+        log, pushes = [], 0
+        for _ in range(60):
+            st = self.mem.state()
+            if st.in_battle or st.map_name != "SeafoamIslands_B3F":
+                break
+            pz = st.puzzle or {}
+            if pz.get("b3f_done"):
+                head = f"Seafoam B3F: pushed {pushes} boulder(s) into the holes, the current below is stopped. "
+                return head + self.do_go_to("SeafoamIslands_B4F at x=12, y=9")
+            boulders = set(getattr(self.mem, "boulders", set()) or set())
+            step = None
+            for name, chain in SEAFOAM_B3F:
+                if (name == "6" and pz.get("fell6")) or (name in ("3", "4", "5") and pz.get("fell3")):
+                    continue
+                k = next_push(chain, boulders, (st.x, st.y))
+                if k is None:
+                    return ("Seafoam B3F: a boulder is out of place (pushed by hand?). Leave this floor (go_to "
+                            "SeafoamIslands_B2F at x=8, y=14) and come back to reset the boulders. "
+                            f"({', '.join(log) or 'no push yet'})")
+                if k >= len(chain):
+                    continue
+                step = (name, chain, k)
+                break
+            if step is None:
+                break
+            name, chain, k = step
+            px, py, d = chain[k]
+            if (st.x, st.y) != (px, py):
+                reach = getattr(self.mem, "reach", None) or {}
+                path = reach.get((px, py))
+                if path is None:
+                    return (f"Seafoam B3F: cannot reach the spot ({px},{py}) to push the boulder from here. "
+                            f"({', '.join(log) or 'no push yet'})")
+                why = self._walk_path(path)
+                if why:
+                    log.append(why)
+                    if self.mem.state().in_battle:
+                        break
+                continue
+            target = positions(chain)[k + 1]
+            last = k + 1 == len(chain) and name in ("3", "6")
+            self._push_once(d, bool(pz.get("strength")))
+            if not pz.get("strength"):
+                log.append("used STRENGTH")
+            st = self.mem.state()
+            moved = target in (getattr(self.mem, "boulders", set()) or set())
+            if last:
+                moved = bool((st.puzzle or {}).get("fell3" if name == "3" else "fell6"))
+            if not moved:
+                self.bridge.press(d, hold=8, wait=48)       # 처음 한 번은 몸만 돌 수 있다
+                st = self.mem.state()
+                moved = (bool((st.puzzle or {}).get("fell3" if name == "3" else "fell6")) if last
+                         else target in (getattr(self.mem, "boulders", set()) or set()))
+            if moved:
+                pushes += 1
+                if last:
+                    log.append(f"boulder fell into the hole at {target}")
+                continue
+            log.append(f"the boulder did not move {d} from ({px},{py})")
+            break
+        st = self.mem.state()
+        tail = " A battle started: fight it, then use go_to again to keep pushing." if st.in_battle else ""
+        return (f"Seafoam B3F: pushed {pushes} boulder(s), now at {st.map_name} ({st.x},{st.y}).{tail} "
+                f"({', '.join(log) or 'ok'})")
 
     def _victory_road(self, st) -> str:
         """챔피언로드: 공략이 BFS 로 구한 순서대로 바위를 밀고 (STRENGTH), 다 밀면 다음 출구로 간다 (boulders.py).

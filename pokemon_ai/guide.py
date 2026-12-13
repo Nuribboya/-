@@ -29,6 +29,14 @@ def _s(state: GameState, name: str) -> bool:
     return bool(state.story.get(name))
 
 
+def _past_route23(state) -> bool:
+    """챔피언로드 / 석영고원에 이미 들어갔으면 (23번도로 북쪽 포함) 프리저 여행을 건너뛴다"""
+    name = getattr(state, "map_name", "") or ""
+    if name.startswith(("VictoryRoad_", "IndigoPlateau_", "PokemonLeague_")):
+        return True
+    return name == "Route23" and getattr(state, "y", 99) <= 27
+
+
 def _badge(name: str) -> Callable[[GameState], bool]:
     return lambda st: name in st.badges
 
@@ -114,6 +122,16 @@ STAGES: list[Stage] = [
     Stage("giovanni", "Beat Giovanni (Viridian City)", _badge("Earth"),
           "The Viridian City Gym opens once you have 7 badges. Go to Viridian City (Surf back north to Pallet Town, "
           "then Route 1 north). Giovanni uses Ground types: Water, Grass and Ice moves are strong.", 50),
+    # 사용자 요청: 목호 (드래곤) 대비로 프리저 (얼음, 냉동빔 Lv49) 를 잡고 챔피언로드로. 쌍둥이섬은 서쪽 (홍련섬) 에서
+    # 들어가면 B3F 물살에 막혀 바위 퍼즐에 못 닿는다 (pret 지도 BFS) -> 연분홍시티 남쪽 19/20번 수로의 동쪽 입구 (60,8).
+    # 이미 챔피언로드/석영고원에 들어간 게임은 되돌리지 않는다
+    Stage("articuno", "Catch ARTICUNO (Seafoam Islands)",
+          lambda st: _s(st, "fought_articuno") or _past_route23(st),
+          "A side trip for the legendary bird ARTICUNO (Lv50, Ice: its ICE BEAM beats Lance's dragons). From "
+          "Viridian City go NORTH to Route 2, through Diglett's Cave to Route 11, EAST through the gate to Route 12, "
+          "then SOUTH along Routes 12-15 to Fuchsia City (buy ULTRA BALLs there). Surf SOUTH on Route 19 and WEST on "
+          "Route 20 to the Seafoam Islands cave on the east side. Go down the ladders to B3F, push two boulders into "
+          "the holes with STRENGTH (go_to does it), then take the ladder to B4F and surf to ARTICUNO.", 50),
     Stage("league", "Become Champion (Indigo Plateau)",
           lambda st: st.game_clear,
           "From Viridian City go WEST on Route 22, then NORTH on Route 23 (guards check your badges). Victory Road needs "
@@ -825,7 +843,7 @@ STAGE_NOW["tower"]["CeladonCity_DepartmentStore_Elevator"] = (
 
 # 피드백(game3): 파티 6마리 중 SURF 를 쓸 포켓몬이 없는데 'go_to PowerPlant (surf down the river)' -> no route 46번.
 # 실프 7층 LAPRAS (파티가 꽉 차면 PC 로 감) 를 포켓몬센터 PC 에서 꺼낸다 (agent._pc_hook 이 센터 안에서 자동으로)
-SURF_STAGES = ("zapdos", "blaine")
+SURF_STAGES = ("zapdos", "blaine", "articuno")
 CENTER_TOWNS = ("PalletTown", "ViridianCity", "PewterCity", "CeruleanCity", "VermilionCity", "LavenderTown",
                 "CeladonCity", "FuchsiaCity", "SaffronCity", "CinnabarIsland", "Route4", "Route10")
 
@@ -1801,3 +1819,200 @@ STAGE_NOW["league"] = {
                                                if st.story.get("e4_champ")
                                                else "your rival is the Champion: go_to your rival and battle."),
 }
+
+
+# ---- 프리저 (쌍둥이섬) : pret 지도 BFS -----------------------------------------------------------------------------------
+# 상록시티 -> Route2 (Cut 나무 (16,62) -> 동쪽 건물 아래 문 (18,46) -> 위 문 (18,41) -> Cut 나무 (18,26) -> 디그다굴 (17,11))
+# -> DiglettsCave B1F (3,3) -> (82,71) -> Route11 (6,7) -> 관문 서쪽 문 (58,10) -> 관문 동쪽 문 (11,6) -> Route11 동쪽 끝
+# -> Route12 (y 69..71) 남쪽 -> 13 -> 14 -> 15 (관문) -> 연분홍시티 남쪽 -> Route19 서쪽 (y 42..57) -> Route20 동쪽 -> (60,8)
+# 쌍둥이섬 1F (6,21) -> 사다리 (10,6) -> B1F (17,9) -> B2F (7,17) -> B3F (8,14): 바위 퍼즐 (boulders.SEAFOAM_B3F) ->
+# 사다리 (12,9) -> B4F (15,9) -> 바위 계단 (12,12) -> 파도타기 -> 바위 계단 (10,4) -> 프리저 (9,2) 아래 (9,3).
+ARTICUNO_BALLS = 15
+
+
+def _ball_plan(st):
+    """마스터볼이 없고 공이 10개 미만이면 연분홍 상점에서 하이퍼볼 (1200)"""
+    from .advisor import BALLS, bag_count
+    balls = dict(st.bag.get("Poke Balls", []) if getattr(st, "bag", None) else [])
+    if balls.get("MASTER BALL", 0) > 0 or bag_count(st, BALLS) >= 10:
+        return 0
+    n = min(ARTICUNO_BALLS, getattr(st, "money", 0) // 1200)
+    return n if n >= 3 else 0
+
+
+def _art_viridian(st):
+    if _hurt(st):
+        return "your Pokemon are hurt: go_to ViridianCity_PokemonCenter_1F first."
+    return ("side trip for the legendary ARTICUNO (its ICE BEAM beats Lance's dragons): go_to NORTH (Route 2), "
+            "toward Diglett's Cave.")
+
+
+def _art_route2(st):
+    if st.y <= 41 and st.x >= 13:
+        if _exit_open(st, 17, 11):
+            return "go_to DiglettsCave_NorthEntrance at x=17, y=11 (the cave house at the top right)."
+        return ("a small tree blocks this path: go_to small tree at x=18, y=26, press A and answer YES to CUT it. "
+                "Then go_to DiglettsCave_NorthEntrance at x=17, y=11.")
+    if _exit_open(st, 18, 46):
+        return ("go_to Route2_EastBuilding at x=18, y=46 (the small building on the east path) and walk through it "
+                "to its top door.")
+    return ("a small tree blocks the east path: go_to small tree at x=16, y=62, press A and answer YES to CUT it. "
+            "Then go_to Route2_EastBuilding at x=18, y=46.")
+
+
+def _art_route11(st):
+    if _edge_open(st, "EAST"):
+        return "go_to EAST (Route 12)."
+    return ("go_to Route11_EastEntrance_1F at x=58, y=10 (the gate building) and walk through it: leave by its east "
+            "door.")
+
+
+def _art_route12(st):
+    if st.y <= 21:
+        return ("go_to Route12_NorthEntrance_1F at x=14, y=15 (the gate building on the road) and walk through it: "
+                "you come out below it.")
+    return "go_to SOUTH (Route 13)."
+
+
+def _art_fuchsia(st):
+    if _hurt(st):
+        return "your Pokemon are hurt: go_to FuchsiaCity_PokemonCenter_1F and talk to the Nurse."
+    n = _ball_plan(st)
+    if n:
+        return (f"buy Poke Balls for ARTICUNO first: go_to FuchsiaCity_Mart and use buy with item ULTRA BALL and "
+                f"quantity {n}.")
+    return "go_to SOUTH (Route 19, the beach), then surf south and west to the Seafoam Islands."
+
+
+def _art_fuchsia_mart(st):
+    n = _ball_plan(st)
+    if n:
+        return f"use buy with item ULTRA BALL and quantity {n}, then leave with go_to FuchsiaCity."
+    return "you have Poke Balls: leave with go_to FuchsiaCity, then go SOUTH to Route 19."
+
+
+def _art_route20(st):
+    if st.x >= 52:
+        return ("go_to SeafoamIslands_1F at x=60, y=8 (the cave on the island). go_to surfs there by itself; "
+                "swimmers on the way will battle you.")
+    return ("this west side of the Seafoam Islands does not reach ARTICUNO (strong currents inside). The way in is "
+            "from Fuchsia City: go_to WEST (Cinnabar Island), go back NORTH to Pallet Town and Viridian City, then "
+            "follow the plan (Route 2, Diglett's Cave, Route 11, Routes 12-15, Fuchsia City, Route 19).")
+
+
+def _seafoam(floor: str):
+    def now(st):
+        pz = getattr(st, "puzzle", {}) or {}
+        if floor == "1F":
+            if _exit_open(st, 10, 6):
+                return "go_to SeafoamIslands_B1F at x=10, y=6 (the ladder down)."
+            return ("this part of the cave does not reach ARTICUNO: leave with go_to Route20, the way in is the east "
+                    "cave entrance (Route 20 at x=60, y=8).")
+        if floor == "B1F":
+            if _exit_open(st, 17, 9):
+                return "go_to SeafoamIslands_B2F at x=17, y=9 (the ladder down)."
+            return "go_to SeafoamIslands_1F at x=10, y=6 (the ladder up), then the other ladders down."
+        if floor == "B2F":
+            if _exit_open(st, 7, 17):
+                return "go_to SeafoamIslands_B3F at x=7, y=17 (the ladder down at the bottom left)."
+            return "go_to SeafoamIslands_B1F at x=17, y=9 (the ladder up), then the other ladders down."
+        if floor == "B3F":
+            if pz.get("b3f_done"):
+                return "the boulders are in the holes: go_to SeafoamIslands_B4F at x=12, y=9 (the ladder down)."
+            return ("use go_to with any target (for example go_to SeafoamIslands_B4F): it pushes two boulders into "
+                    "the holes with STRENGTH in the right order, which stops the current on B4F. If a battle "
+                    "starts, fight it, then go_to again. Do NOT walk into the holes yourself.")
+        # B4F
+        if pz.get("stopped4"):
+            if _badly_hurt(st):
+                return ("your Pokemon are badly hurt: go back up (go_to SeafoamIslands_B3F at x=15, y=9) and heal "
+                        "at the Fuchsia City Pokemon Center first.")
+            return ("go_to Articuno (the bird at x=9, y=2, top left). go_to surfs there by itself. In the battle: "
+                    "catch throws the MASTER BALL if you have it; otherwise fight puts it to sleep and weakens it "
+                    "gently, then catch.")
+        return ("the water here still flows: go_to SeafoamIslands_B3F at x=15, y=9 (the ladder up) and push the "
+                "boulders into the holes there first.")
+    return now
+
+
+STAGE_NOW["articuno"] = {
+    # 23/22번도로에 있던 게임 (game4) 은 상록시티로 돌아온다
+    "Route23": "go_to Route22_NorthEntrance at x=8, y=153 (the gate building at the bottom), then Viridian City.",
+    "Route22_NorthEntrance": "go_to Route22 at x=7, y=10 (the door at the bottom).",
+    "Route22": "go_to EAST (Viridian City).",
+    "ViridianCity_Gym": "you have the Earth Badge: leave with go_to ViridianCity.",
+    "ViridianCity": _art_viridian,
+    "ViridianCity_PokemonCenter_1F": _center("ViridianCity"),
+    "Route2": _art_route2,
+    "Route2_EastBuilding": "go_to Route2 at x=7, y=1 (the door at the top).",
+    "DiglettsCave_NorthEntrance": "go_to DiglettsCave_B1F (the ladder down).",
+    "DiglettsCave_B1F": "go_to DiglettsCave_SouthEntrance at x=82, y=71 (the ladder at the far bottom right).",
+    "DiglettsCave_SouthEntrance": "go_to Route11 (the exit).",
+    "Route11": _art_route11,
+    "Route11_EastEntrance_1F": "go_to Route11 at x=11, y=6 (the east door), then EAST.",
+    "Route11_EastEntrance_2F": "go_to Route11_EastEntrance_1F (the stairs), then leave by the east door.",
+    "Route12": _art_route12,
+    "Route12_NorthEntrance_1F": "go_to Route12 at x=5, y=11 (the door at the bottom).",
+    "Route13": "go_to WEST (Route 14).",
+    "Route14": "go_to WEST (Route 15).",
+    "Route15": _route15,
+    "Route15_WestEntrance_1F": "go_to Route15 at x=1, y=6 (the west door), then WEST to Fuchsia City.",
+    "FuchsiaCity": _art_fuchsia,
+    "FuchsiaCity_Mart": _art_fuchsia_mart,
+    "FuchsiaCity_PokemonCenter_1F": _center("FuchsiaCity"),
+    "Route19": "go_to WEST (Route 20): it surfs south through the water by itself. Swimmers will battle you.",
+    "Route20": _art_route20,
+    # 서쪽 (홍련섬) 으로 잘못 온 게임
+    "CinnabarIsland": lambda st: ("your Pokemon are hurt: go_to CinnabarIsland_PokemonCenter_1F first." if _hurt(st)
+                                  else "go_to NORTH: surf up Route 21 to Pallet Town, then Viridian City."),
+    "CinnabarIsland_PokemonCenter_1F": _center("CinnabarIsland"),
+    "Route21_South": "go_to NORTH (keep surfing to Pallet Town).",
+    "Route21_North": "go_to NORTH (Pallet Town).",
+    "PalletTown": "go_to NORTH (Route 1), then Viridian City.",
+    "Route1": "go_to NORTH (Viridian City).",
+}
+for _f in ("1F", "B1F", "B2F", "B3F", "B4F"):
+    STAGE_NOW["articuno"][f"SeafoamIslands_{_f}"] = _seafoam(_f)
+
+
+# 프리저를 잡은 뒤 (league 단계): 쌍둥이섬 -> 20번 동쪽 -> 19번 -> 연분홍 -> 15..12 -> 11 -> 디그다굴 -> 2번 -> 상록시티
+def _back_route12(st):
+    if st.y <= 21:
+        return ("go_to Route12_NorthEntrance_1F at x=14, y=15 (the gate building on the road) and walk through it: "
+                "you come out below it.")
+    return "go_to WEST (Route 11), toward Diglett's Cave and Viridian City."
+
+
+def _back_route11(st):
+    if _exit_open(st, 6, 7):
+        return "go_to DiglettsCave_SouthEntrance at x=6, y=7 (the cave house), toward Viridian City."
+    return ("go_to Route11_EastEntrance_1F at x=65, y=10 (the gate building) and walk through it: leave by its west "
+            "door.")
+
+
+STAGE_NOW["league"].update({
+    "SeafoamIslands_B4F": "go_to SeafoamIslands_B3F at x=15, y=9 (the ladder up), toward the cave exit.",
+    "SeafoamIslands_B3F": "go_to SeafoamIslands_B2F at x=8, y=14 (the ladder up).",
+    "SeafoamIslands_B2F": "go_to SeafoamIslands_B1F at x=17, y=9 (the ladder up).",
+    "SeafoamIslands_B1F": "go_to SeafoamIslands_1F at x=10, y=6 (the ladder up).",
+    "SeafoamIslands_1F": "go_to Route20 (the cave exit at the bottom left).",
+    "Route20": "go_to EAST (Route 19), then NORTH to Fuchsia City.",
+    "Route19": "go_to NORTH (Fuchsia City).",
+    "FuchsiaCity": lambda st: ("your Pokemon are hurt: go_to FuchsiaCity_PokemonCenter_1F first." if _hurt(st)
+                               else "go_to EAST (Route 15), on the way back to Viridian City."),
+    "FuchsiaCity_PokemonCenter_1F": _center("FuchsiaCity"),
+    "Route15": _route15_east,
+    "Route15_WestEntrance_1F": "go_to Route15 at x=11, y=6 (the east door), then EAST.",
+    "Route14": "go_to EAST (Route 13).",
+    "Route13": "go_to NORTH (Route 12).",
+    "Route12": _back_route12,
+    "Route12_NorthEntrance_1F": "go_to Route12 at x=5, y=11 (the door at the bottom).",
+    "Route11": _back_route11,
+    "Route11_EastEntrance_1F": "go_to Route11 at x=1, y=6 (the west door), then WEST.",
+    "Route11_EastEntrance_2F": "go_to Route11_EastEntrance_1F (the stairs), then leave by the west door.",
+    "DiglettsCave_SouthEntrance": "go_to DiglettsCave_B1F (the ladder down).",
+    "DiglettsCave_B1F": "go_to DiglettsCave_NorthEntrance at x=3, y=3 (the ladder at the far top left).",
+    "DiglettsCave_NorthEntrance": "go_to Route2 (the exit).",
+    "Route2": _route2_south,
+    "Route2_EastBuilding": "go_to Route2 at x=7, y=10 (the door at the bottom).",
+})

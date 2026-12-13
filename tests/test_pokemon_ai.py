@@ -1157,7 +1157,7 @@ def test_story_flags_pick_the_current_goal():
     st = fr.FireRedMemory(mem).state()
     assert st.story["pokedex"] and guide.current(st)[1].key == "bill"
     text = guide.goal_text(st)
-    assert text.startswith("Step 5/18: Get the S.S. Ticket from Bill") and "Route 25" in text
+    assert text.startswith("Step 5/19: Get the S.S. Ticket from Bill") and "Route 25" in text
     _set_flag(mem, sb1, fr.STORY_FLAGS["ss_ticket"])
     _set_flag(mem, sb1, fr.STORY_FLAGS["hm01"])
     st = fr.FireRedMemory(mem).state()
@@ -1184,7 +1184,7 @@ def test_local_prompt_shows_story_goal_and_stage_change(tmp_path, monkeypatch):
     agent = HybridAgent(bridge, OllamaModel("m", "http://127.0.0.1:1"), workdir=tmp_path, local_only=True)
     agent.do_update_notes(DEFAULT_PLAN)
     prompt = agent._local_prompt([])[0]
-    assert "[STORY GOAL - do this now]\nStep 2/18: Deliver Oak's Parcel" in prompt
+    assert "[STORY GOAL - do this now]\nStep 2/19: Deliver Oak's Parcel" in prompt
     assert "[COACH PLAN]" not in prompt  # 기본 오프닝 계획은 자동 공략과 겹쳐서 뺌
     agent.after_action("start")
     assert agent.stage_idx == 1 and not said
@@ -5026,3 +5026,95 @@ def test_go_to_steps_back_when_input_is_ignored_on_arrival(tmp_path, monkeypatch
     agent = Agent(bridge, workdir=tmp_path / "game1")
     out = agent.execute("go_to", {"target": "NORTH"})
     assert "arrived" in out and "stepped RIGHT and back, LEFT" in out, out
+
+
+def test_articuno_stage_comes_before_the_league_and_is_skipped_inside_victory_road():
+    from pokemon_ai import guide
+    keys = [s.key for s in guide.STAGES]
+    assert keys.index("articuno") == keys.index("giovanni") + 1 == keys.index("league") - 1
+    st = SimpleNamespace(story={}, badges=["Earth"], map_name="ViridianCity", x=20, y=20,
+                         party=[_mon(3, 60, [22]), _mon(131, 30, [57])],
+                         nearby=[], bag={}, puzzle={}, in_battle=False)
+    art = guide.STAGES[keys.index("articuno")]
+    assert not art.done(st)
+    assert "NORTH (Route 2)" in guide.now_line("articuno", st)
+    st.map_name = "VictoryRoad_2F"
+    assert art.done(st)                       # 이미 챔피언로드에 들어간 게임은 되돌리지 않는다
+    st.map_name, st.story = "Route23", {"fought_articuno": True}
+    assert art.done(st)
+
+
+def test_articuno_route_lines_follow_pret_maps():
+    from pokemon_ai import guide
+    S = lambda **k: SimpleNamespace(**{"story": {}, "badges": [], "party": [_mon(3, 60, [22]), _mon(131, 30, [57])],
+                                       "nearby": [],
+                                       "bag": {}, "puzzle": {}, "in_battle": False, "money": 30000, **k})
+    now = lambda st: guide.now_line("articuno", st)
+    # Route2: 동쪽 길은 Cut 나무 (16,62) 뒤, 건물 위 문 (18,41) 에서 나오면 Cut 나무 (18,26) 뒤 디그다굴 (17,11)
+    assert "x=16, y=62" in now(S(map_name="Route2", x=12, y=70))
+    assert "x=18, y=26" in now(S(map_name="Route2", x=18, y=40))
+    near = ["EXIT (door/stairs/mat) at x=17, y=11 -> DiglettsCave_NorthEntrance (up; walk: UP 29)"]
+    assert "DiglettsCave_NorthEntrance at x=17, y=11" in now(S(map_name="Route2", x=18, y=40, nearby=near))
+    # 연분홍: 마스터볼도 공도 없으면 하이퍼볼부터
+    assert "ULTRA BALL and quantity 15" in now(S(map_name="FuchsiaCity", x=40, y=20))
+    balls = {"Poke Balls": [("MASTER BALL", 1)]}
+    assert "SOUTH (Route 19" in now(S(map_name="FuchsiaCity", x=40, y=20, bag=balls))
+    # 20번 수로: 동쪽에서만 바위 퍼즐에 닿는다
+    assert "x=60, y=8" in now(S(map_name="Route20", x=100, y=8))
+    assert "does not reach ARTICUNO" in now(S(map_name="Route20", x=20, y=8))
+    assert "B4F at x=12, y=9" in now(S(map_name="SeafoamIslands_B3F", x=6, y=16, puzzle={"b3f_done": True}))
+    assert "pushes two boulders" in now(S(map_name="SeafoamIslands_B3F", x=8, y=14, puzzle={}))
+    assert "go_to Articuno" in now(S(map_name="SeafoamIslands_B4F", x=15, y=9, puzzle={"stopped4": True}))
+    assert "still flows" in now(S(map_name="SeafoamIslands_B4F", x=15, y=9, puzzle={}))
+    # 잡은 뒤 (league): 같은 길을 거꾸로
+    assert "EAST (Route 19)" in guide.now_line("league", S(map_name="Route20", x=60, y=9))
+    assert "WEST (Route 11)" in guide.now_line("league", S(map_name="Route12", x=15, y=110))
+
+
+def test_seafoam_b3f_pushes_both_boulders_into_the_holes():
+    """pret SeafoamIslands_B3F: 바위 (12,16) 과 (6,17) 을 구멍 (9,18)/(6,18) 에 -> B4F 물살이 멈춘다"""
+    from pokemon_ai.agent import Agent
+    from pokemon_ai.boulders import SEAFOAM_B3F
+    a = Agent.__new__(Agent)
+    holes = {(6, 18): "fell6", (9, 18): "fell3"}
+    world = {"pos": (8, 14), "boulders": {(12, 16), (13, 16), (9, 16), (6, 17)}, "strength": False,
+             "fell3": False, "fell6": False}
+    stands = {(x, y) for _, ch in SEAFOAM_B3F for x, y, _d in ch}
+
+    def state():
+        x, y = world["pos"]
+        mem.boulders = set(world["boulders"])
+        mem.reach = {t: [t] for t in stands}
+        return SimpleNamespace(map_name="SeafoamIslands_B3F", x=x, y=y, in_battle=False,
+                               puzzle={"strength": world["strength"], "fell3": world["fell3"],
+                                       "fell6": world["fell6"], "b3f_done": world["fell3"] and world["fell6"]})
+    mem = SimpleNamespace(state=state)
+    a.mem = mem
+    step = {"UP": (0, -1), "DOWN": (0, 1), "LEFT": (-1, 0), "RIGHT": (1, 0)}
+
+    def press(b, hold=6, wait=20):
+        if b == "A":
+            world["strength"] = True
+        if b in step and world["strength"]:
+            x, y = world["pos"]
+            dx, dy = step[b]
+            bo = (x + dx, y + dy)
+            if bo in world["boulders"]:
+                to = (bo[0] + dx, bo[1] + dy)
+                assert to not in world["boulders"]
+                world["boulders"].discard(bo)
+                if to in holes:
+                    world[holes[to]] = True
+                else:
+                    world["boulders"].add(to)
+    a.bridge = SimpleNamespace(press=press, wait=lambda n: None)
+
+    def walk(path):
+        world["pos"] = path[0]
+        return ""
+    a._walk_path = walk
+    went = []
+    a.do_go_to = lambda t: went.append(t) or "arrived"
+    out = a._seafoam_b3f()
+    assert world["fell3"] and world["fell6"], out
+    assert went == ["SeafoamIslands_B4F at x=12, y=9"] and "pushed 9 boulder(s)" in out, out
