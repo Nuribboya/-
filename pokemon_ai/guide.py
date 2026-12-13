@@ -2016,3 +2016,57 @@ STAGE_NOW["league"].update({
     "Route2": _route2_south,
     "Route2_EastBuilding": "go_to Route2 at x=7, y=10 (the door at the bottom).",
 })
+
+
+# 피드백(game2): 공이 없는데 발전소 안은 '나가서 공을 사라', 10번도로는 '발전소로 가라' -> 입구에서 들락날락 반복.
+# 공은 가장 가까운 블루시티 상점 (POKE BALL) 에서 산다 (10번도로 -> 강을 거슬러 9번도로 -> 블루시티). 돈이 모자라면
+# 잡지 말고 쓰러뜨리고 지나간다 (FLAG_FOUGHT_ZAPDOS 가 켜져 다음 단계로)
+BALL_MONEY = 1000
+
+
+def _no_balls(st) -> bool:
+    from .advisor import BALLS, bag_count
+    try:
+        return not bag_count(st, BALLS)
+    except Exception:
+        return False
+
+
+def _ball_trip(st) -> bool:
+    return _no_balls(st) and getattr(st, "money", 0) >= BALL_MONEY and not _badly_hurt(st)
+
+
+def _zap_with_balls(orig, trip):
+    def now(st):
+        if _ball_trip(st):
+            return trip(st) if callable(trip) else trip
+        o = orig(st) if callable(orig) else orig
+        return o
+    return now
+
+
+def _zap_plant(st):
+    if _no_balls(st) and not _badly_hurt(st):
+        if _ball_trip(st):
+            return ("you have no Poke Balls for ZAPDOS: leave (go_to Route10) and buy POKE BALLs at the Cerulean City "
+                    "Mart (Route 10 north -> Route 9 west -> Cerulean City).")
+        return ("you have no Poke Balls and not enough money to buy them: go_to Zapdos (the bird at x=5, y=11) and "
+                "press A, then just beat it with fight (it is not needed to finish the game).")
+    return _power_plant(st)
+
+
+def _zap_cerulean_mart(st):
+    if _no_balls(st):
+        n = max(1, min(20, getattr(st, "money", 0) // 200))
+        return f"use buy with item POKE BALL and quantity {n}, then leave with go_to CeruleanCity."
+    return "you have Poke Balls: leave with go_to CeruleanCity, then EAST to Route 9, Route 10 and the Power Plant."
+
+
+_ZAP = STAGE_NOW["zapdos"]
+_ZAP["PowerPlant"] = _zap_plant
+_ZAP["Route10"] = _zap_with_balls(_ZAP["Route10"], "you have no Poke Balls for ZAPDOS: go_to WEST (Route 9) (go_to "
+                                  "surfs back up the river by itself), then buy POKE BALLs in Cerulean City.")
+_ZAP["Route9"] = _zap_with_balls(_ZAP["Route9"], _blaine_route9)
+_ZAP["CeruleanCity"] = _zap_with_balls(_ZAP["CeruleanCity"], "you have no Poke Balls for ZAPDOS: go_to "
+                                       "CeruleanCity_Mart (the Poke Mart, blue roof) and buy POKE BALLs.")
+_ZAP["CeruleanCity_Mart"] = _zap_cerulean_mart

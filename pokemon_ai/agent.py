@@ -1166,8 +1166,12 @@ class Agent:
         if balls.get("MASTER BALL", 0) > 0:
             return f"Legendary {name}! Throwing the MASTER BALL (it never misses): " + self._legend_throw(), None
         if not bag_count(st, BALLS):
+            from .guide import BALL_MONEY
+            if getattr(st, "money", 0) < BALL_MONEY:
+                # 피드백(game2): 공도 돈도 없으면 도망만 반복 -> 쓰러뜨리고 지나간다 (FLAG_FOUGHT_* 가 켜짐)
+                return None, None
             return (f"No Poke Balls left for the legendary {name}, so RUN (it stays here and you can come back "
-                    "with ULTRA BALLs): " + self.do_run()), None
+                    "with Poke Balls from the Mart): " + self.do_run()), None
         tries = self.__dict__.setdefault("_legend_status_tries", {})
         key = (foe.species_id, foe.max_hp)
         if not foe.status and tries.get(key, 0) < self.LEGEND_SLEEP_TRIES:

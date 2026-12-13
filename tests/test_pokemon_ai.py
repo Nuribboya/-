@@ -4114,7 +4114,10 @@ def test_legendary_battle_master_ball_then_sleep_then_gentle_hits_then_balls(tmp
     done, pick = a._legend_plan(st, scores, venu.moves)
     assert "throwing a ball" in done and pick is None
     st.bag = {}
+    st.money = 5000
     assert "RUN" in a._legend_plan(st, scores, venu.moves)[0]     # 공이 없으면 도망 (새는 그대로 남음)
+    st.money = 100
+    assert a._legend_plan(st, scores, venu.moves) == (None, None)  # 돈도 없으면 쓰러뜨리고 지나간다
 
 
 def test_catch_on_a_legend_first_weakens_and_prefers_ultra_balls(tmp_path, monkeypatch):
@@ -5138,3 +5141,18 @@ def test_gift_lapras_answers_no_to_the_nickname_question():
     assert "Got LAPRAS" in out and "START" not in pressed
     assert a._gift_mon_text("person at x=0, y=7") == ""           # 이미 받음
     assert a._gift_mon_text("person at x=3, y=3") == ""
+
+
+def test_no_balls_for_zapdos_goes_to_cerulean_mart_instead_of_door_loop():
+    """피드백(game2): 공이 없으면 발전소 안 '나가라' / 10번도로 '들어가라' 가 서로 보내 입구에서 반복"""
+    from pokemon_ai import guide
+    S = lambda **k: SimpleNamespace(**{"story": {"lapras": True}, "badges": [], "nearby": [], "puzzle": {},
+                                       "in_battle": False, "x": 7, "y": 42,
+                                       "party": [_mon(3, 66, [22], hp=200, max_hp=200), _mon(131, 30, [57])], **k})
+    now = lambda st: guide.now_line("zapdos", st)
+    assert "WEST (Route 9)" in now(S(map_name="Route10", bag={}, money=5000))
+    assert "PowerPlant" in now(S(map_name="Route10", bag={"Poke Balls": [("ULTRA BALL", 3)]}, money=5000))
+    assert "leave (go_to Route10)" in now(S(map_name="PowerPlant", bag={}, money=5000))
+    assert "just beat it" in now(S(map_name="PowerPlant", bag={}, money=100))
+    assert "CeruleanCity_Mart" in now(S(map_name="CeruleanCity", bag={}, money=5000))
+    assert "quantity 20" in now(S(map_name="CeruleanCity_Mart", bag={}, money=5000))
