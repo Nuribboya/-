@@ -432,7 +432,8 @@ class Agent:
                               battle=state.in_battle, last=self._doing[0][:60], version=_version(),
                               now=now_line[:200],
                               # 사용자 요청: 잡아서 키우는지 보이게 (종류+레벨, 기절은 x)
-                              party=" ".join(f"{m.species.title()}{m.level}" + ("x" if m.hp == 0 else "")
+                              party=" ".join(f"{m.species.title()}{m.level}" + ("*SHINY*" if getattr(m, "shiny", False) else "")
+                                             + ("x" if m.hp == 0 else "")
                                              for m in state.party),
                               # 피드백 진단: 상태표만으로는 같은 구간을 맴도는 이유(go_to 가 어디서 멈추는지)가 안 보임
                               recent=[str(r)[:160] for r in list(getattr(self, "recent", None)

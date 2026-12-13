@@ -208,6 +208,11 @@ def _species_types(sid: int) -> tuple:
     return s[1] if s else ()
 
 
+def is_shiny(personality: int, ot_id: int) -> bool:
+    """pret include/pokemon.h GET_SHINY_VALUE: (otId 상위^하위) ^ (personality 상위^하위) < 8 이면 이로치"""
+    return ((ot_id >> 16) ^ (ot_id & 0xFFFF) ^ (personality >> 16) ^ (personality & 0xFFFF)) < 8
+
+
 @dataclass
 class Move:
     id: int
@@ -232,6 +237,7 @@ class Mon:
     # 전투 중에만: 실제 능력치 (atk, def, spe, spa, spd), 능력 변화 단계 (0~12, 6=보통), 특성 번호
     stats: tuple = ()
     stages: tuple = ()
+    shiny: bool = False   # pret GET_SHINY_VALUE(otId, personality) < SHINY_ODDS(8)
     ability: int = 0
 
     def line(self) -> str:
@@ -443,6 +449,7 @@ class FireRedMemory:
             level=level, hp=hp, max_hp=max_hp, status=status_text(status),
             moves=_friend_power([self._move(m, p) for m, p in zip(moves_ids, pps) if m], growth[9]),
             types=list(_species_types(species)),
+            shiny=is_shiny(personality, ot_id),
         )
 
     def decode_battle_mon(self, raw: bytes) -> Mon | None:

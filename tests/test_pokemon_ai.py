@@ -5201,3 +5201,10 @@ def test_legend_switches_to_a_teammate_with_a_status_move_before_throwing():
     assert "throwing a ball" in done and switched == ["ZAPDOS Lv52"]
     src = open(__import__("pokemon_ai.hybrid", fromlist=["x"]).__file__, encoding="utf-8").read()
     assert 'if "Threw a " in out:' in src
+
+
+def test_shiny_check_follows_pret_formula():
+    """사용자 질문: game3 썬더 이로치? pret GET_SHINY_VALUE < SHINY_ODDS(8)"""
+    assert fr.is_shiny(0x12345678 ^ 0x0, (0x1234 << 16) | 0x5678) is True     # 전부 상쇄 -> 0
+    assert fr.is_shiny(0x00000007, 0) is True and fr.is_shiny(0x00000008, 0) is False
+    assert fr.Mon(1, "B", "", 5, 1, 1, "").shiny is False
