@@ -2242,7 +2242,12 @@ class Agent:
                                     168, 169, 177, 178, 182, 187, 188, 189, 191, 192, 193, 204, 205, 249, 250, 251])
     # pret tmhm_learnsets.h TM27_RETURN: 251 번까지 거의 전부 (캐터피/뿔충이 계열, 잉어킹, 메타몽, 안농, 마자용, 루브도 빼고)
     RETURN_SPECIES = frozenset(set(range(1, 252)) - {10, 11, 13, 14, 129, 132, 201, 202, 235})
-    TMS = {"GIGA DRAIN": ("TM19", 202), "RETURN": ("TM27", 216), "SECRET POWER": ("TM43", 290)}
+    TMS = {"GIGA DRAIN": ("TM19", 202), "RETURN": ("TM27", 216), "SECRET POWER": ("TM43", 290),
+           "THUNDERBOLT": ("TM24", 85), "THUNDER": ("TM25", 87), "ICE BEAM": ("TM13", 58), "BLIZZARD": ("TM14", 59)}
+    # 사용자 요청: 썬더에 전기 공격기가 없으면 번개, 라프라스에 얼음 공격기가 없으면 눈보라 (목호전).
+    # pret: 썬더는 Lv85 THUNDER 전에는 THUNDERSHOCK 뿐 (야생 Lv50 은 이미 잊음), 라프라스는 Lv31 ICE BEAM
+    TYPE_TMS = (("THUNDERBOLT", 145, "ELECTR"), ("THUNDER", 145, "ELECTR"),
+                ("ICE BEAM", 131, "ICE"), ("BLIZZARD", 131, "ICE"))
     HM_MOVE_IDS = frozenset({15, 19, 57, 70, 127, 148, 249, 291})  # 게임이 지우지 못하게 하는 HM 기술
 
     def _tm_to_teach(self, st) -> str:
@@ -2251,6 +2256,11 @@ class Agent:
         if not st.party:
             return ""
         top = max(st.party, key=lambda m: m.level)
+        for move, sid, mtype in self.TYPE_TMS:
+            tm = self.TMS[move][0]
+            if tm in tms and any(m.species_id == sid and not any(mv.power and mv.type == mtype for mv in m.moves)
+                                 for m in st.party):
+                return move
         for move, species in (("GIGA DRAIN", self.GIGA_DRAIN_SPECIES), ("RETURN", self.RETURN_SPECIES),
                               ("SECRET POWER", self.RETURN_SPECIES)):   # pret: TM43 도 TM27 과 같은 종이 배움
             tm, mid = self.TMS[move]
@@ -2272,7 +2282,8 @@ class Agent:
         hm, move_id = self.HMS.get(move) or self.TMS[move]
         species = {"CUT": self.CUT_SPECIES, "SURF": self.SURF_SPECIES, "STRENGTH": self.STRENGTH_SPECIES,
                    "GIGA DRAIN": self.GIGA_DRAIN_SPECIES, "RETURN": self.RETURN_SPECIES,
-                   "SECRET POWER": self.RETURN_SPECIES}[move]
+                   "SECRET POWER": self.RETURN_SPECIES, "THUNDERBOLT": {145}, "THUNDER": {145},
+                   "ICE BEAM": {131}, "BLIZZARD": {131}}[move]
         if st.in_battle:
             raise ValueError(f"teach {move} outside of battle")
         cands = [(i, m) for i, m in enumerate(st.party) if m.species_id in species]

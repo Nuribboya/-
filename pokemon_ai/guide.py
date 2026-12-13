@@ -1678,7 +1678,10 @@ def _blaine_route9(st):
 
 # 썬더를 만난 뒤 홍련섬으로: 10번도로 -> 9번도로 -> 블루시티 -> 5번도로 -> 노랑시티 (블레인 안내로 이어짐)
 STAGE_NOW["blaine"].update({
-    "PowerPlant": "go_to Route10 (the exit at the bottom, x=5, y=39).",
+    "PowerPlant": lambda st: (
+        "first pick up TM25 THUNDER for ZAPDOS (it knows no strong Electric move; THUNDER is not sold anywhere): "
+        "go_to Poke Ball at x=46, y=37 and press A. Then go_to Route10."
+        if not _s(st, "tm25") and not _badly_hurt(st) else "go_to Route10 (the exit at the bottom, x=5, y=39)."),
     "Route10": _blaine_route10,
     "Route10_PokemonCenter_1F": _center("Route10"),
     "Route9": _blaine_route9,

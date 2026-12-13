@@ -116,6 +116,9 @@ STORY_FLAGS = {
     # pret flags.h FLAG_HIDE_*: 배틀에서 도망치면 EventScript_MonFlewAway 의 removeobject 로 켜짐 (같은 층에 머무는 동안
     # 새가 안 보임). 층에 다시 들어오면 OnTransition 이 FOUGHT 가 아닐 때 다시 끈다
     "hide_articuno": 0x082, "hide_zapdos": 0x05D, "hide_moltres": 0x052,
+    # pret flags.h FLAG_HIDE_*_TM: 아이템 볼을 주우면 켜짐. FRLG 에서 번개/눈보라는 상점에 없다 (줍기만 가능)
+    "tm25": 0x19C,              # FLAG_HIDE_POWER_PLANT_TM25 (번개, 무인발전소 (46,37))
+    "tm14": 0x1A4,              # FLAG_HIDE_POKEMON_MANSION_B1F_TM14 (눈보라, 포켓몬 저택 B1F (23,4))
     "hm03": 0x239,              # FLAG_GOT_HM03 (Surf)
     "hm04": 0x23A,              # FLAG_GOT_HM04 (Strength)
     "hideout_giovanni": 0x038,  # FLAG_HIDE_HIDEOUT_GIOVANNI: 로켓 아지트 지오반니를 이기면 사라짐

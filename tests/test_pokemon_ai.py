@@ -5273,3 +5273,28 @@ def test_skip_articuno_goes_to_the_league_and_trains_lapras():
     st2 = _overworld(party)
     assert a._trainee_slot(st2) == 2
     assert a._trainees(st2, None)[0].species_id == 131
+
+
+def test_thunder_for_zapdos_and_blizzard_for_lapras_from_the_bag():
+    """사용자 요청: 썬더가 전기 공격기가 없으면 번개, 라프라스가 얼음 공격기가 없으면 눈보라를 가르친다.
+    FRLG 에선 둘 다 상점에 없다 (pret: TM25 무인발전소 (46,37), TM14 포켓몬 저택 B1F (23,4))"""
+    from pokemon_ai.agent import Agent
+    a = Agent.__new__(Agent)
+    zap = _mon(145, 52, [86, 97, 197, 65], hp=158, max_hp=158)      # THUNDER WAVE AGILITY DETECT DRILL PECK
+    lap = _mon(131, 30, [57, 34, 109, 195], hp=100, max_hp=100)     # SURF BODY SLAM CONFUSE RAY PERISH SONG
+    st = _overworld([_mon(3, 61, [22]), zap, lap], bag={"TMs & HMs": [("TM25", 1), ("TM14", 1)]})
+    assert a._tm_to_teach(st) == "THUNDER"
+    zap.moves.append(_mon(145, 1, [87]).moves[0]); zap.moves.pop(0)  # 번개를 배우면
+    assert a._tm_to_teach(st) == "BLIZZARD"
+    lap.moves[2] = _mon(131, 1, [58]).moves[0]                      # 레벨업으로 ICE BEAM 을 이미 배웠으면 필요 없음
+    assert a._tm_to_teach(st) == ""
+
+
+def test_power_plant_picks_up_tm25_thunder_before_leaving():
+    from pokemon_ai import guide
+    st = _overworld([_mon(3, 61, [22], hp=150, max_hp=150), _mon(145, 52, [65], hp=150, max_hp=150)],
+                    map_name="PowerPlant")
+    line = guide.STAGE_NOW["blaine"]["PowerPlant"]
+    assert "x=46, y=37" in line(st) and "TM25" in line(st)
+    st.story = {"tm25": True}
+    assert "go_to Route10" in line(st) and "x=46" not in line(st)
