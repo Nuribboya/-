@@ -681,8 +681,12 @@ class FireRedMemory:
                         dist = abs(bx - px) + abs(by - py)
                         if bkind > 4:   # 5 이상 = 숨은 도구/비밀기지
                             continue
+                        # kind 1~4 = 그 방향을 보고 있을 때만 반응 (pret BG_EVENT_PLAYER_FACING_NORTH/SOUTH/EAST/WEST).
+                        # 피드백(game3/4): 저택 1F 석상 (5,5) 는 NORTH 전용인데 위쪽 (5,4) 에서 아래를 보고 A 만 반복
+                        need = {1: "UP", 2: "DOWN", 3: "RIGHT", 4: "LEFT"}.get(bkind)
+                        spots = [t for t in talk_spots(bx, by) if need is None or t[1] == need]
                         desc = (f"sign or machine at x={bx}, y={by} ({relative(bx - px, by - py)}"
-                                f"{way(talk_spots(bx, by), near=True)})")
+                                f"{way(spots, near=True)})")
                         if dist <= 8:
                             found.append((dist, desc))
                         # 먼 것도 go_to 경로는 남긴다. 피드백(game1~4): 갈색 체육관 스위치 쓰레기통이 9칸 이상

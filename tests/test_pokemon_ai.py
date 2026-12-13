@@ -4843,3 +4843,23 @@ def test_mansion_statue_answers_yes():
     agent.mem = type("M", (), {"state": lambda self: st})()
     out = agent._mansion_switch_yes()
     assert pressed == ["A", "B"] and "switch is now ON" in out, (pressed, out)
+
+
+def test_north_only_sign_is_talked_to_from_below():
+    """피드백(game3/4): 저택 1F 석상 (5,5) 는 BG_EVENT_PLAYER_FACING_NORTH - 위 (5,4) 에서 아래를 보고 A 만 반복"""
+    mem, sb1 = build_world()
+    group, num = 4, 0
+    mem.write(sb1, struct.pack("<hhbb", 3, 2, group, num))
+    _put_layout(mem, HOUSE_1F, behaviors={7: 0x65, 8: 0x60})
+    _put_object(mem, 0, 0, 3, 2, group, num, player=True, facing=1)
+    mem.region(0x08350000, 0x100)
+    events, bgs = 0x08350000, 0x08350040
+    mem.write(fr.G_MAP_HEADER + 4, struct.pack("<I", events))
+    mem.write(events, struct.pack("<BBBBIIII", 0, 0, 0, 1, 0, 0, 0, bgs))
+    mem.write(bgs, struct.pack("<hhBBhI", 3, 3, 0, 1, 0, 0))      # (3,3), kind 1 = NORTH 전용
+    m = fr.FireRedMemory(mem)
+    st = m.state()
+    line = next(n for n in st.nearby if "sign or machine at x=3, y=3" in n)
+    assert "face UP" in line, line
+    kind, path = m.routes["sign or machine at x=3, y=3"]
+    assert path[-1] == "UP", path
