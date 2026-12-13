@@ -4937,3 +4937,33 @@ def test_walk_out_of_the_power_plant_goes_to_zapdos_instead(monkeypatch):
     out = agent._walk_into_exit_off_plan(st, "DOWN", 3)
     assert went == ["Zapdos"] and "plan says go_to Zapdos" in out
     assert agent._walk_into_exit_off_plan(st, "UP", 3) == ""          # 출구가 아닌 쪽은 그대로 걷는다
+
+
+def test_legend_in_the_pc_box_is_taken_into_the_party():
+    """사용자 피드백: game3 이 잡은 썬더가 파티 꽉 차서 PC 로 감 -> 센터에서 꺼내 가장 약한 포켓몬과 바꾼다"""
+    from pokemon_ai.agent import Agent
+    party = [_mon(3, 55, [22]), _mon(41, 20, [44]), _mon(131, 29, [57]), _mon(92, 19, [122]),
+             _mon(74, 23, [88]), _mon(93, 29, [101])]
+    st = _overworld(party, map_name="CinnabarIsland_PokemonCenter_1F", story={"lapras": True})
+    agent = Agent.__new__(Agent)
+    calls = []
+
+    class Mem:
+        def read_boxes(self):
+            return 0, [(0, 0, 104), (0, 1, 145)]
+
+        def species_name(self, sp):
+            return "ZAPDOS"
+
+        def state(self):
+            return st
+    agent.mem = Mem()
+
+    def swap(pick):
+        calls.append(pick)
+        st.party[3] = _mon(145, 50, [65])
+        return "(At the PC: put GASTLY Lv19 in the PC box, took ZAPDOS out of the box.) "
+    agent.do_pc_swap = swap
+    out = agent._pc_hook(st)
+    assert calls == [(0, 1, 145)] and "Took ZAPDOS out" in out
+    assert agent._pc_hook(st) == ""      # 이미 파티에 있음

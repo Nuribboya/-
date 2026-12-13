@@ -2434,6 +2434,32 @@ class Agent:
 
     PC_RETRY_AFTER = 1200   # 3번 실패 뒤 20분 지나면 다시 시도
 
+    LEGENDS = (145, 144, 146, 150)    # ZAPDOS, ARTICUNO, MOLTRES, MEWTWO
+
+    def _legend_hook(self, st) -> str:
+        """사용자 피드백: game3 이 썬더를 잡았는데 파티가 꽉 차 PC 로 가서 엔트리에 없음 (Lv50 이 놀고 있음).
+        센터 안에서 PC 박스에 전설 포켓몬이 있고 파티에 없으면 가장 약한 포켓몬과 바꾼다. 없으면 10분 동안 다시 안 본다"""
+        if time.time() < getattr(self, "_legend_quiet_until", 0) or getattr(self, "_legend_fails", 0) >= 2:
+            return ""
+        if len(st.party) >= 6 and self._deposit_slot(st) is None:
+            return ""
+        try:
+            _cur, mons = self.mem.read_boxes()
+        except Exception:
+            self._legend_quiet_until = time.time() + 600
+            return ""
+        have = {m.species_id for m in st.party}
+        pick = next(((b, i, sp) for want in self.LEGENDS for b, i, sp in mons if sp == want and sp not in have), None)
+        if pick is None:
+            self._legend_quiet_until = time.time() + 600
+            return ""
+        name = self.mem.species_name(pick[2])
+        out = self.do_pc_swap(pick)
+        if any(m.species_id == pick[2] for m in self.mem.state().party):
+            return f"(Took {name} out of the PC box into the party: it is much stronger than the others.) " + out
+        self._legend_fails = getattr(self, "_legend_fails", 0) + 1
+        return f"(PC: tried to take {name} out of the box, but it did not work: {out.strip('() ')}) "
+
     def _pc_hook(self, st) -> str:
         """센터 안이고 파티에 서핑 포켓몬이 없으면 PC 에서 꺼낸다. 피드백(사용자): game3 이 센터에서 무한 반복 ->
         실패 이유를 행동 결과로 남기고 (피드백 표에 보임), 3번 실패하면 공략이 센터로 보내지 않게 한다"""
@@ -2441,6 +2467,9 @@ class Agent:
         try:
             if guide.PC_GAVE_UP and time.time() - getattr(self, "_pc_gave_up_at", 0) > self.PC_RETRY_AFTER:
                 guide.PC_GAVE_UP, self._pc_fails = False, 0          # 포기는 영원하지 않게: 시간이 지나면 다시 시도
+            if (not getattr(st, "in_battle", True) and str(getattr(st, "map_name", "")).endswith("_PokemonCenter_1F")
+                    and not self._needs_surfer(st)):
+                return self._legend_hook(st)
             if (getattr(st, "in_battle", True) or not str(getattr(st, "map_name", "")).endswith("_PokemonCenter_1F")
                     or not self._needs_surfer(st) or guide.PC_GAVE_UP or not guide._s(st, "lapras")):
                 # 피드백(game1/game2): 아직 LAPRAS 를 안 받았는데 센터마다 PC 를 열어 행동을 버림 -> 받은 뒤에만
