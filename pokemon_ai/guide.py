@@ -169,6 +169,10 @@ STAGE_NOW = {
 
 def _exit_open(state: GameState, x: int, y: int) -> bool:
     """Nearby 목록에서 그 출구(x, y)까지 걸어갈 길이 있는지"""
+    if (getattr(state, "x", None), getattr(state, "y", None)) == (x, y):
+        # 피드백(game3): 저택 B1F 계단 (34,29) 위에 서 있으면 목록엔 'You are standing ON the EXIT' 뿐이라 '길 없음'으로
+        # 보고, 갈 수 없는 열쇠 (5,7) 로 안내 -> 6번 no route
+        return True
     for n in getattr(state, "nearby", []) or []:
         if n.startswith("EXIT") and f"y={y} " in n and "walk:" in n:
             m = re.search(r"at x=(\d+)(?:\.\.(\d+))?,", n)

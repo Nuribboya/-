@@ -4863,3 +4863,15 @@ def test_north_only_sign_is_talked_to_from_below():
     assert "face UP" in line, line
     kind, path = m.routes["sign or machine at x=3, y=3"]
     assert path[-1] == "UP", path
+
+
+def test_mansion_b1f_standing_on_the_stairs_counts_as_reachable():
+    """피드백(game3): B1F 계단 (34,29) 위에 서서 '열쇠 (5,7) 로 가라' -> no route 반복. 계단 구역이면 석상 스위치부터"""
+    from pokemon_ai import guide
+    st = _overworld([_mon(3, 54, [22])], map_name="PokemonMansion_B1F")
+    st.x, st.y = 34, 29
+    st.puzzle = {"switch": True}
+    st.nearby = ["You are standing ON the EXIT to PokemonMansion_1F: walk RIGHT 1 more step to go through it",
+                 "Poke Ball (item, or a starter in Oak's lab) at x=5, y=7 (29 LEFT, 22 UP; no walkable path from here)"]
+    line = guide.STAGE_NOW["blaine"]["PokemonMansion_B1F"](st)
+    assert "x=24, y=29" in line, line
