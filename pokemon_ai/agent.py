@@ -2573,17 +2573,19 @@ class Agent:
         # 피드백(game4): game3 은 됐는데 game4 는 '안 바뀜' 반복 - 게임마다 글자 속도 설정이 달라, 느린 글은 120 프레임에
         # 다 안 나옴 -> A 는 글만 빨리 끝내고 뒤이은 B 가 YES/NO 에서 NO 를 고름. 느림 (8 프레임/글자) 기준으로 기다린다.
         # 스위치 깃발은 'Who wouldn't?' 를 닫은 뒤에 바뀐다 -> B 로 닫고 (A 는 석상에 다시 말을 걺) 바뀔 때까지 확인
+        # 피드백(game4): 위 방법도 '안 바뀜' 반복 -> 대화가 어느 단계에 있든 통하게, A 를 한 번씩 누르고 깃발을 확인한다.
+        # (글 넘기기 -> YES -> 'Who wouldn't?' 닫기 순서. 깃발이 바뀌는 즉시 멈춰 석상에 다시 말을 걸지 않는다)
         before = bool((st0.puzzle or {}).get("switch"))
-        self.bridge.wait(400)
-        self.bridge.press("A", hold=6, wait=400)
-        after = before
-        for _ in range(3):
-            self.bridge.press("B", hold=6, wait=120)
+        self.bridge.wait(300)
+        after, presses = before, 0
+        for presses in range(1, 7):
+            self.bridge.press("A", hold=6, wait=250)
             after = bool((self.mem.state().puzzle or {}).get("switch"))
             if after != before:
                 break
-        return (f" Answered YES: the secret switch is now {'ON' if after else 'OFF'} (walls changed)."
-                if after != before else " Tried to answer YES, but the switch did not change.")
+        self.bridge.press("B", hold=6, wait=60)
+        return (f" Answered YES: the secret switch is now {'ON' if after else 'OFF'} (walls changed, A x{presses})."
+                if after != before else f" Tried to answer YES (A x{presses}), but the switch did not change.")
 
     def execute(self, name: str, args: dict) -> str:
         self.set_doing(self.describe(name, args))

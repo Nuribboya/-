@@ -4834,7 +4834,7 @@ def test_mansion_statue_answers_yes():
     class Bridge:
         def press(self, b, hold=0, wait=0):
             pressed.append(b)
-            if b == "B" and "A" in pressed:
+            if pressed.count("A") == 3:          # 글 넘기기, YES, 'Who wouldn't?' 닫기
                 st.puzzle = {"switch": True}
 
         def wait(self, n):
@@ -4842,7 +4842,7 @@ def test_mansion_statue_answers_yes():
     agent.bridge = Bridge()
     agent.mem = type("M", (), {"state": lambda self: st})()
     out = agent._mansion_switch_yes()
-    assert pressed == ["A", "B"] and "switch is now ON" in out, (pressed, out)
+    assert pressed == ["A", "A", "A", "B"] and "switch is now ON" in out, (pressed, out)
 
 
 def test_north_only_sign_is_talked_to_from_below():
