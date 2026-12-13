@@ -657,6 +657,14 @@ class Agent:
                 dest = m.group(4)
                 break
         if not dest:
+            # 피드백(game1/2): 무인발전소 입구 매트 (5,38) 위에 도착 -> 'walk DOWN 1' 로 다시 10번도로 -> 반복.
+            # 걷는 길엔 지금 칸이 없어서 위 검사가 못 잡음: 'standing ON the EXIT to X: walk D' 와 같은 방향이면 나감
+            for n in getattr(st, "nearby", []) or []:
+                m = re.match(r"You are standing ON the EXIT to (\w+): walk (\w+) 1", n)
+                if m and m.group(2) == direction:
+                    dest = m.group(1)
+                    break
+        if not dest:
             return ""
         try:
             from .guide import goal_text
@@ -1181,6 +1189,19 @@ class Agent:
                     tries[key] = tries.get(key, 0) + 1
                     what = "put it to sleep" if want is LEGEND_SLEEP else "paralyze it"
                     return None, (slot, f" (legendary {name}: {what} first, it is much easier to catch)")
+            # 피드백(game4): 프리저 HP 32/160 에서 LAPRAS 로 울트라볼만 수십 번 (포획 확률 약 2%). 나와 있는 포켓몬에게
+            # 재우기/마비 기술이 없으면 그 기술이 있는 동료로 한 번 바꾼다 (잠 2배, 마비 1.5배: pret CalcCatchRate)
+            swaps = self.__dict__.setdefault("_legend_status_swaps", {})
+            if swaps.get(key, 0) < 2:
+                for want in (LEGEND_SLEEP, LEGEND_PARA):
+                    mate = next((m for m in st.party if m.hp > m.max_hp // 3 and m is not me
+                                 and not (me and m.species_id == me.species_id and m.hp == me.hp)
+                                 and any(mv.id in want and mv.pp > 0 for mv in m.moves)), None)
+                    if mate:
+                        swaps[key] = swaps.get(key, 0) + 1
+                        what = "put it to sleep" if want is LEGEND_SLEEP else "paralyze it"
+                        return (f"Legendary {name}: {mate.species} can {what} (much easier to catch), so it comes "
+                                "in: " + self.do_switch(f"{mate.species} Lv{mate.level}")), None
         if foe.hp > foe.max_hp * 0.2:
             safe = [x for x in scores if moves[x[1]].pp > 0 and moves[x[1]].power and x[0] > 0
                     and 2 * self._max_damage(me, foe, moves[x[1]]) < foe.hp]   # 급소(2배)여도 안 쓰러짐

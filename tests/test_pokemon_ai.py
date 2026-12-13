@@ -4940,6 +4940,12 @@ def test_walk_out_of_the_power_plant_goes_to_zapdos_instead(monkeypatch):
     out = agent._walk_into_exit_off_plan(st, "DOWN", 3)
     assert went == ["Zapdos"] and "plan says go_to Zapdos" in out
     assert agent._walk_into_exit_off_plan(st, "UP", 3) == ""          # 출구가 아닌 쪽은 그대로 걷는다
+    # 피드백(game1/2): 실제로는 입구 매트 (5,38) 위에 서 있고 목록엔 'standing ON the EXIT' 만 보임 -> walk DOWN 1
+    st.nearby = ["You are standing ON the EXIT to Route10: walk DOWN 1 more step to go through it"]
+    went.clear()
+    out = agent._walk_into_exit_off_plan(st, "DOWN", 1)
+    assert went == ["Zapdos"] and "plan says go_to Zapdos" in out
+    assert agent._walk_into_exit_off_plan(st, "LEFT", 1) == ""
 
 
 def test_legend_in_the_pc_box_is_taken_into_the_party():
@@ -5170,3 +5176,28 @@ def test_seafoam_floors_agree_when_badly_hurt():
     assert "Route20 at x=6, y=21" in now(S(map_name="SeafoamIslands_1F", x=10, y=6, puzzle={}))
     assert "EAST (Route 19)" in now(S(map_name="Route20", x=60, y=9, puzzle={}))
     assert "NORTH (Fuchsia" in now(S(map_name="Route19", x=10, y=30, puzzle={}))
+
+
+def test_legend_switches_to_a_teammate_with_a_status_move_before_throwing():
+    """피드백(game4): 프리저 HP 32/160 에서 LAPRAS (재우기/마비 기술 없음) 로 울트라볼만 반복 -> 썬더 (전기자석파) 로 바꿔
+    마비시킨 뒤 던진다. 볼을 던진 결과는 '같은 결과 반복' 으로 세지 않는다 (A x3 이 SURF 로 쓰러뜨릴 수 있음)"""
+    from pokemon_ai.agent import Agent
+    a = Agent.__new__(Agent)
+    a.do_catch = lambda: "Threw a ball"
+    switched = []
+    a.do_switch = lambda p: (switched.append(p), "switched")[1]
+    lapras = _mon(131, 27, [57, 34, 109, 195], hp=95, max_hp=115)    # SURF BODY SLAM CONFUSE RAY PERISH SONG
+    lapras.stats = (60, 60, 50, 60, 60)
+    zap = _mon(145, 52, [86, 197, 97, 268], hp=158, max_hp=158)     # THUNDER WAVE ...
+    art = _mon(144, 50, [54, 97, 170, 58], hp=32, max_hp=160)
+    art.stats = (90, 110, 90, 105, 135)
+    st = _battle_state([_mon(41, 16, [44], hp=0), zap, lapras], enemy=art, active=lapras,
+                       bag={"Poke Balls": [("ULTRA BALL", 9)]})
+    scores = __import__("pokemon_ai.advisor", fromlist=["x"])._move_scores(lapras, ["ICE", "FLYING"], art)
+    done, pick = a._legend_plan(st, scores, lapras.moves)
+    assert switched == ["ZAPDOS Lv52"] and "paralyze" in done and pick is None
+    zap.hp = 0                                                     # 바꿀 동료가 없으면 그대로 던진다
+    done, pick = a._legend_plan(st, scores, lapras.moves)
+    assert "throwing a ball" in done and switched == ["ZAPDOS Lv52"]
+    src = open(__import__("pokemon_ai.hybrid", fromlist=["x"]).__file__, encoding="utf-8").read()
+    assert 'if "Threw a " in out:' in src

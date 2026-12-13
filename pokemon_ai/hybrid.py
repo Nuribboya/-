@@ -493,6 +493,10 @@ class HybridAgent(Agent):
             sig = (name, json.dumps(args, sort_keys=True), out[:100])
             self._same = (self._same + 1) if sig == getattr(self, "_same_sig", None) else 1
             self._same_sig = sig
+            # 피드백(game4): 전설 포켓몬에 볼을 던지는 건 매번 볼이 줄어드는 진행인데 결과 앞 100자가 같아 A x3 이 눌림
+            # (A 는 FIGHT -> 기술이라 HP 32 프리저를 쓰러뜨릴 수 있다). 볼을 던진 결과는 반복으로 세지 않는다
+            if "Threw a " in out:
+                self._same = 1
             if self._same in (6, 30):
                 try:
                     for key in ("A", "A", "A"):
