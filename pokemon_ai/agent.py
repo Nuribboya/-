@@ -932,6 +932,8 @@ class Agent:
     # ---- 사용자 요청: 한 마리로는 못 민다. 야생에서 잡고, 약한 포켓몬도 키운다 ------------------------------------
     TEAM_TARGET = 4          # 이 수보다 적으면 처음 보는 종류는 잡는다
     TRAIN_GAP = 6            # 가장 센 포켓몬보다 이만큼 이상 낮으면 '키울 포켓몬'
+    # 사용자 요청: 프리저 대신 LAPRAS 를 키워서 리그를 민다 (pret Lapras: Lv31 ICE BEAM -> 목호의 드래곤 4배/2배)
+    FOCUS_TRAINEE = 131      # LAPRAS: 키울 포켓몬이 여럿이면 이 종을 먼저
 
     @staticmethod
     def _ghost_marowak(st) -> bool:
@@ -977,7 +979,7 @@ class Agent:
             if foe and foe.level > m.level + 4:
                 continue
             out.append(m)
-        return sorted(out, key=lambda m: m.level)
+        return sorted(out, key=lambda m: (m.species_id != self.FOCUS_TRAINEE, m.level))
 
     # pret src/data/party_menu.h sFieldMoves: 파티 화면 하위 메뉴는 SUMMARY, (기술 순서대로) 필드 기술, SWITCH, ITEM, CANCEL
     FIELD_MOVE_IDS = frozenset({148, 15, 19, 70, 57, 249, 127, 100, 91, 208, 135, 230})
@@ -1006,7 +1008,7 @@ class Agent:
                 good = int(bool(gtypes) and max(mult(t, gtypes) for t in types_of(m)) >= 2)
             except Exception:
                 pass
-            return (good, any(mv.power for mv in m.moves), m.level)
+            return (m.species_id == self.FOCUS_TRAINEE, good, any(mv.power for mv in m.moves), m.level)
         return max(cands, key=score)[0]
 
     @staticmethod
@@ -1171,6 +1173,13 @@ class Agent:
         from .advisor import BALLS, bag_count
         foe, me = st.battle_enemy, st.battle_player
         name = foe.species
+        try:
+            from .guide import SKIP_ARTICUNO
+        except Exception:
+            SKIP_ARTICUNO = False
+        if SKIP_ARTICUNO and name.upper() == "ARTICUNO":
+            # 사용자 요청: 프리저는 잡지 않는다 (도망치면 FOUGHT 플래그가 안 켜져 새는 그대로 남음)
+            return "Not catching ARTICUNO (the plan skips it and goes to Victory Road), so RUN: " + self.do_run(), None
         balls = dict(st.bag.get("Poke Balls", []))
         if balls.get("MASTER BALL", 0) > 0:
             return f"Legendary {name}! Throwing the MASTER BALL (it never misses): " + self._legend_throw(), None

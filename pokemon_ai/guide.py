@@ -41,6 +41,8 @@ def _badge(name: str) -> Callable[[GameState], bool]:
     return lambda st: name in st.badges
 
 
+SKIP_ARTICUNO = True
+
 STAGES: list[Stage] = [
     Stage("starter", "Get your first Pokemon",
           lambda st: _s(st, "starter") or bool(st.party),
@@ -126,7 +128,8 @@ STAGES: list[Stage] = [
     # 들어가면 B3F 물살에 막혀 바위 퍼즐에 못 닿는다 (pret 지도 BFS) -> 연분홍시티 남쪽 19/20번 수로의 동쪽 입구 (60,8).
     # 이미 챔피언로드/석영고원에 들어간 게임은 되돌리지 않는다
     Stage("articuno", "Catch ARTICUNO (Seafoam Islands)",
-          lambda st: _s(st, "fought_articuno") or _past_route23(st),
+          # 사용자 요청: 프리저는 잡지 않고 바로 챔피언로드로 (LAPRAS 를 키워서 민다). 되돌리려면 SKIP_ARTICUNO = False
+          lambda st: SKIP_ARTICUNO or _s(st, "fought_articuno") or _past_route23(st),
           "A side trip for the legendary bird ARTICUNO (Lv50, Ice: its ICE BEAM beats Lance's dragons). From "
           "Viridian City go NORTH to Route 2, through Diglett's Cave to Route 11, EAST through the gate to Route 12, "
           "then SOUTH along Routes 12-15 to Fuchsia City (buy ULTRA BALLs there). Surf SOUTH on Route 19 and WEST on "

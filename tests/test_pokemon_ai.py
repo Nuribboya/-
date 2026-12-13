@@ -5037,8 +5037,9 @@ def test_go_to_steps_back_when_input_is_ignored_on_arrival(tmp_path, monkeypatch
     assert "arrived" in out and "stepped RIGHT and back, LEFT" in out, out
 
 
-def test_articuno_stage_comes_before_the_league_and_is_skipped_inside_victory_road():
+def test_articuno_stage_comes_before_the_league_and_is_skipped_inside_victory_road(monkeypatch):
     from pokemon_ai import guide
+    monkeypatch.setattr(guide, "SKIP_ARTICUNO", False)
     keys = [s.key for s in guide.STAGES]
     assert keys.index("articuno") == keys.index("giovanni") + 1 == keys.index("league") - 1
     st = SimpleNamespace(story={}, badges=["Earth"], map_name="ViridianCity", x=20, y=20,
@@ -5178,7 +5179,8 @@ def test_seafoam_floors_agree_when_badly_hurt():
     assert "NORTH (Fuchsia" in now(S(map_name="Route19", x=10, y=30, puzzle={}))
 
 
-def test_legend_switches_to_a_teammate_with_a_status_move_before_throwing():
+def test_legend_switches_to_a_teammate_with_a_status_move_before_throwing(monkeypatch):
+    monkeypatch.setattr(__import__("pokemon_ai.guide", fromlist=["x"]), "SKIP_ARTICUNO", False)
     """피드백(game4): 프리저 HP 32/160 에서 LAPRAS (재우기/마비 기술 없음) 로 울트라볼만 반복 -> 썬더 (전기자석파) 로 바꿔
     마비시킨 뒤 던진다. 볼을 던진 결과는 '같은 결과 반복' 으로 세지 않는다 (A x3 이 SURF 로 쓰러뜨릴 수 있음)"""
     from pokemon_ai.agent import Agent
@@ -5236,7 +5238,8 @@ def test_legend_that_flew_away_comes_back_when_the_floor_is_entered_again():
     assert "flew away" in guide._power_plant(st)
 
 
-def test_articuno_runs_for_balls_only_with_ultra_ball_money():
+def test_articuno_runs_for_balls_only_with_ultra_ball_money(monkeypatch):
+    monkeypatch.setattr(__import__("pokemon_ai.guide", fromlist=["x"]), "SKIP_ARTICUNO", False)
     from pokemon_ai.agent import Agent
     a = Agent.__new__(Agent)
     a.do_run = lambda: "ran"
@@ -5246,3 +5249,27 @@ def test_articuno_runs_for_balls_only_with_ultra_ball_money():
     assert a._legend_plan(st, [], lapras.moves) == (None, None)      # 하이퍼볼 1개도 못 사면 싸워서 지나간다
     st.money = 1300
     assert "RUN" in a._legend_plan(st, [], lapras.moves)[0]
+
+
+def test_skip_articuno_goes_to_the_league_and_trains_lapras():
+    """사용자 요청: 프리저는 잡지 말고 챔피언로드로, LAPRAS 를 키워서 민다"""
+    from pokemon_ai import guide
+    from pokemon_ai.agent import Agent
+    assert guide.SKIP_ARTICUNO
+    st = SimpleNamespace(story={}, badges=["Earth"], map_name="SeafoamIslands_B4F", x=9, y=3, nearby=[], bag={},
+                         puzzle={"stopped4": True}, in_battle=False,
+                         party=[_mon(3, 60, [22], hp=150, max_hp=150), _mon(131, 27, [57], hp=90, max_hp=90)])
+    art = next(s for s in guide.STAGES if s.key == "articuno")
+    assert art.done(st)                                            # 이미 해포석섬에 있어도 건너뛴다
+    a = Agent.__new__(Agent)
+    a.do_run = lambda: "ran"
+    art_mon = _mon(144, 50, [58], hp=40, max_hp=160)
+    bst = _battle_state([_mon(131, 27, [57], hp=90, max_hp=90)], enemy=art_mon, bag={"Poke Balls": [("ULTRA BALL", 9)]})
+    done, pick = a._legend_plan(bst, [], bst.battle_player.moves)
+    assert "RUN" in done and pick is None
+    # 키울 포켓몬이 여럿이면 LAPRAS 를 먼저 (레벨이 더 높아도)
+    party = [_mon(3, 60, [22], hp=150, max_hp=150), _mon(41, 16, [44], hp=40, max_hp=40),
+             _mon(131, 27, [57], hp=90, max_hp=90)]
+    st2 = _overworld(party)
+    assert a._trainee_slot(st2) == 2
+    assert a._trainees(st2, None)[0].species_id == 131
