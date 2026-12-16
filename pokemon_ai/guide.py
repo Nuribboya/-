@@ -1806,7 +1806,7 @@ TRAIN_CAVE = "go_to VictoryRoad_2F at x=18, y=28 (the cave mouth just south) to 
 
 # 사용자 요청: 고급상처약/기력의조각을 사서 쓰게. pret: 석영고원 상점은 고급상처약 대신 MAX POTION(2500, 전부 회복),
 # FULL RESTORE(3000), REVIVE(1500) 를 판다. 사천왕 방 사이엔 센터가 없어 agent._field_patch_up 이 방마다 이걸 쓴다
-LEAGUE_REVIVES, LEAGUE_POTIONS = 4, 6
+LEAGUE_REVIVES, LEAGUE_POTIONS = 4, 10    # 사용자 요청: 방마다 풀피로 채우니 약을 넉넉히
 STRONG_POTIONS = ("HYPER POTION", "MAX POTION", "FULL RESTORE")
 
 

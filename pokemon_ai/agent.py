@@ -2414,7 +2414,7 @@ class Agent:
                 f"(your {me.species} has {me.hp}/{me.max_hp} HP). Press A to read the text.")
 
     def _field_patch_up(self, st) -> str:
-        """사천왕 방 사이 (센터 없음): 기절한 포켓몬은 REVIVE, HP 가 절반 아래면 센 회복약. 하나 쓰고 돌아간다"""
+        """사천왕 방 사이 (센터 없음): 기절한 포켓몬은 REVIVE, HP 가 깎였으면 회복약. 하나 쓰고 돌아간다"""
         from .advisor import HEAL_HP
         if getattr(st, "in_battle", False) or not str(getattr(st, "map_name", "")).startswith("PokemonLeague_"):
             return ""
@@ -2428,14 +2428,17 @@ class Agent:
                         return (f"Before the next battle: {m.species} has fainted, so {rev} was used: "
                                 + self.do_use_item(rev, i))
         pots = sorted((n for n in bag if n in HEAL_HP and n not in ("ORAN BERRY", "BERRY JUICE")), key=HEAL_HP.get)
+        # 사용자 요청: 사천왕 방이 끝날 때마다 가능한 한 모두 풀피로 (전엔 절반 아래만). 레벨 높은 포켓몬부터, 깎인 만큼을
+        # 채우는 가장 작은 약 (없으면 가장 센 약). 한 번에 하나 쓰고, go_to 마다 다시 불려 다 찰 때까지 반복
         for i, m in sorted(party, key=lambda im: -im[1].level):
-            if 0 < m.hp < m.max_hp * 0.5:
+            if 0 < m.hp < m.max_hp:
                 miss = m.max_hp - m.hp
                 ok = [n for n in pots if fails.get((n, i), 0) < 2]
                 if not ok:
                     continue
                 pick = next((n for n in ok if HEAL_HP[n] >= miss), ok[-1])
-                return f"Before the next battle: {m.species} HP is low, so {pick} was used: " + self.do_use_item(pick, i)
+                return (f"Before the next battle: {m.species} HP {m.hp}/{m.max_hp}, so {pick} was used to fill it up: "
+                        + self.do_use_item(pick, i))
         return ""
 
     def do_switch(self, pokemon: str) -> str:

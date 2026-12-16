@@ -5737,3 +5737,18 @@ def test_revive_in_battle_only_in_the_pokemon_league(tmp_path, monkeypatch):
     st = make("PokemonLeague_AgathasRoom", 3)
     st.battle_player.hp = 50
     assert agent2._league_revive(st) == ""
+
+
+def test_elite_four_rooms_fill_the_team_to_full_hp(tmp_path, monkeypatch):
+    """사용자 요청: 사천왕 방이 끝날 때마다 가능한 한 모두 풀피로 (절반 넘게 남아도 채운다)"""
+    ven = _mon(3, 62, [22], hp=160, max_hp=200)           # 80%: 40 깎임 -> SUPER POTION (50) 이 알맞다
+    zap = _mon(145, 55, [65], hp=170, max_hp=170)
+    bag = {"Items": [("SUPER POTION", 1), ("MAX POTION", 3)]}
+    room = _overworld([ven, zap], bag=bag, map_name="PokemonLeague_LoreleisRoom")
+    agent, _ = _scripted_agent(tmp_path, monkeypatch, [room])
+    used = []
+    agent.do_use_item = lambda item, slot: used.append((item, slot)) or "ok"
+    out = agent._field_patch_up(room)
+    assert used == [("SUPER POTION", 0)] and "160/200" in out, out
+    full = _overworld([_mon(3, 62, [22], hp=200, max_hp=200), zap], bag=bag, map_name="PokemonLeague_LoreleisRoom")
+    assert agent._field_patch_up(full) == ""
