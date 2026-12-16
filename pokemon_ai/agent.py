@@ -1464,6 +1464,25 @@ class Agent:
 
     GO_TO_MAX_LOOPS = 40
 
+    def _teach_pending(self) -> tuple[str, str]:
+        """(가르칠 HM/TM 기술, 가르친 결과 또는 ''). 가방의 HM/TM (기술 배치 계획 포함) 을 먼저 가르친다.
+        메뉴가 어긋나 못 가르치면 기술마다 두 번까지만 (go_to 마다 메뉴만 여는 순환 방지)"""
+        try:
+            st_hm = self.mem.state()
+            hm = "" if st_hm.in_battle else (self._hm_to_teach(st_hm) or self._tm_to_teach(st_hm))
+        except Exception:
+            hm = ""
+        tries = self.__dict__.setdefault("_teach_tries", {})
+        if hm and tries.get(hm, 0) < 2:
+            tries[hm] = tries.get(hm, 0) + 1
+            try:
+                kind = "HM" if hm in self.HMS else "TM"
+                return hm, (f"The {kind} for {hm} was in the bag but nobody knew it, so it was taught first: "
+                            + self.do_teach_hm(hm))
+            except (ValueError, KeyError, IndexError):
+                pass
+        return hm, ""
+
     def do_go_to(self, target: str) -> str:
         """Nearby 목록의 목표까지 계산된 경로를 끝까지 걷는다 (작은 모델이 여러 단계 경로를 못 따라가서).
         사람/NPC 가 길을 막으면 경로를 다시 계산한다."""
@@ -1473,22 +1492,9 @@ class Agent:
                 # 피드백(game4): 풀베기를 아무도 모르는데 'go_to small tree' + A 만 반복 (공략의 'learn 도구' 안내 무시).
                 # 나무 앞에선 CUT 이 있어야 하니 먼저 가방에서 가르친다
                 return "Nobody knows CUT yet, so CUT was taught first: " + self.do_teach_cut("BEST")
-        try:
-            st_hm = self.mem.state()
-            hm = "" if st_hm.in_battle else (self._hm_to_teach(st_hm) or self._tm_to_teach(st_hm))
-        except Exception:
-            hm = ""
-        tries = getattr(self, "_teach_tries", None)
-        if tries is None:
-            tries = self._teach_tries = {}
-        if hm and tries.get(hm, 0) < 2:   # 메뉴가 어긋나 못 가르치면 두 번까지만 (go_to 마다 메뉴만 여는 순환 방지)
-            tries[hm] = tries.get(hm, 0) + 1
-            try:
-                kind = "HM" if hm in self.HMS else "TM"
-                return (f"The {kind} for {hm} was in the bag but nobody knew it, so it was taught first: "
-                        + self.do_teach_hm(hm))
-            except (ValueError, KeyError, IndexError):
-                pass
+        hm, taught = self._teach_pending()
+        if taught:
+            return taught
         if hm == "FLY":
             # 피드백(game1 STUCK, Route16): FLY 를 두 번 못 가르침 -> 걸어서 간다
             from . import guide
@@ -3752,6 +3758,10 @@ class Agent:
             if self.mem.state().in_battle:  # 피드백: 배틀 중 'go to PalletTown' -> 방향키가 배틀 메뉴 커서만 움직임
                 raise ValueError("you are in a BATTLE: go_to does not work here. Use fight (move BEST) or, in a "
                                  "wild battle, run_away")
+            # 피드백(4게임): 챔피언로드 안에선 바위 퍼즐이 먼저라 가방의 TM (썬더 SHOCK WAVE) 을 100번 넘게 못 가르침
+            _, taught = self._teach_pending()
+            if taught:
+                return taught
             vr = self._victory_road_hook()
             if vr:
                 return vr

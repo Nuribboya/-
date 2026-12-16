@@ -4354,6 +4354,7 @@ def test_talking_to_a_leader_presses_a_until_the_battle_starts(tmp_path, monkeyp
                           map_name="FuchsiaCity_Gym")
     agent, bridge = _scripted_agent(tmp_path, monkeypatch, [talk, talk, talk, talk, fight])
     agent._victory_road_hook = lambda: ""
+    agent._teach_pending = lambda: ("", "")
     agent.do_go_to = lambda t: "go_to koga: arrived (faced DOWN and pressed A)"
     out = agent.execute("go_to", {"target": "Koga"})
     assert "the BATTLE started" in out, out
@@ -5873,3 +5874,16 @@ def test_party_cursor_is_checked_before_choosing_a_pokemon(tmp_path, monkeypatch
     n = len(bridge.pressed)
     agent._party_cursor_fix(1)
     assert len(bridge.pressed) == n
+
+
+def test_go_to_in_victory_road_teaches_the_planned_tm_before_the_boulders(tmp_path, monkeypatch):
+    """피드백(4게임): 챔피언로드에서 바위 퍼즐이 먼저라 썬더에게 SHOCK WAVE 를 100번 넘게 못 가르침"""
+    st = _overworld([_mon(145, 55, [19, 97, 197, 65])], map_name="VictoryRoad_1F")
+    agent, _ = _scripted_agent(tmp_path, monkeypatch, [st])
+    agent._victory_road_hook = lambda: "pushed boulders"
+    agent._tm_to_teach = lambda s: "SHOCK WAVE"
+    agent.do_teach_hm = lambda m, f="BEST": f"Taught {m} to ZAPDOS"
+    out = agent.execute("go_to", {"target": "VictoryRoad_2F"})
+    assert "Taught SHOCK WAVE to ZAPDOS" in out, out
+    assert agent.execute("go_to", {"target": "VictoryRoad_2F"}).endswith("Taught SHOCK WAVE to ZAPDOS")
+    assert agent.execute("go_to", {"target": "VictoryRoad_2F"}) == "pushed boulders"   # 두 번까지만
