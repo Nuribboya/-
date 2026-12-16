@@ -1840,6 +1840,9 @@ class Agent:
         swap = self._swap_out_trainee(st)
         if swap:
             return swap
+        revive = self._league_revive(st)
+        if revive:
+            return revive
         me = st.battle_player
         partner = getattr(st, "battle_partner", None)
         if "double" in (getattr(st, "battle_kind", "") or ""):
@@ -2243,6 +2246,9 @@ class Agent:
                 return ("heal works only in battle (outside battle, the Nurse at a Pokemon Center heals for free), "
                         f"so went on with the plan: " + self.do_go_to(guided))
             raise ValueError("heal works in battle. Outside battle, heal for free at a Pokemon Center (talk to the nurse).")
+        revive = self._league_revive(st)
+        if revive:
+            return revive
         me0 = st.battle_player
         if me0 is not None and me0.hp == 0 and any(m.hp > 0 for m in st.party):
             # 피드백(game2 STUCK): 라이벌전에서 ZAPDOS 가 쓰러진 채 'heal POTION' 6번 (기절한 포켓몬엔 못 씀)
@@ -2357,6 +2363,55 @@ class Agent:
         fails = self.__dict__.setdefault("_use_fails", {})
         fails[(item, slot)] = fails.get((item, slot), 0) + 1
         return f"{item} was NOT used on {mon.species} (the bag menu did not go as expected)."
+
+    # 사용자 요청: 배틀 중 기력의조각은 포켓몬리그 (사천왕/챔피언 방) 에서만. 레벨 상위 두 마리 중 기절한 포켓몬이 있고,
+    # 지금 싸우는 포켓몬이 HP 절반 이상 (한 턴 버틸 수 있음) 일 때 한 턴을 써서 살린다.
+    # pret: 배틀 가방 -> Items -> 도구 -> USE -> 파티 화면 (배틀 순서: 싸우는 포켓몬이 첫 칸) -> 기절한 포켓몬
+    LEAGUE_REVIVE_HP = 0.5
+
+    def _league_revive(self, st) -> str:
+        if not (getattr(st, "in_battle", False) and str(getattr(st, "map_name", "")).startswith("PokemonLeague_")):
+            return ""
+        if "double" in (getattr(st, "battle_kind", "") or ""):
+            return ""
+        me = st.battle_player
+        if me is None or me.hp < me.max_hp * self.LEAGUE_REVIVE_HP:
+            return ""
+        items = st.bag.get("Items", [])
+        revs = [(i, n, q) for i, (n, q) in enumerate(items) if n in ("MAX REVIVE", "REVIVE") and q > 0]
+        if not revs or len(st.party) < 2:
+            return ""
+        top = sorted((m.level for m in st.party), reverse=True)[:2]
+        same = [i for i, m in enumerate(st.party) if m.species_id == me.species_id and m.level == me.level]
+        active = next((i for i in same if st.party[i].hp == me.hp), same[0] if same else 0)
+        fails = self.__dict__.setdefault("_use_fails", {})
+        down = [(i, m) for i, m in enumerate(st.party)
+                if i != active and m.hp == 0 and m.level >= top[-1] and fails.get(("battle revive", i), 0) < 2]
+        if not down:
+            return ""
+        idx, mon = max(down, key=lambda im: im[1].level)
+        i, name, before = revs[-1] if revs[-1][1] == "MAX REVIVE" else revs[0]
+        order = list(range(len(st.party)))
+        order[0], order[active] = order[active], order[0]
+        pos = order.index(idx)
+        self._open_bag_item("Items", i, len(items))
+        self.bridge.press("LEFT", hold=4, wait=12)          # 파티 화면 첫 칸
+        for _ in range(pos):
+            self.bridge.press("DOWN", hold=4, wait=12)
+        self.bridge.press("A", hold=6, wait=60)
+        left = before
+        for _ in range(10):                                 # 사용 연출이 끝나야 가방/HP 가 바뀐다
+            self.bridge.wait(30)
+            after = self.mem.state()
+            left = next((q for n, q in after.bag.get("Items", []) if n == name), 0)
+            if left < before:
+                break
+        if left >= before:
+            fails[("battle revive", idx)] = fails.get(("battle revive", idx), 0) + 1
+            self._back_out()
+            return f"Tried {name} on the fainted {mon.species} but it was NOT used. Pressed B to go back."
+        return (f"League battle: {mon.species} Lv{mon.level} had fainted, so {name} brought it back "
+                f"(your {me.species} has {me.hp}/{me.max_hp} HP). Press A to read the text.")
 
     def _field_patch_up(self, st) -> str:
         """사천왕 방 사이 (센터 없음): 기절한 포켓몬은 REVIVE, HP 가 절반 아래면 센 회복약. 하나 쓰고 돌아간다"""

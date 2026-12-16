@@ -5714,3 +5714,26 @@ def test_victory_road_first_then_train_near_indigo():
     assert "go_to VictoryRoad_1F at x=5, y=28" in guide.STAGE_NOW["league"]["Route23"](st)
     st.map_name = "VictoryRoad_1F"
     assert guide.STAGE_NOW["league"]["VictoryRoad_1F"](st) == guide._VR_GO
+
+
+def test_revive_in_battle_only_in_the_pokemon_league(tmp_path, monkeypatch):
+    """사용자 요청: 배틀 중 기력의조각은 포켓몬리그에서만. 레벨 상위 포켓몬이 기절했고 싸우는 포켓몬이 버틸 만할 때"""
+    def make(map_name, revives):
+        ven = _mon(3, 62, [22], hp=180, max_hp=200)
+        zap = _mon(145, 55, [65], hp=0, max_hp=170)
+        lap = _mon(131, 40, [57], hp=100, max_hp=150)
+        return _battle_state([ven, zap, lap], kind="trainer", map_name=map_name, active=ven,
+                             bag={"Items": [("HYPER POTION", 2), ("REVIVE", revives)]},
+                             enemy=_mon(142, 58, [17], hp=150, max_hp=170))
+    agent, bridge = _scripted_agent(tmp_path, monkeypatch,
+                                    [make("PokemonLeague_AgathasRoom", 3), make("PokemonLeague_AgathasRoom", 2)])
+    agent.do_fight = lambda m: "FIGHT"
+    out = agent.execute("heal", {"item": "BEST"})
+    assert "ZAPDOS Lv55 had fainted, so REVIVE brought it back" in out, out
+    # 리그 밖에서는 쓰지 않는다
+    agent2, _ = _scripted_agent(tmp_path, monkeypatch, [make("Route23", 3)])
+    assert agent2._league_revive(make("Route23", 3)) == ""
+    # 싸우는 포켓몬이 위험하면 쓰지 않는다
+    st = make("PokemonLeague_AgathasRoom", 3)
+    st.battle_player.hp = 50
+    assert agent2._league_revive(st) == ""
