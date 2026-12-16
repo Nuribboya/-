@@ -6055,3 +6055,15 @@ def test_same_fight_state_during_battle_text_keeps_the_move(tmp_path, monkeypatc
     screen["v"] = "action"
     out3 = agent.execute("fight", {"move": "SURF"})
     assert "did not work last time" in out3, out3
+
+
+def test_league_training_leads_with_the_best_pokemon_still_below_lv50(tmp_path, monkeypatch):
+    """피드백(game4): 사천왕 준비 중 선두 ZAPDOS Lv56 (이미 50+) -> 라프라스 Lv36 이 안 큼. 50 아래 중 가장 높은 쪽"""
+    from pokemon_ai.firered import STORY_FLAGS
+    party = [_mon(145, 56, [65]), _mon(3, 63, [22]), _mon(41, 17, [141]), _mon(41, 17, [44]),
+             _mon(75, 51, [89]), _mon(131, 36, [57])]
+    st = _overworld(party, map_name="VictoryRoad_2F",
+                    badges=["Boulder", "Cascade", "Thunder", "Rainbow", "Soul", "Marsh", "Volcano", "Earth"])
+    st.story.update({k: True for k in STORY_FLAGS})
+    agent, _ = _scripted_agent(tmp_path, monkeypatch, [st])
+    assert agent._trainee_slot(st) == 5

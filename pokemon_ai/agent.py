@@ -781,7 +781,11 @@ class Agent:
         if prep_ready(st) or _badly_hurt(st):
             return ""
         xs = [x for x, _ in ROUTE23_GRASS]
-        log = []
+        try:
+            lead = self._ensure_trainee_lead()
+        except Exception:
+            lead = ""
+        log = [lead.strip()] if lead else []
         if (st.x, st.y) not in ROUTE23_GRASS:
             reach = getattr(self.mem, "reach", None) or {}
             path = reach.get(ROUTE23_GRASS[0])
@@ -813,7 +817,17 @@ class Agent:
         if _badly_hurt(st):
             return ""
         lo, hi = self.VR2_TRAIN_X
-        log = []
+        # 피드백(game4): 훈련 중인데 선두가 ZAPDOS Lv56 -> 라프라스 Lv36 이 1시간째 그대로. 바위/훈련 hook 은 go_to 의
+        # '키울 포켓몬을 맨 앞으로' 보다 먼저 돌아서 선두를 안 바꿨다
+        try:
+            lead = self._ensure_trainee_lead()
+        except Exception:
+            lead = ""
+        log = [lead.strip()] if lead else []
+        if lead:
+            st = self.mem.state()
+            if st.in_battle or st.map_name != "VictoryRoad_2F":
+                return lead
         rows = (self.VR2_TRAIN_Y - 1, self.VR2_TRAIN_Y)          # y=10, 11 둘 다 바닥
         if st.y not in rows:
             if st.y < self.VR2_TRAIN_Y or not lo <= st.x <= hi + 1:
@@ -1107,6 +1121,17 @@ class Agent:
             return None
         top = max(m.level for m in party)
         cands = [(i, m) for i, m in enumerate(party) if m.hp > 0 and m.level <= top - self.TRAIN_GAP]
+        try:
+            from .guide import LEAGUE_LEVEL, current, league_ready
+            league = current(st)[1] is not None and current(st)[1].key == "league" and not league_ready(st)
+        except Exception:
+            league = False
+        if league:
+            # 피드백(game4): 사천왕 준비 (Lv50 4마리) 인데 ZAPDOS Lv56 (이미 50 넘음) 을 선두로 세워 라프라스 Lv36 이
+            # 1시간째 그대로. 50 아래에서 가장 높은 (데미지 기술이 있는) 포켓몬을 키운다 = 4마리째에 가장 빨리 닿는다
+            below = [(i, m) for i, m in cands if m.level < LEAGUE_LEVEL and any(mv.power for mv in m.moves)]
+            if below:
+                return max(below, key=lambda im: (im[1].level, -im[0]))[0]
         if not cands:
             return None
         try:
