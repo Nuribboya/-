@@ -6024,3 +6024,16 @@ def test_victory_road_2f_exit_trains_by_walking_on_the_cave_floor(tmp_path, monk
     out = agent._vr2_train(state())
     assert walks == [("UP", 1), ("LEFT", 8), ("RIGHT", 7)], walks
     assert "A wild Pokemon appeared" in out, out
+
+
+def test_viridian_flies_back_to_indigo_after_a_blackout():
+    """피드백(game3): 챔피언로드에서 기절해 상록시티 -> 22/23번도로부터 다시 걸음. 석영고원에 가 봤으면 FLY"""
+    from pokemon_ai import guide
+    from pokemon_ai.firered import STORY_FLAGS
+    st = _overworld([_mon(145, 56, [19, 65], hp=170, max_hp=170)], map_name="ViridianCity",
+                    badges=["Boulder", "Cascade", "Thunder", "Rainbow", "Soul", "Marsh", "Volcano", "Earth"])
+    st.story.update({k: True for k in STORY_FLAGS})
+    st.story["map_IndigoPlateau"] = True
+    assert "go_to IndigoPlateau_Exterior" in guide.STAGE_NOW["league"]["ViridianCity"](st)
+    st.story["map_IndigoPlateau"] = False
+    assert "WEST (Route 22)" in guide.STAGE_NOW["league"]["ViridianCity"](st)

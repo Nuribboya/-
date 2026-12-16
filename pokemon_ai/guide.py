@@ -1899,8 +1899,12 @@ def _e4_room(boss: str, flag: str, nxt: str):
 
 STAGE_NOW["league"] = {
     "ViridianCity_Gym": "you have the Earth Badge: leave with go_to ViridianCity.",
+    # 피드백(game3): 챔피언로드에서 기절 -> 상록시티로 돌아와 22/23번도로와 챔피언로드를 다시 걸어감.
+    # 석영고원에 가 본 적이 있고 FLY 가 있으면 날아간다 (pret FLAG_WORLD_MAP_INDIGO_PLATEAU, 거기서 남쪽이 2F 출구)
     "ViridianCity": lambda st: ("your Pokemon are hurt: go_to ViridianCity_PokemonCenter_1F first." if _hurt(st)
-                                else "go_to WEST (Route 22), toward the Pokemon League."),
+                                else "go_to IndigoPlateau_Exterior: FLY takes you straight there (no need to walk "
+                                     "Route 22, Route 23 and Victory Road again)."
+                                if _fly_indigo(st) else "go_to WEST (Route 22), toward the Pokemon League."),
     "ViridianCity_PokemonCenter_1F": _center("ViridianCity"),
     # 피드백(game2/3 STUCK): Route23 남쪽은 '다쳤으니 관문으로 내려가 상록시티에서 회복' 인데, 관문 안은 다친 것과
     # 상관없이 '북쪽 문으로' -> 관문 <-> Route23 (8,153) 왕복. 다쳤으면 관문/22번도로도 상록시티 쪽으로
@@ -2270,6 +2274,10 @@ _FLY_HOME = "go_to ViridianCity: FLY takes you there (go_to teaches FLY first if
 # 피드백(game1 STUCK, Route16): FLY 를 못 가르치거나 날기가 실패하면 'go_to ViridianCity' 는 길이 없어 learn 만 반복.
 # 에이전트가 날기를 포기하면 (FLY_GAVE_UP) 걸어서 돌아가는 길 (비전머신02 여행의 반대: pret data/maps warp)
 FLY_GAVE_UP = False
+
+
+def _fly_indigo(st) -> bool:
+    return bool((getattr(st, "story", None) or {}).get("map_IndigoPlateau")) and _flies(st)
 
 
 def _flies(st) -> bool:
