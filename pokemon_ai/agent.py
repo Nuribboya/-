@@ -1444,6 +1444,13 @@ class Agent:
             t = m.group(1)
             if self._find_route(t)[1] is not None:
                 return t
+            try:
+                # 피드백(game1): 16번도로에서 공략 'go_to ViridianCity: FLY' 인데 이 맵에 없는 곳이라 목표 없음 ->
+                # 'learn' 오류만 반복. 날아갈 수 있는 마을이면 그대로 목표로 (go_to 가 FLY 를 가르치고 난다)
+                if self._fly_ready(t, self.mem.state()):
+                    return t
+            except Exception:
+                pass
         return ""
 
     GO_TO_MAX_LOOPS = 40
@@ -1831,6 +1838,10 @@ class Agent:
             return swap
         me = st.battle_player
         partner = getattr(st, "battle_partner", None)
+        if "double" in (getattr(st, "battle_kind", "") or ""):
+            rep = self._double_replace(st)
+            if rep:
+                return rep
         if "double" in (getattr(st, "battle_kind", "") or "") and partner is not None and partner.hp > 0 and me and me.hp == 0:
             return self._fight_double(st)          # 2:2: 남은 한 마리로 싸운다
         if me and me.hp == 0 and any(m.hp > 0 for m in st.party):
@@ -2005,6 +2016,42 @@ class Agent:
                                  253, 254, 256, 257, 258, 266, 267, 268, 270, 273, 274, 275, 277, 278, 284, 286, 287,
                                  288, 289, 293, 294, 298, 300, 303, 304, 312, 314, 322, 323, 330, 334, 336, 339, 346,
                                  347, 349])
+
+    def _double_replace(self, st) -> str:
+        """피드백(game3): 2:2 에서 ZUBAT 이 쓰러진 뒤 'LAPRAS -> SURF' 만 반복 -> 게임은 '다음 포켓몬 고르기' 파티 화면.
+        pret party_menu.c 2:2 배틀 파티 화면: 왼쪽 두 칸 = 지금 싸우는 둘 (0, 1), 오른쪽 네 칸 = 나머지 (2~5, 원래 순서).
+        RIGHT 로 오른쪽 첫 칸, DOWN 으로 내려가 A -> SHIFT(A). 강제 교체 화면의 B 는 하위 메뉴만 닫는다"""
+        actives = [m for m in (st.battle_player, getattr(st, "battle_partner", None)) if m is not None]
+        if not any(m.hp == 0 for m in actives):
+            return ""
+        used = set()
+        rest = []
+        for i, m in enumerate(st.party):
+            k = next((j for j, a in enumerate(actives) if j not in used and a.species_id == m.species_id
+                      and a.level == m.level), None)
+            if k is not None:
+                used.add(k)
+                continue
+            rest.append(m)
+        alive = [(k, m) for k, m in enumerate(rest) if m.hp > 0]
+        if not alive:
+            return ""
+        key = (tuple(m.hp for m in st.party), getattr(st.battle_enemy, "hp", None))
+        if getattr(self, "_double_rep_key", None) == key:
+            return ""                      # 같은 상태에서 이미 해 봤으면 기술 고르기로
+        self._double_rep_key = key
+        k, mon = max(alive, key=lambda km: (km[1].level, km[1].hp))
+        press = lambda b, w: self.bridge.press(b, hold=6, wait=w)
+        for _ in range(2):
+            press("B", 30)
+        for b in ("LEFT", "UP", "UP", "RIGHT"):
+            press(b, 12)
+        for _ in range(k):
+            press("DOWN", 12)
+        press("A", 40)                     # SHIFT / SUMMARY / CANCEL
+        press("A", 150)
+        return (f"Double battle: one of your Pokemon fainted, so {mon.species} Lv{mon.level} was sent out. "
+                "Press A to read the text.")
 
     def _fight_double(self, st) -> str:
         """2:2 배틀: 한 번에 우리 두 포켓몬의 기술을 차례로 고른다 (왼쪽 먼저). 대상이 필요한 기술은 A 로 기본 대상
@@ -2527,6 +2574,15 @@ class Agent:
     def _can_fly(self, st) -> int | None:
         """FLY 를 아는 포켓몬 칸 (배틀 밖, 밖에 있을 때만 쓸 수 있다)"""
         return next((i for i, m in enumerate(st.party) if any(mv.id == self.FLY_ID for mv in m.moves)), None)
+
+    def _fly_ready(self, target: str, st) -> bool:
+        """go_to target 이면 공중날기로 갈 수 있는지 (가르쳤는지는 안 봄: go_to 가 먼저 가르친다)"""
+        town = self._fly_town(target)
+        here = getattr(st, "map_name", "")
+        return bool(town and not st.in_battle and self._fly_town(here) != town
+                    and not ("_" in here and not here.endswith("_Exterior"))
+                    and st.story.get(f"map_{town}")
+                    and any(m.species_id in self.FLY_SPECIES for m in st.party))
 
     def _fly_for(self, target: str, st) -> str:
         town = self._fly_town(target)

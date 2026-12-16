@@ -5528,6 +5528,9 @@ def test_fly_to_a_far_town_counts_cells_on_the_region_map(tmp_path, monkeypatch)
     # 가 보지 않은 마을, 건물 안, 바로 옆 마을은 날지 않는다
     agent, _ = _scripted_agent(tmp_path, monkeypatch, [here])
     assert agent._fly_for("PewterCity", here) == ""
+    # 피드백(game1): 공략 목표가 이 맵에 없는 마을이어도 날아갈 수 있으면 목표로 본다 (learn 오류 반복 방지)
+    agent._find_route = lambda t: (t, None)
+    assert agent._guide_target("RIGHT NOW (Route23): go_to ViridianCity: FLY takes you there") == "ViridianCity"
     inside = _overworld([zap], story=story, map_name="Route22_NorthEntrance")
     assert agent._fly_for("ViridianCity", inside) == ""
 
@@ -5632,3 +5635,21 @@ def test_double_battle_picks_both_moves_without_pressing_b(tmp_path, monkeypatch
     out = agent.execute("fight", {"move": "SURF"})
     assert out.startswith("Double battle") and "LAPRAS -> " in out and "VENUSAUR -> " in out, out
     assert "B" not in bridge.pressed, bridge.pressed
+
+
+def test_double_battle_sends_out_a_replacement_after_a_faint(tmp_path, monkeypatch):
+    """피드백(game3): 2:2 에서 ZUBAT 이 쓰러진 뒤 LAPRAS 기술만 고름 -> 파티 화면에서 다음 포켓몬을 보낸다"""
+    lap = _mon(131, 40, [57], hp=150, max_hp=157)
+    zub = _mon(41, 21, [141], hp=0, max_hp=50)
+    ven = _mon(3, 61, [22], hp=200, max_hp=200)
+    gra = _mon(75, 25, [88], hp=60, max_hp=60)
+    st = _battle_state([lap, zub, ven, gra], kind="trainer, double", enemy=_mon(19, 30, [33], hp=60, max_hp=60))
+    st.battle_partner = zub
+    st.battle_enemy2 = _mon(20, 30, [33], hp=70, max_hp=70)
+    agent, bridge = _scripted_agent(tmp_path, monkeypatch, [st])
+    agent._is_double = lambda: True
+    out = agent.execute("fight", {"move": "SURF"})
+    assert "VENUSAUR Lv61 was sent out" in out, out
+    assert [b for b in bridge.pressed if b != "WAIT"] == ["B", "B", "LEFT", "UP", "UP", "RIGHT", "A", "A"]
+    out = agent.execute("fight", {"move": "SURF"})                 # 같은 상태면 다시 하지 않고 싸운다
+    assert out.startswith("Double battle (two"), out
