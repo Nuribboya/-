@@ -5491,3 +5491,62 @@ def test_fight_drops_a_move_that_did_nothing_and_dream_eater_needs_sleep(tmp_pat
         agent._fight_sig = None          # 상태 비교로는 못 잡은 경우 (게임 피드백 그대로)
         outs.append(agent.execute("fight", {"move": "CURSE"}))
     assert "did nothing the last times" in outs[2], outs
+
+
+def test_fly_to_a_far_town_counts_cells_on_the_region_map(tmp_path, monkeypatch):
+    """사용자 요청: 비행 포켓몬이 있으면 공중날기. pret region_map_layout_kanto.h 상록시티 칸 (4,8)"""
+    zap = _mon(145, 54, [86, 19, 65, 197])            # THUNDER WAVE, FLY, DRILL PECK, DETECT
+    story = {"starter": True, "map_ViridianCity": True}
+    here = _overworld([_mon(131, 39, [57]), zap], story=story, map_name="Route23")
+    there = _overworld([_mon(131, 39, [57]), zap], story=story, map_name="ViridianCity")
+    agent, bridge = _scripted_agent(tmp_path, monkeypatch, [here, here, here, there])
+    out = agent.do_go_to("ViridianCity")
+    assert out.startswith("Flew to ViridianCity with ZAPDOS"), out
+    p = [b for b in bridge.pressed if b != "WAIT"]
+    i = p.index("START")
+    # POKeMON -> 파티 첫 칸 -> 1칸 아래 (ZAPDOS) -> 하위 메뉴 SUMMARY 다음이 FLY (필드 기술 중 첫째)
+    assert p[i + 1:i + 7] == ["DOWN", "A", "LEFT", "DOWN", "A", "DOWN"], p[i:i + 8]
+    m = p[i + 8:]
+    assert m[:15] == ["UP"] * 15 and m[15:37] == ["LEFT"] * 22
+    assert m[37:41] == ["RIGHT"] * 4 and m[41:49] == ["DOWN"] * 8 and m[49] == "A"
+    # 가 보지 않은 마을, 건물 안, 바로 옆 마을은 날지 않는다
+    agent, _ = _scripted_agent(tmp_path, monkeypatch, [here])
+    assert agent._fly_for("PewterCity", here) == ""
+    inside = _overworld([zap], story=story, map_name="Route22_NorthEntrance")
+    assert agent._fly_for("ViridianCity", inside) == ""
+
+
+def test_hm02_fly_is_taught_to_a_flying_pokemon():
+    from pokemon_ai.agent import Agent
+    st = _overworld([_mon(41, 20, [141]), _mon(145, 54, [86, 97, 197, 65])],
+                    bag={"TMs & HMs": [("HM02", 1)], "Key Items": [("TM CASE", 1)]})
+    assert Agent._hm_to_teach(Agent.__new__(Agent), st) == "FLY"     # ZUBAT 은 못 배우고 ZAPDOS 가 배운다
+    st.party[1].moves[1] = fr.Move(19, "FLY", 15, 70, "FLYING", 95)
+    assert Agent._hm_to_teach(Agent.__new__(Agent), st) == ""
+
+
+def test_elite_four_rooms_use_revive_and_potions_before_the_next_battle(tmp_path, monkeypatch):
+    """사용자 요청: 기력의조각/회복약을 사서 쓰기. 석영고원 상점 (pret) 에서 사고, 사천왕 방에서 배틀 밖으로 쓴다"""
+    from pokemon_ai import guide
+    lap = _mon(131, 52, [57], hp=0, max_hp=180)
+    ven = _mon(3, 62, [22], hp=200, max_hp=200)
+    bag = {"Items": [("MAX POTION", 2), ("REVIVE", 2)]}
+    room = _overworld([ven, lap], bag=bag, map_name="PokemonLeague_BrunosRoom")
+    lap2 = _mon(131, 52, [57], hp=90, max_hp=180)
+    done = _overworld([ven, lap2], bag={"Items": [("MAX POTION", 2), ("REVIVE", 1)]},
+                      map_name="PokemonLeague_BrunosRoom")
+    agent, bridge = _scripted_agent(tmp_path, monkeypatch, [room] * 5 + [done])
+    out = agent.do_go_to("Bruno")
+    assert "LAPRAS has fainted, so REVIVE was used" in out and "HP 0 -> 90" in out, out
+    p = [b for b in bridge.pressed if b != "WAIT"]
+    i = p.index("START")
+    # BAG -> Items -> 맨 위로 -> REVIVE (둘째) -> USE -> 파티 첫 칸 -> 1칸 아래
+    assert p[i + 1:i + 4] == ["DOWN", "DOWN", "A"] and p[i + 4:i + 7] == ["LEFT"] * 3
+    assert p[i + 7:i + 10] == ["UP"] * 3 and p[i + 10:i + 15] == ["DOWN", "A", "A", "LEFT", "DOWN"], p[i:i + 16]
+    # 석영고원 센터: 준비가 됐으면 기력의조각, 그다음 MAX POTION 을 산다
+    team = [_mon(3, 62, [22]), _mon(145, 55, [65]), _mon(131, 52, [57]), _mon(75, 50, [89])]
+    shop = _overworld(team, bag={"Items": []}, map_name="IndigoPlateau_PokemonCenter_1F")
+    shop.money = 20000
+    assert "buy with item REVIVE and quantity 4" in guide.STAGE_NOW["league"]["IndigoPlateau_PokemonCenter_1F"](shop)
+    shop.bag, shop.money = {"Items": [("REVIVE", 4)]}, 5000
+    assert guide.league_shop(shop) == ("MAX POTION", 2)

@@ -44,12 +44,16 @@ MART_ITEMS = {
     "CinnabarIsland_Mart": ["ULTRA BALL", "GREAT BALL", "HYPER POTION", "REVIVE", "FULL HEAL", "ESCAPE ROPE",
                             "MAX REPEL"],
 }
-MART_CLERK = {"CeladonCity_DepartmentStore_2F": "shop clerk at x=1, y=6"}   # 점원이 여럿인 가게: MART_ITEMS 를 파는 점원
+# pret IndigoPlateau_PokemonCenter_1F: 센터 안 왼쪽 점원 (0,7). 고급상처약은 안 판다 (풀회복약/풀회복/기력의조각)
+MART_ITEMS["IndigoPlateau_PokemonCenter_1F"] = ["ULTRA BALL", "GREAT BALL", "FULL RESTORE", "MAX POTION", "REVIVE",
+                                                "FULL HEAL", "MAX REPEL"]
+MART_CLERK = {"CeladonCity_DepartmentStore_2F": "shop clerk at x=1, y=6",
+              "IndigoPlateau_PokemonCenter_1F": "shop clerk at x=0, y=7"}   # 점원이 여럿인 가게: MART_ITEMS 를 파는 점원
 PRICES = {"TM05": 1000, "TM15": 7500, "TM28": 2000, "TM31": 3000, "TM43": 3000, "TM45": 3000,   # pret items.json
           "POKE BALL": 200, "GREAT BALL": 600, "ULTRA BALL": 1200, "POTION": 300, "SUPER POTION": 700,
           "HYPER POTION": 1200, "REVIVE": 1500, "FULL HEAL": 600, "ANTIDOTE": 100, "PARLYZ HEAL": 200,
           "AWAKENING": 250, "BURN HEAL": 250, "ICE HEAL": 250, "ESCAPE ROPE": 550, "REPEL": 350, "SUPER REPEL": 500,
-          "MAX REPEL": 700}
+          "MAX REPEL": 700, "FULL RESTORE": 3000, "MAX POTION": 2500}
 
 BALLS = ("POKE BALL", "GREAT BALL", "ULTRA BALL", "MASTER BALL", "SAFARI BALL", "NET BALL", "DIVE BALL",
          "NEST BALL", "REPEAT BALL", "TIMER BALL", "LUXURY BALL", "PREMIER BALL")

@@ -1779,9 +1779,35 @@ def _train_note(st) -> str:
 TRAIN_CAVE = "go_to VictoryRoad_2F at x=18, y=28 (the cave mouth just south) to train"
 
 
+# 사용자 요청: 고급상처약/기력의조각을 사서 쓰게. pret: 석영고원 상점은 고급상처약 대신 MAX POTION(2500, 전부 회복),
+# FULL RESTORE(3000), REVIVE(1500) 를 판다. 사천왕 방 사이엔 센터가 없어 agent._field_patch_up 이 방마다 이걸 쓴다
+LEAGUE_REVIVES, LEAGUE_POTIONS = 4, 6
+STRONG_POTIONS = ("HYPER POTION", "MAX POTION", "FULL RESTORE")
+
+
+def league_shop(st):
+    """(살 것, 개수) 또는 None. 돈이 모자라면 기력의조각 먼저, 그다음 회복약"""
+    from .advisor import PRICES, bag_count
+    if "IndigoPlateau_PokemonCenter_1F" in MART_GAVE_UP or getattr(st, "bag", None) is None:
+        return None
+    money = getattr(st, "money", 0)
+    need = LEAGUE_REVIVES - bag_count(st, ("REVIVE", "MAX REVIVE"))
+    if need > 0 and money >= PRICES["REVIVE"]:
+        return "REVIVE", min(need, money // PRICES["REVIVE"])
+    need = LEAGUE_POTIONS - bag_count(st, STRONG_POTIONS)
+    if need > 0 and money >= PRICES["MAX POTION"]:
+        return "MAX POTION", min(need, money // PRICES["MAX POTION"])
+    return None
+
+
 def _plateau_center(st):
     if _hurt(st):
         return "go_to Nurse and press A through her text to heal."
+    shop = league_shop(st) if league_ready(st) else None
+    if shop:
+        return (f"buy for the Elite Four first: use buy with item {shop[0]} and quantity {shop[1]} (the clerk on the "
+                "left). REVIVE brings back a fainted Pokemon, MAX POTION heals all HP. Between the Elite Four rooms "
+                "there is no Pokemon Center: the items are used for you before each battle.")
     if not league_ready(st):
         return f"{_train_note(st)} go_to IndigoPlateau_Exterior, then go_to SOUTH (Route 23) and {TRAIN_CAVE}."
     return ("you are ready: go_to PokemonLeague_LoreleisRoom at x=4, y=1 (the door at the top) to start the Elite "

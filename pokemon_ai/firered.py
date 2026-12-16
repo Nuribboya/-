@@ -119,6 +119,11 @@ STORY_FLAGS = {
     # pret flags.h FLAG_HIDE_*_TM: 아이템 볼을 주우면 켜짐. FRLG 에서 번개/눈보라는 상점에 없다 (줍기만 가능)
     "tm25": 0x19C,              # FLAG_HIDE_POWER_PLANT_TM25 (번개, 무인발전소 (46,37))
     "tm14": 0x1A4,              # FLAG_HIDE_POKEMON_MANSION_B1F_TM14 (눈보라, 포켓몬 저택 B1F (23,4))
+    "hm02": 0x238,              # FLAG_GOT_HM02 (공중날기, 16번도로 집의 소녀)
+    # pret flags.h FLAG_WORLD_MAP_* (SYS_FLAGS 0x800 + 0x90~): 가 본 마을 = 공중날기로 갈 수 있는 곳
+    "map_PalletTown": 0x890, "map_ViridianCity": 0x891, "map_PewterCity": 0x892, "map_CeruleanCity": 0x893,
+    "map_LavenderTown": 0x894, "map_VermilionCity": 0x895, "map_CeladonCity": 0x896, "map_FuchsiaCity": 0x897,
+    "map_CinnabarIsland": 0x898, "map_IndigoPlateau": 0x899, "map_SaffronCity": 0x89A,
     "hm03": 0x239,              # FLAG_GOT_HM03 (Surf)
     "hm04": 0x23A,              # FLAG_GOT_HM04 (Strength)
     "hideout_giovanni": 0x038,  # FLAG_HIDE_HIDEOUT_GIOVANNI: 로켓 아지트 지오반니를 이기면 사라짐

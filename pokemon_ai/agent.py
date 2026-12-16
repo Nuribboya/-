@@ -1465,6 +1465,18 @@ class Agent:
                         + self.do_teach_hm(hm))
             except ValueError:
                 pass
+        try:
+            flown = self._fly_for(target, self.mem.state())
+        except (ValueError, AttributeError, IndexError, KeyError, StopIteration):
+            flown = ""
+        if flown:
+            return flown
+        try:
+            patch = self._field_patch_up(self.mem.state())
+        except (ValueError, AttributeError, IndexError):
+            patch = ""
+        if patch:
+            return patch
         self._battle_heals = 0   # 배틀 밖에서 걸으면 다음 배틀의 회복약 횟수를 새로 센다
         target = self._guide_exit(target)
         lead_note = ""
@@ -2097,6 +2109,9 @@ class Agent:
         if safari:
             return safari
         if not st.in_battle:
+            patch = self._field_patch_up(st)
+            if patch:
+                return patch
             # 피드백(game2 STUCK): 아지트 B3F 에서 배틀 밖 'heal' 만 반복 -> 거절 대신 공략이 짚은 곳으로 간다
             guided = self._guided_now()
             if guided:
@@ -2158,6 +2173,83 @@ class Agent:
             return f"heal: {name} was NOT used (the bag menu did not go as expected). Pressed B to go back."
         who = me.species if me else "your Pokemon"
         return f"Used {name} on {who} (HP {hp0} -> {hp1}). Press A to read the text."
+
+    # 사용자 요청: 기력의조각/고급상처약 쓰는 법. 배틀 밖: START -> BAG -> Items -> 도구 -> USE (pret item_menu.c 필드 메뉴
+    # USE / GIVE / TOSS / CANCEL) -> 파티 화면 (커서 첫 칸) -> 포켓몬 -> 연출 뒤 HP 가 바뀜 (party_menu.c ItemUseCB_Medicine)
+    def do_use_item(self, item: str, slot: int) -> str:
+        st = self.mem.state()
+        if st.in_battle:
+            raise ValueError("use_item is for outside battle; in battle use heal")
+        items = st.bag.get("Items", [])
+        idx = next((i for i, (n, q) in enumerate(items) if n == item and q > 0), None)
+        if idx is None:
+            raise ValueError(f"no {item} in the bag")
+        mon = st.party[slot]
+        before = items[idx][1]
+        hp0 = mon.hp
+        press = lambda b, w: self.bridge.press(b, hold=6, wait=w)
+        for _ in range(2):
+            press("B", 20)
+        cur = self.mem.u8(self.START_MENU_CURSOR)
+        press("START", 40)
+        for _ in range(abs(2 - cur)):                       # POKeDEX, POKeMON, BAG
+            press("UP" if cur > 2 else "DOWN", 10)
+        press("A", 150)                                     # 가방 (화면 전환)
+        for _ in range(3):
+            press("LEFT", 12)                               # Items 주머니 (끝에서 돌지 않음)
+        for _ in range(len(items) + 1):
+            press("UP", 6)
+        for _ in range(idx):
+            press("DOWN", 8)
+        press("A", 30)                                      # USE / GIVE / TOSS / CANCEL
+        press("A", 150)                                     # USE -> 파티 화면
+        press("LEFT", 12)                                   # 첫 칸
+        for _ in range(slot):
+            press("DOWN", 12)
+        press("A", 60)
+        left, hp1 = before, hp0
+        for _ in range(10):                                 # 사용 연출이 끝나야 HP/가방이 바뀐다
+            self.bridge.wait(30)
+            after = self.mem.state()
+            left = next((q for n, q in after.bag.get("Items", []) if n == item), 0)
+            if slot < len(after.party):
+                hp1 = after.party[slot].hp
+            if left < before or hp1 > hp0:
+                break
+        for _ in range(2):
+            press("A", 40)                                  # 'HP was restored' 글
+        for _ in range(4):
+            press("B", 30)                                  # 가방, 시작 메뉴 닫기
+        if left < before or hp1 > hp0:
+            return f"Used {item} on {mon.species} (HP {hp0} -> {hp1})."
+        fails = self.__dict__.setdefault("_use_fails", {})
+        fails[(item, slot)] = fails.get((item, slot), 0) + 1
+        return f"{item} was NOT used on {mon.species} (the bag menu did not go as expected)."
+
+    def _field_patch_up(self, st) -> str:
+        """사천왕 방 사이 (센터 없음): 기절한 포켓몬은 REVIVE, HP 가 절반 아래면 센 회복약. 하나 쓰고 돌아간다"""
+        from .advisor import HEAL_HP
+        if getattr(st, "in_battle", False) or not str(getattr(st, "map_name", "")).startswith("PokemonLeague_"):
+            return ""
+        bag = {n: q for n, q in st.bag.get("Items", []) if q > 0}
+        fails = self.__dict__.setdefault("_use_fails", {})
+        party = list(enumerate(st.party))
+        for rev in ("MAX REVIVE", "REVIVE"):
+            if bag.get(rev):
+                for i, m in sorted(party, key=lambda im: -im[1].level):
+                    if m.hp == 0 and fails.get((rev, i), 0) < 2:
+                        return (f"Before the next battle: {m.species} has fainted, so {rev} was used: "
+                                + self.do_use_item(rev, i))
+        pots = sorted((n for n in bag if n in HEAL_HP and n not in ("ORAN BERRY", "BERRY JUICE")), key=HEAL_HP.get)
+        for i, m in sorted(party, key=lambda im: -im[1].level):
+            if 0 < m.hp < m.max_hp * 0.5:
+                miss = m.max_hp - m.hp
+                ok = [n for n in pots if fails.get((n, i), 0) < 2]
+                if not ok:
+                    continue
+                pick = next((n for n in ok if HEAL_HP[n] >= miss), ok[-1])
+                return f"Before the next battle: {m.species} HP is low, so {pick} was used: " + self.do_use_item(pick, i)
+        return ""
 
     def do_switch(self, pokemon: str) -> str:
         st = self.mem.state()
@@ -2333,14 +2425,110 @@ class Agent:
                                   213, 214, 215, 216, 217, 219, 220, 221, 222, 229, 231, 232, 236, 237, 241, 242, 243,
                                   244, 248, 249, 250])
     SURF_ID, STRENGTH_ID = 57, 70
-    HMS = {"CUT": ("HM01", 15), "SURF": ("HM03", 57), "STRENGTH": ("HM04", 70)}
+    HMS = {"CUT": ("HM01", 15), "SURF": ("HM03", 57), "STRENGTH": ("HM04", 70), "FLY": ("HM02", 19)}
+    # 사용자 요청: 비행 포켓몬이 있으면 공중날기. pret tmhm_learnsets.h TMHM(HM02_FLY) 인 1~2세대 종 (ZUBAT/GOLBAT 은 못 배움)
+    FLY_SPECIES = frozenset([6, 16, 17, 18, 21, 22, 83, 84, 85, 142, 144, 145, 146, 149, 151, 163, 164, 169, 176, 178,
+                             198, 225, 227, 249, 250])
+    FLY_ID = 19
+    # pret src/data/region_map/region_map_layout_kanto.h: 마을 칸 (x, y). 지도는 22 x 15 칸, 커서는 한 번에 한 칸
+    FLY_CELLS = {"IndigoPlateau": (2, 3), "CeruleanCity": (14, 3), "PewterCity": (4, 4), "CeladonCity": (11, 6),
+                 "SaffronCity": (14, 6), "LavenderTown": (18, 6), "ViridianCity": (4, 8), "VermilionCity": (14, 9),
+                 "PalletTown": (4, 11), "FuchsiaCity": (12, 12), "CinnabarIsland": (4, 14)}
+    FLY_LANDS = {"IndigoPlateau": "IndigoPlateau_Exterior"}
+
+    @classmethod
+    def _fly_town(cls, target: str) -> str:
+        """go_to 목표가 가리키는 마을 (공중날기로 갈 수 있는 곳) 또는 ''"""
+        base = re.split(r"[_ ]", target.strip())[0]
+        simple = lambda v: "".join(ch for ch in v.lower() if ch.isalnum())
+        return next((t for t in cls.FLY_CELLS if simple(t) == simple(base)), "")
+
+    def _can_fly(self, st) -> int | None:
+        """FLY 를 아는 포켓몬 칸 (배틀 밖, 밖에 있을 때만 쓸 수 있다)"""
+        return next((i for i, m in enumerate(st.party) if any(mv.id == self.FLY_ID for mv in m.moves)), None)
+
+    def _fly_for(self, target: str, st) -> str:
+        town = self._fly_town(target)
+        if not town or st.in_battle:
+            return ""
+        here = st.map_name
+        if self._fly_town(here) == town or ("_" in here and not here.endswith("_Exterior")):
+            return ""                                   # 이미 그 마을 / 건물 안 (날 수 없음)
+        if not st.story.get(f"map_{town}") or self._can_fly(st) is None:
+            return ""
+        try:
+            from .firered import G_MAP_HEADER
+            from .pathing import read_connections
+            near = {map_name(g, n) for _, g, n in read_connections(self.mem.r, G_MAP_HEADER)}
+        except Exception:
+            near = set()
+        if any(self._fly_town(n) == town for n in near):
+            return ""                                   # 바로 옆 마을은 걸어간다
+        if getattr(self, "_fly_failed", None) == (here, town):
+            return ""
+        out = self.do_fly(town)
+        if not out.startswith("Flew"):
+            self._fly_failed = (here, town)
+            return ""
+        if self._fly_town(target) and target.strip() not in (town, self.FLY_LANDS.get(town, town)):
+            return out + " Then: " + self.do_go_to(target)
+        return out
+
+    def do_fly(self, town: str) -> str:
+        """START -> POKeMON -> FLY 를 아는 포켓몬 -> FLY (하위 메뉴: SUMMARY, 필드 기술(기술 순서), SWITCH, ...) ->
+        지도. pret region_map.c HandleRegionMapInput: 방향키 한 번에 한 칸, 가장자리에서 멈춤 -> 왼쪽 위 (0,0) 로 보낸 뒤
+        마을 칸까지 센다. 가 본 마을(FLAG_WORLD_MAP_*)에서 A 를 누르면 날아간다"""
+        st = self.mem.state()
+        slot = self._can_fly(st)
+        if slot is None or town not in self.FLY_CELLS:
+            raise ValueError("nobody knows FLY")
+        mon = st.party[slot]
+        field = [mv for mv in mon.moves if mv.id in self.FIELD_MOVE_IDS]
+        fly_pos = next(k for k, mv in enumerate(field) if mv.id == self.FLY_ID)
+        here = st.map_name
+        press = lambda b, w, h=6: self.bridge.press(b, hold=h, wait=w)
+        for _ in range(2):
+            press("B", 20)
+        cur = self.mem.u8(self.START_MENU_CURSOR)
+        press("START", 40)
+        for _ in range(abs(1 - cur)):                       # POKeDEX, POKeMON, BAG ...
+            press("UP" if cur > 1 else "DOWN", 10)
+        press("A", 150)                                     # 파티 화면
+        press("LEFT", 12)
+        for _ in range(slot):
+            press("DOWN", 12)
+        press("A", 40)                                      # SUMMARY, 필드 기술...
+        for _ in range(1 + fly_pos):
+            press("DOWN", 8)
+        press("A", 200)                                     # FLY -> 지도 (화면 전환)
+        for _ in range(15):
+            press("UP", 8, 3)
+        for _ in range(22):
+            press("LEFT", 8, 3)
+        x, y = self.FLY_CELLS[town]
+        for _ in range(x):
+            press("RIGHT", 8, 3)
+        for _ in range(y):
+            press("DOWN", 8, 3)
+        press("A", 60)
+        land = self.FLY_LANDS.get(town, town)
+        now = here
+        for _ in range(12):                                 # 날아가는 연출 + 화면 전환
+            self.bridge.wait(40)
+            now = self.mem.state().map_name
+            if now == land:
+                return f"Flew to {town} with {mon.species}'s FLY."
+        for _ in range(3):
+            press("B", 30)
+        return f"FLY to {town} did not work (still in {now})."
 
     def _hm_to_teach(self, st) -> str:
         """가방에 있는데 아무도 모르는 SURF / STRENGTH (배울 수 있는 포켓몬이 있을 때). 13단계 이후 파도타기/괴력이 길에
         필요하다 (pret: 홍련섬은 물길, 챔피언로드는 바위 밀기)"""
         tms = [n for n, q in st.bag.get("TMs & HMs", []) if q > 0]
         for move, (hm, mid), species in (("SURF", self.HMS["SURF"], self.SURF_SPECIES),
-                                         ("STRENGTH", self.HMS["STRENGTH"], self.STRENGTH_SPECIES)):
+                                         ("STRENGTH", self.HMS["STRENGTH"], self.STRENGTH_SPECIES),
+                                         ("FLY", self.HMS["FLY"], self.FLY_SPECIES)):
             if (hm in tms and not any(mv.id == mid for m in st.party for mv in m.moves)
                     and any(m.species_id in species for m in st.party)):
                 return move
@@ -2393,6 +2581,7 @@ class Agent:
         st = self.mem.state()
         hm, move_id = self.HMS.get(move) or self.TMS[move]
         species = {"CUT": self.CUT_SPECIES, "SURF": self.SURF_SPECIES, "STRENGTH": self.STRENGTH_SPECIES,
+                   "FLY": self.FLY_SPECIES,
                    "GIGA DRAIN": self.GIGA_DRAIN_SPECIES, "RETURN": self.RETURN_SPECIES,
                    "SECRET POWER": self.RETURN_SPECIES, "THUNDERBOLT": {145}, "THUNDER": {145},
                    "ICE BEAM": {131}, "BLIZZARD": {131}}[move]
@@ -2622,6 +2811,8 @@ class Agent:
             _i, stage = guide.current(st)
             line = guide.now_line(stage.key, st) if stage else ""
             plan = guide._potion_plan(st, st.map_name) if "buy with item" in line else None
+            if plan is None and st.map_name == "IndigoPlateau_PokemonCenter_1F":
+                plan = guide.league_shop(st)
             if plan:
                 want, quantity = simple(plan[0]), plan[1]
         if not want or want in ("BALL", "BALLS", "POKEBALLS"):
