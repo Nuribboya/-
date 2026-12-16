@@ -5331,3 +5331,20 @@ def test_victory_road_1f_does_not_suggest_its_own_entrance():
     from pokemon_ai.agent import Agent
     assert "Route23" not in guide._VR_GO and "VictoryRoad_2F" in guide._VR_GO
     assert sum(1 for b, _ in Agent.STRENGTH_KEYS if b == "B") >= 3
+
+
+def test_learn_with_nothing_to_learn_in_victory_road_pushes_boulders():
+    """피드백(game4 STUCK): 챔피언로드 1F 에서 'learn forget STRENGTH' 만 54번 -> 바위 밀기를 대신 돌린다"""
+    from pokemon_ai.agent import Agent
+    a = Agent.__new__(Agent)
+    st = _overworld([_mon(74, 48, [70], hp=120, max_hp=120)], map_name="VictoryRoad_1F",
+                    bag={"TMs & HMs": [("HM04", 1)]})
+    a.mem = type("M", (), {"state": lambda self: st})()
+    a._pending_move = lambda s: (None, None)
+    a._cut_to_teach = lambda s: False
+    a._hm_to_teach = lambda s: ""
+    a._tm_to_teach = lambda s: ""
+    a._guided_now = lambda: ""
+    a._victory_road_hook = lambda: "Victory Road: pushed 3 boulder(s)"
+    out = a.do_learn("STRENGTH")
+    assert "pushed 3 boulder" in out

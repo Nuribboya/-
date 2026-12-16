@@ -2458,6 +2458,11 @@ class Agent:
                 guided = self._guided_now()
                 if guided:
                     return f"({why}, so went to {guided} as the plan says) " + self.do_go_to(guided)
+                # 피드백(game4 STUCK): 챔피언로드 1F 에서 'learn forget STRENGTH' 54번. 사다리는 퍼즐 뒤라 경로가 없어
+                # 공략 목표를 못 찾음 -> 바위 밀기를 대신 돌린다
+                road = self._victory_road_hook()
+                if road:
+                    return "(nothing to learn: STRENGTH is already known, so went on pushing the boulders) " + road
                 raise ValueError(f"nothing to learn [{getattr(self, '_guided_dbg', '')}] " + why[len("nothing to learn"):]
                                  + ". Only HM01 CUT can be taught with this tool.")
             # 피드백(game1): 상대가 쓰러진 뒤 'learn forget SYNTHESIS' 만 6번 -> 오류 대신 대사를 넘긴다
