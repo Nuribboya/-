@@ -738,15 +738,53 @@ class Agent:
                 if stage is not None and stage.key == "articuno" and not (st.puzzle or {}).get("b3f_done"):
                     return self._seafoam_b3f()
                 return ""
+            if st.map_name == "Route23" and not st.in_battle:
+                from .guide import current
+                if current(st)[1] is not None and current(st)[1].key == "league":
+                    return self._route23_train(st)
+                return ""
             if not st.map_name.startswith("VictoryRoad_"):
                 return ""
-            from .guide import current
+            from .guide import current, prep_ready
             if current(st)[1] is None or current(st)[1].key != "league":
                 return ""
+            if (st.map_name == "VictoryRoad_1F" and not st.in_battle and not prep_ready(st)
+                    and not (st.puzzle or {}).get("vr1")):
+                # 사용자 요청: 챔피언로드 전에 키운다 -> 입구로 나가 23번도로 풀숲에서
+                return "(train before Victory Road) " + self.do_go_to("Route23")
             return self._victory_road(st)
         except Exception as e:  # 바위 밀기가 실패해도 보통 go_to/walk 는 된다
             self._guided_dbg = f"victory road error {type(e).__name__}: {e}"[:80]
             return ""
+
+    def _route23_train(self, st) -> str:
+        """사용자 요청: 챔피언로드 전에 23번도로 풀숲 (pret Lv32~44) 에서 키운다. 풀숲 줄 (13..16, 42) 까지 걸어가
+        좌우로 왔다 갔다 한다. 배틀이 나면 멈추고 (약한 포켓몬이 먼저 나와 경험치를 나눔), 많이 다쳤으면 하지 않는다"""
+        from .guide import ROUTE23_GRASS, _badly_hurt, prep_ready, _prep_note
+        if prep_ready(st) or _badly_hurt(st):
+            return ""
+        xs = [x for x, _ in ROUTE23_GRASS]
+        log = []
+        if (st.x, st.y) not in ROUTE23_GRASS:
+            reach = getattr(self.mem, "reach", None) or {}
+            path = reach.get(ROUTE23_GRASS[0])
+            if path is None:
+                return ""                     # 물 건너 남쪽: 공략대로 go_to (파도타기) 하면 입구 쪽 땅에 닿는다
+            why = self._walk_path(path)
+            if why:
+                return f"Training on Route 23: walking to the tall grass stopped ({why})."
+            log.append("walked to the tall grass")
+        for i in range(8):
+            st = self.mem.state()
+            if st.in_battle:
+                return (f"Training on Route 23 ({_prep_note(st)}): {', '.join(log)}. A wild Pokemon appeared: "
+                        "fight it, then go_to again.")
+            if (st.x, st.y) not in ROUTE23_GRASS:
+                break
+            d, n = ("RIGHT", max(xs) - st.x) if st.x < max(xs) else ("LEFT", st.x - min(xs))
+            self.do_walk(d, n)
+            log.append(f"{d} {n}")
+        return f"Training on Route 23 ({_prep_note(self.mem.state())}): {', '.join(log)} in the tall grass."
 
     def _walk_path(self, path) -> str:
         """reach 경로(방향 목록)를 같은 방향끼리 묶어 걷는다. 다 걸으면 '', 막히면 그 이유"""

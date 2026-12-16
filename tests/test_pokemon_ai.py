@@ -3946,17 +3946,18 @@ def test_victory_road_pushes_the_whole_chain_and_resumes_after_a_battle():
     assert positions(CHAINS["1F"])[-1] in world["b"]
 
 
-def test_league_waits_for_three_pokemon_at_lv40_and_trains_in_the_cave():
+def test_league_waits_for_four_pokemon_at_lv50_and_trains_in_the_cave():
     from pokemon_ai.guide import STAGE_NOW, league_ready
     mon = lambda lv: SimpleNamespace(level=lv, hp=100, max_hp=100, moves=[], species_id=1, status="")
-    st = SimpleNamespace(map_name="IndigoPlateau_PokemonCenter_1F", x=11, y=10, party=[mon(55), mon(41), mon(20)],
+    st = SimpleNamespace(map_name="IndigoPlateau_PokemonCenter_1F", x=11, y=10,
+                         party=[mon(65), mon(55), mon(51), mon(20)],
                          story={}, in_battle=False, battle_player=None, battle_enemy=None)
     assert not league_ready(st)
     now = STAGE_NOW["league"]["IndigoPlateau_PokemonCenter_1F"](st)
-    assert "NOT ready" in now and "only 2" in now and "VictoryRoad_2F at x=18, y=28" in now
+    assert "NOT ready" in now and "only 3" in now and "VictoryRoad_2F at x=18, y=28" in now
     st.map_name, st.x, st.y = "VictoryRoad_2F", 44, 10
     assert "TRAIN HERE" in STAGE_NOW["league"]["VictoryRoad_2F"](st)
-    st.party[2] = mon(40)
+    st.party[3] = mon(50)
     assert league_ready(st)
     assert "boulders" in STAGE_NOW["league"]["VictoryRoad_2F"](st)
     st.map_name = "IndigoPlateau_PokemonCenter_1F"
@@ -5415,3 +5416,41 @@ def test_use_strength_presses_a_until_the_flag_is_on_before_any_b():
     assert a._use_strength("DOWN")
     first_b = pressed.index("B")
     assert pressed[1:first_b] == ["A"] * 4
+
+
+def test_train_on_route23_before_victory_road():
+    """사용자 요청: 챔피언로드 전에 키운다 (4마리 Lv45+). 입구 1F 에서 되돌아가 23번도로 풀숲 (13..16, 42) 을 왔다 갔다"""
+    from pokemon_ai import guide
+    from pokemon_ai.agent import Agent
+    party = [_mon(3, 61, [22], hp=180, max_hp=180), _mon(145, 54, [65], hp=150, max_hp=150),
+             _mon(74, 48, [70], hp=120, max_hp=120), _mon(131, 32, [57], hp=100, max_hp=100)]
+    st = _overworld(party, map_name="Route23")
+    st.x, st.y = 5, 29
+    assert not guide.prep_ready(st)
+    assert "TRAIN in the tall grass" in guide.STAGE_NOW["league"]["Route23"](st)
+    st.map_name, st.x, st.y = "VictoryRoad_1F", 11, 20
+    st.puzzle = {}
+    assert "go_to Route23" in guide.STAGE_NOW["league"]["VictoryRoad_1F"](st)
+    st.puzzle = {"vr1": True}                                       # 이미 1F 퍼즐을 풀었으면 그대로 간다
+    assert guide.STAGE_NOW["league"]["VictoryRoad_1F"](st) == guide._VR_GO
+    # 풀숲까지 걸어가서 좌우로
+    pos = {"x": 5, "y": 29}
+    walks = []
+    a = Agent.__new__(Agent)
+
+    def state():
+        s2 = _overworld(party, map_name="Route23")
+        s2.x, s2.y = pos["x"], pos["y"]
+        return s2
+    a.mem = type("M", (), {"state": lambda self: state(), "reach": {(13, 42): ["DOWN"] * 13 + ["RIGHT"] * 8}})()
+    a._walk_path = lambda path: pos.update(x=13, y=42) or ""
+
+    def walk(d, n):
+        walks.append((d, n))
+        pos["x"] += n if d == "RIGHT" else -n
+        return f"moved {n}/{n}"
+    a.do_walk = walk
+    out = a._route23_train(state())
+    assert "Training on Route 23" in out and walks[:2] == [("RIGHT", 3), ("LEFT", 3)]
+    party[3].level = 45
+    assert a._route23_train(state()) == ""                          # 다 키웠으면 하지 않는다

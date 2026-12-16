@@ -1747,7 +1747,22 @@ for _m, _b in _BACK_FOR_SCOPE.items():
 # ---- 17단계 (챔피언) : 상록시티 서쪽 Route22 -> 관문 -> Route23 (배지 검사, 파도타기) -> 챔피언로드 (바위 퍼즐은
 # agent._victory_road 가 boulders.py 순서로 민다) -> 석영고원. 사천왕 전에 훈련: 3마리 Lv40+ (피드백: 이상해꽃 혼자 Lv49,
 # 나머지 Lv11~23). 챔피언로드 2F 출구 쪽 (석영고원 센터에서 가까움, 야생 Lv34~48) 에서 약한 포켓몬을 앞에 세워 훈련
-LEAGUE_LEVEL, LEAGUE_COUNT = 40, 3
+# 사용자 요청: 챔피언로드/라이벌 전에 키운다. 피드백(game1~4): 이상해꽃만 Lv60대, 나머지 Lv17~37 로 챔피언로드에서 전멸 반복
+# -> 바위 퍼즐이 처음으로 돌아감. pret: 23번도로 풀숲 Lv32~44 (ARBOK/FEAROW/PRIMEAPE), 사천왕 Lv52~63
+LEAGUE_LEVEL, LEAGUE_COUNT = 50, 4      # 사천왕 시작 (챔피언로드 2F 출구 쪽에서 키움)
+PREP_LEVEL, PREP_COUNT = 45, 4          # 챔피언로드 들어가기 전 (23번도로 풀숲에서 키움)
+ROUTE23_GRASS = [(13, 42), (14, 42), (15, 42), (16, 42)]   # pret Route23 MB_TALL_GRASS, 챔피언로드 입구 (5,29) 에서 걸어서 닿음
+
+
+def prep_ready(st) -> bool:
+    lv = sorted((m.level for m in getattr(st, "party", []) or []), reverse=True)
+    return len(lv) >= PREP_COUNT and lv[PREP_COUNT - 1] >= PREP_LEVEL
+
+
+def _prep_note(st) -> str:
+    n = sum(1 for m in getattr(st, "party", []) or [] if m.level >= PREP_LEVEL)
+    return (f"Your team is too weak for Victory Road: only {n} of your Pokemon are Lv{PREP_LEVEL}+, you need "
+            f"{PREP_COUNT}.")
 
 
 def league_ready(st) -> bool:
@@ -1785,6 +1800,13 @@ def _route23(st):
         if _hurt(st) or league_ready(st):
             return "go_to NORTH (Indigo Plateau) and heal at the Pokemon Center."
         return f"{_train_note(st)} {TRAIN_CAVE}."
+    if not prep_ready(st):
+        if _badly_hurt(st):
+            return ("your Pokemon are hurt: go_to Route22_NorthEntrance at x=8, y=153 (the gate at the bottom), then "
+                    "heal at the Viridian City Pokemon Center and come back to train.")
+        return (f"{_prep_note(st)} TRAIN in the tall grass near the Victory Road entrance (x=13..16, y=42): use "
+                "go_to with any target (for example go_to VictoryRoad_1F) and it walks there and back and forth in "
+                "the grass. Your weakest Pokemon goes first and shares the EXP.")
     return ("go_to VictoryRoad_1F at x=5, y=28 (the cave). The guards only check your badges; go_to surfs across the "
             "water by itself.")
 
@@ -1817,7 +1839,9 @@ STAGE_NOW["league"] = {
     "Route22": "go_to Route22_NorthEntrance at x=8, y=5 (the gate building on the north side).",
     "Route22_NorthEntrance": "go_to Route23 at x=7, y=1 (the north door). The guard only checks your badge.",
     "Route23": _route23,
-    "VictoryRoad_1F": _VR_GO,
+    "VictoryRoad_1F": lambda st: (
+        f"{_prep_note(st)} Train first: go_to Route23 (the cave entrance) and train in the tall grass outside."
+        if not prep_ready(st) and not (getattr(st, "puzzle", {}) or {}).get("vr1") else _VR_GO),
     "VictoryRoad_2F": _vr2f,
     "VictoryRoad_3F": _VR_GO,
     "IndigoPlateau_Exterior": _plateau_outside,
