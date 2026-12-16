@@ -5393,3 +5393,25 @@ def test_heal_with_the_active_pokemon_fainted_switches_instead():
     a._safari_run = lambda s: ""
     a.do_switch = lambda p: f"switched {p}"
     assert "switched BEST" in a.do_heal("POTION")
+
+
+def test_use_strength_presses_a_until_the_flag_is_on_before_any_b():
+    """피드백(game4): 글이 느리면 정해 둔 B 가 YES/NO 에서 NO -> 힘이 안 켜짐. 플래그가 켜질 때까지 A 만 누른다"""
+    from pokemon_ai.agent import Agent
+    pressed, state = [], {"a": 0}
+
+    class Bridge:
+        def press(self, b, hold=6, wait=20):
+            pressed.append(b)
+            if b == "A":
+                state["a"] += 1
+
+    class Mem:
+        def state(self):
+            return SimpleNamespace(puzzle={"strength": state["a"] >= 4})   # 느린 글: A 4번째에 켜짐
+
+    a = Agent.__new__(Agent)
+    a.bridge, a.mem = Bridge(), Mem()
+    assert a._use_strength("DOWN")
+    first_b = pressed.index("B")
+    assert pressed[1:first_b] == ["A"] * 4

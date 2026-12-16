@@ -766,12 +766,29 @@ class Agent:
     # 먹혀 글이 남고 첫 밀기가 실패 ('did not move DOWN from (7,17)'). 넉넉히 기다리고 B 를 한 번 더 (맵에서 B 는 무해)
     STRENGTH_KEYS = (("A", 60), ("A", 60), ("A", 200), ("B", 50), ("B", 50), ("B", 50))
 
+    def _use_strength(self, d: str, force: bool = False) -> bool:
+        """바위를 보고 STRENGTH 를 켠다. 피드백(game4): 정해 둔 A,A,A,B,B,B 는 글이 느리게 찍히면 B 가 YES/NO 창에서
+        NO 가 되어 (pret EventScript_DontUseStrength) 힘이 안 켜짐 -> 'used STRENGTH again' 뒤에도 밀기 실패.
+        A 를 하나씩 누르며 게임 플래그 FLAG_SYS_USE_STRENGTH (0x805) 가 켜질 때까지 보고, 켜진 뒤에만 B 로 글을 닫는다"""
+        self.bridge.press(d, hold=6, wait=12)
+        on = False
+        for _ in range(8):
+            self.bridge.press("A", hold=6, wait=70)
+            try:
+                on = bool((self.mem.state().puzzle or {}).get("strength"))
+            except Exception:
+                on = False
+            if on and not (force and _ < 4):
+                break                                   # force: 플래그를 믿을 수 없으니 A 를 5번 (YES 기본, 남는 A 는 무해)
+        self.bridge.wait(90) if hasattr(self.bridge, "wait") else None
+        for _ in range(3):
+            self.bridge.press("B", hold=6, wait=50)      # '{MON} used STRENGTH!' 두 쪽 (맵에서 B 는 무해)
+        return on
+
     def _push_once(self, d: str, strength_on: bool) -> None:
         """바위 쪽을 보고 방향키. STRENGTH 를 아직 안 썼으면 A -> YES 로 켠다 (맵을 옮기면 꺼짐)"""
         if not strength_on:
-            self.bridge.press(d, hold=6, wait=12)
-            for b, w in self.STRENGTH_KEYS:
-                self.bridge.press(b, hold=6, wait=w)
+            self._use_strength(d)
         self.bridge.press(d, hold=8, wait=48)
 
     def _seafoam_b3f(self) -> str:
@@ -900,10 +917,7 @@ class Agent:
             # 밀기: 바위 쪽을 보고 방향키. STRENGTH 를 아직 안 썼으면 A -> YES 로 켠다
             target = positions(chain)[k + 1]
             if not (st.puzzle or {}).get("strength"):
-                self.bridge.press(d, hold=6, wait=12)
-                for b, w in self.STRENGTH_KEYS:
-                    self.bridge.press(b, hold=6, wait=w)
-                log.append("used STRENGTH")
+                log.append("used STRENGTH" if self._use_strength(d) else "STRENGTH did not turn on")
             self.bridge.press(d, hold=8, wait=48)
             self.mem.state()
             if target in (getattr(self.mem, "boulders", set()) or set()) or chain_name == "3D":
@@ -919,8 +933,7 @@ class Agent:
             # 실패하면 한 번은 바위를 보고 A -> YES 로 다시 켠다 (이미 켜져 있으면 '...possible to move' 한 쪽만 뜸)
             if not getattr(self, "_vr_restrength", False):
                 self._vr_restrength = True
-                for b, w in self.STRENGTH_KEYS:
-                    self.bridge.press(b, hold=6, wait=w)
+                self._use_strength(d, force=True)
                 log.append("used STRENGTH again")
                 continue
             log.append(f"the boulder did not move {d} from ({px},{py})")
