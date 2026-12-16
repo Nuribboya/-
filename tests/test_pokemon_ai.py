@@ -5323,3 +5323,11 @@ def test_keep_a_stab_attack_and_upgrade_same_type_moves():
     lone = _mon(25, 30, [84, 98, 21, 104])                        # THUNDERSHOCK QUICK ATTACK SLAM DOUBLE TEAM
     pick = _forget_choice(lone, 34, None)
     assert pick is None or pick[0] != "THUNDERSHOCK"
+
+
+def test_victory_road_1f_does_not_suggest_its_own_entrance():
+    """피드백(game3): 공략 예시 'go_to Route23' 이 1F 입구라 밖으로 나가 퍼즐이 리셋 -> 들락날락"""
+    from pokemon_ai import guide
+    from pokemon_ai.agent import Agent
+    assert "Route23" not in guide._VR_GO and "VictoryRoad_2F" in guide._VR_GO
+    assert sum(1 for b, _ in Agent.STRENGTH_KEYS if b == "B") >= 3

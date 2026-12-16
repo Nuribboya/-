@@ -1799,7 +1799,8 @@ def _vr2f(st):
     return _VR_GO
 
 
-_VR_GO = ("use go_to with any target (for example go_to Route23): it pushes the boulders onto the floor switches with "
+# 피드백(game3): 예시 'go_to Route23' 이 1F 에선 바로 뒤의 입구라, 바위 밀기가 안 돌면 밖으로 나가 퍼즐이 처음으로 돌아감
+_VR_GO = ("use go_to with any target (for example go_to VictoryRoad_2F): it pushes the boulders onto the floor switches with "
           "STRENGTH in the right order and takes the right ladder. If a battle starts, fight it, then go_to again.")
 
 

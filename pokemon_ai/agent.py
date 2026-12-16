@@ -761,11 +761,16 @@ class Agent:
             i += n
         return ""
 
+    # pret field_moves.inc EventScript_StrengthBoulder: 'It's a big boulder...\p Would you like to use STRENGTH?' (A, A=YES)
+    # -> 힘 애니메이션 -> '{MON} used STRENGTH!\p ...move boulders around!' (2쪽). 피드백(game3/4): 애니메이션이 길면 B 하나가
+    # 먹혀 글이 남고 첫 밀기가 실패 ('did not move DOWN from (7,17)'). 넉넉히 기다리고 B 를 한 번 더 (맵에서 B 는 무해)
+    STRENGTH_KEYS = (("A", 60), ("A", 60), ("A", 200), ("B", 50), ("B", 50), ("B", 50))
+
     def _push_once(self, d: str, strength_on: bool) -> None:
         """바위 쪽을 보고 방향키. STRENGTH 를 아직 안 썼으면 A -> YES 로 켠다 (맵을 옮기면 꺼짐)"""
         if not strength_on:
             self.bridge.press(d, hold=6, wait=12)
-            for b, w in (("A", 60), ("A", 60), ("A", 150), ("B", 40), ("B", 40)):
+            for b, w in self.STRENGTH_KEYS:
                 self.bridge.press(b, hold=6, wait=w)
         self.bridge.press(d, hold=8, wait=48)
 
@@ -895,7 +900,7 @@ class Agent:
             target = positions(chain)[k + 1]
             if not (st.puzzle or {}).get("strength"):
                 self.bridge.press(d, hold=6, wait=12)
-                for b, w in (("A", 60), ("A", 60), ("A", 150), ("B", 40), ("B", 40)):
+                for b, w in self.STRENGTH_KEYS:
                     self.bridge.press(b, hold=6, wait=w)
                 log.append("used STRENGTH")
             self.bridge.press(d, hold=8, wait=48)
