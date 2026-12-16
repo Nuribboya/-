@@ -5820,3 +5820,28 @@ def test_go_to_picks_up_a_nearby_item_ball_first(tmp_path, monkeypatch):
     assert "4 steps away" in out and "picked it up" in out, out
     went.clear()
     assert agent._item_detour("VictoryRoad_2F") == ""          # 같은 자리는 다시 안 감, 먼 것은 안 감
+
+
+def test_league_uses_ether_when_the_strong_moves_run_out(tmp_path, monkeypatch):
+    """사용자 요청: 포켓몬리그에서 기술 PP 가 다 떨어지면 PP 회복약 (배틀 중 / 방 사이)"""
+    def venu(pp):
+        m = _mon(3, 62, [15, 76, 75], hp=180, max_hp=200)        # CUT, SOLAR BEAM, RAZOR LEAF
+        m.moves[1].pp = pp
+        m.moves[2].pp = 0
+        return m
+
+    def make(pp, ethers):
+        return _battle_state([venu(pp)], kind="trainer", map_name="PokemonLeague_LancesRoom",
+                             bag={"Items": [("REVIVE", 1), ("MAX ETHER", ethers)]},
+                             enemy=_mon(149, 60, [17], hp=200, max_hp=200))
+    agent, bridge = _scripted_agent(tmp_path, monkeypatch, [make(0, 2), make(0, 1)])
+    out = agent.do_fight("SOLAR BEAM")
+    assert "MAX ETHER restored SOLAR BEAM" in out, out
+    # 리그 밖이나 PP 가 남아 있으면 쓰지 않는다
+    assert agent._league_pp(make(5, 2)) == ""
+    room = make(1, 2)
+    room.in_battle = False
+    used = []
+    agent.do_use_item = lambda item, slot, k=None: used.append((item, slot, k)) or "ok"
+    out = agent._field_patch_up(room)
+    assert used == [("MAX ETHER", 0, 1)], (used, out)

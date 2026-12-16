@@ -1883,7 +1883,7 @@ class Agent:
         swap = self._swap_out_trainee(st)
         if swap:
             return swap
-        revive = self._league_revive(st)
+        revive = self._league_revive(st) or self._league_pp(st)
         if revive:
             return revive
         me = st.battle_player
@@ -2289,7 +2289,7 @@ class Agent:
                 return ("heal works only in battle (outside battle, the Nurse at a Pokemon Center heals for free), "
                         f"so went on with the plan: " + self.do_go_to(guided))
             raise ValueError("heal works in battle. Outside battle, heal for free at a Pokemon Center (talk to the nurse).")
-        revive = self._league_revive(st)
+        revive = self._league_revive(st) or self._league_pp(st)
         if revive:
             return revive
         me0 = st.battle_player
@@ -2357,7 +2357,7 @@ class Agent:
 
     # 사용자 요청: 기력의조각/고급상처약 쓰는 법. 배틀 밖: START -> BAG -> Items -> 도구 -> USE (pret item_menu.c 필드 메뉴
     # USE / GIVE / TOSS / CANCEL) -> 파티 화면 (커서 첫 칸) -> 포켓몬 -> 연출 뒤 HP 가 바뀜 (party_menu.c ItemUseCB_Medicine)
-    def do_use_item(self, item: str, slot: int) -> str:
+    def do_use_item(self, item: str, slot: int, move_idx: int | None = None) -> str:
         st = self.mem.state()
         if st.in_battle:
             raise ValueError("use_item is for outside battle; in battle use heal")
@@ -2388,6 +2388,10 @@ class Agent:
         for _ in range(slot):
             press("DOWN", 12)
         press("A", 60)
+        if move_idx is not None:                            # ETHER: 'Restore which move?' (pret ShowMoveSelectWindow, 커서 0)
+            for _ in range(move_idx):
+                press("DOWN", 10)
+            press("A", 60)
         left, hp1 = before, hp0
         for _ in range(10):                                 # 사용 연출이 끝나야 HP/가방이 바뀐다
             self.bridge.wait(30)
@@ -2402,6 +2406,8 @@ class Agent:
         for _ in range(4):
             press("B", 30)                                  # 가방, 시작 메뉴 닫기
         if left < before or hp1 > hp0:
+            if move_idx is not None or "ELIXIR" in item:
+                return f"Used {item} on {mon.species} (PP restored)."
             return f"Used {item} on {mon.species} (HP {hp0} -> {hp1})."
         fails = self.__dict__.setdefault("_use_fails", {})
         fails[(item, slot)] = fails.get((item, slot), 0) + 1
@@ -2515,7 +2521,91 @@ class Agent:
                 pick = next((n for n in ok if HEAL_HP[n] >= miss), ok[-1])
                 return (f"Before the next battle: {m.species} HP {m.hp}/{m.max_hp}, so {pick} was used to fill it up: "
                         + self.do_use_item(pick, i))
+        # 사용자 요청: 포켓몬리그에서 기술 PP 가 떨어지면 PP 회복약 (ETHER/MAX ETHER/ELIXIR/MAX ELIXIR)
+        top4 = {i for i, _ in sorted(party, key=lambda im: -im[1].level)[:4]}
+        for i, m in sorted(party, key=lambda im: -im[1].level):
+            if i not in top4 or m.hp == 0:
+                continue
+            need = self._pp_need(m, low=True)
+            if not need:
+                continue
+            item, k = self._pp_item(bag, need)
+            if item and fails.get((item, i), 0) < 2:
+                what = m.moves[k].name if k is not None else "all moves"
+                return (f"Before the next battle: {m.species} is low on PP ({what}), so {item} was used: "
+                        + self.do_use_item(item, i, k))
         return ""
+
+    PP_SINGLE = ("MAX ETHER", "ETHER")
+    PP_ALL = ("MAX ELIXIR", "ELIXIR")
+
+    @staticmethod
+    def _pp_need(mon, low: bool) -> list[int]:
+        """PP 를 채워야 할 공격기 칸 (센 순서). low: 기본 PP 의 1/4 이하 (방 사이), 아니면 0 (배틀 중)"""
+        from .gamedata import MOVES
+        hits = [(k, mv) for k, mv in enumerate(mon.moves) if mv.power]
+        if not hits:
+            return []
+        strong = [(k, mv) for k, mv in hits if mv.power >= 60] or hits
+        base = lambda mv: (MOVES.get(mv.id, (0, 0, 0, 0, 10))[4] or 10)
+        empty = (lambda mv: mv.pp <= max(1, base(mv) // 4)) if low else (lambda mv: mv.pp == 0)
+        if low:
+            out = [k for k, mv in strong if empty(mv)]
+        else:
+            out = [k for k, mv in strong if empty(mv)] if all(empty(mv) for _, mv in strong) else []
+        types = set(getattr(mon, "types", []) or [])
+        return sorted(out, key=lambda k: (-(mon.moves[k].type in types), -mon.moves[k].power))
+
+    def _pp_item(self, bag: dict, need: list[int]):
+        """(쓸 PP 회복약, 기술 칸 또는 None(전체)) 또는 (None, None)"""
+        if len(need) >= 2:
+            item = next((n for n in self.PP_ALL if bag.get(n)), None)
+            if item:
+                return item, None
+        item = next((n for n in self.PP_SINGLE if bag.get(n)), None)
+        if item:
+            return item, need[0]
+        item = next((n for n in self.PP_ALL if bag.get(n)), None)
+        return (item, None) if item else (None, None)
+
+    def _league_pp(self, st) -> str:
+        """포켓몬리그 배틀 중: 지금 싸우는 포켓몬의 센 공격기 PP 가 다 떨어지면 PP 회복약 (한 턴 사용)"""
+        if not (getattr(st, "in_battle", False) and str(getattr(st, "map_name", "")).startswith("PokemonLeague_")):
+            return ""
+        if "double" in (getattr(st, "battle_kind", "") or ""):
+            return ""
+        me = st.battle_player
+        if me is None or me.hp == 0:
+            return ""
+        need = self._pp_need(me, low=False)
+        if not need:
+            return ""
+        items = st.bag.get("Items", [])
+        bag = {n: q for n, q in items if q > 0}
+        item, k = self._pp_item(bag, need)
+        fails = self.__dict__.setdefault("_use_fails", {})
+        if not item or fails.get(("battle pp", item), 0) >= 2:
+            return ""
+        i, before = next((j, q) for j, (n, q) in enumerate(items) if n == item)
+        self._open_bag_item("Items", i, len(items))
+        self.bridge.press("LEFT", hold=4, wait=12)          # 파티 화면 첫 칸 = 지금 싸우는 포켓몬
+        self.bridge.press("A", hold=6, wait=60)
+        if k is not None:
+            for _ in range(k):
+                self.bridge.press("DOWN", hold=4, wait=10)
+            self.bridge.press("A", hold=6, wait=60)
+        left = before
+        for _ in range(10):
+            self.bridge.wait(30)
+            left = next((q for n, q in self.mem.state().bag.get("Items", []) if n == item), 0)
+            if left < before:
+                break
+        if left >= before:
+            fails[("battle pp", item)] = fails.get(("battle pp", item), 0) + 1
+            self._back_out()
+            return f"Tried {item} on {me.species} but it was NOT used. Pressed B to go back."
+        what = me.moves[k].name if k is not None else "all its moves"
+        return f"League battle: {me.species} ran out of PP, so {item} restored {what}. Press A to read the text."
 
     def do_switch(self, pokemon: str) -> str:
         st = self.mem.state()
