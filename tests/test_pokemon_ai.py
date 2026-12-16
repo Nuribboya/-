@@ -5791,3 +5791,16 @@ def test_tm_plan_gives_earthquake_to_the_pokemon_that_covers_the_league_best():
     # 변화기 TM (CALM MIND) 만 있으면 계획 없음
     st.bag = {"TMs & HMs": [("TM04", 1)]}
     assert plan_tm(st) is None
+
+
+def test_fight_strength_outside_battle_runs_the_victory_road_plan(tmp_path, monkeypatch):
+    """피드백(game1 STUCK, 챔피언로드 1F): 바위 옆에서 'fight STRENGTH' 14번 (배틀 밖이라 A 만 누름)"""
+    st = _overworld([_mon(75, 50, [70])], map_name="VictoryRoad_1F")
+    agent, bridge = _scripted_agent(tmp_path, monkeypatch, [st])
+    agent._victory_road_hook = lambda: "pushed the boulder"
+    out = agent.do_fight("STRENGTH")
+    assert "used by go_to" in out and out.endswith("pushed the boulder"), out
+    agent._victory_road_hook = lambda: ""
+    agent._guided_now = lambda: ""
+    for _ in range(2):
+        assert agent.do_fight("TACKLE").startswith("The battle has not started")

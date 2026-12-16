@@ -1849,10 +1849,28 @@ class Agent:
         if safari:
             return safari
         if not st.in_battle:
+            # 피드백(game1 STUCK, 챔피언로드 1F): 바위 옆에서 'fight STRENGTH' 14번 -> 배틀 밖 필드 기술은 go_to 가 쓴다
+            field = move.strip().upper() in ("STRENGTH", "CUT", "SURF", "FLY", "ROCK SMASH", "FLASH", "WATERFALL")
+            n = self.__dict__.get("_fight_outside", 0) + 1
+            self._fight_outside = n
+            if field or n >= 3:
+                self._fight_outside = 0
+                why = (f"{move.strip().upper()} outside battle is used by go_to by itself" if field else
+                       "there is no battle (fight was pressed 3 times outside battle)")
+                try:
+                    road = self._victory_road_hook()
+                except Exception:
+                    road = ""
+                if road:
+                    return f"({why}) " + road
+                guided = self._guided_now()
+                if guided:
+                    return f"({why}, so went to {guided} as the plan says) " + self.do_go_to(guided)
             # 피드백(game3 STUCK): 웅에게 말을 건 뒤 배틀 전 대사 중에 'fight' 만 반복 -> 대사를 넘겨 배틀로
             self.bridge.press("A", hold=6, wait=30)
             return ("The battle has not started yet (text is showing), so A was pressed to advance the text. "
                     "Keep pressing A until the battle starts, then use fight.")
+        self._fight_outside = 0
         swap = self._swap_out_trainee(st)
         if swap:
             return swap
