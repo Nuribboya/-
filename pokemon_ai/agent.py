@@ -17,7 +17,12 @@ from PIL import Image
 
 from .bridge import MGBABridge
 from .firered import FireRedMemory, GameState, G_MAIN, G_MAIN_IN_BATTLE_BYTE, G_SAVE_BLOCK1_PTR
-G_MAIN_CB2 = G_MAIN + 4   # pret include/main.h struct Main: callback1, callback2
+G_MAIN_CB2 = G_MAIN + 4
+
+
+def MOVES_NAME(mid: int) -> str:
+    from .gamedata import MOVES
+    return MOVES[mid][0] if mid in MOVES else ""   # pret include/main.h struct Main: callback1, callback2
 from . import journal
 from .costs import Ledger, call_cost
 from .learning import Learner
@@ -1475,7 +1480,7 @@ class Agent:
         if hm and tries.get(hm, 0) < 2:   # 메뉴가 어긋나 못 가르치면 두 번까지만 (go_to 마다 메뉴만 여는 순환 방지)
             tries[hm] = tries.get(hm, 0) + 1
             try:
-                kind = "TM" if hm in self.TMS else "HM"
+                kind = "HM" if hm in self.HMS else "TM"
                 return (f"The {kind} for {hm} was in the bag but nobody knew it, so it was taught first: "
                         + self.do_teach_hm(hm))
             except (ValueError, KeyError, IndexError):
@@ -2783,6 +2788,17 @@ class Agent:
             if tm in tms and any(m.species_id == sid and not any(mv.power and mv.type == mtype for mv in m.moves)
                                  for m in st.party):
                 return move
+        # 사용자 요청: 가장 효율적인 기술 배치 -> 가방의 모든 TM 을 앞으로의 상대 (다음 체육관 / 사천왕+챔피언) 기준으로
+        # 누구에게 무엇을 지우고 가르칠지 계산 (advisor.plan_tm). 실패한 TM 은 다시 고르지 않는다
+        from .advisor import plan_tm
+        try:
+            plan = plan_tm(st, banned=self.__dict__.setdefault("_tm_banned", set()))
+        except Exception:
+            plan = None
+        if plan:
+            self._tm_choice = plan
+            return MOVES_NAME(plan[2])
+        self._tm_choice = None
         for move, species in (("GIGA DRAIN", self.GIGA_DRAIN_SPECIES), ("RETURN", self.RETURN_SPECIES),
                               ("SECRET POWER", self.RETURN_SPECIES)):   # pret: TM43 도 TM27 과 같은 종이 배움
             tm, mid = self.TMS[move]
@@ -2801,12 +2817,23 @@ class Agent:
         item_menu.c (Key Items 의 메뉴: USE, REGISTER, CANCEL), tm_case.c (HM 이 맨 위, 메뉴: USE, GIVE, EXIT),
         party_menu.c (기술 4개면 'Delete an older move?' YES -> 요약 화면에서 지울 기술 선택 -> 그때 RAM 에 기술이 써짐)."""
         st = self.mem.state()
-        hm, move_id = self.HMS.get(move) or self.TMS[move]
-        species = {"CUT": self.CUT_SPECIES, "SURF": self.SURF_SPECIES, "STRENGTH": self.STRENGTH_SPECIES,
+        choice = getattr(self, "_tm_choice", None)
+        planned = (choice is not None and MOVES_NAME(choice[2]) == move and move not in self.HMS)
+        if planned and choice[3] < len(st.party):
+            # advisor.plan_tm 이 고른 포켓몬과 지울 기술. 두 번 시도하면 그 TM 은 계획에서 뺀다 (반복 방지)
+            _, hm, move_id, p_slot, p_drop, _why = choice
+            n = self.__dict__.setdefault("_tm_tries", {})
+            n[hm] = n.get(hm, 0) + 1
+            if n[hm] >= 2:
+                self.__dict__.setdefault("_tm_banned", set()).add((hm, move_id))
+        else:
+            planned = False
+            hm, move_id = self.HMS.get(move) or self.TMS[move]
+        species = ({st.party[choice[3]].species_id} if planned else {"CUT": self.CUT_SPECIES, "SURF": self.SURF_SPECIES, "STRENGTH": self.STRENGTH_SPECIES,
                    "FLY": self.FLY_SPECIES,
                    "GIGA DRAIN": self.GIGA_DRAIN_SPECIES, "RETURN": self.RETURN_SPECIES,
                    "SECRET POWER": self.RETURN_SPECIES, "THUNDERBOLT": {145}, "THUNDER": {145},
-                   "ICE BEAM": {131}, "BLIZZARD": {131}}[move]
+                   "ICE BEAM": {131}, "BLIZZARD": {131}}[move])
         if st.in_battle:
             raise ValueError(f"teach {move} outside of battle")
         cands = [(i, m) for i, m in enumerate(st.party) if m.species_id in species]
@@ -2816,7 +2843,9 @@ class Agent:
         named = [(i, m) for i, m in cands if simple(m.species) == simple(forget) or simple(m.nickname) == simple(forget)]
         # 기술이 4개 미만인 포켓몬이 가장 쉽다 (지울 기술 고르기 없음). 아니면 레벨이 가장 높은 포켓몬
         lead = self._cut_for_lead(st) if move == "CUT" else None
-        if named:
+        if planned:
+            slot, mon = choice[3], st.party[choice[3]]
+        elif named:
             slot, mon = named[0]
         elif lead is not None:
             slot, mon = lead
@@ -2839,7 +2868,9 @@ class Agent:
                 pick = _forget_choice(mon, move_id, next_gym(st))
             except Exception:
                 pick = None
-            if want is not None:
+            if planned and choice[4] is not None:
+                drop = choice[4]
+            elif want is not None:
                 drop = want
             elif pick is not None and mon.moves[pick[1]].id not in self.HM_MOVE_IDS:
                 drop = pick[1]

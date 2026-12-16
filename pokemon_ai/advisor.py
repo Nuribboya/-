@@ -385,6 +385,13 @@ def overworld_tips(state) -> list[str]:
     tips += area_catch_tips(state)
     tips += learn_tips(state, state.party)
     tips += tm_tips(state)
+    try:
+        plan = plan_tm(state)
+    except Exception:
+        plan = None
+    if plan:
+        tips.append(f"Move plan: teach {plan[1]} {plan[5]}. Use the learn tool (it picks the Pokemon and the move to "
+                    "forget by itself).")
     tips += lead_tips(state)
     return tips
 
@@ -588,3 +595,135 @@ def lead_tips(state) -> list[str]:
     slot = state.party.index(best)
     return [f"Gym tip: put {best.species} FIRST before fighting {gym[1]} (START -> POKEMON -> pick {best.species} "
             f"(slot {slot + 1}) -> SWITCH -> pick the first Pokemon)."]
+
+
+# ---- 사용자 요청: 가장 효율적인 기술 배치 (지금과 앞으로). 가방의 TM 을 누구에게, 무엇을 지우고 가르칠지 ----
+# 상대: 다음 체육관 (타입) 또는 사천왕 + 챔피언 (pret src/data/trainer_parties.h, 첫 도전).
+# 3세대는 기술 타입으로 물리/특수가 갈린다 (pret: IS_TYPE_PHYSICAL) -> 공격/특공 능력치를 곱한다
+LEAGUE_FOES = [  # (종 번호, 레벨)
+    (87, 52), (91, 51), (80, 52), (124, 54), (131, 54),                  # 칸나
+    (95, 51), (107, 53), (106, 53), (95, 54), (68, 56),                  # 시바
+    (94, 54), (42, 54), (93, 53), (24, 56), (94, 58),                    # 국화
+    (130, 56), (148, 54), (148, 54), (142, 58), (149, 60),               # 목호
+]
+# 챔피언 (라이벌): 우리 스타팅의 약점을 찌르는 스타팅을 고른다 -> 이상해씨면 리자몽 팀
+CHAMPION_FOES = {
+    "GRASS": [(18, 59), (65, 57), (112, 59), (103, 59), (130, 61), (6, 63)],
+    "FIRE": [(18, 59), (65, 57), (112, 59), (130, 59), (59, 61), (3, 63)],
+    "WATER": [(18, 59), (65, 57), (112, 59), (59, 59), (103, 61), (9, 63)],
+}
+PHYSICAL_TYPES = {"NORMAL", "FIGHT", "FLYING", "POISON", "GROUND", "ROCK", "BUG", "GHOST", "STEEL"}
+_BAD_EFFECTS = {"DREAM_EATER": 0.0, "EXPLOSION": 0.2, "RECHARGE": 0.6, "SKULL_BASH": 0.6, "SOLAR_BEAM": 0.6,
+                "RAZOR_WIND": 0.6, "SKY_ATTACK": 0.6, "FOCUS_PUNCH": 0.5, "SNORE": 0.0, "FALSE_SWIPE": 0.5,
+                "RECOIL": 0.9, "DOUBLE_EDGE": 0.9, "FUTURE_SIGHT": 0.5}
+
+
+def plan_foes(state) -> tuple[str, list[tuple]]:
+    """(설명, [상대 타입 튜플...]) : 앞으로 싸울 상대"""
+    from .guide import STAGES, current
+    try:
+        i, _ = current(state)
+        keys = [s.key for s in STAGES[i:]]
+    except Exception:
+        keys = []
+    gym = next_gym(state)
+    if gym and gym[0] != "league":
+        return gym[1], [tuple(gym[2])] * 4
+    starters = {t for m in getattr(state, "party", []) or [] if m.species_id in (1, 2, 3, 4, 5, 6, 7, 8, 9)
+                for t in SPECIES[m.species_id][1][:1]}
+    champ = CHAMPION_FOES.get(next(iter(starters), "GRASS"), CHAMPION_FOES["GRASS"])
+    foes = [tuple(SPECIES[sid][1]) for sid, _ in LEAGUE_FOES + champ]
+    return "the Elite Four and the Champion", foes
+
+
+def _move_power(mid: int, user) -> float:
+    m = MOVES.get(mid)
+    if not m:
+        return 0.0
+    name, mtype, power, acc, _pp, effect = m
+    if effect in FIXED_DAMAGE or effect == "LEVEL_DAMAGE":
+        return float(getattr(user, "level", 50)) * 0.9      # NIGHT SHADE 등: 레벨만큼 (공격력 무시)
+    if not power:
+        return 0.0
+    if power == 1:
+        power = 60
+    return power * (acc or 100) / 100 * _BAD_EFFECTS.get(effect, 1.0)
+
+
+def _move_hit(mid: int, user, foe_types) -> float:
+    m = MOVES.get(mid)
+    if not m:
+        return 0.0
+    mtype, effect = m[1], m[5]
+    base = _move_power(mid, user)
+    if not base:
+        return 0.0
+    if effect in FIXED_DAMAGE or effect == "LEVEL_DAMAGE":
+        return base if mult(mtype, foe_types) > 0 else 0.0
+    stab = 1.5 if mtype in types_of(user) else 1.0
+    st = getattr(user, "pstats", ()) or ()
+    stat = (st[0] if mtype in PHYSICAL_TYPES else st[3]) if len(st) >= 4 else 100
+    return base * stab * mult(mtype, foe_types) * stat / 100
+
+
+def moveset_value(user, move_ids, foes) -> float:
+    """상대마다 가장 센 기술의 기대 데미지 합 (상대별 최선의 한 수)"""
+    return sum(max([_move_hit(mid, user, ft) for mid in move_ids] + [0.0]) for ft in foes)
+
+
+def team_value(party, movesets, foes, core) -> float:
+    """상대마다 (팀에서 가장 센 한 수) + 0.2 x (각자 가장 센 한 수의 합). 누가 누구를 견제하는지를 본다:
+    이미 다른 포켓몬이 잘 때리는 상대에겐 새 기술의 가치가 작다"""
+    top = max((m.level for m in party), default=1)
+    total = 0.0
+    for ft in foes:
+        hits = []
+        for i, (mon, ids) in enumerate(zip(party, movesets)):
+            w = (1.0 if i in core else 0.3) * (1.0 if getattr(mon, "pstats", ()) else mon.level / max(top, 1))
+            hits.append(max([_move_hit(mid, mon, ft) for mid in ids] + [0.0]) * w)
+        total += max(hits + [0.0]) + 0.2 * sum(hits)
+    return total
+
+
+def plan_tm(state, banned=()):
+    """가방 TM 중 팀을 가장 강하게 만드는 (gain, TM 이름, 기술 번호, 파티 칸, 지울 칸 또는 None, 설명) 또는 None.
+    TM 은 한 번 쓰면 없어지니 핵심 멤버 (레벨 상위 4) 를 우선한다. HM 기술은 지우지 않는다.
+    자속 공격기를 하나도 안 남기는 배치는 하지 않는다 (사용자 규칙)."""
+    party = list(getattr(state, "party", []) or [])
+    if not party:
+        return None
+    tms = [n for n, q in (getattr(state, "bag", {}) or {}).get("TMs & HMs", []) if q > 0 and n.startswith("TM")]
+    if not tms:
+        return None
+    who, foes = plan_foes(state)
+    core = {i for i, _ in sorted(enumerate(party), key=lambda im: -im[1].level)[:4]}
+    sets = [[mv.id for mv in m.moves] for m in party]
+    base = team_value(party, sets, foes, core)
+    name_to_item = {v: k for k, v in ITEM_NAMES.items() if k in TM_MOVE}
+    best = None
+    for tm in tms:
+        item = name_to_item.get(tm)
+        mid = TM_MOVE.get(item)
+        if not mid or mid not in MOVES or (tm, mid) in banned or not _move_power(mid, party[0]):
+            continue
+        for i, mon in enumerate(party):
+            if item not in TM_LEARN.get(mon.species_id, []) or any(mv.id == mid for mv in mon.moves):
+                continue
+            ids = sets[i]
+            types = types_of(mon)
+            stab = lambda ms: any(MOVES.get(x, ("", "", 0))[2] and MOVES[x][1] in types for x in ms)
+            options = [(None, ids + [mid])] if len(ids) < 4 else [
+                (k, ids[:k] + [mid] + ids[k + 1:]) for k in range(len(ids)) if ids[k] not in HM_MOVES]
+            for drop, new_ids in options:
+                if stab(ids) and not stab(new_ids):
+                    continue
+                trial = sets[:i] + [new_ids] + sets[i + 1:]
+                gain = team_value(party, trial, foes, core) - base
+                if gain <= max(5.0, base * 0.05):
+                    continue
+                if best is None or gain > best[0] + 1e-6:
+                    lost = MOVES[ids[drop]][0] if drop is not None else ""
+                    why = (f"{MOVES[mid][0]} for {mon.species} (vs {who}"
+                           + (f", replaces {lost})" if lost else ")"))
+                    best = (gain, tm, mid, i, drop, why)
+    return best

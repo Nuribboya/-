@@ -5764,3 +5764,30 @@ def test_route2_north_end_cuts_the_tree_to_the_east_path():
     assert "small tree at x=11, y=13" in guide._route2_south(st)
     st.nearby = ["EXIT (door/stairs/mat) at x=17, y=11 -> DiglettsCave_NorthEntrance (7 RIGHT, 11 DOWN; walk: DOWN 11)"]
     assert "x=18, y=26" in guide._route2_south(st) or "Route2_EastBuilding" in guide._route2_south(st)
+
+
+def test_tm_plan_gives_earthquake_to_the_pokemon_that_covers_the_league_best():
+    """사용자 요청: 가장 효율적인 기술 배치 (지금과 앞으로). 가방 TM 을 사천왕+챔피언 기준으로 누구에게 줄지 계산"""
+    from pokemon_ai.advisor import plan_tm
+    from pokemon_ai.firered import STORY_FLAGS
+    from pokemon_ai.gamedata import MOVES
+    ids = {v[0]: k for k, v in MOVES.items()}
+
+    def mon(sid, lv, moves, ps):
+        m = _mon(sid, lv, [ids[x] for x in moves])
+        m.pstats = ps
+        return m
+    party = [mon(3, 62, ["CUT", "RAZOR LEAF", "SOLAR BEAM", "SLEEP POWDER"], (150, 150, 140, 170, 170)),
+             mon(41, 17, ["LEECH LIFE", "SUPERSONIC", "BITE"], (40, 40, 60, 35, 40)),
+             mon(145, 55, ["DRILL PECK", "THUNDERBOLT", "THUNDER WAVE", "AGILITY"], (130, 130, 150, 180, 140)),
+             mon(75, 50, ["ROCK THROW", "MAGNITUDE", "STRENGTH", "SELF DESTRUCT"], (140, 170, 60, 70, 70))]
+    st = _overworld(party, badges=["Boulder", "Cascade", "Thunder", "Rainbow", "Soul", "Marsh", "Volcano", "Earth"],
+                    map_name="Route23")
+    st.story.update({k: True for k in STORY_FLAGS})
+    st.bag = {"TMs & HMs": [("HM01", 1), ("TM26", 1), ("TM04", 1)]}
+    gain, tm, mid, slot, drop, why = plan_tm(st)
+    assert (tm, slot, MOVES[party[slot].moves[drop].id][0]) == ("TM26", 3, "MAGNITUDE"), why
+    assert "Elite Four" in why
+    # 변화기 TM (CALM MIND) 만 있으면 계획 없음
+    st.bag = {"TMs & HMs": [("TM04", 1)]}
+    assert plan_tm(st) is None

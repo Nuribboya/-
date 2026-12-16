@@ -250,6 +250,8 @@ class Mon:
     stages: tuple = ()
     shiny: bool = False   # pret GET_SHINY_VALUE(otId, personality) < SHINY_ODDS(8)
     ability: int = 0
+    # 파티 능력치 (배틀 밖에서도): pret struct Pokemon 0x5A~ atk, def, spe, spa, spd (기술 배치 계산용)
+    pstats: tuple = ()
 
     def line(self) -> str:
         st = f" [{self.status}]" if self.status else ""
@@ -464,6 +466,7 @@ class FireRedMemory:
             moves=_friend_power([self._move(m, p) for m, p in zip(moves_ids, pps) if m], growth[9]),
             types=list(_species_types(species)),
             shiny=is_shiny(personality, ot_id),
+            pstats=struct.unpack_from("<5H", raw, 0x5A) if len(raw) >= 0x64 else (),
         )
 
     def decode_battle_mon(self, raw: bytes) -> Mon | None:
