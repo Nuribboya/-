@@ -2060,6 +2060,21 @@ class Agent:
                 note = f" ({old_name} did nothing the last times, so {moves[slot].name} was used instead)"
         sig = (me.species_id if me else 0, me.hp if me else 0, tuple(m.pp for m in moves),
                st.battle_enemy.hp if st.battle_enemy else 0)
+        scr0 = self._ctrl_screen(0) if getattr(self, "_fight_sig", None) == sig else None
+        self._fight_wait = self.__dict__.get("_fight_wait", 0) + 1 if scr0 in ("busy", "party", "bag") else 0
+        if scr0 in ("party", "bag") and self._fight_wait <= 2:
+            for _ in range(2):
+                self.bridge.press("B", hold=6, wait=40)
+            return f"A {scr0} screen was open, so B closed it. Use fight again when the FIGHT menu shows."
+        if scr0 == "busy" and self._fight_wait <= 2:
+            # 피드백(game1/game2): ONIX 92/92 에 SURF 를 고른 뒤 같은 상태 -> 'SURF did not work (DISABLED?)'
+            # 로 BODY SLAM, ZAPDOS 는 DRILL PECK 대신 FLY. 실제로는 아직 대사/애니메이션 중 (pret gBattlerControllerFuncs
+            # 가 메뉴가 아님) 이라 턴이 안 돌았을 뿐 -> 기술을 바꾸지 않고 A 로 대사만 넘긴다
+            for _ in range(3):
+                self.bridge.press("A", hold=6, wait=40)
+            return (f"The battle text is still running (no menu open: {scr0}), so A was pressed to advance it. "
+                    f"Your {moves[slot].name if moves and slot < len(moves) else 'move'} choice stays; use fight again "
+                    "when the FIGHT menu shows.")
         if getattr(self, "_fight_sig", None) == sig:
             # 피드백(game1): ZUBAT 24/24, LEECH LIFE PP 10 그대로 'fight LEECH LIFE' 6번 -> 기술이 안 나가고 있음.
             # 파티 화면이나 질문 창이 열려 있으면 FIGHT 를 못 누름 -> B 로 닫고 기다린 뒤 다시

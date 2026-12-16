@@ -6037,3 +6037,21 @@ def test_viridian_flies_back_to_indigo_after_a_blackout():
     assert "go_to IndigoPlateau_Exterior" in guide.STAGE_NOW["league"]["ViridianCity"](st)
     st.story["map_IndigoPlateau"] = False
     assert "WEST (Route 22)" in guide.STAGE_NOW["league"]["ViridianCity"](st)
+
+
+def test_same_fight_state_during_battle_text_keeps_the_move(tmp_path, monkeypatch):
+    """피드백(game1/2): ONIX 92/92 에 SURF -> 같은 상태라 'SURF did not work (DISABLED?)' 로 BODY SLAM.
+    실제로는 대사 중 (컨트롤러가 메뉴가 아님) -> A 로 넘기고 기술은 그대로. 메뉴가 열린 채 같으면 예전처럼 바꾼다"""
+    lap = _mon(131, 36, [57, 34], hp=143, max_hp=143)
+    st = _battle_state([lap], kind="trainer", enemy=_mon(95, 45, [33], hp=92, max_hp=92))
+    agent, bridge = _scripted_agent(tmp_path, monkeypatch, [st])
+    screen = {"v": "busy"}
+    agent._ctrl_screen = lambda b: screen["v"]
+    out1 = agent.execute("fight", {"move": "SURF"})
+    assert "SURF" in out1, out1
+    bridge.pressed.clear()
+    out2 = agent.execute("fight", {"move": "SURF"})
+    assert out2.startswith("The battle text is still running") and set(bridge.pressed) <= {"A", "WAIT"}, out2
+    screen["v"] = "action"
+    out3 = agent.execute("fight", {"move": "SURF"})
+    assert "did not work last time" in out3, out3
