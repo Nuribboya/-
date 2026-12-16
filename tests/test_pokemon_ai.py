@@ -5610,6 +5610,53 @@ def test_hm02_side_trip_before_the_league_and_fly_home():
     assert hm.done(_overworld(team, badges=badges, map_name="VictoryRoad_2F"))
 
 
+def test_walk_back_to_viridian_when_fly_gave_up(monkeypatch):
+    """피드백(game1 STUCK, Route16): FLY 를 못 가르쳐 'learn' 만 8번 -> 날기를 포기하면 걸어서 돌아간다"""
+    from pokemon_ai import guide
+    badges = ["Boulder", "Cascade", "Thunder", "Rainbow", "Soul", "Marsh", "Volcano", "Earth"]
+    team = [_mon(145, 54, [65]), _mon(131, 39, [57])]
+    st = _overworld(team, badges=badges, map_name="Route16")
+    st.story["hm02"] = True
+    st.x, st.y = 10, 6
+    monkeypatch.setattr(guide, "FLY_GAVE_UP", False)
+    assert "go_to ViridianCity: FLY" in guide.now_line("league", st)
+    monkeypatch.setattr(guide, "FLY_GAVE_UP", True)
+    assert "Route16_NorthEntrance_1F at x=20, y=6" in guide.now_line("league", st)
+    st.map_name = "Route16_NorthEntrance_1F"
+    assert "x=11, y=3" in guide.now_line("league", st)
+    st.map_name = "VermilionCity"
+    assert "EAST (Route 11)" in guide.now_line("league", st)
+    st.map_name, st.x, st.y = "DiglettsCave_B1F", 80, 70
+    assert "DiglettsCave_NorthEntrance" in guide.now_line("league", st)
+
+
+def test_fly_teach_and_failed_flights_give_up_to_walking(tmp_path, monkeypatch):
+    from pokemon_ai import guide
+    badges = ["Boulder", "Cascade", "Thunder", "Rainbow", "Soul", "Marsh", "Volcano", "Earth"]
+    zap = _mon(145, 54, [65, 85, 86, 97])
+    st = _overworld([zap], badges=badges, map_name="Route16")
+    st.story["map_ViridianCity"] = True
+    st.bag = {"TMs & HMs": [("HM02", 1)], "Key Items": [("TM CASE", 1)]}
+    agent, _ = _scripted_agent(tmp_path, monkeypatch, [st])
+    monkeypatch.setattr(guide, "FLY_GAVE_UP", False)
+    agent._teach_tries = {"FLY": 2}
+    agent.do_teach_hm = lambda *a: (_ for _ in ()).throw(AssertionError("no more tries"))
+    agent._fly_for = lambda t, s: ""
+    try:
+        agent.do_go_to("ViridianCity")
+    except Exception:
+        pass
+    assert guide.FLY_GAVE_UP
+    # 날기 두 번 실패도 포기
+    monkeypatch.setattr(guide, "FLY_GAVE_UP", False)
+    agent2, _ = _scripted_agent(tmp_path, monkeypatch, [st])
+    agent2._can_fly = lambda s: 0
+    agent2.do_fly = lambda town: "The map did not open"
+    assert agent2._fly_for("ViridianCity", st) == ""
+    out = agent2._fly_for("ViridianCity", st)
+    assert "walk instead" in out and guide.FLY_GAVE_UP, out
+
+
 def test_heal_that_did_not_raise_hp_is_not_repeated(tmp_path, monkeypatch):
     """피드백(game2 STUCK): TENTACRUEL 26/108 에 'heal POTION' 6번, HP 그대로 -> 두 번째엔 싸운다.
     파티 칸 HP (배틀 밖 순서) 를 성공으로 읽지 않는다"""

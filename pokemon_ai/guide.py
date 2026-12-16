@@ -2261,10 +2261,65 @@ STAGE_NOW["hm02"] = {
 
 # 비전머신02 를 받은 뒤 (리그 단계): 날아서 상록시티로 돌아가 23번도로에서 훈련
 _FLY_HOME = "go_to ViridianCity: FLY takes you there (go_to teaches FLY first if nobody knows it)."
+# 피드백(game1 STUCK, Route16): FLY 를 못 가르치거나 날기가 실패하면 'go_to ViridianCity' 는 길이 없어 learn 만 반복.
+# 에이전트가 날기를 포기하면 (FLY_GAVE_UP) 걸어서 돌아가는 길 (비전머신02 여행의 반대: pret data/maps warp)
+FLY_GAVE_UP = False
+
+
+def _flies(st) -> bool:
+    if FLY_GAVE_UP:
+        return False
+    knows = any(getattr(mv, "id", 0) == 19 for m in st.party for mv in getattr(m, "moves", []))
+    return knows or _has_flyer(st)
+
+
+def _walk_route16(st):
+    if st.x <= 20:
+        return ("walk back to Viridian City: go_to Route16_NorthEntrance_1F at x=20, y=6 (the gate building) and walk "
+                "through it to its east door.")
+    if _edge_open(st, "EAST"):
+        return "walk back to Viridian City: go_to EAST (Celadon City)."
+    return ("a small tree blocks the way east: go_to small tree at x=41, y=11, press A and answer YES to CUT it. "
+            "Then go_to EAST (Celadon City).")
+
+
+_WALK_HOME = {
+    "Route16_House": "go_to Route16 (outside).",
+    "Route16_NorthEntrance_1F": "go_to Route16 at x=11, y=3 (the east door at the top).",
+    "Route16": _walk_route16,
+    "CeladonCity": "walk back to Viridian City: go_to EAST (Route 7).",
+    "Route7": "go_to Route7_EastEntrance at x=15, y=10 (the gate building east) and walk through it to Saffron City.",
+    "Route7_EastEntrance": "go_to SaffronCity at x=11, y=5 (the east door).",
+    "SaffronCity": "go_to Route6_NorthEntrance (the gate building at the bottom, x=34, y=46), then south.",
+    "Route6_NorthEntrance": "go_to Route6 at x=4, y=9 (the door at the bottom), then SOUTH to Vermilion City.",
+    "Route6": "go_to SOUTH (Vermilion City).",
+    "VermilionCity": "go_to EAST (Route 11) toward Diglett's Cave.",
+    "Route11": "go_to DiglettsCave_SouthEntrance (the cave house at x=6, y=7).",
+    "DiglettsCave_SouthEntrance": "go_to DiglettsCave_B1F (the ladder down).",
+    "DiglettsCave_B1F": "go_to DiglettsCave_NorthEntrance (the ladder at the far top left, x=3, y=3).",
+    "DiglettsCave_NorthEntrance": "go_to Route2 (the exit).",
+    "Route2": _route2_south,
+    "Route2_EastBuilding": "go_to Route2 at x=7, y=10 (the door at the bottom).",
+}
+
+
+def _home(m: str, fly: str):
+    walk = _WALK_HOME[m]
+    def now(st):
+        if m.endswith(("City", "Town")) and _hurt(st):
+            return f"your Pokemon are hurt: go_to {m}_PokemonCenter_1F first."
+        if _flies(st):
+            return fly
+        return walk(st) if callable(walk) else walk
+    return now
+
+
 for _m in ("Route16", "Route7", "CeladonCity", "SaffronCity", "Route6", "VermilionCity", "Route11", "Route2"):
-    STAGE_NOW["league"].setdefault(_m, _town_go(_m, f"{_m}_PokemonCenter_1F", _FLY_HOME)
-                                   if _m.endswith(("City", "Town")) else _FLY_HOME)
+    STAGE_NOW["league"].setdefault(_m, _home(_m, _FLY_HOME))
 for _m, _door in (("Route16_House", "Route16"), ("Route16_NorthEntrance_1F", "Route16 at x=1, y=3"),
                   ("Route7_EastEntrance", "Route7 at x=1, y=5"), ("Route6_NorthEntrance", "SaffronCity at x=4, y=1"),
                   ("DiglettsCave_SouthEntrance", "Route11"), ("Route2_EastBuilding", "Route2 at x=7, y=1")):
-    STAGE_NOW["league"].setdefault(_m, f"go_to {_door} (outside), then {_FLY_HOME}")
+    STAGE_NOW["league"].setdefault(_m, _home(_m, f"go_to {_door} (outside), then {_FLY_HOME}"))
+for _m in ("DiglettsCave_B1F", "DiglettsCave_NorthEntrance"):
+    STAGE_NOW["league"].setdefault(_m, _home(_m, f"go_to {'DiglettsCave_NorthEntrance' if _m.endswith('B1F') else 'Route2'} "
+                                             "(outside), then " + _FLY_HOME))

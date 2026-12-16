@@ -1478,8 +1478,12 @@ class Agent:
                 kind = "TM" if hm in self.TMS else "HM"
                 return (f"The {kind} for {hm} was in the bag but nobody knew it, so it was taught first: "
                         + self.do_teach_hm(hm))
-            except ValueError:
+            except (ValueError, KeyError, IndexError):
                 pass
+        if hm == "FLY":
+            # 피드백(game1 STUCK, Route16): FLY 를 두 번 못 가르침 -> 걸어서 간다
+            from . import guide
+            guide.FLY_GAVE_UP = True
         try:
             flown = self._fly_for(target, self.mem.state())
         except (ValueError, AttributeError, IndexError, KeyError, StopIteration):
@@ -2601,11 +2605,17 @@ class Agent:
             near = set()
         if any(self._fly_town(n) == town for n in near):
             return ""                                   # 바로 옆 마을은 걸어간다
-        if getattr(self, "_fly_failed", None) == (here, town):
+        fails = self.__dict__.setdefault("_fly_fails", {})
+        if fails.get((here, town), 0) >= 2:
             return ""
         out = self.do_fly(town)
         if not out.startswith("Flew"):
-            self._fly_failed = (here, town)
+            # 두 번 실패하면 걸어서 간다 (공략이 걸어가는 길을 알려 줌)
+            fails[(here, town)] = fails.get((here, town), 0) + 1
+            if fails[(here, town)] >= 2:
+                from . import guide
+                guide.FLY_GAVE_UP = True
+                return out + " FLY failed twice here, so walk instead: follow the guide's walking route."
             return ""
         if self._fly_town(target) and target.strip() not in (town, self.FLY_LANDS.get(town, town)):
             return out + " Then: " + self.do_go_to(target)
@@ -2849,7 +2859,8 @@ class Agent:
                    "GIGA DRAIN": "It is a strong special Grass move that also heals you.",
                    "RETURN": "It is a strong Normal move (stronger the more your Pokemon likes you): Poison types "
                              "do not resist it.",
-                   "SECRET POWER": "It is a Normal move (power 70) that Poison types do not resist."}[move]
+                   "SECRET POWER": "It is a Normal move (power 70) that Poison types do not resist.",
+                   "FLY": "go_to a town you have visited (far away) now flies there by itself."}.get(move, "")
             return f"Taught {move} to {mon.species}{gone}. {use}"
         return (f"Tried to teach {move} from the bag but it is not confirmed. Press B until the map shows, then try "
                 "learn again.")
@@ -2873,6 +2884,9 @@ class Agent:
             if hm and tries.get(hm, 0) < 2:
                 tries[hm] = tries.get(hm, 0) + 1
                 return self.do_teach_hm(hm, forget)
+            if hm == "FLY":
+                from . import guide
+                guide.FLY_GAVE_UP = True        # 피드백(game1 STUCK): 못 가르치면 공략이 걸어가는 길을 알려 준다
             if not st.in_battle:
                 # 피드백(game4): HM01 을 받았는데 'learn' 이 'no Pokemon is waiting' -> 왜 안 되는지 피드백에 남긴다
                 tms = [n for n, q in st.bag.get("TMs & HMs", [])]
