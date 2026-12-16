@@ -5490,7 +5490,15 @@ def test_fight_drops_a_move_that_did_nothing_and_dream_eater_needs_sleep(tmp_pat
     for _ in range(3):
         agent._fight_sig = None          # 상태 비교로는 못 잡은 경우 (게임 피드백 그대로)
         outs.append(agent.execute("fight", {"move": "CURSE"}))
-    assert "did nothing the last times" in outs[2], outs
+    # 데미지를 주는 기술이 NIGHT SHADE 하나뿐이면 변화기(CURSE/CONFUSE RAY)로 바꾸지 않는다
+    assert all("FIGHT -> NIGHT SHADE" in o for o in outs), outs
+    h.moves[1] = fr.Move(85, "THUNDERBOLT", 15, 95, "ELECTR", 100)     # 다른 공격기가 있으면 그쪽으로
+    agent, _ = _scripted_agent(tmp_path, monkeypatch, [st])
+    outs = []
+    for _ in range(3):
+        agent._fight_sig = None
+        outs.append(agent.execute("fight", {"move": "NIGHT SHADE"}))
+    assert any("did nothing the last times" in o for o in outs), outs
 
 
 def test_fly_to_a_far_town_counts_cells_on_the_region_map(tmp_path, monkeypatch):

@@ -1912,11 +1912,11 @@ class Agent:
         if ban and moves and slot < len(moves) and moves[slot].name == ban[0]:
             # 피드백(game3 STUCK): HAUNTER 가 PP 0 인 DREAM EATER 를 6번 (결과도 HP 도 그대로). 아무 일도 안 일어난
             # 기술은 이 상대에게 다시 고르지 않고, PP 가 남은 다른 기술 중 가장 센 것으로
-            left = [x for x in scores if x[1] != slot and moves[x[1]].pp > 0]
+            left = [x for x in scores if x[1] != slot and moves[x[1]].pp > 0 and x[0] > 0]
             alt = [i for i, m in enumerate(moves) if i != slot and m.pp > 0]
-            if left or alt:
+            if left or (alt and moves[slot].pp == 0):
                 old_name = moves[slot].name
-                slot = max(left)[1] if left and max(left)[0] > 0 else alt[0]
+                slot = max(left)[1] if left else alt[0]
                 note = f" ({old_name} did nothing the last times, so {moves[slot].name} was used instead)"
         sig = (me.species_id if me else 0, me.hp if me else 0, tuple(m.pp for m in moves),
                st.battle_enemy.hp if st.battle_enemy else 0)
@@ -1930,9 +1930,12 @@ class Agent:
             last = getattr(self, "_fight_slot", None)
             others = [x for x in scores if x[1] != last and moves[x[1]].pp > 0]
             alt = [i for i, m in enumerate(moves) if i != last and m.pp > 0]
-            if last == slot and (others or alt):
+            # 피드백(game3): ZAPDOS 가 DRILL PECK 대신 THUNDER WAVE (데미지 0) 로 바뀜 -> 데미지를 주는 다른 기술만 고른다.
+            # 없으면 같은 기술을 다시 (B 로 창은 닫았다)
+            hit = [x for x in others if x[0] > 0]
+            if last == slot and (hit or (alt and not any(x[0] > 0 for x in scores))):
                 old = moves[slot].name
-                slot = max(others)[1] if others and max(others)[0] > 0 else alt[0]
+                slot = max(hit)[1] if hit else alt[0]
                 note = f" ({old} did not work last time (maybe DISABLED), so {moves[slot].name} was used instead)"
         self._fight_sig = sig
         self._fight_slot = slot
