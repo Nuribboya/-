@@ -4953,6 +4953,14 @@ def test_walk_out_of_the_power_plant_goes_to_zapdos_instead(monkeypatch):
     out = agent._walk_into_exit_off_plan(st, "DOWN", 1)
     assert went == ["Zapdos"] and "plan says go_to Zapdos" in out
     assert agent._walk_into_exit_off_plan(st, "LEFT", 1) == ""
+    # 피드백(game2): 6번도로 맨 아래에서 'walk DOWN 1' 로 맵 끝을 넘어 갈색시티로 -> 공략 목표 (관문) 로
+    st.map_name, st.x, st.y = "Route6", 12, 39
+    st.nearby = ["MAP EDGE SOUTH -> VermilionCity; walk: DOWN 1"]
+    monkeypatch.setattr(guide, "goal_text", lambda s: "RIGHT NOW (Route6): go_to Route6_NorthEntrance at x=12, y=5")
+    agent._guided_now = lambda: "Route6_NorthEntrance at x=12, y=5"
+    went.clear()
+    out = agent._walk_into_exit_off_plan(st, "DOWN", 1)
+    assert went == ["Route6_NorthEntrance at x=12, y=5"], out
 
 
 def test_legend_in_the_pc_box_is_taken_into_the_party():

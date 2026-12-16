@@ -666,6 +666,14 @@ class Agent:
                     dest = m.group(1)
                     break
         if not dest:
+            # 피드백(game2): 6번도로 맨 아래 (12,39) 에서 'walk DOWN 1' -> 갈색시티 -> 'go_to Route6' -> 반복.
+            # 걷는 방향 그대로 몇 칸이면 맵 끝을 넘는 길 (MAP EDGE ...; walk: DOWN 1) 도 출구로 본다
+            for n in getattr(st, "nearby", []) or []:
+                m = re.match(r"MAP EDGE \w+ -> (\w+); walk: (\w+) (\d+)$", n)
+                if m and m.group(2) == direction and int(m.group(3)) <= int(steps):
+                    dest = m.group(1)
+                    break
+        if not dest:
             return ""
         try:
             from .guide import goal_text
