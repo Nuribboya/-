@@ -161,6 +161,11 @@ def render(items: list[dict], statuses: dict[str, dict], with_status: bool, root
             lines += ["", "<details><summary>guide RIGHT NOW per game</summary>", ""]
             lines += [f"- {g}: {scrub(str(n))[:200]}" for g, n in nows]
             lines += ["", "</details>"]
+        mv = [(g, s.get("moves")) for g, s in sorted(statuses.items()) if s.get("moves")]
+        if mv:
+            lines += ["", "<details><summary>party moves per game</summary>", ""]
+            lines += [f"- {g}: {scrub(str(m))[:400]}" for g, m in mv]
+            lines += ["", "</details>"]
         detail = [(g, s.get("recent"), s.get("version", "")) for g, s in sorted(statuses.items()) if s.get("recent")]
         if detail:
             lines += ["", "<details><summary>last 3 actions per game</summary>", ""]

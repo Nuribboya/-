@@ -440,6 +440,9 @@ class Agent:
                               party=" ".join(f"{m.species.title()}{m.level}" + ("*SHINY*" if getattr(m, "shiny", False) else "")
                                              + ("x" if m.hp == 0 else "")
                                              for m in state.party),
+                              # 사용자 요청: 라프라스가 ICE BEAM 을 배웠는지 같은 기술 배치를 피드백에서 확인
+                              moves="; ".join(f"{m.species.title()}{m.level}: " + "/".join(mv.name.title() for mv in m.moves)
+                                              for m in state.party),
                               # 피드백 진단: 상태표만으로는 같은 구간을 맴도는 이유(go_to 가 어디서 멈추는지)가 안 보임
                               recent=[str(r)[:160] for r in list(getattr(self, "recent", None)
                                                                   or self.learn.progress.recent)[-3:]])
@@ -1512,6 +1515,12 @@ class Agent:
             patch = ""
         if patch:
             return patch
+        try:
+            detour = self._item_detour(target)
+        except Exception:
+            detour = ""
+        if detour:
+            return detour
         self._battle_heals = 0   # 배틀 밖에서 걸으면 다음 배틀의 회복약 횟수를 새로 센다
         target = self._guide_exit(target)
         lead_note = ""
@@ -2446,6 +2455,39 @@ class Agent:
             return f"Tried {name} on the fainted {mon.species} but it was NOT used. Pressed B to go back."
         return (f"League battle: {mon.species} Lv{mon.level} had fainted, so {name} brought it back "
                 f"(your {me.species} has {me.hp}/{me.max_hp} HP). Press A to read the text.")
+
+    # 사용자 요청: 지나가다 도구(바닥의 몬스터볼 모양 아이템)가 보이면 줍는다. 가까운 것 (걸어서 ITEM_DETOUR 걸음 안)
+    # 만, 맵의 한 자리당 한 번만 시도한다. 오박사 연구소의 몬스터볼은 스타팅이라 제외
+    ITEM_DETOUR = 10
+
+    def _item_detour(self, target: str) -> str:
+        if getattr(self, "_in_detour", False):
+            return ""
+        st = self.mem.state()
+        if st.in_battle or st.map_name.startswith("PalletTown_ProfessorOaksLab") or "poke ball" in target.lower():
+            return ""
+        self.mem.state()                                    # surroundings() 가 경로를 채운다
+        routes = getattr(self.mem, "routes", {}) or {}
+        tried = self.__dict__.setdefault("_items_tried", set())
+        near = sorted(((len(v[1]), k) for k, v in routes.items()
+                       if k.startswith("poke ball") and isinstance(v[1], list) and 0 < len(v[1]) <= self.ITEM_DETOUR
+                       and (st.map_name, k) not in tried), key=lambda t: t[0])
+        if not near:
+            return ""
+        steps, key = near[0]
+        tried.add((st.map_name, key))
+        before = sum(q for items in st.bag.values() for _, q in items)
+        self._in_detour = True
+        try:
+            got = self.do_go_to(key)
+            for _ in range(3):
+                self.bridge.press("A", hold=6, wait=40)     # 'found ITEM!' / 'put it in the pocket' 글
+            after = sum(q for items in self.mem.state().bag.values() for _, q in items)
+        finally:
+            self._in_detour = False
+        what = "picked it up" if after > before else "it was not picked up"
+        return (f"An item was {steps} steps away, so went to get it first ({what}): {got}. Then: "
+                + self.do_go_to(target))
 
     def _field_patch_up(self, st) -> str:
         """사천왕 방 사이 (센터 없음): 기절한 포켓몬은 REVIVE, HP 가 깎였으면 회복약. 하나 쓰고 돌아간다"""

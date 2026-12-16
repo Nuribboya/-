@@ -5804,3 +5804,19 @@ def test_fight_strength_outside_battle_runs_the_victory_road_plan(tmp_path, monk
     agent._guided_now = lambda: ""
     for _ in range(2):
         assert agent.do_fight("TACKLE").startswith("The battle has not started")
+
+
+def test_go_to_picks_up_a_nearby_item_ball_first(tmp_path, monkeypatch):
+    """사용자 요청: 지나가다 도구가 보이면 줍기. 가까운 것만, 한 자리당 한 번"""
+    st = _overworld([_mon(3, 62, [22])], map_name="VictoryRoad_1F", bag={"Items": [("REVIVE", 1)]})
+    after = _overworld([_mon(3, 62, [22])], map_name="VictoryRoad_1F", bag={"Items": [("REVIVE", 1), ("TM02", 1)]})
+    agent, _ = _scripted_agent(tmp_path, monkeypatch, [st, st, after])
+    agent.mem.routes = {"poke ball (item, or a starter in oak's lab) at x=12, y=3": ("person", ["UP"] * 4),
+                        "poke ball (item, or a starter in oak's lab) at x=14, y=1": ("person", ["UP"] * 30)}
+    went = []
+    agent.do_go_to = lambda t: went.append(t) or "arrived"
+    out = agent._item_detour("VictoryRoad_2F")
+    assert went == ["poke ball (item, or a starter in oak's lab) at x=12, y=3", "VictoryRoad_2F"], went
+    assert "4 steps away" in out and "picked it up" in out, out
+    went.clear()
+    assert agent._item_detour("VictoryRoad_2F") == ""          # 같은 자리는 다시 안 감, 먼 것은 안 감
