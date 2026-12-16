@@ -2138,6 +2138,13 @@ class Agent:
             # 피드백(game2 STUCK): ZAPDOS Lv51 이 야생 MANKEY Lv3 앞에서 POTION 만 시도 -> 한 방이면 끝난다
             return (f"The foe {foe.species} is only Lv{foe.level}, so you attack instead of healing: "
                     + self.do_fight("BEST"))
+        foe_key = (foe.species_id, foe.max_hp) if foe else None
+        last = getattr(self, "_last_heal", None)
+        if me0 is not None and last == (foe_key, me0.species_id, me0.hp):
+            # 피드백(game2 STUCK): 같은 HP 에서 'heal POTION' 6번 -> HP 가 그대로면 회복약이 안 들어간 것. 그 턴은 싸운다
+            self._last_heal = None
+            return "The last potion did not raise HP, so you fight this turn: " + self.do_fight("BEST")
+        self._last_heal = (foe_key, me0.species_id, me0.hp) if me0 is not None else None
         want = simple(item)
         pick = next((h for h in healers if simple(h[1]) == want), None)
         if pick is None:
@@ -2161,14 +2168,14 @@ class Agent:
         # 피드백(game2 STUCK): FRLG 는 파티 화면을 닫고 '아이템 사용 연출' 뒤에야 HP/가방이 바뀐다
         #   (pret party_menu.c Task_DoUseItemAnim -> CB2_UseItem -> ItemUseCB_MedicineStep)
         #   -> 30프레임 만에 확인하면 '안 씀' 으로 보고 B 를 눌러 버렸다. 몇 번 더 기다리며 확인한다.
-        slot0 = next((k for k, m in enumerate(st.party) if me and m.species == me.species and m.hp == me.hp), None)
-        for _ in range(8):
+        # 피드백(game2 STUCK): 파티 칸으로 HP 를 읽었더니 'Used POTION (26 -> 89)' 인데 실제론 그대로. pret party_menu.c:
+        # 배틀 중 파티 화면은 열릴 때만 배틀 순서 (UpdatePartyToBattleOrder), 닫히면 원래 순서라 다른 포켓몬 (ZAPDOS 89) 을
+        # 읽음 -> 가방 개수와 배틀 중 포켓몬 HP 만 본다
+        for _ in range(10):
             self.bridge.wait(30)
             after = self.mem.state()
             left = next((q for n, q in after.bag.get("Items", []) if n == name), 0)
             hp1 = after.battle_player.hp if after.battle_player else hp0
-            if slot0 is not None and slot0 < len(after.party):
-                hp1 = max(hp1, after.party[slot0].hp)
             if left < before or hp1 > hp0:
                 break
         if left >= before and hp1 <= hp0:

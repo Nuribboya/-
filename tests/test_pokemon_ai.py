@@ -5595,3 +5595,18 @@ def test_hm02_side_trip_before_the_league_and_fly_home():
     st2 = _overworld([_mon(131, 39, [57])], badges=badges, map_name="Route23")
     assert hm.done(st2)
     assert hm.done(_overworld(team, badges=badges, map_name="VictoryRoad_2F"))
+
+
+def test_heal_that_did_not_raise_hp_is_not_repeated(tmp_path, monkeypatch):
+    """피드백(game2 STUCK): TENTACRUEL 26/108 에 'heal POTION' 6번, HP 그대로 -> 두 번째엔 싸운다.
+    파티 칸 HP (배틀 밖 순서) 를 성공으로 읽지 않는다"""
+    tc = _mon(73, 35, [51, 61], hp=26, max_hp=108)
+    zap = _mon(145, 52, [65], hp=89, max_hp=157)
+    st = _battle_state([zap, tc], bag={"Items": [("POTION", 3)]}, active=tc,
+                       enemy=_mon(22, 40, [65], hp=114, max_hp=114))
+    agent, _ = _scripted_agent(tmp_path, monkeypatch, [st])
+    agent.do_fight = lambda m: "FIGHT -> BUBBLEBEAM"
+    out = agent.execute("heal", {"item": "POTION"})
+    assert "was NOT used" in out, out
+    out = agent.execute("heal", {"item": "POTION"})
+    assert out.startswith("The last potion did not raise HP, so you fight") and "BUBBLEBEAM" in out, out
