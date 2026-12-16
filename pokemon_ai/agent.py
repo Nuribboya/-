@@ -855,6 +855,7 @@ class Agent:
         if floor == "2F" and in_2f_exit_area(st.x, st.y) and not league_ready(st):
             return ""
         log, pushes = [], 0
+        self._vr_restrength = False      # 한 번 부를 때마다 STRENGTH 다시 켜기는 한 번까지
         for _ in range(120):
             st = self.mem.state()
             if st.in_battle or not st.map_name.endswith(floor):
@@ -907,11 +908,20 @@ class Agent:
             self.mem.state()
             if target in (getattr(self.mem, "boulders", set()) or set()) or chain_name == "3D":
                 pushes += 1
+                self._vr_restrength = False
                 continue
             self.bridge.press(d, hold=8, wait=48)   # 처음 한 번은 몸만 돌 수 있다
             self.mem.state()
             if target in (getattr(self.mem, "boulders", set()) or set()):
                 pushes += 1
+                continue
+            # 피드백(game3): 2F (6,16) 에서 'did not move' 반복 - 힘 플래그를 켜진 걸로 읽어 STRENGTH 를 다시 안 씀.
+            # 실패하면 한 번은 바위를 보고 A -> YES 로 다시 켠다 (이미 켜져 있으면 '...possible to move' 한 쪽만 뜸)
+            if not getattr(self, "_vr_restrength", False):
+                self._vr_restrength = True
+                for b, w in self.STRENGTH_KEYS:
+                    self.bridge.press(b, hold=6, wait=w)
+                log.append("used STRENGTH again")
                 continue
             log.append(f"the boulder did not move {d} from ({px},{py})")
             break
@@ -2025,6 +2035,10 @@ class Agent:
                 return ("heal works only in battle (outside battle, the Nurse at a Pokemon Center heals for free), "
                         f"so went on with the plan: " + self.do_go_to(guided))
             raise ValueError("heal works in battle. Outside battle, heal for free at a Pokemon Center (talk to the nurse).")
+        me0 = st.battle_player
+        if me0 is not None and me0.hp == 0 and any(m.hp > 0 for m in st.party):
+            # 피드백(game2 STUCK): 라이벌전에서 ZAPDOS 가 쓰러진 채 'heal POTION' 6번 (기절한 포켓몬엔 못 씀)
+            return "Your Pokemon fainted, so it cannot be healed now: " + self.do_switch("BEST")
         items = st.bag.get("Items", [])
         cures = {c for pair in CURES.values() for c in pair}
         simple = lambda v: "".join(ch for ch in v.upper() if ch.isalnum())

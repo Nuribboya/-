@@ -5348,3 +5348,48 @@ def test_learn_with_nothing_to_learn_in_victory_road_pushes_boulders():
     a._victory_road_hook = lambda: "Victory Road: pushed 3 boulder(s)"
     out = a.do_learn("STRENGTH")
     assert "pushed 3 boulder" in out
+
+
+def test_victory_road_turns_strength_on_again_when_the_flag_looks_stale():
+    """피드백(game3): 2F (6,16) 에서 힘 플래그를 켜진 걸로 읽어 STRENGTH 를 안 쓰고 밀기만 실패 반복"""
+    from pokemon_ai.agent import Agent
+    from pokemon_ai.boulders import STEP
+    world = {"x": 7, "y": 17, "b": {(7, 18), (4, 12), (16, 3)}, "on": False, "pushes": 0}
+
+    class Mem:
+        def state(self):
+            self.boulders, self.reach = set(world["b"]), {}
+            return SimpleNamespace(map_name="VictoryRoad_1F", x=world["x"], y=world["y"], in_battle=False,
+                                   puzzle={"strength": True}, party=[])
+
+    class Bridge:
+        def press(self, b, hold=6, wait=20):
+            if b == "A":
+                world["on"] = True
+            if b in STEP and world["on"]:
+                dx, dy = STEP[b]
+                at = (world["x"] + dx, world["y"] + dy)
+                if at in world["b"]:
+                    world["b"].remove(at)
+                    world["b"].add((at[0] + dx, at[1] + dy))
+                    world["pushes"] += 1
+
+    a = Agent.__new__(Agent)
+    a.mem, a.bridge = Mem(), Bridge()
+    a.do_walk = lambda d, n: "walk: moved 0/1 tiles, stopped: blocked"
+    out = a._victory_road(a.mem.state())
+    assert world["pushes"] == 1 and "used STRENGTH again" in out
+
+
+def test_heal_with_the_active_pokemon_fainted_switches_instead():
+    """피드백(game2 STUCK): 쓰러진 ZAPDOS 로 'heal POTION' 6번 -> 다음 포켓몬을 내보낸다"""
+    from pokemon_ai.agent import Agent
+    zap = _mon(145, 51, [65], hp=0, max_hp=154)
+    st = _battle_state([zap, _mon(67, 28, [2], hp=88, max_hp=88)], kind="trainer", active=zap,
+                       bag={"Items": [("POTION", 3)]}, enemy=_mon(6, 53, [53], hp=48, max_hp=161))
+    a = Agent.__new__(Agent)
+    a.mem = type("M", (), {"state": lambda self: st})()
+    a._foe_down = lambda s: ""
+    a._safari_run = lambda s: ""
+    a.do_switch = lambda p: f"switched {p}"
+    assert "switched BEST" in a.do_heal("POTION")
