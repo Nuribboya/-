@@ -2639,6 +2639,12 @@ def test_go_to_an_exit_off_the_guide_plan_is_refused_twice(tmp_path, monkeypatch
     monkeypatch.setattr(guide, "goal_text", lambda st: "RIGHT NOW (Route4): use go_to MtMoon_1F (the cave).")
     assert agent._off_plan_exit("MtMoon_1F", "mtmoon_1f", "exit") == ""
     assert "NOT the next step" in agent._off_plan_exit("Route3", "route3", "exit")
+    # 피드백(game2): 맵 이름표 'ViridianCity_Gym' 에 'viridiancity' 가 들어 있어 밖으로 나가는 걸 공략대로라고 봄
+    agent._off_plan = None
+    monkeypatch.setattr(guide, "goal_text", lambda st: "RIGHT NOW (ViridianCity_Gym): go_to Giovanni and battle.")
+    assert "NOT the next step" in agent._off_plan_exit("ViridianCity", "viridiancity", "exit")
+    monkeypatch.setattr(guide, "goal_text", lambda st: "RIGHT NOW (ViridianCity): go_to ViridianCity_Gym and battle.")
+    assert agent._off_plan_exit("ViridianCity_Gym", "viridiancity_gym", "exit") == ""
 
 
 def _battle_state(party, kind="wild", bag=None, enemy=None, active=None, money=0, map_name="Route3"):

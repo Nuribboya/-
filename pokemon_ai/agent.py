@@ -672,7 +672,8 @@ class Agent:
             now = next((ln for ln in goal_text(st).splitlines() if ln.startswith("RIGHT NOW")), "")
         except Exception:
             return ""
-        if "go_to" not in now or dest.lower() in now.lower():
+        body = self._now_body(now)
+        if "go_to" not in body or dest.lower() in body.lower():
             return ""
         guided = self._guided_now()
         if not guided or guided.lower() == dest.lower():
@@ -1302,6 +1303,12 @@ class Agent:
 
     OFF_PLAN_ALLOW = 6  # 공략과 다른 출구를 이만큼 연달아 고집하면 보내 준다 (공략이 틀렸을 수도 있으니)
 
+    @staticmethod
+    def _now_body(now: str) -> str:
+        """'RIGHT NOW (맵이름): ...' 에서 맵 이름표를 뺀 본문"""
+        m = re.match(r"RIGHT NOW(?: \([^)]*\))?:\s*", now)
+        return now[m.end():] if m else now
+
     def _off_plan_exit(self, target: str, key: str, kind: str) -> str:
         """공략의 RIGHT NOW 줄이 있는데 거기 나오지 않는 출구(맵 이름)로 가려 하면 막는다.
         피드백: 달맞이산 B2F 에서 공략은 '화석을 가져가라' 인데 모델이 'go_to MtMoon_B1F' -> 가장 가까운 사다리로
@@ -1324,7 +1331,10 @@ class Agent:
             # 피드백(game3): 5마리 기절인데 센터로 가려던 go_to 를 '공략과 다르다' 며 서쪽으로 돌림 -> 회복은 막지 않는다
             self._off_plan = None
             return ""
-        if any(n and n in simple(now) for n in names) or "goto" not in simple(now):
+        # 피드백(game2): 체육관 안 'RIGHT NOW (ViridianCity_Gym): go_to Giovanni' 의 맵 이름표에 'viridiancity' 가 들어
+        # 있어 'go_to ViridianCity' (밖으로) 를 공략대로라고 봄 -> 체육관 문 들락날락 3시간. 이름표는 빼고 본다
+        body = self._now_body(now)
+        if any(n and n in simple(body) for n in names) or "goto" not in simple(body):
             self._off_plan = None
             return ""
         last, count = getattr(self, "_off_plan", None) or (None, 0)
