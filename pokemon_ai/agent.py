@@ -442,7 +442,8 @@ class Agent:
                                              for m in state.party),
                               # 사용자 요청: 라프라스가 ICE BEAM 을 배웠는지 같은 기술 배치를 피드백에서 확인
                               moves="; ".join(f"{m.species.title()}{m.level}: " + "/".join(mv.name.title() for mv in m.moves)
-                                              for m in state.party),
+                                              for m in state.party)
+                              + (f" | last teach: {self._teach_log}" if getattr(self, "_teach_log", "") else ""),
                               # 피드백 진단: 상태표만으로는 같은 구간을 맴도는 이유(go_to 가 어디서 멈추는지)가 안 보임
                               recent=[str(r)[:300] for r in list(getattr(self, "recent_full", None) or getattr(self, "recent", None)
                                                                   or self.learn.progress.recent)[-3:]])
@@ -1467,6 +1468,7 @@ class Agent:
     def _teach_pending(self) -> tuple[str, str]:
         """(가르칠 HM/TM 기술, 가르친 결과 또는 ''). 가방의 HM/TM (기술 배치 계획 포함) 을 먼저 가르친다.
         메뉴가 어긋나 못 가르치면 기술마다 두 번까지만 (go_to 마다 메뉴만 여는 순환 방지)"""
+        self._teach_retry_window()
         try:
             st_hm = self.mem.state()
             hm = "" if st_hm.in_battle else (self._hm_to_teach(st_hm) or self._tm_to_teach(st_hm))
@@ -1478,9 +1480,23 @@ class Agent:
             try:
                 kind = "HM" if hm in self.HMS else "TM"
                 return hm, f"({kind} {hm} first) " + self.do_teach_hm(hm)
-            except (ValueError, KeyError, IndexError):
-                pass
+            except (ValueError, KeyError, IndexError) as e:
+                self._teach_log = f"{hm}: error {e}"[:160]
         return hm, ""
+
+    TEACH_RETRY_S = 1200
+
+    def _teach_retry_window(self) -> None:
+        """피드백(game3): SHOCK WAVE 를 두 번 못 가르친 뒤 썬더가 계속 전기기술 없이 'nothing to learn'.
+        두 번 실패 제한은 메뉴만 여는 순환을 막으려는 것 -> 20분 지나면 다시 해 본다"""
+        now = time.monotonic()
+        last = self.__dict__.get("_teach_reset_at")
+        if last is None:
+            self._teach_reset_at = now
+        elif now - last > self.TEACH_RETRY_S:
+            self._teach_reset_at = now
+            for k in ("_teach_tries", "_tm_tries", "_tm_banned"):
+                self.__dict__.pop(k, None)
 
     def do_go_to(self, target: str) -> str:
         """Nearby 목록의 목표까지 계산된 경로를 끝까지 걷는다 (작은 모델이 여러 단계 경로를 못 따라가서).
@@ -3232,6 +3248,7 @@ class Agent:
         for _ in range(5):
             press("B", 40)                                  # 대사 / TM CASE / 가방 / 메뉴 닫기
         self._escape_menus()                                # 아직 메뉴 안이면 (YES/NO 가 서로 부르는 곳) 빠져나온다
+        self._teach_log = (f"{move} -> {mon.species}: " + ("taught" if ok else "not confirmed (" + "; ".join(diag) + ")"))[:160]
         if ok:
             gone = f" (forgot {mon.moves[drop].name})" if drop is not None else ""
             use = {"CUT": "To cut a small tree: face it and press A, then choose YES.",
@@ -3265,6 +3282,7 @@ class Agent:
             if not st.in_battle and self._cut_to_teach(st):
                 # 피드백(game4): HM01 을 받은 뒤 'learn forget CUT' -> 가르칠 도구가 없어 반복. 가방에서 대신 가르친다
                 return self.do_teach_cut(forget)
+            self._teach_retry_window()
             hm = "" if st.in_battle else (self._hm_to_teach(st) or self._tm_to_teach(st))
             tries = self.__dict__.setdefault("_teach_tries", {})
             # 피드백(game1 STUCK): 관문 안에서 'learn forget STRENGTH' -> 'not confirmed' 6번. go_to 처럼 두 번까지만
@@ -3283,6 +3301,11 @@ class Agent:
                        f"{', '.join(knows) or 'nobody'}; can learn CUT: {', '.join(can) or 'nobody'})")
                 # 피드백(game1): PARAS 가 이미 CUT 을 아는데 쓰레기통 체육관에서 'learn forget CUT' 만 6번 반복.
                 # 배울 게 없으면 공략의 RIGHT NOW 목표로 대신 간다 (막힌 walk 와 같은 방식)
+                # 피드백(game3): 3F 에선 공략 문장의 예시 'go_to VictoryRoad_2F' 로 내려가고, 2F 에선 바위 밀기가 3F 로
+                # 올려 보내 사다리만 오르내림 -> 챔피언로드에선 바위/훈련 계획을 먼저
+                road = self._victory_road_hook() if str(st.map_name).startswith("VictoryRoad_") else ""
+                if road:
+                    return f"(nothing to learn, so went on with the Victory Road plan) {road} ({why})"
                 guided = self._guided_now()
                 if guided:
                     # 피드백(game1 STUCK): 앞의 긴 'nothing to learn (가방 목록...)' 때문에 피드백 120자에 go_to 결과가 안 보임

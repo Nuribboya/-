@@ -5971,3 +5971,29 @@ def test_tm_forget_screen_moves_the_cursor_until_it_is_on_the_move(tmp_path, mon
     out = agent.do_teach_hm("RETURN", forget="VINE WHIP")
     assert out.startswith("Taught RETURN to VENUSAUR (forgot VINE WHIP)"), out
     assert state["picked"] == 3 and state["downs"] == 5, state
+
+
+def test_failed_teach_limit_lifts_after_a_while(tmp_path, monkeypatch):
+    """피드백(game3): SHOCK WAVE 두 번 실패 뒤 썬더가 계속 전기기술 없이 'nothing to learn' -> 20분 뒤 다시"""
+    agent, _ = _scripted_agent(tmp_path, monkeypatch, [_overworld([_mon(145, 55, [65])])])
+    clock = {"t": 1000.0}
+    monkeypatch.setattr("pokemon_ai.agent.time.monotonic", lambda: clock["t"])
+    agent._teach_retry_window()
+    agent._teach_tries = {"SHOCK WAVE": 2}
+    agent._tm_banned = {("TM34", 351)}
+    clock["t"] += 600
+    agent._teach_retry_window()
+    assert agent._teach_tries == {"SHOCK WAVE": 2}
+    clock["t"] += 700
+    agent._teach_retry_window()
+    assert "_teach_tries" not in agent.__dict__ and "_tm_banned" not in agent.__dict__
+
+
+def test_learn_with_nothing_to_teach_in_victory_road_runs_the_road_plan(tmp_path, monkeypatch):
+    """피드백(game3): 'learn forget STRENGTH' 가 3F 에선 공략 예시대로 2F 로, 2F 에선 바위 계획으로 3F 로 -> 사다리 왕복"""
+    st = _overworld([_mon(145, 55, [19, 97, 197, 65])], map_name="VictoryRoad_3F")
+    agent, _ = _scripted_agent(tmp_path, monkeypatch, [st])
+    agent._guided_now = lambda: "VictoryRoad_2F"
+    agent._victory_road_hook = lambda: "ROAD PLAN"
+    out = agent.do_learn("STRENGTH")
+    assert out.startswith("(nothing to learn, so went on with the Victory Road plan) ROAD PLAN"), out
