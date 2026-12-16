@@ -5426,10 +5426,12 @@ def test_use_strength_presses_a_until_the_flag_is_on_before_any_b():
     assert pressed[1:first_b] == ["A"] * 4
 
 
-def test_train_on_route23_before_victory_road():
-    """사용자 요청: 챔피언로드 전에 키운다 (4마리 Lv45+). 입구 1F 에서 되돌아가 23번도로 풀숲 (13..16, 42) 을 왔다 갔다"""
+def test_train_on_route23_before_victory_road(monkeypatch):
+    """사용자 요청: 챔피언로드 전에 키운다 (4마리 Lv45+). 입구 1F 에서 되돌아가 23번도로 풀숲 (13..16, 42) 을 왔다 갔다
+    (나중 요청으로 꺼 둠: TRAIN_BEFORE_VR = False)"""
     from pokemon_ai import guide
     from pokemon_ai.agent import Agent
+    monkeypatch.setattr(guide, "TRAIN_BEFORE_VR", True)
     party = [_mon(3, 61, [22], hp=180, max_hp=180), _mon(145, 54, [65], hp=150, max_hp=150),
              _mon(74, 48, [70], hp=120, max_hp=120), _mon(131, 32, [57], hp=100, max_hp=100)]
     st = _overworld(party, map_name="Route23")
@@ -5653,3 +5655,15 @@ def test_double_battle_sends_out_a_replacement_after_a_faint(tmp_path, monkeypat
     assert [b for b in bridge.pressed if b != "WAIT"] == ["B", "B", "LEFT", "UP", "UP", "RIGHT", "A", "A"]
     out = agent.execute("fight", {"move": "SURF"})                 # 같은 상태면 다시 하지 않고 싸운다
     assert out.startswith("Double battle (two"), out
+
+
+def test_victory_road_first_then_train_near_indigo():
+    """사용자 요청: 챔피언로드를 먼저 뚫고 석영고원과 오가며 키운다 (pret: 스위치 VAR 100 이 남아 길이 계속 열림)"""
+    from pokemon_ai import guide
+    weak = [_mon(3, 61, [22], hp=180, max_hp=180), _mon(145, 54, [65], hp=150, max_hp=150),
+            _mon(131, 34, [57], hp=120, max_hp=120), _mon(41, 17, [141], hp=40, max_hp=40)]
+    st = _overworld(weak, map_name="Route23")
+    st.x, st.y = 13, 42
+    assert "go_to VictoryRoad_1F at x=5, y=28" in guide.STAGE_NOW["league"]["Route23"](st)
+    st.map_name = "VictoryRoad_1F"
+    assert guide.STAGE_NOW["league"]["VictoryRoad_1F"](st) == guide._VR_GO

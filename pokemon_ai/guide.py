@@ -1771,7 +1771,15 @@ PREP_LEVEL, PREP_COUNT = 45, 4          # 챔피언로드 들어가기 전 (23�
 ROUTE23_GRASS = [(13, 42), (14, 42), (15, 42), (16, 42)]   # pret Route23 MB_TALL_GRASS, 챔피언로드 입구 (5,29) 에서 걸어서 닿음
 
 
+# 사용자 요청: 챔피언로드는 먼저 뚫어 두고 석영고원과 오가며 키운다. pret VictoryRoad_1F/2F/3F: 바위가 스위치에 올라가면
+# VAR_MAP_SCENE_VICTORY_ROAD_* = 100 이 저장되어 바위벽이 영구히 열린다 (전멸해도 다시 안 막힘). 그래서 23번도로 풀숲
+# 훈련 (PREP) 은 끄고 바로 들어간다. 키우기는 석영고원 센터에서 회복하며 챔피언로드 2F 출구 쪽 (야생 Lv34~48) 에서
+TRAIN_BEFORE_VR = False
+
+
 def prep_ready(st) -> bool:
+    if not TRAIN_BEFORE_VR:
+        return True
     lv = sorted((m.level for m in getattr(st, "party", []) or []), reverse=True)
     return len(lv) >= PREP_COUNT and lv[PREP_COUNT - 1] >= PREP_LEVEL
 
@@ -1839,7 +1847,7 @@ def _plateau_outside(st):
 
 def _route22_heal(st) -> bool:
     """챔피언로드 전 (Route23 남쪽 기준과 같게): 많이 다쳤으면 상록시티로 돌아가 회복"""
-    return not prep_ready(st) and _badly_hurt(st)
+    return _badly_hurt(st)
 
 
 def _route23(st):
@@ -1855,8 +1863,12 @@ def _route23(st):
         return (f"{_prep_note(st)} TRAIN in the tall grass near the Victory Road entrance (x=13..16, y=42): use "
                 "go_to with any target (for example go_to VictoryRoad_1F) and it walks there and back and forth in "
                 "the grass. Your weakest Pokemon goes first and shares the EXP.")
+    if _badly_hurt(st):
+        return ("your Pokemon are hurt: go_to Route22_NorthEntrance at x=8, y=153 (the gate at the bottom), then "
+                "heal at the Viridian City Pokemon Center and come back.")
     return ("go_to VictoryRoad_1F at x=5, y=28 (the cave). The guards only check your badges; go_to surfs across the "
-            "water by itself.")
+            "water by itself. Open the way through Victory Road to Indigo Plateau first (the boulders stay on the "
+            "switches for good), then train there.")
 
 
 def _vr2f(st):
