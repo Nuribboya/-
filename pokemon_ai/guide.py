@@ -1555,7 +1555,13 @@ def _surfer(st) -> bool:
 
 
 def _route2_south(st):
-    if st.y < 41 and st.x >= 13:
+    # 피드백(game2 STUCK): 회색시티 쪽에서 2번도로 북쪽 끝 (10,0) 으로 들어옴 -> 'SOUTH' 는 길이 없어 6번 no route.
+    # pret Route2: 북서쪽 구역은 나무 (11,13) 를 베야 디그다굴 출구/동쪽 길 (13..21열) 로 이어진다
+    if st.x < 13 and st.y <= 13 and not _exit_open(st, 17, 11):
+        return ("a small tree blocks the way to the east path: go_to small tree at x=11, y=13, press A and answer YES "
+                "to CUT it. Then go_to small tree at x=18, y=26 (CUT it too) and go_to Route2_EastBuilding at x=18, "
+                "y=41.")
+    if st.y < 41 and (st.x >= 13 or st.y <= 13):
         if _exit_open(st, 18, 41):
             return ("go_to Route2_EastBuilding at x=18, y=41 (the small building on this path) and walk through it "
                     "to its bottom door.")

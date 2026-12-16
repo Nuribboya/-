@@ -5752,3 +5752,15 @@ def test_elite_four_rooms_fill_the_team_to_full_hp(tmp_path, monkeypatch):
     assert used == [("SUPER POTION", 0)] and "160/200" in out, out
     full = _overworld([_mon(3, 62, [22], hp=200, max_hp=200), zap], bag=bag, map_name="PokemonLeague_LoreleisRoom")
     assert agent._field_patch_up(full) == ""
+
+
+def test_route2_north_end_cuts_the_tree_to_the_east_path():
+    """피드백(game2 STUCK): 2번도로 북쪽 끝 (10,0) 에서 'go_to SOUTH' 6번 no route -> 나무 (11,13) 를 벤다"""
+    from pokemon_ai import guide
+    st = _overworld([_mon(3, 69, [15])], map_name="Route2")
+    st.x, st.y = 10, 0
+    st.nearby = ["EXIT (door/stairs/mat) at x=17, y=11 -> DiglettsCave_NorthEntrance (7 RIGHT, 11 DOWN; no walkable "
+                 "path from here)"]
+    assert "small tree at x=11, y=13" in guide._route2_south(st)
+    st.nearby = ["EXIT (door/stairs/mat) at x=17, y=11 -> DiglettsCave_NorthEntrance (7 RIGHT, 11 DOWN; walk: DOWN 11)"]
+    assert "x=18, y=26" in guide._route2_south(st) or "Route2_EastBuilding" in guide._route2_south(st)
