@@ -1820,6 +1820,11 @@ def _plateau_outside(st):
     return f"{_train_note(st)} go_to SOUTH (Route 23), then {TRAIN_CAVE}."
 
 
+def _route22_heal(st) -> bool:
+    """챔피언로드 전 (Route23 남쪽 기준과 같게): 많이 다쳤으면 상록시티로 돌아가 회복"""
+    return not prep_ready(st) and _badly_hurt(st)
+
+
 def _route23(st):
     north = st.y <= 27 or (st.y <= 32 and st.x >= 15)
     if north:
@@ -1862,8 +1867,14 @@ STAGE_NOW["league"] = {
     "ViridianCity": lambda st: ("your Pokemon are hurt: go_to ViridianCity_PokemonCenter_1F first." if _hurt(st)
                                 else "go_to WEST (Route 22), toward the Pokemon League."),
     "ViridianCity_PokemonCenter_1F": _center("ViridianCity"),
-    "Route22": "go_to Route22_NorthEntrance at x=8, y=5 (the gate building on the north side).",
-    "Route22_NorthEntrance": "go_to Route23 at x=7, y=1 (the north door). The guard only checks your badge.",
+    # 피드백(game2/3 STUCK): Route23 남쪽은 '다쳤으니 관문으로 내려가 상록시티에서 회복' 인데, 관문 안은 다친 것과
+    # 상관없이 '북쪽 문으로' -> 관문 <-> Route23 (8,153) 왕복. 다쳤으면 관문/22번도로도 상록시티 쪽으로
+    "Route22": lambda st: ("your Pokemon are hurt: go_to EAST (Viridian City) and heal at the Pokemon Center."
+                           if _route22_heal(st) else
+                           "go_to Route22_NorthEntrance at x=8, y=5 (the gate building on the north side)."),
+    "Route22_NorthEntrance": lambda st: (
+        "your Pokemon are hurt: go_to Route22 at x=7, y=10 (the south door), then EAST to Viridian City to heal."
+        if _route22_heal(st) else "go_to Route23 at x=7, y=1 (the north door). The guard only checks your badge."),
     "Route23": _route23,
     "VictoryRoad_1F": lambda st: (
         f"{_prep_note(st)} Train first: go_to Route23 (the cave entrance) and train in the tall grass outside."

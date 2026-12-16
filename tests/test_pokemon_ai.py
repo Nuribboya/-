@@ -5550,3 +5550,15 @@ def test_elite_four_rooms_use_revive_and_potions_before_the_next_battle(tmp_path
     assert "buy with item REVIVE and quantity 4" in guide.STAGE_NOW["league"]["IndigoPlateau_PokemonCenter_1F"](shop)
     shop.bag, shop.money = {"Items": [("REVIVE", 4)]}, 5000
     assert guide.league_shop(shop) == ("MAX POTION", 2)
+
+
+def test_gate_and_route22_send_a_hurt_team_back_to_viridian():
+    """피드백(game2/3 STUCK): Route23 남쪽은 '회복하러 관문으로', 관문은 '북쪽 문으로' -> 왕복"""
+    from pokemon_ai import guide
+    hurt = [_mon(145, 51, [65], hp=150, max_hp=154)] + [_mon(66, 28, [2], hp=0, max_hp=88) for _ in range(4)]
+    for name, want in (("Route22_NorthEntrance", "south door"), ("Route22", "EAST (Viridian City)")):
+        st = _overworld(hurt, map_name=name)
+        assert want in guide.STAGE_NOW["league"][name](st)
+    ok = [_mon(145, 51, [65], hp=150, max_hp=154)] + [_mon(66, 28, [2], hp=80, max_hp=88) for _ in range(4)]
+    st = _overworld(ok, map_name="Route22_NorthEntrance")
+    assert "north door" in guide.STAGE_NOW["league"]["Route22_NorthEntrance"](st)

@@ -2730,7 +2730,11 @@ class Agent:
             if not st.in_battle and self._cut_to_teach(st):
                 # 피드백(game4): HM01 을 받은 뒤 'learn forget CUT' -> 가르칠 도구가 없어 반복. 가방에서 대신 가르친다
                 return self.do_teach_cut(forget)
-            if not st.in_battle and (hm := self._hm_to_teach(st) or self._tm_to_teach(st)):
+            hm = "" if st.in_battle else (self._hm_to_teach(st) or self._tm_to_teach(st))
+            tries = self.__dict__.setdefault("_teach_tries", {})
+            # 피드백(game1 STUCK): 관문 안에서 'learn forget STRENGTH' -> 'not confirmed' 6번. go_to 처럼 두 번까지만
+            if hm and tries.get(hm, 0) < 2:
+                tries[hm] = tries.get(hm, 0) + 1
                 return self.do_teach_hm(hm, forget)
             if not st.in_battle:
                 # 피드백(game4): HM01 을 받았는데 'learn' 이 'no Pokemon is waiting' -> 왜 안 되는지 피드백에 남긴다
