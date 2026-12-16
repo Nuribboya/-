@@ -5887,3 +5887,17 @@ def test_go_to_in_victory_road_teaches_the_planned_tm_before_the_boulders(tmp_pa
     assert "Taught SHOCK WAVE to ZAPDOS" in out, out
     assert agent.execute("go_to", {"target": "VictoryRoad_2F"}).endswith("Taught SHOCK WAVE to ZAPDOS")
     assert agent.execute("go_to", {"target": "VictoryRoad_2F"}) == "pushed boulders"   # 두 번까지만
+
+
+def test_double_battle_switch_to_the_partner_already_out_fights_instead(tmp_path, monkeypatch):
+    """피드백(game4 STUCK, 챔피언로드 3F 2:2): 썬더 기절, 남은 건 이미 나와 있는 데구리뿐 -> 'switch GRAVELER' 6번"""
+    zap = _mon(145, 56, [65], hp=0, max_hp=169)
+    gra = _mon(75, 51, [70, 222], hp=58, max_hp=130)
+    dead = [_mon(3, 63, [22], hp=0, max_hp=181), _mon(131, 36, [57], hp=0, max_hp=150)]
+    st = _battle_state([zap, gra] + dead, kind="trainer, double", enemy=_mon(31, 45, [33], hp=0, max_hp=141))
+    st.battle_partner = gra
+    st.battle_enemy2 = _mon(34, 45, [33], hp=120, max_hp=140)
+    agent, _ = _scripted_agent(tmp_path, monkeypatch, [st])
+    agent._is_double = lambda: True
+    out = agent.execute("switch", {"pokemon": "GRAVELER"})
+    assert out.startswith("In a double battle you do not switch") and "GRAVELER -> " in out, out

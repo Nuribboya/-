@@ -2649,6 +2649,13 @@ class Agent:
             return safari
         if not st.in_battle:
             raise ValueError("switch works only in battle")
+        if "double" in (getattr(st, "battle_kind", "") or ""):
+            # 피드백(game4 STUCK, 챔피언로드 3F 2:2): 썬더가 쓰러지고 남은 건 이미 나와 있는 데구리뿐인데 'switch GRAVELER'
+            # 6번. 2:2 는 교체 대신 빈 자리를 채우거나 (_double_replace) 남은 포켓몬으로 싸운다
+            rep = self._double_replace(st)
+            if rep:
+                return rep
+            return "In a double battle you do not switch; your Pokemon fight: " + self._fight_double(st)
         me = st.battle_player
         simple = lambda v: "".join(ch for ch in v.upper() if ch.isalnum())
         same = [i for i, m in enumerate(st.party) if me and m.species_id == me.species_id and m.level == me.level]
