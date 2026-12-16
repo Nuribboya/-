@@ -5454,3 +5454,22 @@ def test_train_on_route23_before_victory_road():
     assert "Training on Route 23" in out and walks[:2] == [("RIGHT", 3), ("LEFT", 3)]
     party[3].level = 45
     assert a._route23_train(state()) == ""                          # 다 키웠으면 하지 않는다
+
+
+def test_heal_waits_for_the_item_animation_and_skips_weak_foes(tmp_path, monkeypatch):
+    """피드백(game2 STUCK): 배틀 중 POTION 이 '안 씀' 6번 -> FRLG 아이템 연출이 끝날 때까지 기다리며 확인,
+    그리고 Lv3 상대엔 회복 대신 공격"""
+    char = _mon(4, 10, [10, 52], hp=5, max_hp=20)
+    bag = {"Items": [("POTION", 2)]}
+    before = _battle_state([char], bag=bag)
+    healed = _battle_state([_mon(4, 10, [10, 52], hp=20, max_hp=20)], bag={"Items": [("POTION", 1)]})
+    # 연출 동안 몇 번은 아직 그대로 보인다
+    agent, bridge = _scripted_agent(tmp_path, monkeypatch, [before, before, before, before, healed])
+    out = agent.execute("heal", {"item": "POTION"})
+    assert "Used POTION on CHARMANDER (HP 5 -> 20)" in out, out
+    zap = _mon(145, 51, [86, 65], hp=6, max_hp=154)
+    weak = _battle_state([zap], bag=bag, enemy=_mon(56, 3, [10], hp=16, max_hp=16))
+    agent, _ = _scripted_agent(tmp_path, monkeypatch, [weak])
+    agent.do_fight = lambda m: "used DRILL PECK"
+    out = agent.execute("heal", {"item": "POTION"})
+    assert "only Lv3" in out and "used DRILL PECK" in out, out

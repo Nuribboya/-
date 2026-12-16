@@ -2097,6 +2097,12 @@ class Agent:
         if not healers:
             # 피드백(game1/2): 거절 메시지 뒤에도 heal/switch 만 반복 -> 그 턴은 바로 싸운다
             return "You have no healing items, so you fight this turn: " + self.do_fight("BEST")
+        foe = st.battle_enemy
+        if (me0 is not None and foe is not None and me0.hp > 0 and foe.level * 3 <= me0.level
+                and not (me0.status or "")):
+            # 피드백(game2 STUCK): ZAPDOS Lv51 이 야생 MANKEY Lv3 앞에서 POTION 만 시도 -> 한 방이면 끝난다
+            return (f"The foe {foe.species} is only Lv{foe.level}, so you attack instead of healing: "
+                    + self.do_fight("BEST"))
         want = simple(item)
         pick = next((h for h in healers if simple(h[1]) == want), None)
         if pick is None:
@@ -2117,10 +2123,19 @@ class Agent:
         hp0 = me.hp if me else 0
         self._open_bag_item("Items", i, len(items))
         self.bridge.press("A", hold=6, wait=60)          # 파티 화면: 첫 칸 = 지금 싸우는 포켓몬
-        self.bridge.wait(30)
-        after = self.mem.state()
-        left = next((q for n, q in after.bag.get("Items", []) if n == name), 0)
-        hp1 = after.battle_player.hp if after.battle_player else hp0
+        # 피드백(game2 STUCK): FRLG 는 파티 화면을 닫고 '아이템 사용 연출' 뒤에야 HP/가방이 바뀐다
+        #   (pret party_menu.c Task_DoUseItemAnim -> CB2_UseItem -> ItemUseCB_MedicineStep)
+        #   -> 30프레임 만에 확인하면 '안 씀' 으로 보고 B 를 눌러 버렸다. 몇 번 더 기다리며 확인한다.
+        slot0 = next((k for k, m in enumerate(st.party) if me and m.species == me.species and m.hp == me.hp), None)
+        for _ in range(8):
+            self.bridge.wait(30)
+            after = self.mem.state()
+            left = next((q for n, q in after.bag.get("Items", []) if n == name), 0)
+            hp1 = after.battle_player.hp if after.battle_player else hp0
+            if slot0 is not None and slot0 < len(after.party):
+                hp1 = max(hp1, after.party[slot0].hp)
+            if left < before or hp1 > hp0:
+                break
         if left >= before and hp1 <= hp0:
             self._back_out()
             return f"heal: {name} was NOT used (the bag menu did not go as expected). Pressed B to go back."
