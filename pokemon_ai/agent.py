@@ -2309,7 +2309,24 @@ class Agent:
             want = next((k for k, mv in enumerate(mon.moves) if simple(mv.name) == simple(forget)), None)
             # 위력이 가장 낮은 기술 (변화기 먼저). CUT(위력 50) 보다 약한 기술이 지워진다
             free = [k for k, mv in enumerate(mon.moves) if mv.id not in self.HM_MOVE_IDS] or list(range(len(mon.moves)))
-            drop = want if want is not None else min(free, key=lambda k: (mon.moves[k].power, k))
+            # 사용자 요청: 자속 공격기는 하나 남기고, 같은 자속 타입의 약한 기술이 있으면 그걸 지운다 (advisor 와 같은 규칙)
+            from .advisor import _forget_choice, next_gym
+            from .gamedata import MOVES
+            try:
+                pick = _forget_choice(mon, move_id, next_gym(st))
+            except Exception:
+                pick = None
+            if want is not None:
+                drop = want
+            elif pick is not None and mon.moves[pick[1]].id not in self.HM_MOVE_IDS:
+                drop = pick[1]
+            else:
+                types = self._types(mon)
+                mt = MOVES[move_id][1] if move_id in MOVES else ""
+                new_stab = bool(MOVES.get(move_id, (0, 0, 0))[2]) and mt in types
+                keep = [k for k in free if new_stab or any(mv.power and mv.type in types
+                                                           for j, mv in enumerate(mon.moves) if j != k)]
+                drop = min(keep or free, key=lambda k: (mon.moves[k].power, k))
         keys = [n for n, q in st.bag.get("Key Items", [])]
         if "TM CASE" not in keys:
             raise ValueError("the TM CASE is not in the Key Items pocket")

@@ -3705,7 +3705,7 @@ def test_learn_teaches_surf_to_lapras_picking_hm03_below_hm01(tmp_path, monkeypa
     after = _overworld([venu, taught], bag=bag)
     agent, bridge = _scripted_agent(tmp_path, monkeypatch, [before, before, before, after])
     out = agent.do_teach_hm("SURF")
-    assert out.startswith("Taught SURF to LAPRAS (forgot GROWL)"), out
+    assert out.startswith("Taught SURF to LAPRAS (forgot WATER GUN)"), out   # 사용자 요청: 같은 자속기는 약한 쪽을 대체
     p = [b for b in bridge.pressed if b != "WAIT"]
     # TM CASE 안: 맨 위로 UP 4번 -> HM01, HM03, HM04 순서라 DOWN 1번 -> A
     j = max(k for k in range(len(p) - 4) if p[k:k + 4] == ["UP"] * 4)
@@ -4000,7 +4000,7 @@ def test_giga_drain_tm_goes_to_the_strongest_grass_mon_without_dropping_cut(tmp_
     agent, bridge = _scripted_agent(tmp_path, monkeypatch, [before, before, before, after])
     assert agent._tm_to_teach(before) == "GIGA DRAIN"
     out = agent.do_teach_hm("GIGA DRAIN")
-    assert out.startswith("Taught GIGA DRAIN to VENUSAUR (forgot SLEEP POWDER)"), out
+    assert out.startswith("Taught GIGA DRAIN to VENUSAUR (forgot VINE WHIP)"), out   # 같은 풀 자속기 대체
     p = [b for b in bridge.pressed if b != "WAIT"]
     # 케이스 순서: HM01, HM04, TM03, TM19, TM28 -> TM19 는 DOWN 3번
     j = max(k for k in range(len(p) - 6) if p[k:k + 6] == ["UP"] * 6)
@@ -5298,3 +5298,22 @@ def test_power_plant_picks_up_tm25_thunder_before_leaving():
     assert "x=46, y=37" in line(st) and "TM25" in line(st)
     st.story = {"tm25": True}
     assert "go_to Route10" in line(st) and "x=46" not in line(st)
+
+
+def test_keep_a_stab_attack_and_upgrade_same_type_moves():
+    """사용자 요청: 자속 공격기는 반드시 보유. 더 좋은 자속기 (MEGA DRAIN -> GIGA DRAIN) 는 약한 쪽을 대체"""
+    from pokemon_ai.advisor import _forget_choice
+    # ODDISH: MEGA DRAIN(40) ACID(40) SLEEP POWDER STUN SPORE 에 GIGA DRAIN -> MEGA DRAIN 을 지운다
+    oddish = _mon(43, 30, [72, 51, 79, 78])
+    assert _forget_choice(oddish, 202, None) == ("MEGA DRAIN", 0)
+    # 자속기가 VINE WHIP 하나뿐인 BULBASAUR 에 BODY SLAM (노말, 더 셈) -> VINE WHIP 은 남기고 다른 걸 지운다
+    bulba = _mon(1, 20, [22, 45, 73, 77])                         # VINE WHIP GROWL LEECH SEED POISONPOWDER
+    pick = _forget_choice(bulba, 34, None)
+    assert pick is not None and pick[0] != "VINE WHIP"
+    # 자속 공격기가 하나도 없으면 자속기는 무조건 배운다
+    zap = _mon(145, 52, [86, 97, 197, 65])                        # THUNDER WAVE AGILITY DETECT DRILL PECK
+    assert _forget_choice(zap, 84, None) is not None              # THUNDERSHOCK
+    # 유일한 자속기를 지우는 선택만 남으면 배우지 않는다
+    lone = _mon(25, 30, [84, 98, 21, 104])                        # THUNDERSHOCK QUICK ATTACK SLAM DOUBLE TEAM
+    pick = _forget_choice(lone, 34, None)
+    assert pick is None or pick[0] != "THUNDERSHOCK"

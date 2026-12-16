@@ -451,17 +451,37 @@ def move_value(mid: int, user_types, gym=None) -> float:
 
 
 def _forget_choice(mon, new_mid: int, gym):
-    """(지울 기술 이름, 칸 번호) 또는 None(배우지 않는 게 나음)"""
+    """(지울 기술 이름, 칸 번호) 또는 None(배우지 않는 게 나음).
+    사용자 요청: (1) 자속(자기 타입) 공격기는 반드시 하나 남긴다. (2) 같은 타입의 더 좋은 기술이 오면 그 약한 기술을
+    대신 지운다 (예: MEGA DRAIN 을 아는데 GIGA DRAIN -> MEGA DRAIN 을 지움)"""
     types = types_of(mon)
     cur = [(move_value(mv.id, types, gym), i, mv) for i, mv in enumerate(mon.moves) if mv.id not in HM_MOVES]
     if not cur:
+        return None
+    new = MOVES.get(new_mid)
+    ntype, npow = (new[1], new[2]) if new else ("", 0)
+    new_v = move_value(new_mid, types, gym)
+    stab = lambda mv: bool(mv.power) and mv.type in types
+    new_stab = bool(npow) and ntype in types
+    # (2) 같은 자속 타입의 더 약한 공격기와 바꾼다
+    if new_stab:
+        same = [t for t in cur if t[2].power and t[2].type == ntype and t[0] < new_v]
+        if same:
+            worst = min(same, key=lambda t: t[0])
+            return worst[2].name, worst[1]
+    # (1) 지워도 자속 공격기가 남는 기술만 지운다 (HM 의 SURF 같은 자속기도 남는 것으로 친다)
+    keeps = lambda t: new_stab or any(stab(mv) for k, mv in enumerate(mon.moves) if k != t[1])
+    allowed = [t for t in cur if keeps(t)]
+    if not allowed:
         return None
     # 같은 타입 기술이 둘이면 약한 쪽을 먼저 지운다 (다양한 타입이 상성에 유리)
     same = {}
     for v, i, mv in cur:
         same.setdefault(mv.type, []).append((v, i, mv))
-    worst = min(cur, key=lambda t: t[0] - (8 if len(same.get(t[2].type, [])) > 1 else 0))
-    if move_value(new_mid, types, gym) <= worst[0]:
+    worst = min(allowed, key=lambda t: t[0] - (8 if len(same.get(t[2].type, [])) > 1 else 0))
+    if new_stab and not any(stab(mv) for mv in mon.moves):
+        return worst[2].name, worst[1]           # 자속 공격기가 하나도 없으면 가치와 상관없이 배운다
+    if new_v <= worst[0]:
         return None
     return worst[2].name, worst[1]
 
