@@ -171,6 +171,8 @@ def damage(user, foe, mv) -> tuple[int, int, float] | None:
     hit = 1.0 if mv.accuracy == 0 else min(1.0, mv.accuracy * an / ad / 100)
     if m == 0:
         return 0, 0, hit
+    if name == "DREAM EATER" and "SLP" not in (foe.status or ""):
+        return 0, 0, hit           # 잠든 상대에게만 통한다
     if name in FIXED:
         return FIXED[name], FIXED[name], hit
     if name in LEVEL_DAMAGE:
@@ -208,6 +210,8 @@ def _move_scores(user, enemy_types, foe=None):
             out.append((-1, i, mv.name, m, "no PP left"))
         elif mv.power == 0:
             out.append((0, i, mv.name, m, "status move, no damage"))
+        elif mv.name.upper() == "DREAM EATER" and foe is not None and "SLP" not in (foe.status or ""):
+            out.append((0, i, mv.name, m, "works only on a sleeping foe, no damage now"))
         elif dmg is not None:
             lo, hi, hit = dmg
             per_turn = 0.5 if mv.name.upper() in TWO_TURN else 1.0

@@ -1896,6 +1896,16 @@ class Agent:
             if usable:
                 old, slot = moves[slot].name, (max(left)[1] if left and max(left)[0] > 0 else usable[0])
                 note = f" ({old} has no PP left, so {moves[slot].name} was used instead)"
+        ban = getattr(self, "_fight_ban", None)
+        if ban and moves and slot < len(moves) and moves[slot].name == ban[0]:
+            # 피드백(game3 STUCK): HAUNTER 가 PP 0 인 DREAM EATER 를 6번 (결과도 HP 도 그대로). 아무 일도 안 일어난
+            # 기술은 이 상대에게 다시 고르지 않고, PP 가 남은 다른 기술 중 가장 센 것으로
+            left = [x for x in scores if x[1] != slot and moves[x[1]].pp > 0]
+            alt = [i for i, m in enumerate(moves) if i != slot and m.pp > 0]
+            if left or alt:
+                old_name = moves[slot].name
+                slot = max(left)[1] if left and max(left)[0] > 0 else alt[0]
+                note = f" ({old_name} did nothing the last times, so {moves[slot].name} was used instead)"
         sig = (me.species_id if me else 0, me.hp if me else 0, tuple(m.pp for m in moves),
                st.battle_enemy.hp if st.battle_enemy else 0)
         if getattr(self, "_fight_sig", None) == sig:
@@ -1936,6 +1946,13 @@ class Agent:
                        f"foe {a_foe.species} HP {a_foe.hp}/{a_foe.max_hp}.")
         except Exception:
             pass
+        rep = (name, now)
+        self._fight_rep = (rep, getattr(self, "_fight_rep", (None, 0))[1] + 1) \
+            if getattr(self, "_fight_rep", (None, 0))[0] == rep else (rep, 1)
+        if now and self._fight_rep[1] >= 2:
+            self._fight_ban = (name,)
+        elif getattr(self, "_fight_ban", None) and self._fight_ban[0] != name:
+            self._fight_ban = None
         return f"FIGHT -> {name} (move {slot + 1}){note}. Press A to read the battle text.{now}"
 
     def do_run(self) -> str:

@@ -5473,3 +5473,21 @@ def test_heal_waits_for_the_item_animation_and_skips_weak_foes(tmp_path, monkeyp
     agent.do_fight = lambda m: "used DRILL PECK"
     out = agent.execute("heal", {"item": "POTION"})
     assert "only Lv3" in out and "used DRILL PECK" in out, out
+
+
+def test_fight_drops_a_move_that_did_nothing_and_dream_eater_needs_sleep(tmp_path, monkeypatch):
+    """피드백(game3 STUCK): HAUNTER 의 'fight DREAM EATER' 가 같은 결과로 6번 -> 다음엔 다른 기술, 그리고
+    DREAM EATER 는 잠든 상대에게만 데미지"""
+    from pokemon_ai.advisor import _move_scores, types_of
+    h = _mon(93, 31, [138, 174, 101, 109], hp=38, max_hp=75)
+    mankey = _mon(56, 34, [154], hp=75, max_hp=75)
+    de = next(x for x in _move_scores(h, types_of(mankey), mankey) if x[2] == "DREAM EATER")
+    assert de[0] == 0 and "sleeping" in de[4]
+    st = _battle_state([h], enemy=mankey)
+    agent, _ = _scripted_agent(tmp_path, monkeypatch, [st])
+    agent._fight_sig = None
+    outs = []
+    for _ in range(3):
+        agent._fight_sig = None          # 상태 비교로는 못 잡은 경우 (게임 피드백 그대로)
+        outs.append(agent.execute("fight", {"move": "CURSE"}))
+    assert "did nothing the last times" in outs[2], outs
