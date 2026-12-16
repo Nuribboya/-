@@ -1491,6 +1491,17 @@ class Agent:
         if flown:
             return flown
         try:
+            st_f = self.mem.state()
+            if self._fly_ready(target, st_f) and self._find_route(target)[1] is None:
+                # 피드백(game1 STUCK): 날아갈 마을인데 날지도 걷지도 못한 채 반복 -> 세 번이면 걸어가는 길로
+                n = self.__dict__.setdefault("_fly_skips", {})
+                n[target] = n.get(target, 0) + 1
+                if n[target] >= 3:
+                    from . import guide
+                    guide.FLY_GAVE_UP = True
+        except Exception:
+            pass
+        try:
             patch = self._field_patch_up(self.mem.state())
         except (ValueError, AttributeError, IndexError):
             patch = ""
@@ -2666,7 +2677,10 @@ class Agent:
         fails = self.__dict__.setdefault("_fly_fails", {})
         if fails.get((here, town), 0) >= 2:
             return ""
-        out = self.do_fly(town)
+        try:
+            out = self.do_fly(town)
+        except Exception as e:                          # 피드백(game1): 실패 이유가 안 보였다 -> 실패로 센다
+            out = f"FLY to {town} stopped with {type(e).__name__}: {e}"[:160]
         if not out.startswith("Flew"):
             # 두 번 실패하면 걸어서 간다 (공략이 걸어가는 길을 알려 줌)
             fails[(here, town)] = fails.get((here, town), 0) + 1
@@ -2674,7 +2688,7 @@ class Agent:
                 from . import guide
                 guide.FLY_GAVE_UP = True
                 return out + " FLY failed twice here, so walk instead: follow the guide's walking route."
-            return ""
+            return out + " Try go_to again once more; if FLY fails again, you will walk."
         if self._fly_town(target) and target.strip() not in (town, self.FLY_LANDS.get(town, town)):
             return out + " Then: " + self.do_go_to(target)
         return out
@@ -2959,7 +2973,9 @@ class Agent:
                 # 배울 게 없으면 공략의 RIGHT NOW 목표로 대신 간다 (막힌 walk 와 같은 방식)
                 guided = self._guided_now()
                 if guided:
-                    return f"({why}, so went to {guided} as the plan says) " + self.do_go_to(guided)
+                    # 피드백(game1 STUCK): 앞의 긴 'nothing to learn (가방 목록...)' 때문에 피드백 120자에 go_to 결과가 안 보임
+                    # -> 결과를 앞에, 이유를 뒤에
+                    return f"Nothing to learn, so went to {guided} as the plan says: " + self.do_go_to(guided) + f" ({why})"
                 # 피드백(game4 STUCK): 챔피언로드 1F 에서 'learn forget STRENGTH' 54번. 사다리는 퍼즐 뒤라 경로가 없어
                 # 공략 목표를 못 찾음 -> 바위 밀기를 대신 돌린다
                 road = self._victory_road_hook()
