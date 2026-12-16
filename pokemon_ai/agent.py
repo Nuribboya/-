@@ -2647,7 +2647,9 @@ class Agent:
         press("A", 40)                                      # SUMMARY, 필드 기술...
         for _ in range(1 + fly_pos):
             press("DOWN", 8)
+        menu_cb = self.mem.u32(G_MAIN_CB2)
         press("A", 200)                                     # FLY -> 지도 (화면 전환)
+        map_open = self.mem.u32(G_MAIN_CB2) != menu_cb      # 실패하면 피드백에 어느 단계인지 남긴다
         for _ in range(15):
             press("UP", 8, 3)
         for _ in range(22):
@@ -2667,7 +2669,8 @@ class Agent:
                 return f"Flew to {town} with {mon.species}'s FLY."
         for _ in range(3):
             press("B", 30)
-        return f"FLY to {town} did not work (still in {now})."
+        return (f"FLY to {town} did not work (still in {now}; {mon.species} slot {slot}, field move {fly_pos + 1}, "
+                f"{'map opened' if map_open else 'the FLY map did not open'}).")
 
     def _hm_to_teach(self, st) -> str:
         """가방에 있는데 아무도 모르는 SURF / STRENGTH (배울 수 있는 포켓몬이 있을 때). 13단계 이후 파도타기/괴력이 길에
