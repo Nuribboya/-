@@ -5997,3 +5997,30 @@ def test_learn_with_nothing_to_teach_in_victory_road_runs_the_road_plan(tmp_path
     agent._victory_road_hook = lambda: "ROAD PLAN"
     out = agent.do_learn("STRENGTH")
     assert out.startswith("(nothing to learn, so went on with the Victory Road plan) ROAD PLAN"), out
+
+
+def test_victory_road_2f_exit_trains_by_walking_on_the_cave_floor(tmp_path, monkeypatch):
+    """피드백(game4): 2F 출구 (48,12) 와 23번도로만 30분 오감 -> 출구 위 바닥 (y=11) 에서 x=40..47 을 왔다 갔다"""
+    import dataclasses
+    party = [_mon(131, 36, [57], hp=120, max_hp=130), _mon(3, 63, [22], hp=200, max_hp=200)]
+    st = _overworld(party, map_name="VictoryRoad_2F")
+    st.x, st.y = 48, 12
+    agent, _ = _scripted_agent(tmp_path, monkeypatch, [st])
+    pos = {"x": 48, "y": 12, "n": 0}
+    def state():
+        s = dataclasses.replace(st, x=pos["x"], y=pos["y"])
+        s.in_battle = pos["n"] >= 3
+        return s
+    agent.mem.state = state
+    walks = []
+    def walk(d, n):
+        walks.append((d, n))
+        pos["n"] += 1
+        dx, dy = {"UP": (0, -1), "DOWN": (0, 1), "LEFT": (-1, 0), "RIGHT": (1, 0)}[d]
+        pos["x"] += dx * n
+        pos["y"] += dy * n
+        return f"walk {d}: moved {n}/{n} tiles"
+    agent.do_walk = walk
+    out = agent._vr2_train(state())
+    assert walks == [("UP", 1), ("LEFT", 8), ("RIGHT", 7)], walks
+    assert "A wild Pokemon appeared" in out, out

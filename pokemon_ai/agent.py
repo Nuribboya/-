@@ -803,6 +803,37 @@ class Agent:
             log.append(f"{d} {n}")
         return f"Training on Route 23 ({_prep_note(self.mem.state())}): {', '.join(log)} in the tall grass."
 
+    VR2_TRAIN_Y, VR2_TRAIN_X = 11, (40, 47)
+
+    def _vr2_train(self, st) -> str:
+        """피드백(game4): 2F 출구 쪽에서 '왼쪽 4, 오른쪽 4 걸으며 훈련' 안내 대신 출구 (48,12) 와 23번도로를 30분 오감.
+        pret 지도: 출구 바로 위 줄 y=11 은 x=36..48 이 동굴 바닥 -> 그 줄에서 x=40..47 을 왔다 갔다 한다.
+        많이 다쳤으면 하지 않는다 (공략이 석영고원 센터로 보냄)"""
+        from .guide import _badly_hurt, _prep_note
+        if _badly_hurt(st):
+            return ""
+        lo, hi = self.VR2_TRAIN_X
+        log = []
+        rows = (self.VR2_TRAIN_Y - 1, self.VR2_TRAIN_Y)          # y=10, 11 둘 다 바닥
+        if st.y not in rows:
+            if st.y < self.VR2_TRAIN_Y or not lo <= st.x <= hi + 1:
+                return ""
+            self.do_walk("UP", st.y - self.VR2_TRAIN_Y)
+            log.append("UP to the cave floor")
+        for _ in range(8):
+            st = self.mem.state()
+            if st.in_battle:
+                return (f"Training in Victory Road 2F ({_prep_note(st)}): {', '.join(log)}. A wild Pokemon appeared: "
+                        "fight it, then go_to again.")
+            if st.y not in rows or not lo - 1 <= st.x <= hi + 1:
+                break
+            d, n = ("LEFT", st.x - lo) if st.x > (lo + hi) // 2 else ("RIGHT", hi - st.x)
+            if n <= 0:
+                d, n = ("LEFT", 1) if d == "RIGHT" else ("RIGHT", 1)
+            self.do_walk(d, n)
+            log.append(f"{d} {n}")
+        return f"Training in Victory Road 2F ({_prep_note(self.mem.state())}): {', '.join(log)} in the cave."
+
     def _walk_path(self, path) -> str:
         """reach 경로(방향 목록)를 같은 방향끼리 묶어 걷는다. 다 걸으면 '', 막히면 그 이유"""
         i = 0
@@ -925,7 +956,7 @@ class Agent:
         if floor not in ("1F", "2F", "3F") or st.in_battle:
             return ""
         if floor == "2F" and in_2f_exit_area(st.x, st.y) and not league_ready(st):
-            return ""
+            return self._vr2_train(st)
         log, pushes = [], 0
         self._vr_restrength = False      # 한 번 부를 때마다 STRENGTH 다시 켜기는 한 번까지
         for _ in range(120):
