@@ -5845,3 +5845,31 @@ def test_league_uses_ether_when_the_strong_moves_run_out(tmp_path, monkeypatch):
     agent.do_use_item = lambda item, slot, k=None: used.append((item, slot, k)) or "ok"
     out = agent._field_patch_up(room)
     assert used == [("MAX ETHER", 0, 1)], (used, out)
+
+
+def test_party_cursor_is_checked_before_choosing_a_pokemon(tmp_path, monkeypatch):
+    """피드백(game3/4): 페이드 중 DOWN 이 사라져 TM 이 엉뚱한 포켓몬에게 감 -> gPartyMenu.slotId 로 확인해 맞춘다"""
+    st = _overworld([_mon(3, 62, [22])])
+    agent, bridge = _scripted_agent(tmp_path, monkeypatch, [st])
+    cur = {"slot": 2}
+    base = agent.G_PARTY_MENU
+    agent.mem.u32 = lambda a: 0x08123456 if a == base + 4 else 0
+    agent.mem.u8 = lambda a: cur["slot"] if a == base + 9 else 0
+    orig = bridge.press
+
+    def press(b, **kw):
+        if b == "DOWN":
+            cur["slot"] += 1
+        elif b == "UP":
+            cur["slot"] -= 1
+        return orig(b, **kw)
+    bridge.press = press
+    agent._party_cursor_fix(3)                 # 2 -> 3 (DOWN 하나가 사라졌던 경우)
+    assert cur["slot"] == 3
+    cur["slot"] = 5
+    agent._party_cursor_fix(3)
+    assert cur["slot"] == 3
+    agent.mem.u32 = lambda a: 0                # 파티 화면이 아니면 아무것도 안 누른다
+    n = len(bridge.pressed)
+    agent._party_cursor_fix(1)
+    assert len(bridge.pressed) == n

@@ -1171,6 +1171,7 @@ class Agent:
         press("LEFT", 12)                                   # 첫 칸
         for _ in range(slot):
             press("DOWN", 12)
+        self._party_cursor_fix(slot)
         press("A", 40)                                      # SUMMARY, 필드 기술..., SWITCH, ITEM, CANCEL
         n_field = sum(1 for mv in mon.moves if mv.id in self.FIELD_MOVE_IDS)
         for _ in range(1 + n_field):
@@ -2387,6 +2388,7 @@ class Agent:
         press("LEFT", 12)                                   # 첫 칸
         for _ in range(slot):
             press("DOWN", 12)
+        self._party_cursor_fix(slot)
         press("A", 60)
         if move_idx is not None:                            # ETHER: 'Restore which move?' (pret ShowMoveSelectWindow, 커서 0)
             for _ in range(move_idx):
@@ -2447,6 +2449,7 @@ class Agent:
         self.bridge.press("LEFT", hold=4, wait=12)          # 파티 화면 첫 칸
         for _ in range(pos):
             self.bridge.press("DOWN", hold=4, wait=12)
+        self._party_cursor_fix(pos)
         self.bridge.press("A", hold=6, wait=60)
         left = before
         for _ in range(10):                                 # 사용 연출이 끝나야 가방/HP 가 바뀐다
@@ -2494,6 +2497,30 @@ class Agent:
         what = "picked it up" if after > before else "it was not picked up"
         return (f"An item was {steps} steps away, so went to get it first ({what}): {got}. Then: "
                 + self.do_go_to(target))
+
+    # 피드백(game3/4): TM 이 엉뚱한 포켓몬에게 감 (EARTHQUAKE 가 데구리 대신 이상해꽃에게, SOLAR BEAM 이 지워짐).
+    # 파티 화면이 열리는 페이드 중에 누른 DOWN 이 사라짐 -> pret gPartyMenu.slotId (0x0203B0A0 + 9) 로 커서를 확인하고 맞춘다.
+    # gPartyMenu.task (+4) 가 0 이면 파티 화면이 아니거나 못 읽음 -> 그대로 둔다
+    G_PARTY_MENU = 0x0203B0A0
+
+    def _party_cursor_fix(self, slot: int) -> None:
+        try:
+            if not self.mem.u32(self.G_PARTY_MENU + 4):
+                return
+            for _ in range(8):
+                cur = self.mem.u8(self.G_PARTY_MENU + 9)
+                cur = cur - 256 if cur > 127 else cur
+                if cur == slot or not 0 <= cur <= 7:
+                    return
+                if slot == 0:
+                    btn = "LEFT"
+                elif cur == 0:
+                    btn = "RIGHT"
+                else:
+                    btn = "DOWN" if cur < slot else "UP"
+                self.bridge.press(btn, hold=4, wait=14)
+        except Exception:
+            return
 
     def _field_patch_up(self, st) -> str:
         """사천왕 방 사이 (센터 없음): 기절한 포켓몬은 REVIVE, HP 가 깎였으면 회복약. 하나 쓰고 돌아간다"""
@@ -2871,6 +2898,7 @@ class Agent:
         press("LEFT", 12)
         for _ in range(slot):
             press("DOWN", 12)
+        self._party_cursor_fix(slot)
         press("A", 40)                                      # SUMMARY, 필드 기술...
         for _ in range(1 + fly_pos):
             press("DOWN", 8)
@@ -3085,6 +3113,8 @@ class Agent:
                     "shows, then try again.")
         for _ in range(slot):
             press("DOWN", 12)
+        self.bridge.wait(30)
+        self._party_cursor_fix(slot)
         press("A", 60)                                      # 이 포켓몬에게
         learned = lambda: any(mv.id == move_id for mv in self.mem.state().party[slot].moves)
         if drop is not None:
