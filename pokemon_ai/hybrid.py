@@ -481,6 +481,10 @@ class HybridAgent(Agent):
             self.caption("act", self.describe(name, args))
             self.log(event="action", by="local", tool=name, input=args, result=out, thought=text[:500])
             self.recent.append(f"{name} {json.dumps(args)} -> {out[:100]}")
+            # 피드백용 긴 기록 (모델에게 주는 recent 는 짧게 둔다): 실패 이유가 100자에서 잘려 안 보였다
+            full = self.__dict__.setdefault("recent_full", [])
+            full.append(f"{name} {json.dumps(args)} -> {out[:300]}")
+            del full[:-8]
             if not out.startswith("Error"):
                 self.count_action()
             else:
