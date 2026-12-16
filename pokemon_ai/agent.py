@@ -444,7 +444,7 @@ class Agent:
                               moves="; ".join(f"{m.species.title()}{m.level}: " + "/".join(mv.name.title() for mv in m.moves)
                                               for m in state.party),
                               # 피드백 진단: 상태표만으로는 같은 구간을 맴도는 이유(go_to 가 어디서 멈추는지)가 안 보임
-                              recent=[str(r)[:160] for r in list(getattr(self, "recent", None)
+                              recent=[str(r)[:300] for r in list(getattr(self, "recent", None)
                                                                   or self.learn.progress.recent)[-3:]])
 
     def who_label(self, base: str) -> str:
@@ -1477,8 +1477,7 @@ class Agent:
             tries[hm] = tries.get(hm, 0) + 1
             try:
                 kind = "HM" if hm in self.HMS else "TM"
-                return hm, (f"The {kind} for {hm} was in the bag but nobody knew it, so it was taught first: "
-                            + self.do_teach_hm(hm))
+                return hm, f"({kind} {hm} first) " + self.do_teach_hm(hm)
             except (ValueError, KeyError, IndexError):
                 pass
         return hm, ""
@@ -3121,6 +3120,10 @@ class Agent:
             press("DOWN", 12)
         self.bridge.wait(30)
         self._party_cursor_fix(slot)
+        try:
+            diag = [f"cursor {self.mem.u8(self.G_PARTY_MENU + 9)}/{slot}"]
+        except Exception:
+            diag = []
         press("A", 60)                                      # 이 포켓몬에게
         learned = lambda: any(mv.id == move_id for mv in self.mem.state().party[slot].moves)
         if drop is not None:
@@ -3132,9 +3135,12 @@ class Agent:
                 press("A", 60)
             self.bridge.wait(90)
             if self.mem.u32(G_MAIN_CB2) != before_cb:
+                diag.append(f"summary opened, forget #{drop + 1}")
                 for _ in range(drop):
                     press("DOWN", 12)
                 press("A", 120)
+            else:
+                diag.append("summary did not open")
         for _ in range(6):
             if learned():
                 break
@@ -3154,7 +3160,13 @@ class Agent:
                    "SECRET POWER": "It is a Normal move (power 70) that Poison types do not resist.",
                    "FLY": "go_to a town you have visited (far away) now flies there by itself."}.get(move, "")
             return f"Taught {move} to {mon.species}{gone}. {use}"
-        return (f"Tried to teach {move} from the bag but it is not confirmed. Press B until the map shows, then try "
+        try:
+            now_moves = "/".join(mv.name for mv in self.mem.state().party[slot].moves)
+            diag.append(f"{mon.species} now: {now_moves}")
+        except Exception:
+            pass
+        return (f"Tried to teach {move} to {mon.species} but it is not confirmed ({'; '.join(diag)}). Press B until "
+                "the map shows, then try "
                 "learn again.")
 
     def do_learn(self, forget: str) -> str:
