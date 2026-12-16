@@ -1157,7 +1157,7 @@ def test_story_flags_pick_the_current_goal():
     st = fr.FireRedMemory(mem).state()
     assert st.story["pokedex"] and guide.current(st)[1].key == "bill"
     text = guide.goal_text(st)
-    assert text.startswith("Step 5/19: Get the S.S. Ticket from Bill") and "Route 25" in text
+    assert text.startswith("Step 5/20: Get the S.S. Ticket from Bill") and "Route 25" in text
     _set_flag(mem, sb1, fr.STORY_FLAGS["ss_ticket"])
     _set_flag(mem, sb1, fr.STORY_FLAGS["hm01"])
     st = fr.FireRedMemory(mem).state()
@@ -1184,7 +1184,7 @@ def test_local_prompt_shows_story_goal_and_stage_change(tmp_path, monkeypatch):
     agent = HybridAgent(bridge, OllamaModel("m", "http://127.0.0.1:1"), workdir=tmp_path, local_only=True)
     agent.do_update_notes(DEFAULT_PLAN)
     prompt = agent._local_prompt([])[0]
-    assert "[STORY GOAL - do this now]\nStep 2/19: Deliver Oak's Parcel" in prompt
+    assert "[STORY GOAL - do this now]\nStep 2/20: Deliver Oak's Parcel" in prompt
     assert "[COACH PLAN]" not in prompt  # 기본 오프닝 계획은 자동 공략과 겹쳐서 뺌
     agent.after_action("start")
     assert agent.stage_idx == 1 and not said
@@ -5048,7 +5048,7 @@ def test_articuno_stage_comes_before_the_league_and_is_skipped_inside_victory_ro
     from pokemon_ai import guide
     monkeypatch.setattr(guide, "SKIP_ARTICUNO", False)
     keys = [s.key for s in guide.STAGES]
-    assert keys.index("articuno") == keys.index("giovanni") + 1 == keys.index("league") - 1
+    assert keys.index("articuno") == keys.index("giovanni") + 1 == keys.index("hm02") - 1 == keys.index("league") - 2
     st = SimpleNamespace(story={}, badges=["Earth"], map_name="ViridianCity", x=20, y=20,
                          party=[_mon(3, 60, [22]), _mon(131, 30, [57])],
                          nearby=[], bag={}, puzzle={}, in_battle=False)
@@ -5570,3 +5570,28 @@ def test_gate_and_route22_send_a_hurt_team_back_to_viridian():
     ok = [_mon(145, 51, [65], hp=150, max_hp=154)] + [_mon(66, 28, [2], hp=80, max_hp=88) for _ in range(4)]
     st = _overworld(ok, map_name="Route22_NorthEntrance")
     assert "north door" in guide.STAGE_NOW["league"]["Route22_NorthEntrance"](st)
+
+
+def test_hm02_side_trip_before_the_league_and_fly_home():
+    """사용자 요청: 비전머신02 를 지금 받으러. pret Route16 (나무 (41,11), 관문 (27,6), 집 (10,5))"""
+    from pokemon_ai import guide
+    badges = ["Boulder", "Cascade", "Thunder", "Rainbow", "Soul", "Marsh", "Volcano", "Earth"]
+    team = [_mon(145, 54, [65]), _mon(131, 39, [57])]
+    hm = next(s for s in guide.STAGES if s.key == "hm02")
+    st = _overworld(team, badges=badges, map_name="Route23")
+    st.y = 120
+    assert not hm.done(st)
+    assert "Route22_NorthEntrance at x=8, y=153" in guide.now_line("hm02", st)
+    st.map_name, st.x, st.y = "Route16", 45, 13
+    assert "small tree (needs CUT) at x=41, y=11" in guide.now_line("hm02", st)
+    st.x, st.y = 35, 8
+    assert "Route16_NorthEntrance_1F at x=27, y=6" in guide.now_line("hm02", st)
+    st.x, st.y = 15, 7
+    assert "Route16_House at x=10, y=5" in guide.now_line("hm02", st)
+    st.story["hm02"] = True
+    assert hm.done(st)
+    assert "go_to ViridianCity: FLY" in guide.now_line("league", st)
+    # 비행 포켓몬이 없거나 이미 챔피언로드 안이면 건너뛴다
+    st2 = _overworld([_mon(131, 39, [57])], badges=badges, map_name="Route23")
+    assert hm.done(st2)
+    assert hm.done(_overworld(team, badges=badges, map_name="VictoryRoad_2F"))
