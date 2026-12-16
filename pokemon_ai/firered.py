@@ -321,6 +321,9 @@ class GameState:
     battle_kind: str = ""
     battle_player: Mon | None = None
     battle_enemy: Mon | None = None
+    # 2:2 배틀 (pret gBattleMons: 0 우리 왼쪽, 1 상대 왼쪽, 2 우리 오른쪽, 3 상대 오른쪽)
+    battle_partner: Mon | None = None
+    battle_enemy2: Mon | None = None
     in_intro: bool = False  # 아직 게임 세계에 들어가기 전 (타이틀 / 오프닝 / 메뉴)
     intro_why: str = ""     # 왜 오프닝으로 봤는지 (피드백 진단용)
     story: dict = field(default_factory=dict)  # STORY_FLAGS 이름 -> 설정 여부
@@ -953,6 +956,13 @@ class FireRedMemory:
             st.battle_kind = (("trainer" if flags & BATTLE_TYPE_TRAINER else "wild")
                               + (", double" if flags & BATTLE_TYPE_DOUBLE else "")
                               + (", safari" if flags & BATTLE_TYPE_SAFARI else ""))
+            if flags & BATTLE_TYPE_DOUBLE:
+                try:
+                    more = self.r.read(G_BATTLE_MONS + BATTLE_MON_SIZE * 2, BATTLE_MON_SIZE * 2)
+                    st.battle_partner = self.decode_battle_mon(more[:BATTLE_MON_SIZE])
+                    st.battle_enemy2 = self.decode_battle_mon(more[BATTLE_MON_SIZE:])
+                except Exception:
+                    pass
             mons = self.r.read(G_BATTLE_MONS, BATTLE_MON_SIZE * 2)
             st.battle_player = self.decode_battle_mon(mons[:BATTLE_MON_SIZE])
             st.battle_enemy = self.decode_battle_mon(mons[BATTLE_MON_SIZE:])

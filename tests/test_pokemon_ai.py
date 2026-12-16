@@ -5618,3 +5618,17 @@ def test_heal_that_did_not_raise_hp_is_not_repeated(tmp_path, monkeypatch):
     assert "was NOT used" in out, out
     out = agent.execute("heal", {"item": "POTION"})
     assert out.startswith("The last potion did not raise HP, so you fight") and "BUBBLEBEAM" in out, out
+
+
+def test_double_battle_picks_both_moves_without_pressing_b(tmp_path, monkeypatch):
+    """피드백(4게임 STUCK, 16번도로 커플 레아와 제드): 2:2 에서 B 가 첫 포켓몬의 선택을 취소 -> 턴이 안 넘어감"""
+    lap = _mon(131, 34, [57, 34], hp=142, max_hp=142)        # SURF (둘 다), BODY SLAM (대상 고름)
+    ven = _mon(3, 62, [22, 75], hp=200, max_hp=200)          # VINE WHIP, RAZOR LEAF (둘 다)
+    st = _battle_state([lap, ven], kind="trainer, double", enemy=_mon(19, 30, [33], hp=60, max_hp=60))
+    st.battle_partner = ven
+    st.battle_enemy2 = _mon(20, 30, [33], hp=70, max_hp=70)
+    agent, bridge = _scripted_agent(tmp_path, monkeypatch, [st])
+    agent._is_double = lambda: True
+    out = agent.execute("fight", {"move": "SURF"})
+    assert out.startswith("Double battle") and "LAPRAS -> " in out and "VENUSAUR -> " in out, out
+    assert "B" not in bridge.pressed, bridge.pressed

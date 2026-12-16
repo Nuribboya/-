@@ -1735,8 +1735,18 @@ class Agent:
         self.mem.state()
         return f"SURF {face}: " + ("started" if getattr(self.mem, "surfing", False) else "did not start")
 
+    def _is_double(self) -> bool:
+        try:
+            from .firered import BATTLE_TYPE_DOUBLE, G_BATTLE_TYPE_FLAGS
+            return bool(self.mem.u32(G_BATTLE_TYPE_FLAGS) & BATTLE_TYPE_DOUBLE)
+        except Exception:
+            return False
+
     def _battle_menu_reset(self) -> None:
-        self.bridge.press("B", hold=6, wait=20)   # 기술 목록/가방이 열려 있으면 행동 메뉴로
+        # 피드백(4게임 STUCK, 16번도로 커플 레아와 제드 2:2): 두 번째 포켓몬의 행동 메뉴에서 B 는 첫 포켓몬의 선택을
+        # 취소한다 -> 턴이 영영 안 넘어감. 2:2 에서는 B 를 누르지 않는다
+        if not self._is_double():
+            self.bridge.press("B", hold=6, wait=20)   # 기술 목록/가방이 열려 있으면 행동 메뉴로
         self.bridge.press("UP", hold=4, wait=8)
         self.bridge.press("LEFT", hold=4, wait=8)
 
@@ -1752,6 +1762,9 @@ class Agent:
                     "heal there, then go back.")
         if not (st.in_battle and foe and foe.hp == 0 and me and me.hp > 0):
             return None
+        foe2 = getattr(st, "battle_enemy2", None)
+        if "double" in (getattr(st, "battle_kind", "") or "") and foe2 is not None and foe2.hp > 0:
+            return None             # 2:2: 상대 오른쪽이 아직 싸운다 (B 는 우리 선택을 취소)
         if self._pending_move(st)[0] is not None:
             # 피드백(game2): 'use the learn tool' 안내를 무시하고 fight 만 반복 -> 바로 learn BEST 로 답한다
             return "The foe fainted and your Pokemon wants to learn a new move: " + self.do_learn("BEST")
@@ -1817,6 +1830,9 @@ class Agent:
         if swap:
             return swap
         me = st.battle_player
+        partner = getattr(st, "battle_partner", None)
+        if "double" in (getattr(st, "battle_kind", "") or "") and partner is not None and partner.hp > 0 and me and me.hp == 0:
+            return self._fight_double(st)          # 2:2: 남은 한 마리로 싸운다
         if me and me.hp == 0 and any(m.hp > 0 for m in st.party):
             # 피드백(game4 STUCK): 싸우던 포켓몬이 기절(HP 0) -> 게임은 '다음 포켓몬 고르기' 화면인데 'fight LEECH LIFE'
             # 만 수십 번. 기술은 고를 수 없으니 살아 있는 포켓몬으로 바꾼다
@@ -1824,6 +1840,8 @@ class Agent:
         heal = self._battle_heal(st)
         if heal:
             return heal
+        if "double" in (st.battle_kind or ""):
+            return self._fight_double(st)
         moves = me.moves if me else []
         simple = lambda v: "".join(ch for ch in v.upper() if ch.isalnum())
         slot = next((i for i, m in enumerate(moves) if simple(m.name) == simple(move)), None)
@@ -1977,6 +1995,51 @@ class Agent:
         elif getattr(self, "_fight_ban", None) and self._fight_ban[0] != name:
             self._fight_ban = None
         return f"FIGHT -> {name} (move {slot + 1}){note}. Press A to read the battle text.{now}"
+
+    # pret battle_moves.h: .target 이 MOVE_TARGET_SELECTED 가 아닌 기술 (2:2 에서 대상 고르기 화면이 안 뜸:
+    # 둘 다 / 자신 / 무작위 / 상대 필드). battle_controller_player.c HandleInputChooseMove
+    NO_TARGET_MOVES = frozenset([13, 14, 37, 39, 43, 45, 51, 54, 57, 59, 68, 74, 75, 80, 81, 89, 96, 97, 100, 104, 105,
+                                 106, 107, 110, 111, 112, 113, 114, 115, 116, 117, 118, 119, 120, 129, 133, 135, 145,
+                                 150, 151, 153, 156, 157, 159, 160, 164, 176, 181, 182, 187, 191, 194, 195, 196, 197,
+                                 200, 201, 203, 208, 214, 215, 219, 222, 226, 230, 234, 235, 236, 239, 240, 241, 243,
+                                 253, 254, 256, 257, 258, 266, 267, 268, 270, 273, 274, 275, 277, 278, 284, 286, 287,
+                                 288, 289, 293, 294, 298, 300, 303, 304, 312, 314, 322, 323, 330, 334, 336, 339, 346,
+                                 347, 349])
+
+    def _fight_double(self, st) -> str:
+        """2:2 배틀: 한 번에 우리 두 포켓몬의 기술을 차례로 고른다 (왼쪽 먼저). 대상이 필요한 기술은 A 로 기본 대상
+        (상대 왼쪽, 쓰러졌으면 오른쪽). B 는 앞 포켓몬의 선택을 취소하므로 누르지 않는다"""
+        from .advisor import _move_scores, types_of
+        foes = [f for f in (st.battle_enemy, getattr(st, "battle_enemy2", None)) if f is not None and f.hp > 0]
+        foe = foes[0] if foes else st.battle_enemy
+        mine = [m for m in (st.battle_player, getattr(st, "battle_partner", None)) if m is not None and m.hp > 0]
+        used = []
+        for me in mine:
+            moves = me.moves
+            if not moves:
+                continue
+            scores = _move_scores(me, types_of(foe), foe) if foe else []
+            live = [x for x in scores if moves[x[1]].pp > 0]
+            if live and max(live)[0] > 0:
+                slot = max(live)[1]
+            else:
+                slot = next((i for i, mv in enumerate(moves) if mv.pp > 0), 0)
+            self.bridge.press("UP", hold=4, wait=8)
+            self.bridge.press("LEFT", hold=4, wait=8)
+            self.bridge.press("A", hold=6, wait=30)       # FIGHT
+            self.bridge.press("UP", hold=4, wait=8)
+            self.bridge.press("LEFT", hold=4, wait=8)
+            if slot % 2:
+                self.bridge.press("RIGHT", hold=4, wait=8)
+            if slot >= 2:
+                self.bridge.press("DOWN", hold=4, wait=8)
+            self.bridge.press("A", hold=6, wait=40)
+            # pret: 대상 화면은 '지금 포켓몬 말고 살아 있는 배틀 포켓몬 (우리 편 포함)' 이 2 이상일 때만
+            if moves[slot].id not in self.NO_TARGET_MOVES and len(foes) + len(mine) - 1 >= 2:
+                self.bridge.press("A", hold=6, wait=40)   # 대상 고르기: 기본 대상
+            used.append(f"{me.species} -> {moves[slot].name}")
+        return ("Double battle (two of your Pokemon fight at once): " + "; ".join(used or ["no move chosen"])
+                + ". Press A to read the battle text.")
 
     def do_run(self) -> str:
         st = self.mem.state()
