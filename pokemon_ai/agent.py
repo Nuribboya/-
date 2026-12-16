@@ -2109,13 +2109,65 @@ class Agent:
         return (f"Double battle: one of your Pokemon fainted, so {mon.species} Lv{mon.level} was sent out. "
                 "Press A to read the text.")
 
+    G_CTRL_FUNCS = 0x03004FE0
+    CTRL_SCREENS = {0x0802E438: "action", 0x08032BD4: "action", 0x08032B94: "action",
+                    0x0802EA10: "move", 0x08032C4C: "move", 0x0802EF58: "move",
+                    0x0802E674: "target", 0x08030628: "party", 0x08030684: "party",
+                    0x08030700: "bag", 0x0803073C: "bag", 0x0802E3B4: "busy"}
+
+    def _ctrl_screen(self, battler: int):
+        """pret: gBattlerControllerFuncs[battler] (플레이어 컨트롤러 함수) -> 화면 이름. 못 읽으면 None"""
+        try:
+            f = self.mem.u32(self.G_CTRL_FUNCS + 4 * battler) & ~1
+        except Exception:
+            return None
+        if not f:
+            return None
+        return self.CTRL_SCREENS.get(f, "busy" if 0x08000000 <= f < 0x0A000000 else None)
+
     def _fight_double(self, st) -> str:
         """2:2 배틀: 한 번에 우리 두 포켓몬의 기술을 차례로 고른다 (왼쪽 먼저). 대상이 필요한 기술은 A 로 기본 대상
         (상대 왼쪽, 쓰러졌으면 오른쪽). B 는 앞 포켓몬의 선택을 취소하므로 누르지 않는다"""
         from .advisor import _move_scores, types_of
         foes = [f for f in (st.battle_enemy, getattr(st, "battle_enemy2", None)) if f is not None and f.hp > 0]
         foe = foes[0] if foes else st.battle_enemy
-        mine = [m for m in (st.battle_player, getattr(st, "battle_partner", None)) if m is not None and m.hp > 0]
+        pairs = [(b, m) for b, m in ((0, st.battle_player), (2, getattr(st, "battle_partner", None)))
+                 if m is not None and m.hp > 0]
+        # 피드백(game4 STUCK 24분, 챔피언로드 3F 2:2): 썬더 기절 + 니드퀸 기절, 데구리만 남음 -> 같은 버튼만 반복.
+        # pret battle_controller_player.c: gBattlerControllerFuncs[배틀러] 로 지금 화면을 읽고 그에 맞게 누른다
+        scr = {b: self._ctrl_screen(b) for b in (0, 2)}
+        sig = (tuple(m.hp for m in st.party), tuple(getattr(f, "hp", -1) for f in
+               (st.battle_enemy, getattr(st, "battle_enemy2", None)) if f is not None), tuple(scr.values()))
+        self._dbl_same = self.__dict__.get("_dbl_same", 0) + 1 if self.__dict__.get("_dbl_sig") == sig else 0
+        self._dbl_sig = sig
+        press = lambda b, w=30: self.bridge.press(b, hold=6, wait=w)
+        if any(v is not None for v in scr.values()):
+            vals = set(scr.values())
+            if "target" in vals:
+                press("A", 40)
+                return "Double battle: the target screen was open, so A chose the default target. Press A to read the text."
+            if "move" in vals:
+                press("B", 20)                 # 기술 화면 -> 행동 화면 (선택 취소 아님)
+            elif "party" in vals:
+                rep = self._double_replace(st)
+                if rep:
+                    return rep
+                press("B", 20)
+            elif "action" not in vals:
+                for _ in range(2 + min(self._dbl_same, 3)):
+                    press("A", 40)
+                return (f"Double battle: no menu is open yet (battle text or animation: {scr[0]}/{scr[2]}), "
+                        "so A was pressed to advance the text.")
+            ready = {b for b, v in scr.items() if v in ("action", "move")}
+            pairs = [(b, m) for b, m in pairs if b in ready] or pairs
+        elif self._dbl_same >= 2:
+            # 화면을 못 읽고 같은 상태가 반복: A 로 대사 넘기기 / B 로 하위 메뉴 닫기를 번갈아 해 본다
+            if self._dbl_same % 2 == 0:
+                for _ in range(3):
+                    press("A", 40)
+                return "Double battle did not change, so A was pressed 3 times to advance the text."
+            press("B", 20)
+        mine = [m for _, m in pairs]
         used = []
         for me in mine:
             moves = me.moves

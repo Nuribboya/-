@@ -5901,3 +5901,32 @@ def test_double_battle_switch_to_the_partner_already_out_fights_instead(tmp_path
     agent._is_double = lambda: True
     out = agent.execute("switch", {"pokemon": "GRAVELER"})
     assert out.startswith("In a double battle you do not switch") and "GRAVELER -> " in out, out
+
+
+def test_double_battle_reads_the_screen_and_presses_for_it(tmp_path, monkeypatch):
+    """피드백(game4 STUCK 24분, 챔피언로드 3F 2:2): 썬더/니드퀸 기절, 데구리만 -> 같은 버튼 반복.
+    pret gBattlerControllerFuncs 로 화면(행동/기술/대상/대사)을 읽고 그 화면에 맞게 누른다"""
+    zap = _mon(145, 56, [65], hp=0, max_hp=169)
+    gra = _mon(75, 51, [89, 222], hp=58, max_hp=130)
+    dead = [_mon(3, 63, [22], hp=0, max_hp=181)]
+    st = _battle_state([zap, gra] + dead, kind="trainer, double", enemy=_mon(31, 45, [33], hp=0, max_hp=141))
+    st.battle_partner = gra
+    st.battle_enemy2 = _mon(34, 45, [33], hp=120, max_hp=140)
+    agent, bridge = _scripted_agent(tmp_path, monkeypatch, [st])
+    screens = {0: "busy", 2: "target"}
+    agent._ctrl_screen = lambda b: screens[b]
+    out = agent._fight_double(st)
+    assert "target screen" in out and bridge.pressed == ["A"], (out, bridge.pressed)
+    bridge.pressed.clear()
+    screens[2] = "busy"
+    out = agent._fight_double(st)
+    assert "no menu is open" in out and set(bridge.pressed) == {"A"}, out
+    bridge.pressed.clear()
+    screens[2] = "move"
+    out = agent._fight_double(st)
+    assert bridge.pressed[0] == "B" and "GRAVELER -> " in out and "ZAPDOS" not in out, (out, bridge.pressed)
+    # 실제 주소 -> 화면 이름
+    from pokemon_ai.agent import Agent
+    agent2, _ = _scripted_agent(tmp_path, monkeypatch, [st])
+    agent2.mem.u32 = lambda a: {Agent.G_CTRL_FUNCS: 0x0802E3B5, Agent.G_CTRL_FUNCS + 8: 0x0802E439}.get(a, 0)
+    assert agent2._ctrl_screen(0) == "busy" and agent2._ctrl_screen(2) == "action"
