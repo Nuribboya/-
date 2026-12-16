@@ -5930,3 +5930,44 @@ def test_double_battle_reads_the_screen_and_presses_for_it(tmp_path, monkeypatch
     agent2, _ = _scripted_agent(tmp_path, monkeypatch, [st])
     agent2.mem.u32 = lambda a: {Agent.G_CTRL_FUNCS: 0x0802E3B5, Agent.G_CTRL_FUNCS + 8: 0x0802E439}.get(a, 0)
     assert agent2._ctrl_screen(0) == "busy" and agent2._ctrl_screen(2) == "action"
+
+
+def test_tm_forget_screen_moves_the_cursor_until_it_is_on_the_move(tmp_path, monkeypatch):
+    """피드백(game1): 'summary opened, forget #3' 인데 VENUSAUR 가 CUT/SOLARBEAM/LEECH SEED/VINE WHIP 그대로.
+    pret: 요약 화면이 밝아지는 동안 DOWN 이 무시돼 커서가 HM CUT 에 남음 -> 커서를 읽어 맞을 때까지 DOWN"""
+    venu = _mon(3, 71, [15, 76, 73, 22])
+    bag = {"Key Items": [("TM CASE", 1)], "TMs & HMs": [("HM01", 1), ("TM27", 1)]}
+    before = _overworld([venu], bag=bag)
+    after = _overworld([_mon(3, 71, [15, 76, 73, 216])], bag=bag)
+    agent, bridge = _scripted_agent(tmp_path, monkeypatch, [before, before, before, after])
+    from pokemon_ai import agent as agent_mod
+    from pokemon_ai.agent import Agent
+    state = {"a": None, "cur": 0, "downs": 0, "picked": None}
+    real_press = bridge.press
+    def press(b, **kw):
+        real_press(b, **kw)
+        if state["a"] is not None and b == "A":
+            state["a"] += 1
+            if state["a"] >= 6 and state["picked"] is None and state["a"] > 6:
+                state["picked"] = state["cur"]
+        if b == "DOWN" and state["a"] is not None and state["a"] >= 6:
+            state["downs"] += 1
+            if state["downs"] > 2:                       # 처음 두 번은 페이드 중이라 무시
+                state["cur"] += 1
+    bridge.press = press
+    orig_u32, orig_u8 = agent.mem.u32, agent.mem.u8
+    def u32(addr):
+        if addr == agent_mod.G_MAIN_CB2:
+            if state["a"] is None:
+                state["a"] = 0
+            a = state["a"]
+            return 1 if a < 3 else (2 if a < 6 else Agent.CB2_SUMMARY | 1)
+        return orig_u32(addr)
+    def u8(addr):
+        if addr == Agent.SUMMARY_MOVE_CURSOR:
+            return state["cur"]
+        return orig_u8(addr)
+    agent.mem.u32, agent.mem.u8 = u32, u8
+    out = agent.do_teach_hm("RETURN", forget="VINE WHIP")
+    assert out.startswith("Taught RETURN to VENUSAUR (forgot VINE WHIP)"), out
+    assert state["picked"] == 3 and state["downs"] == 5, state

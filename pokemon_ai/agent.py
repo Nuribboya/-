@@ -3053,6 +3053,9 @@ class Agent:
     def do_teach_cut(self, forget: str = "BEST") -> str:
         return self.do_teach_hm("CUT", forget)
 
+    CB2_SUMMARY = 0x08137EE8            # pret CB2_RunPokemonSummaryScreen
+    SUMMARY_MOVE_CURSOR = 0x0203B16D    # pret sMoveSelectionCursorPos
+
     def do_teach_hm(self, move: str = "CUT", forget: str = "BEST") -> str:
         """HM01 CUT / HM03 SURF / HM04 STRENGTH 를 가방(TM CASE)에서 가르친다. 메뉴 순서는 pret pokefirered 기준:
         start_menu.c (POKeDEX, POKeMON, BAG ... / 커서는 sStartMenuCursorPos 에 남고 끝에서 돌아감),
@@ -3188,15 +3191,36 @@ class Agent:
         if drop is not None:
             # 'wants to learn CUT ... Delete an older move?' 대사 -> YES -> 'Which move should be forgotten?' -> 요약 화면.
             # 화면(gMain.callback2)이 바뀔 때까지만 A 를 누른다 (요약 화면에서 A 를 잘못 누르면 첫 기술이 지워짐)
-            for _ in range(8):
+            for _ in range(14):
                 if self.mem.u32(G_MAIN_CB2) != before_cb:
                     break
                 press("A", 60)
             self.bridge.wait(90)
             if self.mem.u32(G_MAIN_CB2) != before_cb:
                 diag.append(f"summary opened, forget #{drop + 1}")
-                for _ in range(drop):
-                    press("DOWN", 12)
+                # 피드백(game1): 'summary opened, forget #3' 인데 CUT 이 그대로. pret pokemon_summary_screen.c
+                # Task_InputHandler_SelectOrForgetMove: 화면이 밝아지는 동안 (state 0/1) 버튼은 무시 -> DOWN 이 묻혀
+                # 커서가 0 (HM CUT) 에 남고 A = 'HM moves can't be forgotten'. 요약 화면이 다 뜰 때까지 기다리고,
+                # sMoveSelectionCursorPos 를 읽어 맞을 때까지 DOWN
+                for _ in range(10):
+                    if self.mem.u32(G_MAIN_CB2) & ~1 == self.CB2_SUMMARY:
+                        break
+                    self.bridge.wait(20)
+                self.bridge.wait(40)
+                cur = None
+                for _ in range(12):
+                    try:
+                        cur = self.mem.u8(self.SUMMARY_MOVE_CURSOR)
+                    except Exception:
+                        cur = None
+                    if cur is None or cur == drop or cur > 4:
+                        break
+                    press("DOWN" if cur < drop or cur == 4 else "UP", 20)
+                if cur is None or cur > 4:
+                    for _ in range(drop):
+                        press("DOWN", 12)
+                elif cur != drop:
+                    diag.append(f"move cursor {cur}")
                 press("A", 120)
             else:
                 diag.append("summary did not open")
