@@ -6590,3 +6590,22 @@ def test_league_shopping_flies_to_saffron_for_hyper_potions(tmp_path, monkeypatc
     agent.do_go_to = lambda t: went.append(t) or "went" if t == "IndigoPlateau_Exterior" else real(t)
     out = real("PokemonLeague_LoreleisRoom")
     assert went == ["IndigoPlateau_Exterior"] and "Saffron" in out, out
+
+
+def test_zapdos_switches_out_against_onix(tmp_path, monkeypatch):
+    """사용자: 썬더 vs 롱스톤처럼 누가 봐도 불리한 대면이면 교체해야지"""
+    from pokemon_ai.advisor import battle_tips, better_switch
+    onix = _mon(95, 51, [317, 89], hp=130, max_hp=130)            # ROCK TOMB, EARTHQUAKE
+    zap = _mon(145, 63, [84, 65], hp=190, max_hp=190)             # THUNDERSHOCK, DRILL PECK
+    venu = _mon(3, 81, [22, 76], hp=240, max_hp=240)              # VINE WHIP, SOLAR BEAM
+    for m, stats in ((onix, (45, 160, 70, 30, 45)), (zap, (160, 150, 170, 210, 160)), (venu, (190, 200, 180, 220, 220))):
+        m.stats = stats
+    st = _battle_state([zap, venu], kind="trainer", enemy=onix, map_name="PokemonLeague_BrunosRoom")
+    b = better_switch(st)
+    assert b and b[0].species == "VENUSAUR", b
+    assert "SWITCH to VENUSAUR" in " ".join(battle_tips(st))
+    agent, _ = _scripted_agent(tmp_path, monkeypatch, [st])
+    agent.do_switch = lambda p, **k: f"Switched to {p}"
+    out = agent._matchup_swap(st)
+    assert out and "VENUSAUR" in out and out.startswith("Bad matchup"), out
+    assert agent._matchup_swap(st) is None               # 같은 상대에게는 한 번만

@@ -1325,6 +1325,28 @@ class Agent:
         return (f"Training: {me.species} Lv{me.level} came out first to share the EXP, now the strong "
                 f"{strong.species} takes over: " + self.do_switch(f"{strong.species} Lv{strong.level}"))
 
+    def _matchup_swap(self, st):
+        """사용자: 썬더 vs 롱스톤처럼 누가 봐도 불리한 대면이면 교체해야지 -> 트레이너 배틀에서 상대마다 한 번,
+        훨씬 적게 다치며 이길 포켓몬이 있으면 싸우기 전에 바꾼다"""
+        if "trainer" not in (getattr(st, "battle_kind", "") or "") or "double" in (st.battle_kind or ""):
+            return None
+        me, foe = st.battle_player, st.battle_enemy
+        if not me or not foe or me.hp == 0 or str(me.status or "").startswith(("SLP", "FRZ")):
+            return None
+        from .advisor import better_switch
+        key = (foe.species_id, foe.level, foe.max_hp)
+        done = self.__dict__.setdefault("_matchup_swaps", set())
+        if key in done:
+            return None
+        better = better_switch(st)
+        if not better:
+            return None
+        done.add(key)
+        m, c_me, c_m = better
+        return (f"Bad matchup: {me.species} would lose about {min(c_me, 1) * 100:.0f}% of its HP"
+                + (" (it would faint first)" if c_me >= 1 else "") + f" against {foe.species}; {m.species} only "
+                f"about {c_m * 100:.0f}%, so it comes in: " + self.do_switch(f"{m.species} Lv{m.level}"))
+
     def _ensure_trainee_lead(self, strongest: bool = False) -> str:
         """길을 걷기 전에 키울 포켓몬을 맨 앞으로 (START -> POKeMON -> 그 포켓몬 -> SWITCH -> 첫 칸).
         strongest: 관장/사천왕에게 갈 때는 가장 센 포켓몬을 맨 앞으로 (피드백(game4): 독수전에 GEODUDE Lv23 이 선두)"""
@@ -2157,7 +2179,7 @@ class Agent:
             return ("The battle has not started yet (text is showing), so A was pressed to advance the text. "
                     "Keep pressing A until the battle starts, then use fight.")
         self._fight_outside = 0
-        swap = self._swap_out_trainee(st)
+        swap = self._swap_out_trainee(st) or self._matchup_swap(st)
         if swap:
             return swap
         revive = self._league_revive(st) or self._league_pp(st)
@@ -3048,10 +3070,14 @@ class Agent:
         st = self.mem.state()
         if by_model:
             # 사용자: 이길 수 있는 싸움에서 왜 교체하냐 -> 모델이 고른 교체라도, 지금 포켓몬이 먼저 쓰러뜨리는 싸움이면 싸운다
-            from .advisor import winning
+            from .advisor import better_switch, winning
             me = getattr(st, "battle_player", None)
-            if (st.in_battle and me and me.hp > 0 and not str(me.status or "").startswith(("SLP", "FRZ"))
-                    and winning(me, st.battle_enemy)):
+            better = better_switch(st) if st.in_battle else None
+            simple = lambda v: "".join(ch for ch in v.upper() if ch.isalnum())
+            if better and simple(better[0].species) not in simple(pokemon):
+                pokemon = f"{better[0].species} Lv{better[0].level}"   # 더 나은 쪽이 있으면 그쪽으로
+            elif (not better and st.in_battle and me and me.hp > 0
+                    and not str(me.status or "").startswith(("SLP", "FRZ")) and winning(me, st.battle_enemy)):
                 return (f"Not switching: {me.species} knocks {st.battle_enemy.species} out before it falls, so it "
                         "keeps fighting: " + self.do_fight("BEST"))
         down = self._foe_down(st)
@@ -4466,6 +4492,8 @@ class Agent:
         except Exception as e:
             print(f"  [bossbook] 기록 중 오류: {type(e).__name__}: {e}")
         self._boss_prev = state
+        if not state.in_battle:
+            self._matchup_swaps = set()       # 상대마다 한 번 교체는 배틀마다 새로 (다음 도전의 같은 상대도 다시 본다)
         self.push_meter()
         party = [f"{m.species} Lv{m.level}" for m in state.party]
         self.log(event="state", actions=self.actions, map=state.map_name, x=state.x, y=state.y,

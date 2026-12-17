@@ -266,6 +266,33 @@ def winning(me, foe, fast_first: bool = True) -> bool:
     return math.ceil(to_ko - 1e-9) <= max(math.ceil(to_die - 1e-9) - (0 if fast_first else 1), 0) or to_ko <= 1
 
 
+def better_switch(state):
+    """사용자: 썬더 vs 롱스톤처럼 누가 봐도 불리한 대면이면 바꿔야 함 -> (바꿀 포켓몬, 지금 손실, 그 포켓몬 손실) 또는 None.
+    손실 = 상대를 쓰러뜨릴 때까지 깎이는 HP 비율 (1 이상이면 먼저 쓰러짐). 바꿔 들어오는 쪽은 들어오면서 한 대 더 맞는다.
+    지금 포켓몬이 이기더라도 HP 를 많이 잃고, 훨씬 적게 잃는 포켓몬이 있으면 바꾼다 (다음 배틀까지 회복이 없으니)"""
+    me, foe = getattr(state, "battle_player", None), getattr(state, "battle_enemy", None)
+    if not me or not foe or me.hp == 0 or foe.hp == 0:
+        return None
+    mine = exchange(me, foe)
+    if mine is None:
+        return None
+    cost_me = mine[0] / max(mine[1], 0.01)
+    if cost_me < 0.35:
+        return None
+    best = None
+    for m in getattr(state, "party", []) or []:
+        if m.hp == 0 or (m.species_id == me.species_id and m.level == me.level and m.hp == me.hp):
+            continue
+        ex = exchange(m, foe)
+        if ex is None:
+            continue
+        to_ko, to_die = ex
+        cost = (1 + to_ko) / max(to_die, 0.01)
+        if cost < 0.9 and cost + 0.3 < cost_me and (best is None or cost < best[2]):
+            best = (m, cost_me, cost)
+    return best
+
+
 def battle_tips(state) -> list[str]:
     me, foe = state.battle_player, state.battle_enemy
     if not me or not foe:
@@ -288,7 +315,14 @@ def battle_tips(state) -> list[str]:
     alive = [m for m in state.party if m.hp > 0 and m.species_id != me.species_id]
     # 사용자: 이길 수 있는 싸움에서 왜 교체하냐 -> 지금 포켓몬이 먼저 쓰러뜨리는 싸움이면 교체를 권하지 않는다
     # (예전엔 타입 배율 2배만 보고 권했고, 후보 점수(위력)와 지금 점수(데미지)의 단위도 달랐음)
-    if me.hp > 0 and winning(me, foe):
+    swap = better_switch(state) if me.hp > 0 else None
+    if swap:
+        m, c_me, c_m = swap
+        tips.append(f"Bad matchup: {me.species} would lose about {min(c_me, 1) * 100:.0f}% of its HP"
+                    + (" (it faints first)" if c_me >= 1 else "") + f" to beat {foe.species}, while {m.species} "
+                    f"Lv{m.level} would lose about {c_m * 100:.0f}% even with the hit on the way in. SWITCH to "
+                    f"{m.species} (switch tool, target {m.species}).")
+    elif me.hp > 0 and winning(me, foe):
         tips.append(f"You win this exchange: {me.species} knocks {foe.species} out before it falls. Keep fighting, "
                     "do NOT switch (a switch gives the foe a free hit).")
     elif danger >= 2 or (scores and max(scores)[0] <= 0):
