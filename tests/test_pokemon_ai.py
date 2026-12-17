@@ -6668,3 +6668,22 @@ def test_code_errors_show_where_they_happened():
         w = _where(e)
     assert "TypeError at test_pokemon_ai.py:" in w, w
     assert _where(ValueError("guide text")) == ""
+
+
+def test_off_plan_exit_redirect_to_a_fly_target_does_not_crash(tmp_path, monkeypatch):
+    """피드백(game3): 노랑시티에서 'go_to Route8_WestEntrance' -> 공략 목표(날아갈 곳)라 경로 없음 -> TypeError 로 멈춤"""
+    zap = _mon(145, 63, [19, 65])
+    st = _overworld([zap], map_name="SaffronCity",
+                    story={"starter": True, "map_SaffronCity": True, "map_IndigoPlateau": True})
+    agent, _ = _scripted_agent(tmp_path, monkeypatch, [st] * 30)
+    routes = {"route8_westentrance": ("exit", ["RIGHT"])}
+    agent._find_route = lambda t: (t.lower(), routes[t.lower()]) if t.lower() in routes else (None, None)
+    agent._off_plan_exit = lambda target, key, kind: "go_to Route8: that is NOT the way. Do this instead -> go_to IndigoPlateau_Exterior"
+    agent._guide_target = lambda text: "IndigoPlateau_Exterior"
+    real = agent.do_go_to
+    agent.do_go_to = lambda t: "Flew to IndigoPlateau" if t == "IndigoPlateau_Exterior" else real(t)
+    for name in ("_fly_for", "_field_patch_up", "_item_detour", "_teach_pending", "_league_shop_first"):
+        if hasattr(agent, name):
+            monkeypatch.setattr(agent, name, (lambda *a, **k: ("", "")) if name == "_teach_pending" else (lambda *a, **k: ""))
+    out = real("Route8_WestEntrance")
+    assert "Flew to IndigoPlateau" in out, out

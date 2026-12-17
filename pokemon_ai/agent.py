@@ -1910,9 +1910,14 @@ class Agent:
             if not guided:
                 return off_plan
             target = guided
-            key, route = self._find_route(target)
+            key2, route = self._find_route(target)
+            if route is None:
+                # 피드백(game3): 노랑시티에서 'go_to Route8_WestEntrance' -> 공략 목표 IndigoPlateau_Exterior 는 날아갈
+                # 곳이라 걸어갈 경로가 없음 -> 'cannot unpack NoneType' 로 멈춤. 그 목표로 go_to 를 다시 (날아간다)
+                return f"({key} would lead away from the goal, so went to {guided} as the plan says) " + self.do_go_to(guided)
             kind, path = route
             prefix = f"({key} would lead away from the goal, so went to {guided} instead, as the plan says) "
+            key = key2
         else:
             prefix = fallback
         start = self._position()
