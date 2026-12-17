@@ -6221,3 +6221,16 @@ def test_pressing_a_outside_battle_with_no_change_runs_the_plan(tmp_path, monkey
     # 다른 버튼이 끼면 다시 센다
     assert agent.execute("press_buttons", {"buttons": ["START"]}) == "Pressed"
     assert agent.execute("press_buttons", {"buttons": ["A"]}) == "Pressed"
+
+
+def test_league_prep_battle_training_skips_mons_already_lv50(tmp_path, monkeypatch):
+    """피드백(game1): 라프라스 HP 가 낮자 Lv57 ZAPDOS 를 '뒤처졌다'며 훈련 -> Lv50 이상은 고르지 않음"""
+    from pokemon_ai.firered import STORY_FLAGS
+    party = [_mon(3, 72, [22], hp=200, max_hp=200), _mon(131, 39, [57], hp=20, max_hp=140),
+             _mon(145, 57, [65], hp=170, max_hp=170)]
+    st = _overworld(party, map_name="VictoryRoad_1F",
+                    badges=["Boulder", "Cascade", "Thunder", "Rainbow", "Soul", "Marsh", "Volcano", "Earth"])
+    st.story.update({k: True for k in STORY_FLAGS})
+    agent, _ = _scripted_agent(tmp_path, monkeypatch, [st])
+    st.battle_player = party[0]
+    assert agent._trainees(st, _mon(105, 44, [125], hp=100, max_hp=100)) == []

@@ -1189,6 +1189,10 @@ class Agent:
         except Exception:
             lt = None
         pick = (lt[1].species_id, lt[1].level) if lt else None
+        if lt:
+            # 피드백(game1): 라프라스 HP 가 낮자 이미 Lv57 인 ZAPDOS 를 '뒤처졌다'며 훈련 -> Lv50 이상은 리그 준비에 안 보탬
+            from .guide import LEAGUE_LEVEL
+            out = [m for m in out if m.level < LEAGUE_LEVEL]
         return sorted(out, key=lambda m: ((m.species_id, m.level) != pick, m.species_id != self.FOCUS_TRAINEE, m.level))
 
     # pret src/data/party_menu.h sFieldMoves: 파티 화면 하위 메뉴는 SUMMARY, (기술 순서대로) 필드 기술, SWITCH, ITEM, CANCEL
