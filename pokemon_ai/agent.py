@@ -3615,6 +3615,33 @@ class Agent:
         return (f"Tried to make {mon.species} forget {name} for {new}, but it is not confirmed yet. If the move "
                 "list is still open press B; press A to read the text.")
 
+    # pret shop.c sShopData (fr.sym 0x02039934): +0x0C selectedRow, +0x0E scrollOffset (u16)
+    SHOP_ROW = 0x02039940
+
+    def _shop_row(self):
+        try:
+            v = self.mem.u32(self.SHOP_ROW)
+            return (v & 0xFFFF) + (v >> 16)
+        except Exception:
+            return None
+
+    def _shop_cursor_to(self, index: int) -> bool:
+        """상점 BUY 목록 커서를 index 칸으로. 메모리의 실제 커서를 읽으며 누른다 (못 읽으면 예전처럼 맨 위에서 세기)"""
+        row = self._shop_row()
+        if row is None:
+            for _ in range(10):                          # 목록 맨 위 (끝에서 돌지 않음, 상점 목록은 9개 이하)
+                self.bridge.press("UP", hold=4, wait=6)
+            for _ in range(index):
+                self.bridge.press("DOWN", hold=4, wait=8)
+            return True
+        for _ in range(40):
+            row = self._shop_row()
+            if row == index:
+                self.bridge.wait(10)
+                return self._shop_row() == index
+            self.bridge.press("DOWN" if row < index else "UP", hold=4, wait=12)
+        return self._shop_row() == index
+
     def do_buy(self, quantity: int, item: str = "") -> str:
         from .advisor import BALLS, MART_CLERK, MART_ITEMS, PRICES, bag_count
         st = self.mem.state()
@@ -3652,10 +3679,19 @@ class Agent:
             return "buy: could not reach the shop clerk: " + out
         self.bridge.wait(60)                             # 'May I help you?' 글이 다 나오고 메뉴가 뜰 때까지
         self.bridge.press("A", hold=6, wait=60)          # BUY
-        for _ in range(10):                              # 목록 맨 위 (끝에서 돌지 않음, 상점 목록은 9개 이하)
-            self.bridge.press("UP", hold=4, wait=6)
-        for _ in range(index):
-            self.bridge.press("DOWN", hold=4, wait=8)
+        if not self._shop_cursor_to(index):
+            # 피드백(game4, 석영고원): REVIVE (4번째) 를 사려다 커서가 안 움직여 ULTRA BALL 2개 ($2400) 를 삼.
+            # 목록이 페이드 인 중이면 입력을 버린다 (pret shop.c Task_BuyMenu: !gPaletteFade.active 일 때만).
+            # 커서를 못 맞추면 사지 않고 닫는다
+            for _ in range(4):
+                self.bridge.press("B", hold=6, wait=40)
+            self._back_out()
+            fails = self.__dict__.setdefault("_buy_fails", {})
+            fails[st.map_name] = fails.get(st.map_name, 0) + 1
+            if fails[st.map_name] >= 3:
+                from . import guide
+                guide.MART_GAVE_UP.add(st.map_name)
+            return f"buy: the shop list cursor did not reach {name} (row {self._shop_row()}), so nothing was bought."
         self.bridge.press("A", hold=6, wait=60)          # 'How many?' (1 부터)
         for _ in range(quantity - 1):
             self.bridge.press("UP", hold=4, wait=6)

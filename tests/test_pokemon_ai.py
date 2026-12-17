@@ -2664,6 +2664,7 @@ def _scripted_agent(tmp_path, monkeypatch, states):
     agent = Agent(bridge, workdir=tmp_path)
     seq = list(states)
     agent.mem.state = lambda: seq.pop(0) if len(seq) > 1 else seq[0]
+    agent._shop_row = lambda: None     # 가짜 메모리엔 상점 커서가 없음 (예전처럼 맨 위에서 센다)
     return agent, bridge
 
 
@@ -6332,3 +6333,32 @@ def test_asleep_with_no_change_switches_to_an_awake_pokemon(tmp_path, monkeypatc
     agent.execute("fight", {"move": "ICE BEAM"})
     out = agent.execute("fight", {"move": "ICE BEAM"})
     assert "is asleep" in out and "SWITCHED HAUNTER" in out, out
+
+
+def test_buy_moves_the_shop_cursor_by_the_real_row_and_never_buys_the_wrong_item(tmp_path, monkeypatch):
+    """피드백(game4, 석영고원): REVIVE (4번째) 를 사려다 커서가 안 움직여 ULTRA BALL 2개 ($2400) 를 삼
+    (pret shop.c: 페이드 중엔 입력을 버림). 실제 커서 (sShopData) 를 읽으며 움직이고, 못 맞추면 사지 않는다"""
+    team = [_mon(3, 62, [22])]
+    mart = _overworld(team, bag={"Items": []}, map_name="IndigoPlateau_PokemonCenter_1F")
+    mart.money = 5000
+    agent, bridge = _scripted_agent(tmp_path, monkeypatch, [mart])
+    agent.do_go_to = lambda t: "go_to shop clerk: arrived (faced LEFT and pressed A)"
+    row = {"v": 0, "eat": 3}
+    agent._shop_row = lambda: row["v"]
+    real = bridge.press
+    def press(b, **kw):
+        if b in ("UP", "DOWN"):
+            if row["eat"]:
+                row["eat"] -= 1          # 페이드 인 중 버려지는 입력
+            else:
+                row["v"] += 1 if b == "DOWN" else -1
+        return real(b, **kw)
+    bridge.press = press
+    assert agent._shop_cursor_to(4) and row["v"] == 4
+    # 커서가 끝내 안 움직이면 A 를 누르지 않고 닫는다
+    row["v"], row["eat"] = 0, 10 ** 6
+    bridge.pressed.clear()
+    out = agent.execute("buy", {"quantity": 2, "item": "REVIVE"})
+    assert out.startswith("buy: the shop list cursor did not reach REVIVE"), out
+    p = [b for b in bridge.pressed if b != "WAIT"]
+    assert p.count("A") == 1, p          # BUY 만, 물건은 고르지 않음
