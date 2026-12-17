@@ -443,10 +443,21 @@ class Agent:
                               # 사용자 요청: 라프라스가 ICE BEAM 을 배웠는지 같은 기술 배치를 피드백에서 확인
                               moves="; ".join(f"{m.species.title()}{m.level}: " + "/".join(mv.name.title() for mv in m.moves)
                                               for m in state.party)
-                              + (f" | last teach: {self._teach_log}" if getattr(self, "_teach_log", "") else ""),
+                              + (f" | last teach: {self._teach_log}" if getattr(self, "_teach_log", "") else "")
+                              # 사용자 요청 (사천왕 도전): 돈을 기력의조각/회복약에 나눠 샀는지 피드백에서 확인
+                              + f" | ${getattr(state, 'money', 0)} " + self._league_bag_note(state),
                               # 피드백 진단: 상태표만으로는 같은 구간을 맴도는 이유(go_to 가 어디서 멈추는지)가 안 보임
                               recent=[str(r)[:300] for r in list(getattr(self, "recent_full", None) or getattr(self, "recent", None)
                                                                   or self.learn.progress.recent)[-3:]])
+
+    @staticmethod
+    def _league_bag_note(state) -> str:
+        try:
+            from .advisor import bag_count
+            names = ("REVIVE", "MAX REVIVE", "HYPER POTION", "MAX POTION", "FULL RESTORE")
+            return "bag: " + ", ".join(f"{n.title()} {bag_count(state, (n,))}" for n in names)
+        except Exception:
+            return ""
 
     def who_label(self, base: str) -> str:
         return f"{self.persona.title} | {base}" if self.persona else base

@@ -164,7 +164,7 @@ def render(items: list[dict], statuses: dict[str, dict], with_status: bool, root
         mv = [(g, s.get("moves")) for g, s in sorted(statuses.items()) if s.get("moves")]
         if mv:
             lines += ["", "<details><summary>party moves per game</summary>", ""]
-            lines += [f"- {g}: {scrub(str(m))[:560]}" for g, m in mv]
+            lines += [f"- {g}: {scrub(str(m))[:720]}" for g, m in mv]
             lines += ["", "</details>"]
         detail = [(g, s.get("recent"), s.get("version", "")) for g, s in sorted(statuses.items()) if s.get("recent")]
         if detail:
