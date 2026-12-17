@@ -6565,3 +6565,28 @@ def test_model_switch_is_refused_when_the_current_pokemon_wins_the_exchange(tmp_
     agent.do_fight = lambda m: "fought"
     out = agent.execute("switch", {"pokemon": "ZAPDOS"})
     assert out.startswith("Not switching") and "fought" in out, out
+
+
+def test_league_shopping_flies_to_saffron_for_hyper_potions(tmp_path, monkeypatch):
+    """사용자: 풀회복약(2500) 말고 고급상처약(1200) -> 석영고원엔 없어서 (pret) 노랑시티 상점에서 산다"""
+    from pokemon_ai import guide
+    zap = _mon(145, 63, [19, 65])                                 # FLY
+    st = _overworld([zap], bag={"Items": [("REVIVE", 3)]}, map_name="IndigoPlateau_PokemonCenter_1F",
+                    story={"starter": True, "map_SaffronCity": True, "map_IndigoPlateau": True})
+    st.money = 5000
+    assert guide.league_shop(st) == ("MAX POTION", 2)              # $5000 -> 2500 x2
+    assert guide.league_shop(st, "SaffronCity_Mart") == ("HYPER POTION", 4)   # $5000 -> 1200 x4
+    assert guide.saffron_trip(st)
+    assert "SaffronCity_Mart" in guide.STAGE_NOW["league"]["IndigoPlateau_PokemonCenter_1F"](st)
+    st.map_name = "SaffronCity_Mart"
+    assert "HYPER POTION" in guide.STAGE_NOW["league"]["SaffronCity_Mart"](st)
+    st.money = 100
+    assert "IndigoPlateau_Exterior" in guide.STAGE_NOW["league"]["SaffronCity_Mart"](st)
+    # 석영고원 센터에서 칸나 쪽으로 가려 하면 밖으로 나가 노랑시티로
+    st.money, st.map_name = 5000, "IndigoPlateau_PokemonCenter_1F"
+    agent, _ = _scripted_agent(tmp_path, monkeypatch, [st])
+    went = []
+    real = agent.do_go_to
+    agent.do_go_to = lambda t: went.append(t) or "went" if t == "IndigoPlateau_Exterior" else real(t)
+    out = real("PokemonLeague_LoreleisRoom")
+    assert went == ["IndigoPlateau_Exterior"] and "Saffron" in out, out

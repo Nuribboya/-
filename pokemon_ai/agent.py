@@ -1700,23 +1700,40 @@ class Agent:
                 self.__dict__.pop(k, None)
 
     def _league_shop_first(self, target: str) -> str:
-        """피드백(사천왕 도전): game1 $11280, game2 $5400 인데 기력의조각/회복약 0개 -> 모델이 'buy' 없이 바로 칸나 방으로.
-        석영고원 센터에서 사천왕 쪽으로 가려 하면 먼저 사용자 요청대로 돈을 나눠 산다"""
+        """피드백(사천왕 도전): 돈이 있는데 기력의조각/회복약 0개로 칸나 방에 감 -> 사천왕 쪽으로 가려 하면 먼저 산다.
+        사용자: 풀회복약(2500) 말고 고급상처약(1200) -> 날 수 있으면 노랑시티 상점에서 산다 (석영고원엔 고급상처약이 없음)"""
         t = target.lower()
-        if not any(k in t for k in ("lorelei", "pokemonleague", "elite")):
+        league = any(k in t for k in ("lorelei", "pokemonleague", "elite"))
+        # 노랑시티 상점에서 나가려 할 때 (go_to SaffronCity / IndigoPlateau ...) 도 먼저 산다
+        if not league and not any(k in t for k in ("saffroncity", "indigo")):
             return ""
         try:
             st = self.mem.state()
+            if st.in_battle:
+                return ""
             from . import guide
+            here = st.map_name
+            if here == "SaffronCity_Mart":
+                # 노랑시티 상점 안에서는 어디로 가든 먼저 살 것부터 (사천왕 단계일 때만)
+                if guide.current(st)[1] is None or guide.current(st)[1].key != "league":
+                    return ""
+                plan = guide.league_shop(st, here)
+                if not plan:
+                    return ""
+                return (f"(for the Elite Four, bought at Saffron first: {plan[1]} {plan[0]}) "
+                        + self.do_buy(plan[1], plan[0]))
+            if not league or here != "IndigoPlateau_PokemonCenter_1F":
+                return ""
             trip = getattr(self, "_league_trips", 0)
             if trip != getattr(self, "_shop_trip", None):
                 # 상점 포기는 이번 방문에서만: 졌다가 다시 오면 다시 산다 (한 번 포기가 끝까지 남아 0개로 도전하지 않게)
                 self._shop_trip = trip
-                guide.MART_GAVE_UP.discard("IndigoPlateau_PokemonCenter_1F")
-                self.__dict__.setdefault("_buy_fails", {}).pop("IndigoPlateau_PokemonCenter_1F", None)
-            if st.in_battle or st.map_name != "IndigoPlateau_PokemonCenter_1F":
-                return ""
-            from . import guide
+                for mart in guide.LEAGUE_MARTS:
+                    guide.MART_GAVE_UP.discard(mart)
+                    self.__dict__.setdefault("_buy_fails", {}).pop(mart, None)
+            if guide.saffron_trip(st):
+                return ("(HYPER POTION is $1200 at Saffron, MAX POTION here is $2500, so you shop at Saffron first) "
+                        + self.do_go_to("IndigoPlateau_Exterior"))
             plan = guide.league_shop(st) if guide.league_ready(st) else None
         except Exception:
             return ""
@@ -3759,7 +3776,7 @@ class Agent:
             out = f"failed: {e}"
             raise
         finally:
-            if "IndigoPlateau" in str(getattr(self.mem.state(), "map_name", "")):
+            if str(getattr(self.mem.state(), "map_name", "")) in ("IndigoPlateau_PokemonCenter_1F", "SaffronCity_Mart"):
                 self._shop_log = f"{quantity} {item} -> {out}"[:160]
         return out
 

@@ -1822,15 +1822,20 @@ TRAIN_CAVE = "go_to VictoryRoad_2F at x=18, y=28 (the cave mouth just south) to 
 STRONG_POTIONS = ("HYPER POTION", "MAX POTION", "FULL RESTORE")
 
 
-def league_shop(st):
+LEAGUE_MARTS = {"IndigoPlateau_PokemonCenter_1F": "MAX POTION", "SaffronCity_Mart": "HYPER POTION"}
+
+
+def league_shop(st, mart: str = "IndigoPlateau_PokemonCenter_1F"):
     """(살 것, 개수) 또는 None. 사용자 요청: 가진 돈을 기력의조각과 회복약에 몰빵하되 고르게 나눈다
     (가방의 기력의조각 수와 센 회복약 수가 비슷해지게 번갈아 산다). 석영고원 상점엔 고급상처약이 없어서 (pret
-    IndigoPlateau mart) 회복약은 MAX POTION. 가방에 있던 고급상처약도 센 회복약으로 센다"""
+    IndigoPlateau mart) 거기선 풀회복약(MAX POTION 2500). 사용자: 고급상처약(1200)을 사라 -> 노랑시티 상점
+    (pret SaffronCity_Mart: HYPER POTION, REVIVE) 에서는 고급상처약. 가방에 있던 센 회복약도 같이 센다"""
     from .advisor import PRICES, bag_count
-    if "IndigoPlateau_PokemonCenter_1F" in MART_GAVE_UP or getattr(st, "bag", None) is None:
+    if mart in MART_GAVE_UP or getattr(st, "bag", None) is None:
         return None
+    potion = LEAGUE_MARTS.get(mart, "MAX POTION")
     money = getattr(st, "money", 0)
-    rp, pp = PRICES["REVIVE"], PRICES["MAX POTION"]
+    rp, pp = PRICES["REVIVE"], PRICES[potion]
     revs = bag_count(st, ("REVIVE", "MAX REVIVE"))
     pots = bag_count(st, STRONG_POTIONS)
     buy_r = buy_p = 0
@@ -1846,13 +1851,25 @@ def league_shop(st):
     if buy_r:
         return "REVIVE", min(buy_r, 99)
     if buy_p:
-        return "MAX POTION", min(buy_p, 99)
+        return potion, min(buy_p, 99)
     return None
+
+
+def saffron_trip(st) -> bool:
+    """사천왕 전에 노랑시티로 날아가 고급상처약/기력의조각을 살지: 살 돈이 있고, 노랑시티와 석영고원 둘 다
+    날아갈 수 있을 때 (갔다가 돌아와야 하니)"""
+    story = getattr(st, "story", None) or {}
+    return bool(league_ready(st) and story.get("map_SaffronCity") and _fly_indigo(st)
+                and league_shop(st, "SaffronCity_Mart"))
 
 
 def _plateau_center(st):
     if _hurt(st):
         return "go_to Nurse and press A through her text to heal."
+    if saffron_trip(st):
+        return ("buy for the Elite Four first, at Saffron (HYPER POTION is $1200 there, MAX POTION here is $2500): "
+                "go_to IndigoPlateau_Exterior, then go_to SaffronCity_Mart (FLY takes you to Saffron). Buy REVIVE and "
+                "HYPER POTION, then FLY back here.")
     shop = league_shop(st) if league_ready(st) else None
     if shop:
         return (f"buy for the Elite Four first: use buy with item {shop[0]} and quantity {shop[1]} (the clerk on the "
@@ -1865,6 +1882,8 @@ def _plateau_center(st):
 
 
 def _plateau_outside(st):
+    if not _hurt(st) and saffron_trip(st):
+        return "go_to SaffronCity_Mart: FLY takes you to Saffron City, where HYPER POTION is cheaper."
     if _hurt(st) or league_ready(st):
         return "go_to IndigoPlateau_PokemonCenter_1F (the big building)."
     return f"{_train_note(st)} go_to SOUTH (Route 23), then {TRAIN_CAVE}."
@@ -1940,6 +1959,14 @@ STAGE_NOW["league"] = {
     "VictoryRoad_2F": _vr2f,
     "VictoryRoad_3F": _VR_GO,
     "IndigoPlateau_Exterior": _plateau_outside,
+    # 사용자: 고급상처약을 사라 -> 노랑시티에서 사고 석영고원으로 날아 돌아온다
+    "SaffronCity": lambda st: ("go_to SaffronCity_Mart and buy REVIVE and HYPER POTION for the Elite Four."
+                               if saffron_trip(st) else "go_to IndigoPlateau_Exterior: FLY takes you back to the "
+                               "Pokemon League."),
+    "SaffronCity_Mart": lambda st: (
+        (lambda shop: f"use buy with item {shop[0]} and quantity {shop[1]} (the clerk at the counter)." if shop
+         else "done shopping: go_to SaffronCity (outside), then go_to IndigoPlateau_Exterior (FLY).")(
+            league_shop(st, "SaffronCity_Mart"))),
     "IndigoPlateau_PokemonCenter_1F": _plateau_center,
     "PokemonLeague_LoreleisRoom": _e4_room("Lorelei", "e4_lorelei", "PokemonLeague_BrunosRoom at x=6, y=2"),
     "PokemonLeague_BrunosRoom": _e4_room("Bruno", "e4_bruno", "PokemonLeague_AgathasRoom at x=6, y=2"),
