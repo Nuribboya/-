@@ -445,10 +445,20 @@ class Agent:
                                               for m in state.party)
                               + (f" | last teach: {self._teach_log}" if getattr(self, "_teach_log", "") else "")
                               # 사용자 요청 (사천왕 도전): 돈을 기력의조각/회복약에 나눠 샀는지 피드백에서 확인
-                              + f" | ${getattr(state, 'money', 0)} " + self._league_bag_note(state),
+                              + f" | ${getattr(state, 'money', 0)} " + self._league_bag_note(state)
+                              + (f" | last league shop: {self._shop_log}" if getattr(self, "_shop_log", "") else "")
+                              + self._count_league_trip(state),
                               # 피드백 진단: 상태표만으로는 같은 구간을 맴도는 이유(go_to 가 어디서 멈추는지)가 안 보임
                               recent=[str(r)[:300] for r in list(getattr(self, "recent_full", None) or getattr(self, "recent", None)
                                                                   or self.learn.progress.recent)[-3:]])
+
+    def _count_league_trip(self, state) -> str:
+        """사천왕 방에 들어갈 때마다 1 씩 (석영고원 상점 포기를 다음 방문에 풀려고)"""
+        inside = str(getattr(state, "map_name", "")).startswith("PokemonLeague_")
+        if inside and not getattr(self, "_in_league", False):
+            self._league_trips = getattr(self, "_league_trips", 0) + 1
+        self._in_league = inside
+        return ""
 
     @staticmethod
     def _league_bag_note(state) -> str:
@@ -1682,6 +1692,13 @@ class Agent:
             return ""
         try:
             st = self.mem.state()
+            from . import guide
+            trip = getattr(self, "_league_trips", 0)
+            if trip != getattr(self, "_shop_trip", None):
+                # 상점 포기는 이번 방문에서만: 졌다가 다시 오면 다시 산다 (한 번 포기가 끝까지 남아 0개로 도전하지 않게)
+                self._shop_trip = trip
+                guide.MART_GAVE_UP.discard("IndigoPlateau_PokemonCenter_1F")
+                self.__dict__.setdefault("_buy_fails", {}).pop("IndigoPlateau_PokemonCenter_1F", None)
             if st.in_battle or st.map_name != "IndigoPlateau_PokemonCenter_1F":
                 return ""
             from . import guide
@@ -1690,8 +1707,13 @@ class Agent:
             return ""
         if not plan:
             return ""
-        return (f"(before the Elite Four, bought items with the money first: {plan[1]} {plan[0]}) "
-                + self.do_buy(plan[1], plan[0]))
+        try:
+            out = self.do_buy(plan[1], plan[0])
+        except Exception as e:
+            out = f"failed: {e}"
+        # 피드백(game2): $5400 으로 석영고원에 갔는데 가방 0개로 시바까지 -> 왜 못 샀는지 피드백에 남긴다
+        self._shop_log = f"{plan[1]} {plan[0]} -> {out}"[:160]
+        return f"(before the Elite Four, bought items with the money first: {plan[1]} {plan[0]}) " + out
 
     def do_go_to(self, target: str) -> str:
         """Nearby 목록의 목표까지 계산된 경로를 끝까지 걷는다 (작은 모델이 여러 단계 경로를 못 따라가서).

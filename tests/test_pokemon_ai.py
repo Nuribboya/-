@@ -6380,6 +6380,17 @@ def test_going_to_the_elite_four_buys_league_items_first(tmp_path, monkeypatch):
     st.map_name = "IndigoPlateau_Exterior"
     agent._league_shop_first("PokemonLeague_LoreleisRoom")
     assert bought == []
+    # 피드백(game2): 한 번 상점을 포기하면 다음 방문에도 0개로 도전 -> 사천왕 방에 다녀오면 다시 산다
+    from pokemon_ai import guide
+    guide.MART_GAVE_UP.add("IndigoPlateau_PokemonCenter_1F")
+    st.map_name = "IndigoPlateau_PokemonCenter_1F"
+    agent._league_shop_first("PokemonLeague_LoreleisRoom")
+    assert bought == []
+    agent._count_league_trip(SimpleNamespace(map_name="PokemonLeague_LoreleisRoom"))
+    agent._count_league_trip(st)
+    out = agent._league_shop_first("PokemonLeague_LoreleisRoom")
+    assert bought == [("REVIVE", 1)] and "REVIVE" in agent._shop_log, out
+    guide.MART_GAVE_UP.discard("IndigoPlateau_PokemonCenter_1F")
 
 
 def test_bridge_unpauses_a_frozen_mgba_once(monkeypatch):
