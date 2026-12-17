@@ -6180,3 +6180,14 @@ def test_league_training_heals_when_the_trainee_is_down(tmp_path, monkeypatch):
     agent.do_go_to = lambda t: went.append(t) or "ok"
     out = agent._vr2_train(st)
     assert went == ["Route23 at x=48, y=12"] and out.startswith("Training stopped"), out
+
+
+def test_foe_down_is_ignored_when_the_battle_menu_is_waiting(tmp_path, monkeypatch):
+    """피드백(game2 STUCK, 챔피언로드 1F): 상대 HP 0 으로 '대사 넘기기' 만 반복. 행동 메뉴가 열려 있으면 대사가 아니다"""
+    me = _mon(73, 38, [61], hp=100, max_hp=120)
+    st = _battle_state([me], kind="trainer", enemy=_mon(67, 40, [2], hp=0, max_hp=120))
+    agent, _ = _scripted_agent(tmp_path, monkeypatch, [st])
+    agent._ctrl_screen = lambda b: "action"
+    assert agent._foe_down(st) is None
+    agent._ctrl_screen = lambda b: "busy"
+    assert agent._foe_down(st) is not None

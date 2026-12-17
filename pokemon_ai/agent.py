@@ -1917,6 +1917,11 @@ class Agent:
         if self._pending_move(st)[0] is not None:
             # 피드백(game2): 'use the learn tool' 안내를 무시하고 fight 만 반복 -> 바로 learn BEST 로 답한다
             return "The foe fainted and your Pokemon wants to learn a new move: " + self.do_learn("BEST")
+        # 피드백(game2 STUCK, 챔피언로드 1F): '상대 쓰러짐 -> B/A 로 대사 넘기기' 를 6번 넘게 해도 그대로.
+        # 배틀 컨트롤러가 행동/기술/파티 메뉴를 기다리면 대사가 아니다 (상대 HP 0 이 남은 칸) -> 평소처럼 싸우게 둔다
+        scr = self._ctrl_screen(0)
+        if scr in ("action", "move", "party", "bag"):
+            return None
         sig = (st.map_name, st.x, st.y, me.species_id, me.hp, foe.species_id, tuple(m.hp for m in st.party))
         again = getattr(self, "_foe_down_sig", None) == sig
         self._foe_down_sig = sig
@@ -1931,7 +1936,7 @@ class Agent:
             self.bridge.press("A", hold=6, wait=40)
             for _ in range(2):
                 self.bridge.press("B", hold=6, wait=40)
-            return ("The foe fainted and the text did not move with B, so pressed A once (YES), then B. "
+            return (f"The foe fainted and the text did not move with B, so pressed A once (YES), then B [screen {scr}]. "
                     "Press A to read the text.")
         for _ in range(3):
             self.bridge.press("B", hold=6, wait=40)
