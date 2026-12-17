@@ -6527,7 +6527,7 @@ def test_switch_does_not_send_a_pokemon_that_faints_to_one_hit(tmp_path, monkeyp
     st = _battle_state([venu, zapdos, lapras], kind="trainer", enemy=machamp, map_name="PokemonLeague_BrunosRoom")
     agent, _ = _scripted_agent(tmp_path, monkeypatch, [st])
     agent.do_fight = lambda m: "fought"
-    out = agent.execute("switch", {"pokemon": "ZAPDOS"})
+    out = agent.do_switch("ZAPDOS")
     assert "would faint to one hit" in out and "fought" in out, out
     # 쓰러져서 내보낼 때: 썬더 대신 버틸 수 있는 포켓몬
     venu.hp = 0
@@ -6547,3 +6547,21 @@ def test_explosion_is_not_the_best_move_while_healthy():
     gra.hp = 20
     sc = _move_scores(gra, types_of(foe), foe)
     assert max(sc)[2] == "EXPLOSION", sc
+
+
+
+def test_model_switch_is_refused_when_the_current_pokemon_wins_the_exchange(tmp_path, monkeypatch):
+    """사용자: 이길 수 있는 싸움에서 왜 교체하냐 -> 먼저 쓰러뜨리는 싸움이면 교체 대신 싸운다, 조언도 교체를 권하지 않는다"""
+    from pokemon_ai.advisor import battle_tips
+    foe = _mon(91, 51, [58], hp=60, max_hp=127)                   # CLOYSTER, ICE BEAM (풀에 2배)
+    venu = _mon(3, 81, [76], hp=230, max_hp=240)                  # SOLAR BEAM
+    zap = _mon(145, 63, [65], hp=180, max_hp=181)
+    for m, stats in ((foe, (90, 180, 70, 85, 45)), (venu, (190, 200, 180, 220, 220)), (zap, (170, 160, 180, 230, 170))):
+        m.stats = stats
+    st = _battle_state([venu, zap], kind="trainer", enemy=foe, map_name="PokemonLeague_LoreleisRoom")
+    tips = " ".join(battle_tips(st))
+    assert "Keep fighting" in tips and "Consider switching" not in tips, tips
+    agent, _ = _scripted_agent(tmp_path, monkeypatch, [st])
+    agent.do_fight = lambda m: "fought"
+    out = agent.execute("switch", {"pokemon": "ZAPDOS"})
+    assert out.startswith("Not switching") and "fought" in out, out

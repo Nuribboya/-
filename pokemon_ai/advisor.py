@@ -240,6 +240,32 @@ def _move_scores(user, enemy_types, foe=None):
     return out
 
 
+def exchange(me, foe):
+    """(내가 상대를 쓰러뜨리는 데 걸리는 턴, 내가 버티는 턴) 또는 None (능력치를 못 읽으면).
+    기대 데미지 (명중률 반영) 로 센다"""
+    if not me or not foe or not me.moves or not foe.moves:
+        return None
+    def best(user, target):
+        hits = [damage(user, target, mv) for mv in user.moves if mv.power and mv.pp != 0]
+        if not hits or any(h is None for h in hits):
+            return None
+        return max((lo + hi) / 2 * hit for lo, hi, hit in hits)
+    deal, take = best(me, foe), best(foe, me)
+    if deal is None or take is None:
+        return None
+    return foe.hp / max(deal, 0.5), me.hp / max(take, 0.5)
+
+
+def winning(me, foe, fast_first: bool = True) -> bool:
+    """지금 나와 있는 포켓몬이 이 상대를 먼저 쓰러뜨리는 싸움인지 (교체하면 오히려 한 대 공짜로 맞는다)"""
+    ex = exchange(me, foe)
+    if ex is None:
+        return False
+    to_ko, to_die = ex
+    import math
+    return math.ceil(to_ko - 1e-9) <= max(math.ceil(to_die - 1e-9) - (0 if fast_first else 1), 0) or to_ko <= 1
+
+
 def battle_tips(state) -> list[str]:
     me, foe = state.battle_player, state.battle_enemy
     if not me or not foe:
@@ -260,13 +286,26 @@ def battle_tips(state) -> list[str]:
     # 상대 타입으로 내 포켓몬이 얼마나 위험한지 (상대는 보통 자기 타입 기술을 씀)
     danger = max((mult(t, types_of(me)) for t in ft), default=1.0)
     alive = [m for m in state.party if m.hp > 0 and m.species_id != me.species_id]
-    if danger >= 2 or (scores and max(scores)[0] <= 0):
+    # 사용자: 이길 수 있는 싸움에서 왜 교체하냐 -> 지금 포켓몬이 먼저 쓰러뜨리는 싸움이면 교체를 권하지 않는다
+    # (예전엔 타입 배율 2배만 보고 권했고, 후보 점수(위력)와 지금 점수(데미지)의 단위도 달랐음)
+    if me.hp > 0 and winning(me, foe):
+        tips.append(f"You win this exchange: {me.species} knocks {foe.species} out before it falls. Keep fighting, "
+                    "do NOT switch (a switch gives the foe a free hit).")
+    elif danger >= 2 or (scores and max(scores)[0] <= 0):
         better = []
+        mine = exchange(me, foe)
         for m in alive:
+            ex = exchange(m, foe)
+            if ex is not None and mine is not None:
+                # 같은 단위 (턴) 로 비교: 들어오면서 한 대 맞으니 버티는 턴에서 1을 뺀다
+                to_ko, to_die = ex
+                if to_die - 1 >= 1 and (to_die - 1) / max(to_ko, 0.05) > mine[1] / max(mine[0], 0.05):
+                    better.append(((to_die - 1) / max(to_ko, 0.05), m))
+                continue
             sc = _move_scores(m, ft)
             off = max((s[0] for s in sc), default=0)
             risk = max((mult(t, types_of(m)) for t in ft), default=1.0)
-            if risk < danger or off > (max(scores)[0] if scores else 0):
+            if m.hp > m.max_hp * 0.4 and (risk < danger or off > (max(scores)[0] if scores else 0)):
                 better.append((off - risk * 20, m))
         if danger >= 2:
             tips.append(f"Danger: {foe.species}'s {'/'.join(ft)} moves hit your {me.species} {danger:g}x.")

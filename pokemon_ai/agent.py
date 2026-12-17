@@ -3027,8 +3027,16 @@ class Agent:
         what = me.moves[k].name if k is not None else "all its moves"
         return f"League battle: {me.species} ran out of PP, so {item} restored {what}. Press A to read the text."
 
-    def do_switch(self, pokemon: str) -> str:
+    def do_switch(self, pokemon: str, by_model: bool = False) -> str:
         st = self.mem.state()
+        if by_model:
+            # 사용자: 이길 수 있는 싸움에서 왜 교체하냐 -> 모델이 고른 교체라도, 지금 포켓몬이 먼저 쓰러뜨리는 싸움이면 싸운다
+            from .advisor import winning
+            me = getattr(st, "battle_player", None)
+            if (st.in_battle and me and me.hp > 0 and not str(me.status or "").startswith(("SLP", "FRZ"))
+                    and winning(me, st.battle_enemy)):
+                return (f"Not switching: {me.species} knocks {st.battle_enemy.species} out before it falls, so it "
+                        "keeps fighting: " + self.do_fight("BEST"))
         down = self._foe_down(st)
         if down:
             return down
@@ -4324,7 +4332,7 @@ class Agent:
         if name == "heal":
             return self.do_heal(str(args.get("item", "BEST")))
         if name == "switch":
-            return self.do_switch(str(args.get("pokemon", "BEST")))
+            return self.do_switch(str(args.get("pokemon", "BEST")), by_model=True)
         if name == "learn":
             return self.do_learn(str(args.get("forget", "BEST")))
         if name == "buy":
