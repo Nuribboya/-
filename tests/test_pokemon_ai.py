@@ -6084,3 +6084,20 @@ def test_victory_road_boulder_out_of_place_leaves_the_floor_by_itself(tmp_path, 
     agent.do_go_to = lambda t: gone.append(t) or f"went {t}"
     out = agent._victory_road(st)
     assert gone == ["victoryroad_2f at x=34, y=9"] and "reset the boulders" in out, out
+
+
+def test_double_battle_party_screen_always_sends_a_replacement(tmp_path, monkeypatch):
+    """피드백(game3, 챔피언로드 3F 2:2 148번): 강제 교체 파티 화면인데 '이미 해 봄' 이라 B 만 -> 화면이 파티면 다시,
+    두 번째엔 다른 후보로"""
+    lap = _mon(131, 44, [57], hp=0, max_hp=160)
+    zub = _mon(41, 21, [17], hp=40, max_hp=60)
+    zap = _mon(145, 56, [65], hp=150, max_hp=170)
+    gra = _mon(75, 27, [88], hp=60, max_hp=70)
+    st = _battle_state([lap, zub, zap, gra], kind="trainer, double", enemy=_mon(31, 45, [33], hp=60, max_hp=141))
+    st.battle_partner = zub
+    st.battle_enemy2 = _mon(34, 45, [33], hp=120, max_hp=140)
+    agent, _ = _scripted_agent(tmp_path, monkeypatch, [st])
+    agent._ctrl_screen = lambda b: "party" if b == 0 else "busy"
+    out1 = agent._fight_double(st)
+    out2 = agent._fight_double(st)
+    assert "ZAPDOS Lv56 was sent out" in out1 and "GRAVELER Lv27 was sent out" in out2, (out1, out2)

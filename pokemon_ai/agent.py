@@ -2195,7 +2195,9 @@ class Agent:
         if getattr(self, "_double_rep_key", None) == key:
             return ""                      # 같은 상태에서 이미 해 봤으면 기술 고르기로
         self._double_rep_key = key
-        k, mon = max(alive, key=lambda km: (km[1].level, km[1].hp))
+        alive.sort(key=lambda km: (-km[1].level, -km[1].hp))
+        k, mon = alive[(self.__dict__.get("_double_rep_try", 1) - 1) % len(alive)] if self.__dict__.get(
+            "_double_rep_try") else alive[0]
         press = lambda b, w: self.bridge.press(b, hold=6, wait=w)
         for _ in range(2):
             press("B", 30)
@@ -2242,12 +2244,18 @@ class Agent:
         press = lambda b, w=30: self.bridge.press(b, hold=6, wait=w)
         if any(v is not None for v in scr.values()):
             vals = set(scr.values())
+            if "party" not in vals:
+                self._double_rep_try = 0
             if "target" in vals:
                 press("A", 40)
                 return "Double battle: the target screen was open, so A chose the default target. Press A to read the text."
             if "move" in vals:
                 press("B", 20)                 # 기술 화면 -> 행동 화면 (선택 취소 아님)
             elif "party" in vals:
+                # 피드백(game3, 챔피언로드 3F 2:2 148번): 파티 화면(강제 교체)이 열려 있는데 '같은 상태에서 이미 해 봄'
+                # 이라 교체를 안 하고 B 만 (강제 교체 화면은 B 로 안 닫힘). 화면이 파티면 항상 다시, 후보를 바꿔 가며
+                self._double_rep_key = None
+                self._double_rep_try = self.__dict__.get("_double_rep_try", 0) + 1
                 rep = self._double_replace(st)
                 if rep:
                     return rep
