@@ -3606,6 +3606,14 @@ class Agent:
             # 피드백(game1): 상대가 쓰러진 뒤 'learn forget SYNTHESIS' 만 6번 -> 오류 대신 대사를 넘긴다
             if st.in_battle and (down := self._foe_down(st)):
                 return "(no Pokemon is waiting to learn a move) " + down
+            if st.in_battle and st.battle_player and st.battle_enemy:
+                # 피드백(game3 STUCK, 시바 방): GRAVELER 로 바뀐 뒤 'learn forget MUD SPORT' 만 6번 -> 배울 게 없으면 최선 기술로 싸운다
+                from .advisor import _move_scores, types_of
+                scores = _move_scores(st.battle_player, types_of(st.battle_enemy), st.battle_enemy)
+                usable = [x for x in scores if x[0] > 0]
+                if usable:
+                    best = max(usable)[2]
+                    return f"(no Pokemon is waiting to learn a move, so fought with the best move {best}) " + self.do_fight(best)
             raise ValueError("no Pokemon is waiting to learn a new move right now. Press A to read the text.")
         new = MOVES[mid][0]
         simple = lambda v: "".join(ch for ch in v.upper() if ch.isalnum())

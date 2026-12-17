@@ -6455,3 +6455,18 @@ def test_gbaemu_unpause_reads_the_title_and_presses_only_when_paused(tmp_path, m
     dead = []
     out = winkeys.unpause_gbaemu(8889, 7, title, [("post", lambda h, vk: dead.append(vk)), ("focus", press)])
     assert dead == [winkeys.VK_F3] and pressed == [winkeys.VK_F3] and not state["all"] and "focus" in out
+
+
+def test_learn_in_battle_with_nothing_to_learn_fights_with_the_best_move():
+    """피드백(game3 STUCK, 시바 방): GRAVELER 로 바뀐 뒤 'learn forget MUD SPORT' 6번 -> 최선 기술로 싸운다"""
+    from pokemon_ai.agent import Agent
+    a = Agent.__new__(Agent)
+    st = SimpleNamespace(in_battle=True, party=[_mon(75, 29, [70, 300, 88, 222])], battle_player=None,
+                         battle_enemy=_mon(68, 56, [238]), map_name="PokemonLeague_BrunosRoom", x=6, y=6)
+    st.battle_player = st.party[0]
+    a.mem = SimpleNamespace(state=lambda: st)
+    a._pending_move = lambda s: (None, None)
+    fought = []
+    a.do_fight = lambda m: fought.append(m) or "Used it."
+    out = a.do_learn("MUD SPORT")
+    assert fought and fought[0] in ("STRENGTH", "ROCK THROW", "MAGNITUDE") and "best move" in out, out
