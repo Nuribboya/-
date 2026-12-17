@@ -6438,14 +6438,20 @@ def test_gbaemu_unpause_reads_the_title_and_presses_only_when_paused(tmp_path, m
             state["focus"] = vk - 0x30
         elif vk == winkeys.VK_P:
             state["paused"][state["focus"]] = not state["paused"].get(state["focus"])
-    out = winkeys.unpause_gbaemu(8889, 7, title, press)
+    out = winkeys.unpause_gbaemu(8889, 7, title, [("post", press)])
     assert pressed == [winkeys.VK_F3] and not state["all"] and "F3" in out
     # 다른 AI 가 뒤이어 와도 이미 풀렸으니 F3 를 또 누르지 않는다 (판 2 는 안 멈춤 -> 숫자만)
     pressed.clear()
-    out = winkeys.unpause_gbaemu(8889, 7, title, press)
+    out = winkeys.unpause_gbaemu(8889, 7, title, [("post", press)])
     assert pressed == [0x32] and not state["all"] and "no pause" in out
     # 판 3 만 P 로 멈춰 있으면 3 을 고르고 P
     pressed.clear()
-    out = winkeys.unpause_gbaemu(8890, 7, title, press)
+    out = winkeys.unpause_gbaemu(8890, 7, title, [("post", press)])
     assert pressed == [0x33, winkeys.VK_P] and not state["paused"][3], out
     assert not (tmp_path / "pokemon_ai_keys.lock").exists()
+    # 피드백: 고친 뒤에도 4판이 그대로 멈춤 -> 메시지 키가 창에 안 닿으면 창을 앞으로 가져와 다시 누른다
+    state["all"] = True
+    pressed.clear()
+    dead = []
+    out = winkeys.unpause_gbaemu(8889, 7, title, [("post", lambda h, vk: dead.append(vk)), ("focus", press)])
+    assert dead == [winkeys.VK_F3] and pressed == [winkeys.VK_F3] and not state["all"] and "focus" in out

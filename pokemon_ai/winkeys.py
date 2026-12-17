@@ -91,20 +91,41 @@ def window_title(hwnd: int) -> str:
     return buf.value
 
 
-def send_key(hwnd: int, vk: int) -> None:
-    """창을 앞으로 가져와 키 하나 (SDL 은 앞에 있는 창의 키보드 입력만 받는다)"""
+def post_key(hwnd: int, vk: int) -> None:
+    """창 메시지 큐에 키를 직접 넣는다 (창을 앞으로 가져올 필요 없음. SDL 은 lParam 의 스캔코드로 키를 안다)"""
     import ctypes
     user32 = ctypes.windll.user32
+    WM_KEYDOWN, WM_KEYUP = 0x0100, 0x0101
+    sc = user32.MapVirtualKeyW(vk, 0) & 0xFF
+    user32.PostMessageW(hwnd, WM_KEYDOWN, vk, 1 | (sc << 16))
+    time.sleep(0.05)
+    user32.PostMessageW(hwnd, WM_KEYUP, vk, 1 | (sc << 16) | (1 << 30) | (1 << 31))
+    time.sleep(0.6)
+
+
+def send_key(hwnd: int, vk: int) -> None:
+    """창을 앞으로 가져와 진짜 키 입력 (다른 프로세스는 보통 앞으로 못 가져옴 -> 앞 창의 입력 스레드에 붙어서)"""
+    import ctypes
+    user32, kernel32 = ctypes.windll.user32, ctypes.windll.kernel32
     VK_MENU, UP = 0x12, 0x0002
     user32.ShowWindow(hwnd, 9)
-    user32.keybd_event(VK_MENU, 0, 0, 0)
-    user32.keybd_event(VK_MENU, 0, UP, 0)
-    user32.SetForegroundWindow(hwnd)
+    fg = user32.GetForegroundWindow()
+    fg_thread = user32.GetWindowThreadProcessId(fg, None) if fg else 0
+    me = kernel32.GetCurrentThreadId()
+    attached = bool(fg_thread and fg_thread != me and user32.AttachThreadInput(me, fg_thread, True))
+    try:
+        user32.keybd_event(VK_MENU, 0, 0, 0)
+        user32.keybd_event(VK_MENU, 0, UP, 0)
+        user32.BringWindowToTop(hwnd)
+        user32.SetForegroundWindow(hwnd)
+    finally:
+        if attached:
+            user32.AttachThreadInput(me, fg_thread, False)
     time.sleep(0.4)
     user32.keybd_event(vk, 0, 0, 0)
     time.sleep(0.05)
     user32.keybd_event(vk, 0, UP, 0)
-    time.sleep(0.5)
+    time.sleep(0.6)
 
 
 @contextmanager
@@ -136,22 +157,32 @@ def key_lock(wait: float = 30.0):
             pass
 
 
-def unpause_gbaemu(port: int, hwnd: int, title=window_title, press=send_key) -> str:
-    """제목을 보고 멈춘 경우에만 누른다. 무엇을 했는지 한 줄로 돌려준다"""
+def unpause_gbaemu(port: int, hwnd: int, title=window_title, presses=None) -> str:
+    """제목을 보고 멈춘 경우에만 누른다 (먼저 메시지로, 안 먹으면 창을 앞으로 가져와서). 한 일을 한 줄로 돌려준다"""
+    presses = presses or [("post", post_key), ("focus", send_key)]
+    idx = port - BASE_PORT
     with key_lock():
         t = title(hwnd)
         if "전체 정지" in t:
-            press(hwnd, VK_F3)
-            return "all games were paused (F3): pressed F3 to resume"
-        idx = port - BASE_PORT
+            for how, press in presses:
+                press(hwnd, VK_F3)
+                if "전체 정지" not in title(hwnd):
+                    return f"all games were paused: pressed F3 ({how})"
+            return f"all games are paused but F3 did not reach the window: {t[:90]}"
         if not 0 <= idx < 9:
-            return f"not paused by F3, and port {port} is not a game slot: {t}"
-        press(hwnd, 0x31 + idx)            # 숫자 키로 이 판을 고른다
-        t = title(hwnd)
-        if f"조작: {idx + 1}번" in t and "(정지)" in t:
+            return f"no 'pause all', and port {port} is not a game slot: {t[:90]}"
+        for how, press in presses:
+            if f"조작: {idx + 1}번" not in title(hwnd):
+                press(hwnd, 0x31 + idx)        # 숫자 키로 이 판을 고른다
+            t = title(hwnd)
+            if f"조작: {idx + 1}번" not in t:
+                continue
+            if "(정지)" not in t:
+                return f"no pause shown in the window title: {t[:90]}"
             press(hwnd, VK_P)
-            return f"game {idx + 1} was paused (P): pressed P to resume"
-        return f"no pause shown in the window title: {t}"
+            if "(정지)" not in title(hwnd):
+                return f"game {idx + 1} was paused: pressed P ({how})"
+        return f"keys did not reach the window: {title(hwnd)[:90]}"
 
 
 def gbaemu_window_for_port(port: int) -> int | None:

@@ -68,7 +68,8 @@ class MGBABridge:
                 break
             except (OSError, BridgeError) as e:  # socket.timeout, 연결 끊김 등
                 if attempt == 2:
-                    raise BridgeError(f"에뮬레이터와 통신 실패: {e}") from e
+                    note = f" [unpause: {self.unpause_log}]" if getattr(self, "unpause_log", "") else ""
+                    raise BridgeError(f"에뮬레이터와 통신 실패: {e}{note}") from e
                 self._reconnect(e)
                 if isinstance(e, socket.timeout) and line.split(" ", 1)[0] in ("PRESS", "WAIT"):
                     self._maybe_unpause()
@@ -98,7 +99,10 @@ class MGBABridge:
         import os
         if os.name != "nt" or time.time() - getattr(self, "_unpause_at", 0.0) < self.UNPAUSE_EVERY:
             return
-        if self._frames_moving() is not False:
+        moving = self._frames_moving()
+        if moving is not False:
+            # 피드백: 고친 뒤에도 4판이 그대로 멈춤 -> 무엇을 봤는지 오류 문장에 남겨 피드백에서 보이게
+            self.unpause_log = "frames could not be read" if moving is None else "frames are moving (not paused)"
             return
         self._unpause_at = time.time()
         try:
@@ -109,11 +113,13 @@ class MGBABridge:
                 did = winkeys.unpause_gbaemu(self.port, hwnd)
                 print(f"  [연결] 에뮬레이터(포트 {self.port}) 화면이 멈춰 있음: {did}")
                 moving = self._frames_moving()
+                self.unpause_log = f"{did}; frames {'moving' if moving else 'still stopped'}"
                 self.trouble = "" if moving else f"the emulator is still frozen ({did}): check the window"
                 return
             hwnd = winkeys.mgba_window_for_port(self.port)
             if not hwnd:
                 print(f"  [연결] 에뮬레이터(포트 {self.port})가 멈춘 것 같은데 창을 찾지 못했습니다.")
+                self.unpause_log = "frames stopped, but no emulator window was found"
                 return
             print(f"  [연결] 에뮬레이터(포트 {self.port}) 화면이 멈춰 있어 일시정지를 풉니다 (Ctrl+P).")
             winkeys.send_ctrl_key(hwnd, "P")
@@ -126,6 +132,7 @@ class MGBABridge:
                 self.trouble = ""
         except Exception as e:  # 창 조작이 안 되는 환경이어도 AI 는 계속 돈다
             print(f"  [연결] 일시정지 풀기 실패: {type(e).__name__}: {e}")
+            self.unpause_log = f"failed: {type(e).__name__}: {str(e)[:80]}"
 
     def _exchange(self, line: str) -> str:
         self.sock.sendall(line.encode() + b"\n")
