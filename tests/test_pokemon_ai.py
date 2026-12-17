@@ -6053,8 +6053,11 @@ def test_same_fight_state_during_battle_text_keeps_the_move(tmp_path, monkeypatc
     out2 = agent.execute("fight", {"move": "SURF"})
     assert out2.startswith("The battle text is still running") and set(bridge.pressed) <= {"A", "WAIT"}, out2
     screen["v"] = "action"
+    # 피드백(game1): 바로 전엔 기술을 고르지 않았으니 (대사/파티 화면) 이번엔 그대로 SURF
     out3 = agent.execute("fight", {"move": "SURF"})
-    assert "did not work last time" in out3, out3
+    assert "did not work" not in out3 and "SURF" in out3, out3
+    out4 = agent.execute("fight", {"move": "SURF"})
+    assert "BODY SLAM" in out4, out4
 
 
 def test_league_training_leads_with_the_best_pokemon_still_below_lv50(tmp_path, monkeypatch):

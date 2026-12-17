@@ -2183,9 +2183,11 @@ class Agent:
                st.battle_enemy.hp if st.battle_enemy else 0)
         scr0 = self._ctrl_screen(0) if getattr(self, "_fight_sig", None) == sig else None
         self._fight_wait = self.__dict__.get("_fight_wait", 0) + 1 if scr0 in ("busy", "party", "bag") else 0
+        skipped = self.__dict__.pop("_fight_skipped", False)
         if scr0 in ("party", "bag") and self._fight_wait <= 2:
             for _ in range(2):
                 self.bridge.press("B", hold=6, wait=40)
+            self._fight_skipped = True
             return f"A {scr0} screen was open, so B closed it. Use fight again when the FIGHT menu shows."
         if scr0 == "busy" and self._fight_wait <= 2:
             # 피드백(game1/game2): ONIX 92/92 에 SURF 를 고른 뒤 같은 상태 -> 'SURF did not work (DISABLED?)'
@@ -2193,6 +2195,7 @@ class Agent:
             # 가 메뉴가 아님) 이라 턴이 안 돌았을 뿐 -> 기술을 바꾸지 않고 A 로 대사만 넘긴다
             for _ in range(3):
                 self.bridge.press("A", hold=6, wait=40)
+            self._fight_skipped = True
             return (f"The battle text is still running (no menu open: {scr0}), so A was pressed to advance it. "
                     f"Your {moves[slot].name if moves and slot < len(moves) else 'move'} choice stays; use fight again "
                     "when the FIGHT menu shows.")
@@ -2209,7 +2212,9 @@ class Agent:
             # 피드백(game3): ZAPDOS 가 DRILL PECK 대신 THUNDER WAVE (데미지 0) 로 바뀜 -> 데미지를 주는 다른 기술만 고른다.
             # 없으면 같은 기술을 다시 (B 로 창은 닫았다)
             hit = [x for x in others if x[0] > 0]
-            if last == slot and (hit or (alt and not any(x[0] > 0 for x in scores))):
+            # 피드백(game1): 파티 화면을 B 로 닫은 직후 'DRILL PECK did not work' 로 SHOCK WAVE -> 지난번엔 기술을
+            # 고르지도 않았으니 바꾸지 않는다
+            if last == slot and not skipped and (hit or (alt and not any(x[0] > 0 for x in scores))):
                 old = moves[slot].name
                 slot = max(hit)[1] if hit else alt[0]
                 note = f" ({old} did not work last time (maybe DISABLED), so {moves[slot].name} was used instead)"
