@@ -6481,3 +6481,34 @@ def test_learn_in_battle_with_nothing_to_learn_fights_with_the_best_move():
     a.do_fight = lambda m: fought.append(m) or "Used it."
     out = a.do_learn("MUD SPORT")
     assert fought and fought[0] in ("STRENGTH", "ROCK THROW", "MAGNITUDE") and "best move" in out, out
+
+
+def test_bossbook_learns_knockouts_faints_and_leads(tmp_path):
+    """사용자 요청: 사천왕 기록으로 내보내는 순서를 배운다"""
+    from pokemon_ai.bossbook import BossBook
+    book = BossBook(tmp_path / "boss_record.json")
+    room = "PokemonLeague_LoreleisRoom"
+    lapras, venu = _mon(131, 55, [57]), _mon(3, 79, [76])
+    cloy = _mon(91, 52, [58])
+    S = lambda **k: SimpleNamespace(**{"map_name": room, "in_battle": True, **k})
+    walk = S(in_battle=False, party=[venu, lapras], battle_player=None, battle_enemy=None)
+    start = S(party=[venu, lapras], battle_player=venu, battle_enemy=cloy)
+    book.observe(walk, start)
+    venu_down = _mon(3, 79, [76], hp=0)
+    after = S(party=[venu_down, lapras], battle_player=venu_down, battle_enemy=cloy)
+    out = book.observe(start, after)
+    assert any("fainted to CLOYSTER" in x for x in out), out
+    sent = S(party=[venu_down, lapras], battle_player=lapras, battle_enemy=cloy)
+    book.observe(after, sent)
+    cloy_down = _mon(91, 52, [58], hp=0)
+    out = book.observe(sent, S(party=[venu_down, lapras], battle_player=lapras, battle_enemy=cloy_down))
+    assert any("LAPRAS knocked out CLOYSTER" in x for x in out), out
+    out = book.observe(S(party=[venu_down, lapras], battle_player=lapras, battle_enemy=_mon(124, 54, [8])),
+                       S(in_battle=False, party=[venu_down, lapras], battle_player=None, battle_enemy=None))
+    assert any("led with VENUSAUR and won" in x for x in out), out
+    assert book.room_bonus(room, "LAPRAS") > 0 > book.room_bonus(room, "VENUSAUR")
+    assert book.foe_factor("CLOYSTER", "LAPRAS") > 1 > book.foe_factor("CLOYSTER", "VENUSAUR")
+    # 파일에 남아서 다음 판(새로 켠 프로그램)도 쓴다
+    again = BossBook(tmp_path / "boss_record.json")
+    assert again.room_bonus(room, "LAPRAS") == book.room_bonus(room, "LAPRAS")
+    assert "Loreleis" in again.summary() or "Lorelei" in again.summary(), again.summary()

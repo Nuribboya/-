@@ -277,6 +277,9 @@ class Agent:
         self.learn = Learner(self.workdir, model, stuck_threshold=stuck_threshold,
                              shared_dir=self.workdir.parent / "shared" if share and parallel else None,
                              who=self.workdir.name if parallel else "")
+        # 사용자 요청: 사천왕 배틀 기록으로 선두/교체 순서를 배운다 (4판이 함께 쓰는 공유 폴더가 있으면 거기에)
+        from .bossbook import BossBook
+        self.bossbook = BossBook((self.learn.shared_dir or self.workdir) / "boss_record.json")
         self.checkpoint_slot = checkpoint_slot
         self.rewind_on_whiteout = rewind_on_whiteout
         self.has_checkpoint = False
@@ -447,7 +450,9 @@ class Agent:
                               # 사용자 요청 (사천왕 도전): 돈을 기력의조각/회복약에 나눠 샀는지 피드백에서 확인
                               + f" | ${getattr(state, 'money', 0)} " + self._league_bag_note(state)
                               + (f" | last league shop: {self._shop_log}" if getattr(self, "_shop_log", "") else "")
-                              + self._count_league_trip(state),
+                              + self._count_league_trip(state)
+                              + (f" | learned leads: {self.bossbook.summary()}"
+                                 if getattr(self, "bossbook", None) and self.bossbook.summary() else ""),
                               # 피드백 진단: 상태표만으로는 같은 구간을 맴도는 이유(go_to 가 어디서 멈추는지)가 안 보임
                               recent=[str(r)[:300] for r in list(getattr(self, "recent_full", None) or getattr(self, "recent", None)
                                                                   or self.learn.progress.recent)[-3:]])
@@ -1336,10 +1341,18 @@ class Agent:
                 gtypes = ()
             if self._vr_strong_lead(st):
                 gtypes = ()      # 챔피언로드 야생/트레이너는 관장 타입과 무관 -> 가장 높은 레벨
+            from .bossbook import LEAGUE_TYPES
+            room = st.map_name if st.map_name in LEAGUE_TYPES else (
+                "PokemonLeague_LoreleisRoom" if st.map_name == "IndigoPlateau_PokemonCenter_1F" else "")
+            if room:
+                gtypes = LEAGUE_TYPES[room]   # 피드백: 시바/국화 방에서도 칸나(얼음/물) 상성으로 선두를 골랐음
+            book = getattr(self, "bossbook", None)
+            learned = (lambda m: book.room_bonus(room, m.species)) if room and book else (lambda m: 0.0)
             alive = [(i, m) for i, m in enumerate(st.party) if m.hp > 0]
             top = max((m.level for _, m in alive), default=0)
             strong = [(i, m) for i, m in alive if m.level > top - self.TRAIN_GAP]
-            slot = max(strong, key=lambda im: (self._matchup(im[1], gtypes), im[1].level, -im[0]))[0] if strong else None
+            slot = max(strong, key=lambda im: (self._matchup(im[1], gtypes) + learned(im[1]), im[1].level,
+                                               -im[0]))[0] if strong else None
         else:
             slot = self._trainee_slot(st)
         if not slot:      # None 이거나 이미 맨 앞(0)
@@ -3072,8 +3085,12 @@ class Agent:
                     if deal is not None and take is not None:
                         to_ko = foe.hp / max(deal, 0.5)
                         to_die = m.hp / max(take, 0.5)
-                        return (1, min(to_die / max(to_ko, 0.05), 20.0), m.level)
-                return (0, rough(im), m.level)
+                        return (1, min(to_die / max(to_ko, 0.05), 20.0) * learned(m), m.level)
+                return (0, rough(im) * learned(m) if rough(im) > 0 else rough(im) / learned(m), m.level)
+            # 사용자 요청(학습): 사천왕 기록에서 이 상대를 자주 쓰러뜨린 포켓몬은 높게, 자주 쓰러진 포켓몬은 낮게
+            book = getattr(self, "bossbook", None)
+            in_league = str(st.map_name).startswith("PokemonLeague_")
+            learned = (lambda m: book.foe_factor(foe.species, m.species)) if book and foe and in_league else (lambda m: 1.0)
             pick = max(alive, key=score)
         idx, mon = pick
         # 배틀 중 파티 화면은 지금 싸우는 포켓몬이 첫 칸 (나머지는 그 자리와 맞바꾼 순서)
@@ -4394,6 +4411,14 @@ class Agent:
             self.learn.new_lessons, self.learn.tips_used = [], []
             notices, events = [], {"checkpoint": False, "whiteout": False, "stuck": False,
                                    "first_visit": False, "badge": False}
+        try:
+            learned = self.bossbook.observe(getattr(self, "_boss_prev", None), state)
+            if learned:
+                print("  [bossbook] " + "; ".join(learned))
+                self.log(event="bossbook", actions=self.actions, learned=learned)
+        except Exception as e:
+            print(f"  [bossbook] 기록 중 오류: {type(e).__name__}: {e}")
+        self._boss_prev = state
         self.push_meter()
         party = [f"{m.species} Lv{m.level}" for m in state.party]
         self.log(event="state", actions=self.actions, map=state.map_name, x=state.x, y=state.y,
