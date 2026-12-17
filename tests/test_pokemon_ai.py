@@ -6362,3 +6362,21 @@ def test_buy_moves_the_shop_cursor_by_the_real_row_and_never_buys_the_wrong_item
     assert out.startswith("buy: the shop list cursor did not reach REVIVE"), out
     p = [b for b in bridge.pressed if b != "WAIT"]
     assert p.count("A") == 1, p          # BUY 만, 물건은 고르지 않음
+
+
+def test_going_to_the_elite_four_buys_league_items_first(tmp_path, monkeypatch):
+    """피드백: game1 $11280, game2 $5400 인데 기력의조각/회복약 0개로 칸나 방에 감 -> go_to 가 먼저 산다"""
+    team = [_mon(3, 74, [22])]
+    st = _overworld(team, bag={"Items": []}, map_name="IndigoPlateau_PokemonCenter_1F")
+    st.money = 5400
+    agent, _ = _scripted_agent(tmp_path, monkeypatch, [st])
+    bought = []
+    agent.do_buy = lambda q, item="": bought.append((item, q)) or "Bought"
+    out = agent.do_go_to("PokemonLeague_LoreleisRoom at x=4, y=1")
+    assert bought == [("REVIVE", 1)] and out.startswith("(before the Elite Four"), out
+    # 다른 목표나 다른 곳에선 안 산다
+    bought.clear()
+    agent._league_shop_first("Nurse")
+    st.map_name = "IndigoPlateau_Exterior"
+    agent._league_shop_first("PokemonLeague_LoreleisRoom")
+    assert bought == []

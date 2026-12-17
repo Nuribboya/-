@@ -1674,6 +1674,25 @@ class Agent:
             for k in ("_teach_tries", "_tm_tries", "_tm_banned"):
                 self.__dict__.pop(k, None)
 
+    def _league_shop_first(self, target: str) -> str:
+        """피드백(사천왕 도전): game1 $11280, game2 $5400 인데 기력의조각/회복약 0개 -> 모델이 'buy' 없이 바로 칸나 방으로.
+        석영고원 센터에서 사천왕 쪽으로 가려 하면 먼저 사용자 요청대로 돈을 나눠 산다"""
+        t = target.lower()
+        if not any(k in t for k in ("lorelei", "pokemonleague", "elite")):
+            return ""
+        try:
+            st = self.mem.state()
+            if st.in_battle or st.map_name != "IndigoPlateau_PokemonCenter_1F":
+                return ""
+            from . import guide
+            plan = guide.league_shop(st) if guide.league_ready(st) else None
+        except Exception:
+            return ""
+        if not plan:
+            return ""
+        return (f"(before the Elite Four, bought items with the money first: {plan[1]} {plan[0]}) "
+                + self.do_buy(plan[1], plan[0]))
+
     def do_go_to(self, target: str) -> str:
         """Nearby 목록의 목표까지 계산된 경로를 끝까지 걷는다 (작은 모델이 여러 단계 경로를 못 따라가서).
         사람/NPC 가 길을 막으면 경로를 다시 계산한다."""
@@ -1683,6 +1702,9 @@ class Agent:
                 # 피드백(game4): 풀베기를 아무도 모르는데 'go_to small tree' + A 만 반복 (공략의 'learn 도구' 안내 무시).
                 # 나무 앞에선 CUT 이 있어야 하니 먼저 가방에서 가르친다
                 return "Nobody knows CUT yet, so CUT was taught first: " + self.do_teach_cut("BEST")
+        shop = self._league_shop_first(target)
+        if shop:
+            return shop
         hm, taught = self._teach_pending()
         if taught:
             return taught
