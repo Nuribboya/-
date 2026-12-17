@@ -6630,3 +6630,17 @@ def test_buy_without_item_in_saffron_mart_follows_the_league_plan(tmp_path, monk
     st.money = 100
     with pytest.raises(ValueError, match="nothing more to buy"):
         agent._do_buy(5, "")
+
+
+def test_bossbook_records_the_champion_battle_that_starts_on_entry(tmp_path):
+    """피드백: 챔피언 방에 들어서자마자 라이벌 배틀 -> 바로 전 상태는 목호 방이라 기록이 목호에 붙고 챔피언은 없음"""
+    from pokemon_ai.bossbook import BossBook
+    book = BossBook(tmp_path / "b.json")
+    lap = _mon(131, 59, [58])
+    prev = SimpleNamespace(map_name="PokemonLeague_LancesRoom", in_battle=False, party=[lap], battle_player=None,
+                           battle_enemy=None)
+    cur = SimpleNamespace(map_name="PokemonLeague_ChampionsRoom", in_battle=True, party=[lap], battle_player=lap,
+                          battle_enemy=_mon(18, 59, [17]))
+    book.observe(prev, cur)
+    assert "LAPRAS" in book.data["lead"]["PokemonLeague_ChampionsRoom"]
+    assert "PokemonLeague_LancesRoom" not in book.data.get("lead", {})

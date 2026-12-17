@@ -68,8 +68,11 @@ class BossBook:
         party = [m for m in (getattr(cur, "party", None) or [])]
         wiped = not cur_room.startswith("PokemonLeague_") or (party and all(m.hp == 0 for m in party))
         if not p_battle and c_battle and getattr(cur, "battle_player", None) is not None:
-            self._lead = (room, cur.battle_player.species)
-            self._add("lead", room, cur.battle_player.species, "led")
+            # 피드백: 챔피언 방 기록이 없고 목호 방에 'Golbat 0W0L' -> 방에 들어서자마자 라이벌이 걸어와 배틀이 시작돼
+            # 바로 전 상태는 아직 목호 방. 배틀이 시작된 방은 지금 상태의 방
+            lroom = cur_room if cur_room in LEAGUE_TYPES else room
+            self._lead = (lroom, cur.battle_player.species)
+            self._add("lead", lroom, cur.battle_player.species, "led")
         if not p_battle:
             self.flush()
             return out
@@ -90,9 +93,10 @@ class BossBook:
                 self._add("foe", foe.species, me.species, "ko")
                 out.append(f"{me.species} knocked out {foe.species}")
         if not c_battle:
-            if self._lead and self._lead[0] == room:
-                self._add("lead", room, self._lead[1], "lost" if wiped else "won")
-                out.append(f"{SHORT[room]}: led with {self._lead[1]} and {'lost' if wiped else 'won'}")
+            if self._lead and self._lead[0] in (room, cur_room):
+                lr = self._lead[0]
+                self._add("lead", lr, self._lead[1], "lost" if wiped else "won")
+                out.append(f"{SHORT[lr]}: led with {self._lead[1]} and {'lost' if wiped else 'won'}")
             self._lead = None
         self.flush()
         return out
