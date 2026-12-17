@@ -3755,10 +3755,13 @@ class Agent:
                 from . import guide
                 guide.MART_GAVE_UP.add(st.map_name)
             return f"buy: the shop list cursor did not reach {name} (row {self._shop_row()}), so nothing was bought."
-        self.bridge.press("A", hold=6, wait=60)          # 'How many?' (1 부터)
+        # 피드백(game1, 석영고원): REVIVE 3개를 사려다 1개만 삼. 'REVIVE? Certainly. How many would you like?' 가
+        # 다 찍혀야 개수 창이 뜨고 (pret shop.c BuyMenuDisplayMessage -> Task_BuyHowManyDialogueInit), 그 전의 UP 은
+        # 버려진다. 글 속도 보통이면 한 글자 4프레임이라 60프레임으론 모자람 -> 충분히 기다린다
+        self.bridge.press("A", hold=6, wait=200)         # 'How many?' (1 부터)
         for _ in range(quantity - 1):
-            self.bridge.press("UP", hold=4, wait=6)
-        self.bridge.press("A", hold=6, wait=60)          # 'That will be $X. OK?'
+            self.bridge.press("UP", hold=4, wait=8)
+        self.bridge.press("A", hold=6, wait=200)         # 'That will be $X. OK?' 가 다 찍히고 YES/NO 가 뜰 때까지
         self.bridge.press("A", hold=6, wait=60)          # YES
         for _ in range(2):                               # 'Here you go!' (+ 10개면 프리미어볼 글)
             self.bridge.press("A", hold=6, wait=40)
