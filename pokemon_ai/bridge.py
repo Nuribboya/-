@@ -102,17 +102,25 @@ class MGBABridge:
             return
         self._unpause_at = time.time()
         try:
-            from .winkeys import mgba_window_for_port, send_ctrl_key
-            hwnd = mgba_window_for_port(self.port)
+            from . import winkeys
+            hwnd = winkeys.gbaemu_window_for_port(self.port)
+            if hwnd:
+                # 피드백: 방송은 gbaemu 한 창에 4판 -> F3 (전체 정지) 로 4판이 같이 멈춤. 제목을 보고 푼다
+                did = winkeys.unpause_gbaemu(self.port, hwnd)
+                print(f"  [연결] 에뮬레이터(포트 {self.port}) 화면이 멈춰 있음: {did}")
+                moving = self._frames_moving()
+                self.trouble = "" if moving else f"the emulator is still frozen ({did}): check the window"
+                return
+            hwnd = winkeys.mgba_window_for_port(self.port)
             if not hwnd:
-                print(f"  [연결] 에뮬레이터(포트 {self.port})가 멈춘 것 같은데 mGBA 창을 찾지 못했습니다.")
+                print(f"  [연결] 에뮬레이터(포트 {self.port})가 멈춘 것 같은데 창을 찾지 못했습니다.")
                 return
             print(f"  [연결] 에뮬레이터(포트 {self.port}) 화면이 멈춰 있어 일시정지를 풉니다 (Ctrl+P).")
-            send_ctrl_key(hwnd, "P")
+            winkeys.send_ctrl_key(hwnd, "P")
             if self._frames_moving() is False:
-                send_ctrl_key(hwnd, "P")   # 일시정지가 아니었다 -> 원래대로
-                print("  [연결] 풀리지 않아 원래대로 돌려 놓았습니다. mGBA 창을 직접 확인해 주세요.")
-                self.trouble = "the emulator looks frozen (not a pause): check the mGBA window"
+                winkeys.send_ctrl_key(hwnd, "P")   # 일시정지가 아니었다 -> 원래대로
+                print("  [연결] 풀리지 않아 원래대로 돌려 놓았습니다. 에뮬레이터 창을 직접 확인해 주세요.")
+                self.trouble = "the emulator looks frozen (not a pause): check the emulator window"
             else:
                 print("  [연결] 다시 움직입니다.")
                 self.trouble = ""

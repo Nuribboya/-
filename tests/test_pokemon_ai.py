@@ -6398,7 +6398,7 @@ def test_bridge_unpauses_a_frozen_mgba_once(monkeypatch):
     monkeypatch.setattr(bmod.time, "sleep", lambda s: None)
     monkeypatch.setattr(os, "name", "nt")
     sent = []
-    fake = types.SimpleNamespace(mgba_window_for_port=lambda port: 42,
+    fake = types.SimpleNamespace(gbaemu_window_for_port=lambda port: None, mgba_window_for_port=lambda port: 42,
                                  send_ctrl_key=lambda h, k: (sent.append((h, k)), frames.update(paused=False)))
     monkeypatch.setitem(__import__("sys").modules, "pokemon_ai.winkeys", fake)
     b._maybe_unpause()
@@ -6417,3 +6417,35 @@ def test_bridge_unpauses_a_frozen_mgba_once(monkeypatch):
     b._unpause_at = 0
     b._maybe_unpause()
     assert sent[-2:] == [(42, "P"), (42, "P")] and "frozen" in b.trouble
+
+
+def test_gbaemu_unpause_reads_the_title_and_presses_only_when_paused(tmp_path, monkeypatch):
+    """피드백: 방송 에뮬레이터는 gbaemu 한 창에 4판 (sdl_main.c): F3 = 전체 정지, 숫자+P = 한 판 정지.
+    제목에 '전체 정지' / '(정지)' 가 보일 때만 누른다 (거꾸로 멈추게 하지 않게)"""
+    from pokemon_ai import winkeys
+    monkeypatch.setattr(winkeys.tempfile, "gettempdir", lambda: str(tmp_path))
+    state = {"all": True, "focus": 1, "paused": {3: True}}
+    def title(h):
+        f = state["focus"]
+        return (f"나만의 GBA - 게임 4개 | 1배속 | 조작: {f}번 FR{'(정지)' if state['paused'].get(f) else ''} | "
+                f"동시입력 끔{' | 전체 정지' if state['all'] else ''} | AI 4/4 연결")
+    pressed = []
+    def press(h, vk):
+        pressed.append(vk)
+        if vk == winkeys.VK_F3:
+            state["all"] = not state["all"]
+        elif 0x31 <= vk <= 0x39:
+            state["focus"] = vk - 0x30
+        elif vk == winkeys.VK_P:
+            state["paused"][state["focus"]] = not state["paused"].get(state["focus"])
+    out = winkeys.unpause_gbaemu(8889, 7, title, press)
+    assert pressed == [winkeys.VK_F3] and not state["all"] and "F3" in out
+    # 다른 AI 가 뒤이어 와도 이미 풀렸으니 F3 를 또 누르지 않는다 (판 2 는 안 멈춤 -> 숫자만)
+    pressed.clear()
+    out = winkeys.unpause_gbaemu(8889, 7, title, press)
+    assert pressed == [0x32] and not state["all"] and "no pause" in out
+    # 판 3 만 P 로 멈춰 있으면 3 을 고르고 P
+    pressed.clear()
+    out = winkeys.unpause_gbaemu(8890, 7, title, press)
+    assert pressed == [0x33, winkeys.VK_P] and not state["paused"][3], out
+    assert not (tmp_path / "pokemon_ai_keys.lock").exists()
