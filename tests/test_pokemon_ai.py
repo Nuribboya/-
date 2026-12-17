@@ -6250,3 +6250,32 @@ def test_league_prep_battle_training_only_uses_the_league_trainee(tmp_path, monk
     agent, _ = _scripted_agent(tmp_path, monkeypatch, [st])
     st.battle_player = party[0]
     assert agent._trainees(st, _mon(41, 28, [44], hp=60, max_hp=60)) == []
+
+
+def test_victory_road_traversal_leads_with_the_strongest(tmp_path, monkeypatch):
+    """사용자 요청: 챔피언로드를 지나는 동안 센 포켓몬을 맨 앞에 (game1/2 가 라프라스 선두로 계속 전멸).
+    2F 출구 쪽 훈련 자리에서는 예전처럼 키울 포켓몬, 배틀 안 훈련 교체도 지나는 동안엔 안 함"""
+    from pokemon_ai.firered import STORY_FLAGS
+    party = [_mon(131, 39, [57], hp=140, max_hp=140), _mon(145, 58, [65], hp=170, max_hp=170),
+             _mon(3, 72, [22], hp=200, max_hp=200)]
+    st = _overworld(party, map_name="VictoryRoad_1F",
+                    badges=["Boulder", "Cascade", "Thunder", "Rainbow", "Soul", "Marsh", "Volcano", "Earth"])
+    st.story.update({k: True for k in STORY_FLAGS})
+    agent, _ = _scripted_agent(tmp_path, monkeypatch, [st])
+    assert agent._vr_strong_lead(st)
+    seen = []
+    agent._trainee_slot = lambda s: seen.append("trainee") or 0
+    monkeypatch.setattr(agent, "bridge", agent.bridge)
+    out = agent._ensure_trainee_lead(strongest=agent._vr_strong_lead(st))
+    # 가장 높은 VENUSAUR (칸 2) 를 맨 앞으로 바꾸려 한다 (가짜 브리지라 결과는 실패 -> "")
+    assert "trainee" not in seen and out == ""
+    st.map_name, st.x, st.y = "VictoryRoad_2F", 44, 11
+    assert not agent._vr_strong_lead(st)
+    st.map_name, st.x, st.y = "Route23", 10, 10
+    assert not agent._vr_strong_lead(st)
+    # 배틀 안 훈련 교체 없음
+    st.map_name, st.x, st.y = "VictoryRoad_1F", 10, 10
+    st.battle_player, st.battle_enemy = party[2], _mon(66, 40, [2], hp=90, max_hp=90)
+    agent.do_switch = lambda name: "SWITCHED " + name
+    out, _ = agent._wild_plan(st, [], party[2].moves)
+    assert out is None or "Training" not in out, out

@@ -1007,6 +1007,21 @@ class Agent:
         return (f"Seafoam B3F: pushed {pushes} boulder(s), now at {st.map_name} ({st.x},{st.y}).{tail} "
                 f"({', '.join(log) or 'ok'})")
 
+    def _vr_strong_lead(self, st) -> bool:
+        """사용자 요청: 챔피언로드를 지나는 동안은 센 포켓몬을 맨 앞에 (game1/game2 가 약한 훈련 포켓몬을 앞세웠다가
+        계속 전멸). 2F 출구 쪽 훈련 자리에서만 예전처럼 키울 포켓몬을 앞에 세운다"""
+        name = str(getattr(st, "map_name", "") or "")
+        if not name.startswith("VictoryRoad_"):
+            return False
+        try:
+            from .boulders import in_2f_exit_area
+            from .guide import league_ready
+            if name == "VictoryRoad_2F" and in_2f_exit_area(st.x, st.y) and not league_ready(st):
+                return False
+        except Exception:
+            pass
+        return True
+
     def _victory_road(self, st) -> str:
         """챔피언로드: 공략이 BFS 로 구한 순서대로 바위를 밀고 (STRENGTH), 다 밀면 다음 출구로 간다 (boulders.py).
         야생/트레이너 배틀로 끊겨도 게임 변수와 바위 위치로 어디까지 했는지 다시 알아내 이어 간다.
@@ -1022,7 +1037,7 @@ class Agent:
         # 피드백(game1): 챔피언로드를 지나는 동안 선두가 VENONAT Lv29 (예전 훈련 선두) 그대로 -> 사천왕 준비로 키울
         # 포켓몬 (Lv50 아래 가장 높은 쪽, 예: 라프라스) 을 맨 앞으로. 바위 밀기 hook 은 go_to 의 선두 정리보다 먼저 돈다
         try:
-            lead = self._ensure_trainee_lead()
+            lead = self._ensure_trainee_lead(strongest=self._vr_strong_lead(st))
         except Exception:
             lead = ""
         if lead:
@@ -1297,6 +1312,8 @@ class Agent:
                 gtypes = tuple(gym[2]) if gym else ()
             except Exception:
                 gtypes = ()
+            if self._vr_strong_lead(st):
+                gtypes = ()      # 챔피언로드 야생/트레이너는 관장 타입과 무관 -> 가장 높은 레벨
             alive = [(i, m) for i, m in enumerate(st.party) if m.hp > 0]
             top = max((m.level for _, m in alive), default=0)
             strong = [(i, m) for i, m in alive if m.level > top - self.TRAIN_GAP]
@@ -1369,7 +1386,7 @@ class Agent:
                 self._train_back = key
                 return (f"{me.species} is training but its HP is low, so the strong {strong.species} comes back: "
                         + self.do_switch(f"{strong.species} Lv{strong.level}")), None
-        if me.level >= top - 2 and getattr(self, "_train_key", None) != key:
+        if me.level >= top - 2 and getattr(self, "_train_key", None) != key and not self._vr_strong_lead(st):
             t = self._trainees(st, foe)
             if t:
                 self._train_key = key
@@ -1697,7 +1714,7 @@ class Agent:
             # 피드백(game1/2/4): 독수 앞에서 'switch VENUSAUR' (배틀 밖이라 에러) 반복, game2 는 독수에게 짐. 훈련용으로
             # 약한 포켓몬을 맨 앞에 세운 채 관장에게 가면 첫 턴을 교체에 쓰고 센 포켓몬이 공짜로 맞는다
             boss = any(b in target.lower() for b in self.BOSSES)
-            lead_note = self._ensure_trainee_lead(strongest=boss)
+            lead_note = self._ensure_trainee_lead(strongest=boss or self._vr_strong_lead(self.mem.state()))
         except Exception:
             lead_note = ""
         if lead_note:
