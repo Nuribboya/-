@@ -237,6 +237,19 @@ LEGEND_SLEEP = frozenset({47, 79, 95, 142, 147, 320})
 LEGEND_PARA = frozenset({78, 86, 137})
 
 
+def _where(e: Exception) -> str:
+    """피드백(game2): 'Error: cannot unpack non-iterable NoneType object' 만 보여 어디서 났는지 모름 ->
+    코드 오류(ValueError 처럼 일부러 낸 안내 말고)는 마지막 줄 위치를 붙인다 (경로는 파일 이름만)"""
+    if isinstance(e, ValueError) and type(e) is ValueError:
+        return ""
+    import traceback
+    tb = traceback.extract_tb(e.__traceback__)
+    if not tb:
+        return ""
+    f = tb[-1]
+    return f" [{type(e).__name__} at {f.filename.replace(chr(92), '/').rsplit('/', 1)[-1]}:{f.lineno} {f.name}]"
+
+
 class Agent:
     def __init__(
         self,
@@ -3319,7 +3332,21 @@ class Agent:
         if not town or st.in_battle:
             return ""
         here = st.map_name
-        if self._fly_town(here) == town or ("_" in here and not here.endswith("_Exterior")):
+        inside = "_" in here and not here.endswith("_Exterior")
+        if inside and self._fly_town(here) and self._fly_town(here) != town and self._can_fly(st) is not None \
+                and st.story.get(f"map_{town}") and not getattr(self, "_fly_exiting", False):
+            # 피드백(game2): 노랑시티 상점 안에서 'go_to IndigoPlateau_Exterior' -> 건물 안이라 날지 못하고 걸어서
+            # 상록시티 -> 22/23번도로 -> 챔피언로드로. 날 수 있는 마을의 건물 안이면 먼저 밖으로 나가서 난다
+            self._fly_exiting = True
+            try:
+                out = self.do_go_to(self._fly_town(here))
+            finally:
+                self._fly_exiting = False
+            st2 = self.mem.state()
+            if st2.map_name == self._fly_town(here):
+                return f"(went outside first to fly) {out} " + self._fly_for(target, st2)
+            return out
+        if self._fly_town(here) == town or inside:
             return ""                                   # 이미 그 마을 / 건물 안 (날 수 없음)
         if not st.story.get(f"map_{town}") or self._can_fly(st) is None:
             return ""
@@ -4686,7 +4713,7 @@ class Agent:
                     out = self.execute(tu.name, tu.input)
                     is_error = False
                 except Exception as e:  # 잘못된 입력은 모델에게 에러로 돌려준다
-                    out, is_error = f"Error: {e}", True
+                    out, is_error = f"Error: {e}{_where(e)}", True
                 print(f"  -> {tu.name}({json.dumps(tu.input, ensure_ascii=False)[:120]}): {out}")
                 self.caption("act", self.describe(tu.name, tu.input if isinstance(tu.input, dict) else {}))
                 self.log(event="action", by="claude", tool=tu.name, input=tu.input, result=out, thought=text[:2000])

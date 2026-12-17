@@ -472,7 +472,8 @@ class HybridAgent(Agent):
                 out = self.execute(name, args)
                 fails = 0
             except Exception as e:
-                out = f"Error: {e}"
+                from .agent import _where
+                out = f"Error: {e}{_where(e)}"
                 fails += 1
                 if fails >= 3:
                     reason, turns = f"the local model keeps making invalid actions (last: {name} {args})", 4

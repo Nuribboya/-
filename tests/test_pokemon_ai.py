@@ -6644,3 +6644,27 @@ def test_bossbook_records_the_champion_battle_that_starts_on_entry(tmp_path):
     book.observe(prev, cur)
     assert "LAPRAS" in book.data["lead"]["PokemonLeague_ChampionsRoom"]
     assert "PokemonLeague_LancesRoom" not in book.data.get("lead", {})
+
+
+def test_fly_from_inside_a_town_building_walks_out_first(tmp_path, monkeypatch):
+    """피드백(game2): 노랑시티 상점 안에서 석영고원으로 -> 날지 못하고 걸어서 챔피언로드까지. 먼저 밖으로 나가서 난다"""
+    zap = _mon(145, 63, [19, 65])
+    story = {"starter": True, "map_SaffronCity": True, "map_IndigoPlateau": True}
+    inside = _overworld([zap], map_name="SaffronCity_Mart", story=story)
+    outside = _overworld([zap], map_name="SaffronCity", story=story)
+    agent, _ = _scripted_agent(tmp_path, monkeypatch, [outside, outside])
+    calls = []
+    agent.do_go_to = lambda t: calls.append(t) or "arrived [map changed]"
+    agent.do_fly = lambda town: calls.append(("fly", town)) or f"Flew to {town}"
+    out = agent._fly_for("IndigoPlateau_Exterior", inside)
+    assert calls[0] == "SaffronCity" and ("fly", "IndigoPlateau") in calls and "went outside first" in out, (calls, out)
+
+
+def test_code_errors_show_where_they_happened():
+    from pokemon_ai.agent import _where
+    try:
+        a, b = None
+    except Exception as e:
+        w = _where(e)
+    assert "TypeError at test_pokemon_ai.py:" in w, w
+    assert _where(ValueError("guide text")) == ""
