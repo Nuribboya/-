@@ -6317,3 +6317,18 @@ def test_challenge_now_spends_all_money_on_revives_and_potions(tmp_path, monkeyp
     # 지고 돌아와 돈이 반만 남아도 다시 나눠 산다 (가방에 고급상처약 3개 있으면 회복약으로 센다)
     st.money, st.bag = 6000, {"Items": [("HYPER POTION", 3)]}
     assert guide.league_shop(st) == ("REVIVE", 4)
+
+
+def test_asleep_with_no_change_switches_to_an_awake_pokemon(tmp_path, monkeypatch):
+    """피드백(game3 STUCK, 칸나 방): 라프라스가 잠든 채 'fight ICE BEAM' 6번+ -> 깨어 있는 다른 포켓몬으로"""
+    lap = _mon(131, 51, [57, 58], hp=198, max_hp=198)
+    lap.status = "SLP"
+    hau = _mon(93, 39, [101], hp=92, max_hp=92)
+    st = _battle_state([lap, hau], kind="trainer", enemy=_mon(80, 52, [58], hp=10, max_hp=176),
+                       map_name="PokemonLeague_LoreleisRoom")
+    agent, _ = _scripted_agent(tmp_path, monkeypatch, [st])
+    agent._ctrl_screen = lambda b: "action"
+    agent.do_switch = lambda name: "SWITCHED " + name
+    agent.execute("fight", {"move": "ICE BEAM"})
+    out = agent.execute("fight", {"move": "ICE BEAM"})
+    assert "is asleep" in out and "SWITCHED HAUNTER" in out, out

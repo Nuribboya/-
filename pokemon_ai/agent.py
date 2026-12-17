@@ -2217,6 +2217,18 @@ class Agent:
             return (f"The battle text is still running (no menu open: {scr0}), so A was pressed to advance it. "
                     f"Your {moves[slot].name if moves and slot < len(moves) else 'move'} choice stays; use fight again "
                     "when the FIGHT menu shows.")
+        if getattr(self, "_fight_sig", None) == sig and me and str(me.status or "").startswith("SLP"):
+            # 피드백(game3 STUCK, 칸나 방): 라프라스가 YAWN 으로 잠든 채 'fight ICE BEAM' 6번+ (상대 SLOWBRO 10/176).
+            # 잠든 채 상태가 그대로면 깨어 있는 다른 포켓몬 (데미지 기술 있고 가장 높은 레벨) 으로 바꾼다
+            alt = [m for m in st.party if m.hp > 0 and not str(m.status or "").startswith("SLP")
+                   and not (m.species_id == me.species_id and m.level == me.level)
+                   and any(mv.power and mv.pp > 0 for mv in m.moves)]
+            key = (me.species_id, me.level, st.battle_enemy.species_id if st.battle_enemy else 0)
+            if alt and getattr(self, "_sleep_swap", None) != key:
+                self._sleep_swap = key
+                best = max(alt, key=lambda m: (m.level, m.hp))
+                return (f"{me.species} is asleep and nothing changed, so the awake {best.species} takes over: "
+                        + self.do_switch(f"{best.species} Lv{best.level}"))
         if getattr(self, "_fight_sig", None) == sig:
             # 피드백(game1): ZUBAT 24/24, LEECH LIFE PP 10 그대로 'fight LEECH LIFE' 6번 -> 기술이 안 나가고 있음.
             # 파티 화면이나 질문 창이 열려 있으면 FIGHT 를 못 누름 -> B 로 닫고 기다린 뒤 다시
