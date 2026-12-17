@@ -6512,3 +6512,26 @@ def test_bossbook_learns_knockouts_faints_and_leads(tmp_path):
     again = BossBook(tmp_path / "boss_record.json")
     assert again.room_bonus(room, "LAPRAS") == book.room_bonus(room, "LAPRAS")
     assert "Loreleis" in again.summary() or "Lorelei" in again.summary(), again.summary()
+
+
+def test_switch_does_not_send_a_pokemon_that_faints_to_one_hit(tmp_path, monkeypatch):
+    """사용자: 상성이 유리하다고 피가 거의 없는 포켓몬을 내보냄 -> 한 방에 쓰러질 포켓몬은 안 내보낸다"""
+    machamp = _mon(68, 56, [238], hp=150, max_hp=183)             # CROSS CHOP
+    venu = _mon(3, 77, [76, 89], hp=180, max_hp=233)              # SOLAR BEAM, EARTHQUAKE
+    zapdos = _mon(145, 60, [65], hp=6, max_hp=181)                # DRILL PECK, 거의 빈사
+    lapras = _mon(42, 50, [17], hp=150, max_hp=160)              # GOLBAT (격투에 강함), WING ATTACK
+    for m, stats in ((machamp, (130, 80, 55, 65, 85)), (venu, (190, 200, 180, 220, 220)),
+                     (zapdos, (170, 160, 180, 230, 170)), (lapras, (110, 100, 130, 80, 90))):
+        m.stats = stats
+    # 스스로 바꾸기: 썬더(6 HP) 로 바꾸라 해도 바꾸지 않고 싸운다
+    st = _battle_state([venu, zapdos, lapras], kind="trainer", enemy=machamp, map_name="PokemonLeague_BrunosRoom")
+    agent, _ = _scripted_agent(tmp_path, monkeypatch, [st])
+    agent.do_fight = lambda m: "fought"
+    out = agent.execute("switch", {"pokemon": "ZAPDOS"})
+    assert "would faint to one hit" in out and "fought" in out, out
+    # 쓰러져서 내보낼 때: 썬더 대신 버틸 수 있는 포켓몬
+    venu.hp = 0
+    st = _battle_state([venu, zapdos, lapras], kind="trainer", enemy=machamp, map_name="PokemonLeague_BrunosRoom")
+    agent, _ = _scripted_agent(tmp_path, monkeypatch, [st])
+    out = agent.execute("switch", {"pokemon": "ZAPDOS"})
+    assert "so GOLBAT" in out, out

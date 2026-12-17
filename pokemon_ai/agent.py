@@ -1317,7 +1317,7 @@ class Agent:
         # 피드백(game3): 강연(불꽃) 전에 레벨만 보고 VENUSAUR 를 내보내 쓰러짐 (ZAPDOS Lv50 이 있었는데).
         # 센 포켓몬들 중 상성(때리는 쪽 + 맞는 쪽)이 좋은 쪽을 고른다
         ftypes = self._types(foe)
-        strong = max((m for m in st.party if m.hp > 0 and m.level > top - self.TRAIN_GAP),
+        strong = max((m for m in st.party if m.hp > m.max_hp * 0.4 and m.level > top - self.TRAIN_GAP),
                      key=lambda m: (self._matchup(m, ftypes), m.level, m.hp), default=None)
         if strong is None:
             return None
@@ -1351,8 +1351,10 @@ class Agent:
             alive = [(i, m) for i, m in enumerate(st.party) if m.hp > 0]
             top = max((m.level for _, m in alive), default=0)
             strong = [(i, m) for i, m in alive if m.level > top - self.TRAIN_GAP]
-            slot = max(strong, key=lambda im: (self._matchup(im[1], gtypes) + learned(im[1]), im[1].level,
-                                               -im[0]))[0] if strong else None
+            # 사용자: 상성만 보고 피가 적은 포켓몬을 앞에 세우지 않게 -> 남은 HP 비율이 낮으면 감점 (반 피면 -1)
+            hpf = lambda m: 2 * (m.hp / max(m.max_hp, 1)) - 2
+            slot = max(strong, key=lambda im: (self._matchup(im[1], gtypes) + learned(im[1]) + hpf(im[1]),
+                                               im[1].level, -im[0]))[0] if strong else None
         else:
             slot = self._trainee_slot(st)
         if not slot:      # None 이거나 이미 맨 앞(0)
@@ -3056,6 +3058,36 @@ class Agent:
         want = simple(re.sub(r"\bL[Vv]\.?\s*\d+", "", pokemon))
         named = [(i, m) for i, m in alive if want in (simple(m.species), simple(m.nickname))]
         pick = next(((i, m) for i, m in named if lv and m.level == int(lv.group(1))), named[0] if named else None)
+        from .advisor import _move_scores, damage, mult, types_of
+        foe = st.battle_enemy
+        ft = types_of(foe) if foe else ()
+        def rough(im):
+            m = im[1]
+            off = max((s[0] for s in _move_scores(m, ft)), default=0)
+            risk = max((mult(t, types_of(m)) for t in ft), default=1.0)
+            frac = m.hp / max(m.max_hp, 1)
+            # 사용자: 피통을 봐야 함 -> 상성 점수에 남은 HP 비율을 곱한다 (피가 1/4 이면 점수도 1/4)
+            return (off * frac if off > 0 else off) - risk * 20 * (2 - frac)
+        def avg(user, target, moves):
+            hits = [damage(user, target, mv) for mv in moves if mv.power and mv.pp != 0]
+            if any(h is None for h in hits):
+                return None
+            return max(((lo + hi) / 2 * hit for lo, hi, hit in hits), default=0.0)
+        def score(im):
+            # 피드백(game3): 사브리나 체육관 KADABRA Lv38 상대로 CUBONE Lv18 을 골라 (위력x상성만 보고 레벨을 안 봄)
+            # 바로 쓰러짐. 능력치를 읽을 수 있으면 '상대를 쓰러뜨리는 데 걸리는 턴' 대비 '버티는 턴' 으로 고른다
+            m = im[1]
+            if foe is not None and foe.moves:
+                deal, take = avg(m, foe, m.moves), avg(foe, m, foe.moves)
+                if deal is not None and take is not None:
+                    to_ko = foe.hp / max(deal, 0.5)
+                    to_die = m.hp / max(take, 0.5)
+                    return (1, min(to_die / max(to_ko, 0.05), 20.0) * learned(m), m.level)
+            return (0, rough(im) * learned(m) if rough(im) > 0 else rough(im) / learned(m), m.level)
+        # 사용자 요청(학습): 사천왕 기록에서 이 상대를 자주 쓰러뜨린 포켓몬은 높게, 자주 쓰러진 포켓몬은 낮게
+        book = getattr(self, "bossbook", None)
+        in_league = str(st.map_name).startswith("PokemonLeague_")
+        learned = (lambda m: book.foe_factor(foe.species, m.species)) if book and foe and in_league else (lambda m: 1.0)
         note = ""
         if pick is None:
             if want not in ("BEST", ""):
@@ -3063,35 +3095,25 @@ class Agent:
                 # 내보낼 수 없는 포켓몬이면 가장 나은 포켓몬을 대신 고른다
                 names = ", ".join(m.species for _, m in alive)
                 note = f"'{pokemon}' cannot be sent out (fainted or not in the party), so the best of {names} was chosen: "
-            from .advisor import _move_scores, damage, mult, types_of
-            foe = st.battle_enemy
-            ft = types_of(foe) if foe else ()
-            def rough(im):
-                m = im[1]
-                off = max((s[0] for s in _move_scores(m, ft)), default=0)
-                risk = max((mult(t, types_of(m)) for t in ft), default=1.0)
-                return off - risk * 20 + m.hp / max(m.max_hp, 1) * 10
-            def avg(user, target, moves):
-                hits = [damage(user, target, mv) for mv in moves if mv.power and mv.pp != 0]
-                if any(h is None for h in hits):
-                    return None
-                return max(((lo + hi) / 2 * hit for lo, hi, hit in hits), default=0.0)
-            def score(im):
-                # 피드백(game3): 사브리나 체육관 KADABRA Lv38 상대로 CUBONE Lv18 을 골라 (위력x상성만 보고 레벨을 안 봄)
-                # 바로 쓰러짐. 능력치를 읽을 수 있으면 '상대를 쓰러뜨리는 데 걸리는 턴' 대비 '버티는 턴' 으로 고른다
-                m = im[1]
-                if foe is not None and foe.moves:
-                    deal, take = avg(m, foe, m.moves), avg(foe, m, foe.moves)
-                    if deal is not None and take is not None:
-                        to_ko = foe.hp / max(deal, 0.5)
-                        to_die = m.hp / max(take, 0.5)
-                        return (1, min(to_die / max(to_ko, 0.05), 20.0) * learned(m), m.level)
-                return (0, rough(im) * learned(m) if rough(im) > 0 else rough(im) / learned(m), m.level)
-            # 사용자 요청(학습): 사천왕 기록에서 이 상대를 자주 쓰러뜨린 포켓몬은 높게, 자주 쓰러진 포켓몬은 낮게
-            book = getattr(self, "bossbook", None)
-            in_league = str(st.map_name).startswith("PokemonLeague_")
-            learned = (lambda m: book.foe_factor(foe.species, m.species)) if book and foe and in_league else (lambda m: 1.0)
             pick = max(alive, key=score)
+        elif foe is not None:
+            # 사용자: 상성만 보고 피가 거의 없는 포켓몬을 내보냄 -> 한 방에 쓰러질 포켓몬이면 다른 길로
+            def turns_left(m):
+                take = avg(foe, m, foe.moves) if foe.moves else None
+                return m.hp / max(take, 0.5) if take else None
+            t = turns_left(pick[1])
+            fainted_now = bool(me and me.hp == 0)
+            # 스스로 바꾸면 들어오면서 한 대 맞으니 두 대는 버텨야 하고, 쓰러져서 내보낼 때는 한 대 이상
+            if t is not None and t < (1.2 if fainted_now else 2.0):
+                best = max(alive, key=score)
+                tb = turns_left(best[1])
+                if not fainted_now:
+                    return (f"{pick[1].species} has only {pick[1].hp}/{pick[1].max_hp} HP and would faint to one hit "
+                            f"from {foe.species}, so it stays in the back and you fight: " + self.do_fight("BEST"))
+                if best[0] != pick[0] and tb is not None and tb >= 2:
+                    note = (f"{pick[1].species} has only {pick[1].hp}/{pick[1].max_hp} HP and would faint to one hit, "
+                            f"so {best[1].species} ({best[1].hp}/{best[1].max_hp} HP) goes instead: ")
+                    pick = best
         idx, mon = pick
         # 배틀 중 파티 화면은 지금 싸우는 포켓몬이 첫 칸 (나머지는 그 자리와 맞바꾼 순서)
         order = list(range(len(st.party)))
