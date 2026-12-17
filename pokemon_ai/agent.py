@@ -2226,9 +2226,21 @@ class Agent:
                 press(b, 12)
             for _ in range(k):
                 press("DOWN", 12)
+        try:
+            diag = (f" [screen {self._ctrl_screen(0)}/{self._ctrl_screen(2)}, menu {int(menu_open)}, cursor "
+                    f"{self.mem.u8(self.G_PARTY_MENU + 9)}]")
+        except Exception:
+            diag = ""
         press("A", 40)                     # SHIFT / SUMMARY / CANCEL
         press("A", 150)
-        return (f"Double battle: one of your Pokemon fainted, so {mon.species} Lv{mon.level} was sent out. "
+        try:
+            after = self.mem.state()
+            now = [m for m in (after.battle_player, getattr(after, "battle_partner", None)) if m is not None]
+            if after.in_battle and any(m.hp == 0 for m in now):
+                diag += f" (not seen in battle yet; screen after {self._ctrl_screen(0)}/{self._ctrl_screen(2)})"
+        except Exception:
+            pass
+        return (f"Double battle: one of your Pokemon fainted, so {mon.species} Lv{mon.level} was sent out{diag}. "
                 "Press A to read the text.")
 
     G_CTRL_FUNCS = 0x03004FE0
