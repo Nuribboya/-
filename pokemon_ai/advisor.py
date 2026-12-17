@@ -199,6 +199,9 @@ def damage(user, foe, mv) -> tuple[int, int, float] | None:
     return lo, hi, hit
 
 
+SELF_KO = {"EXPLOSION", "SELFDESTRUCT", "SELF-DESTRUCT", "MEMENTO"}
+
+
 def _move_scores(user, enemy_types, foe=None):
     """[(점수, 번호, 이름, 배율, 설명)] 위력 0 인 변화기는 점수 0.
     상대 능력치를 읽을 수 있으면 점수 = 한 턴 기대 데미지 (명중률 반영), 상대를 쓰러뜨릴 수 있으면 크게 가산."""
@@ -216,6 +219,11 @@ def _move_scores(user, enemy_types, foe=None):
             out.append((0, i, mv.name, m, "status move, no damage"))
         elif mv.name.upper() == "DREAM EATER" and foe is not None and "SLP" not in (foe.status or ""):
             out.append((0, i, mv.name, m, "works only on a sleeping foe, no damage now"))
+        elif (mv.name.upper() in SELF_KO and user.hp > user.max_hp * 0.3
+              and not (foe is not None and dmg is not None and dmg[0] >= foe.hp and foe.hp > foe.max_hp * 0.5)):
+            # 피드백(game4): GRAVELER 가 EXPLOSION (위력 250) 을 배움 -> 최고 기술로 골라 자폭할 수 있음.
+            # 체력이 30% 넘게 남았으면 (멀쩡한 상대를 한 방에 쓰러뜨리는 경우 말고는) 쓰지 않는다
+            out.append((1, i, mv.name, m, "makes your Pokemon faint, only when it is about to faint anyway"))
         elif dmg is not None:
             lo, hi, hit = dmg
             per_turn = 0.5 if mv.name.upper() in TWO_TURN else 1.0

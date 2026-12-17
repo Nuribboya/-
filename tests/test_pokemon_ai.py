@@ -6535,3 +6535,15 @@ def test_switch_does_not_send_a_pokemon_that_faints_to_one_hit(tmp_path, monkeyp
     agent, _ = _scripted_agent(tmp_path, monkeypatch, [st])
     out = agent.execute("switch", {"pokemon": "ZAPDOS"})
     assert "so GOLBAT" in out, out
+
+
+def test_explosion_is_not_the_best_move_while_healthy():
+    """피드백(game4): GRAVELER 가 EXPLOSION 을 배움 -> 멀쩡할 때 자폭하지 않는다"""
+    from pokemon_ai.advisor import _move_scores, types_of
+    gra = _mon(75, 53, [153, 88], hp=140, max_hp=150)             # EXPLOSION, ROCK THROW
+    foe = _mon(68, 56, [238], hp=183, max_hp=183)
+    sc = _move_scores(gra, types_of(foe), foe)
+    assert max(sc)[2] == "ROCK THROW", sc
+    gra.hp = 20
+    sc = _move_scores(gra, types_of(foe), foe)
+    assert max(sc)[2] == "EXPLOSION", sc
