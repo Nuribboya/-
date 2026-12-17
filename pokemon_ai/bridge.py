@@ -70,9 +70,54 @@ class MGBABridge:
                 if attempt == 2:
                     raise BridgeError(f"에뮬레이터와 통신 실패: {e}") from e
                 self._reconnect(e)
+                if isinstance(e, socket.timeout) and line.split(" ", 1)[0] in ("PRESS", "WAIT"):
+                    self._maybe_unpause()
         if text.startswith("ERR"):
             raise BridgeError(f"{line!r} -> {text}")
         return text
+
+    # 피드백(사용자, 4게임 동시): 방송 PC 에서 키를 잘못 눌러 mGBA 가 일시정지 -> READ 는 바로 답하지만 (lua 소켓
+    # 콜백) PRESS/WAIT 는 frame 콜백에서만 끝나서 30분 넘게 '통신 실패: timed out'. 사용자가 집에 없어 직접 못 풂.
+    # 게임 화면이 정말 멈췄는지 (pret gMain.vblankCounter2, 매 프레임 +1) 확인하고, 멈췄으면 그 포트의 mGBA 창에
+    # 일시정지 단축키 (Ctrl+P) 를 보낸다. 풀리지 않으면 한 번 더 눌러 원래대로 돌려 놓고 10분간 다시 안 한다
+    VBLANK_COUNTER = 0x03003114
+    UNPAUSE_EVERY = 600.0
+
+    def _frames_moving(self) -> bool | None:
+        try:
+            a = self._exchange(f"READ {self.VBLANK_COUNTER:x} 4")
+            time.sleep(1.5)
+            b = self._exchange(f"READ {self.VBLANK_COUNTER:x} 4")
+        except (OSError, BridgeError):
+            return None
+        if not (a.startswith("OK") and b.startswith("OK")):
+            return None
+        return a != b
+
+    def _maybe_unpause(self) -> None:
+        import os
+        if os.name != "nt" or time.time() - getattr(self, "_unpause_at", 0.0) < self.UNPAUSE_EVERY:
+            return
+        if self._frames_moving() is not False:
+            return
+        self._unpause_at = time.time()
+        try:
+            from .winkeys import mgba_window_for_port, send_ctrl_key
+            hwnd = mgba_window_for_port(self.port)
+            if not hwnd:
+                print(f"  [연결] 에뮬레이터(포트 {self.port})가 멈춘 것 같은데 mGBA 창을 찾지 못했습니다.")
+                return
+            print(f"  [연결] 에뮬레이터(포트 {self.port}) 화면이 멈춰 있어 일시정지를 풉니다 (Ctrl+P).")
+            send_ctrl_key(hwnd, "P")
+            if self._frames_moving() is False:
+                send_ctrl_key(hwnd, "P")   # 일시정지가 아니었다 -> 원래대로
+                print("  [연결] 풀리지 않아 원래대로 돌려 놓았습니다. mGBA 창을 직접 확인해 주세요.")
+                self.trouble = "the emulator looks frozen (not a pause): check the mGBA window"
+            else:
+                print("  [연결] 다시 움직입니다.")
+                self.trouble = ""
+        except Exception as e:  # 창 조작이 안 되는 환경이어도 AI 는 계속 돈다
+            print(f"  [연결] 일시정지 풀기 실패: {type(e).__name__}: {e}")
 
     def _exchange(self, line: str) -> str:
         self.sock.sendall(line.encode() + b"\n")

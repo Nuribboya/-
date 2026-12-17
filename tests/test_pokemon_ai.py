@@ -6380,3 +6380,40 @@ def test_going_to_the_elite_four_buys_league_items_first(tmp_path, monkeypatch):
     st.map_name = "IndigoPlateau_Exterior"
     agent._league_shop_first("PokemonLeague_LoreleisRoom")
     assert bought == []
+
+
+def test_bridge_unpauses_a_frozen_mgba_once(monkeypatch):
+    """사용자: 방송 PC 에서 키를 잘못 눌러 4게임 일시정지, 집에 없어 못 풂 -> 화면 카운터가 멈췄으면 Ctrl+P"""
+    import os
+    import types
+    from pokemon_ai import bridge as bmod
+    b = bmod.MGBABridge.__new__(bmod.MGBABridge)
+    b.port, b.trouble = 8890, ""
+    frames = {"v": 100, "paused": True}
+    def exchange(line):
+        if not frames["paused"]:
+            frames["v"] += 90
+        return "OK " + frames["v"].to_bytes(4, "little").hex()
+    b._exchange = exchange
+    monkeypatch.setattr(bmod.time, "sleep", lambda s: None)
+    monkeypatch.setattr(os, "name", "nt")
+    sent = []
+    fake = types.SimpleNamespace(mgba_window_for_port=lambda port: 42,
+                                 send_ctrl_key=lambda h, k: (sent.append((h, k)), frames.update(paused=False)))
+    monkeypatch.setitem(__import__("sys").modules, "pokemon_ai.winkeys", fake)
+    b._maybe_unpause()
+    assert sent == [(42, "P")] and b.trouble == ""
+    # 10분 안에는 다시 안 함, 움직이는 화면은 건드리지 않음
+    frames["paused"] = True
+    b._maybe_unpause()
+    assert sent == [(42, "P")]
+    b._unpause_at = 0
+    frames["paused"] = False
+    b._maybe_unpause()
+    assert sent == [(42, "P")]
+    # Ctrl+P 로도 안 움직이면 한 번 더 눌러 원래대로
+    frames["paused"] = True
+    fake.send_ctrl_key = lambda h, k: sent.append((h, k))
+    b._unpause_at = 0
+    b._maybe_unpause()
+    assert sent[-2:] == [(42, "P"), (42, "P")] and "frozen" in b.trouble
