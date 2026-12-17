@@ -6162,3 +6162,21 @@ def test_double_battle_replacement_trusts_the_party_screen_when_menu_task_reads_
     agent.mem.u8 = lambda a: cur["v"] if a == Agent.G_PARTY_MENU + 9 else orig8(a)
     out = agent._double_replace(st)
     assert "ZAPDOS Lv56 was sent out" in out and cur["v"] == 4, (out, cur, bridge.pressed)
+
+
+def test_league_training_heals_when_the_trainee_is_down(tmp_path, monkeypatch):
+    """피드백(game4): 라프라스 Lv39 기절 -> ZUBAT Lv17 이 선두로 훈련. 키울 포켓몬이 쓰러졌으면 회복하러 간다"""
+    from pokemon_ai.firered import STORY_FLAGS
+    party = [_mon(41, 17, [44], hp=40, max_hp=50), _mon(3, 63, [22], hp=200, max_hp=200),
+             _mon(131, 39, [57], hp=0, max_hp=150), _mon(145, 57, [65], hp=170, max_hp=170),
+             _mon(75, 52, [89], hp=130, max_hp=140), _mon(41, 17, [141], hp=0, max_hp=50)]
+    st = _overworld(party, map_name="VictoryRoad_2F",
+                    badges=["Boulder", "Cascade", "Thunder", "Rainbow", "Soul", "Marsh", "Volcano", "Earth"])
+    st.story.update({k: True for k in STORY_FLAGS})
+    st.x, st.y = 46, 11
+    agent, _ = _scripted_agent(tmp_path, monkeypatch, [st])
+    assert agent._trainee_slot(st) is None
+    went = []
+    agent.do_go_to = lambda t: went.append(t) or "ok"
+    out = agent._vr2_train(st)
+    assert went == ["Route23 at x=48, y=12"] and out.startswith("Training stopped"), out

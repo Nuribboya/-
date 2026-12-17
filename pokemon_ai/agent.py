@@ -778,7 +778,7 @@ class Agent:
         """사용자 요청: 챔피언로드 전에 23번도로 풀숲 (pret Lv32~44) 에서 키운다. 풀숲 줄 (13..16, 42) 까지 걸어가
         좌우로 왔다 갔다 한다. 배틀이 나면 멈추고 (약한 포켓몬이 먼저 나와 경험치를 나눔), 많이 다쳤으면 하지 않는다"""
         from .guide import ROUTE23_GRASS, _badly_hurt, prep_ready, _prep_note
-        if prep_ready(st) or _badly_hurt(st):
+        if prep_ready(st) or _badly_hurt(st) or self._trainee_down(st):
             return ""
         xs = [x for x, _ in ROUTE23_GRASS]
         try:
@@ -807,6 +807,21 @@ class Agent:
             log.append(f"{d} {n}")
         return f"Training on Route 23 ({_prep_note(self.mem.state())}): {', '.join(log)} in the tall grass."
 
+    def _league_trainee(self, st):
+        """사천왕 준비 중 키울 포켓몬 (칸, 포켓몬): Lv50 아래에서 가장 높은 (데미지 기술 있는) 포켓몬. 기절해도 포함"""
+        try:
+            from .guide import LEAGUE_LEVEL
+        except Exception:
+            return None
+        party = st.party or []
+        below = [(i, m) for i, m in enumerate(party) if m.level < LEAGUE_LEVEL and any(mv.power for mv in m.moves)]
+        return max(below, key=lambda im: (im[1].level, -im[0])) if below else None
+
+    def _trainee_down(self, st) -> bool:
+        """키울 포켓몬이 기절했거나 HP 30% 아래 -> 훈련 말고 회복 (석영고원 센터)"""
+        best = self._league_trainee(st)
+        return best is not None and best[1].hp < best[1].max_hp * 0.3
+
     VR2_TRAIN_Y, VR2_TRAIN_X = 11, (40, 47)
 
     def _vr2_train(self, st) -> str:
@@ -816,6 +831,9 @@ class Agent:
         from .guide import _badly_hurt, _prep_note
         if _badly_hurt(st):
             return ""
+        if self._trainee_down(st):
+            return ("Training stopped: the Pokemon being trained is fainted or very low, so went to heal at Indigo "
+                    "Plateau first: " + self.do_go_to("Route23 at x=48, y=12"))
         lo, hi = self.VR2_TRAIN_X
         # 피드백(game4): 훈련 중인데 선두가 ZAPDOS Lv56 -> 라프라스 Lv36 이 1시간째 그대로. 바위/훈련 hook 은 go_to 의
         # '키울 포켓몬을 맨 앞으로' 보다 먼저 돌아서 선두를 안 바꿨다
@@ -1139,6 +1157,11 @@ class Agent:
         except Exception:
             league = False
         if league:
+            # 피드백(game4): 라프라스 Lv39 가 기절하자 ZUBAT Lv17 을 선두로 -> 금방 쓰러짐. 키울 포켓몬이 기절했으면
+            # 다른 약한 포켓몬으로 바꾸지 않는다 (회복하러 감: _trainee_down)
+            best = self._league_trainee(st)
+            if best is not None and best[1].hp == 0:
+                return None
             # 피드백(game4): 사천왕 준비 (Lv50 4마리) 인데 ZAPDOS Lv56 (이미 50 넘음) 을 선두로 세워 라프라스 Lv36 이
             # 1시간째 그대로. 50 아래에서 가장 높은 (데미지 기술이 있는) 포켓몬을 키운다 = 4마리째에 가장 빨리 닿는다
             below = [(i, m) for i, m in cands if m.level < LEAGUE_LEVEL and any(mv.power for mv in m.moves)]
