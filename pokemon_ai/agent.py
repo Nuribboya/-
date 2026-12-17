@@ -987,6 +987,18 @@ class Agent:
             boulders = set(getattr(self.mem, "boulders", set()) or set())
             k = next_push(chain, boulders, (st.x, st.y))
             if k is None:
+                # 피드백(game1 STUCK 40번): '바위가 제자리가 아님: 층을 나갔다 오라' 는 말만 반복하고 AI 는 안 나감.
+                # pret: 지도를 다시 읽으면 바위는 처음 자리로 (스위치 변수는 남음) -> 가장 가까운 다른 층 사다리로 직접 나간다
+                resets = self.__dict__.setdefault("_vr_resets", {})
+                if resets.get(floor, 0) < 3:
+                    routes = getattr(self.mem, "routes", {}) or {}
+                    exits = [(len(v[1] or []), key) for key, v in routes.items()
+                             if v[0] == "exit" and key.startswith("victoryroad_") and v[1] is not None]
+                    if exits:
+                        resets[floor] = resets.get(floor, 0) + 1
+                        key = min(exits)[1]
+                        return ("Victory Road: a boulder is out of place, so left this floor to reset the boulders "
+                                f"(go_to again from the next floor comes back): " + self.do_go_to(key))
                 return (f"Victory Road: a boulder is out of place (pushed by hand?). Leave this floor and come back "
                         f"to reset the boulders. ({', '.join(log)})")
             if k >= len(chain):   # 바위는 스위치 위인데 변수가 아직: 한 번 더 상태를 읽는다

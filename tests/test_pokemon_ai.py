@@ -6067,3 +6067,20 @@ def test_league_training_leads_with_the_best_pokemon_still_below_lv50(tmp_path, 
     st.story.update({k: True for k in STORY_FLAGS})
     agent, _ = _scripted_agent(tmp_path, monkeypatch, [st])
     assert agent._trainee_slot(st) == 5
+
+
+def test_victory_road_boulder_out_of_place_leaves_the_floor_by_itself(tmp_path, monkeypatch):
+    """피드백(game1 STUCK 40번, 3F (33,5)): '바위가 제자리가 아님, 층을 나갔다 오라' 만 반복 -> 가까운 사다리로 직접 나간다"""
+    from pokemon_ai import guide, boulders
+    st = _overworld([_mon(131, 37, [57, 70], hp=100, max_hp=140)], map_name="VictoryRoad_3F")
+    st.x, st.y = 33, 5
+    agent, _ = _scripted_agent(tmp_path, monkeypatch, [st])
+    monkeypatch.setattr(boulders, "plan", lambda *a: ("3C", "VictoryRoad_2F at x=34, y=18"))
+    monkeypatch.setattr(boulders, "next_push", lambda *a: None)
+    agent.mem.routes = {"victoryroad_2f at x=34, y=9": ("exit", ["DOWN"] * 3 + ["RIGHT", "DOWN"]),
+                        "victoryroad_2f at x=5, y=2": ("exit", ["UP"] * 30),
+                        "victoryroad_2f at x=34, y=18": ("exit", None)}
+    gone = []
+    agent.do_go_to = lambda t: gone.append(t) or f"went {t}"
+    out = agent._victory_road(st)
+    assert gone == ["victoryroad_2f at x=34, y=9"] and "reset the boulders" in out, out
