@@ -6361,7 +6361,7 @@ def test_buy_moves_the_shop_cursor_by_the_real_row_and_never_buys_the_wrong_item
     out = agent.execute("buy", {"quantity": 2, "item": "REVIVE"})
     assert out.startswith("buy: the shop list cursor did not reach REVIVE"), out
     p = [b for b in bridge.pressed if b != "WAIT"]
-    assert p.count("A") == 1, p          # BUY 만, 물건은 고르지 않음
+    assert p.count("A") == 2, p          # BUY 만 (목록이 안 열린 줄 알고 한 번 더 시도), 물건은 고르지 않음
 
 
 def test_going_to_the_elite_four_buys_league_items_first(tmp_path, monkeypatch):
@@ -6687,3 +6687,40 @@ def test_off_plan_exit_redirect_to_a_fly_target_does_not_crash(tmp_path, monkeyp
             monkeypatch.setattr(agent, name, (lambda *a, **k: ("", "")) if name == "_teach_pending" else (lambda *a, **k: ""))
     out = real("Route8_WestEntrance")
     assert "Flew to IndigoPlateau" in out, out
+
+
+def test_buy_retries_when_the_buy_list_did_not_open(tmp_path, monkeypatch):
+    """피드백(game1, 노랑시티): BUY 의 A 가 글에 묻혀 목록이 안 열림 -> 'did not reach HYPER POTION (row 0)'.
+    한 번 더 점원에게 말 걸어 다시 연다"""
+    from pokemon_ai import guide
+    zap = _mon(145, 63, [19, 65])
+    st = _overworld([zap], bag={"Items": [("REVIVE", 3)]}, map_name="SaffronCity_Mart",
+                    story={"starter": True, "map_SaffronCity": True, "map_IndigoPlateau": True})
+    st.money = 2500
+    monkeypatch.setattr(guide, "current", lambda s: (0, SimpleNamespace(key="league")))
+    agent, _ = _scripted_agent(tmp_path, monkeypatch, [st] * 3)
+    talks, rows = [], []
+    agent.do_go_to = lambda t: talks.append(t) or "arrived, pressed A"
+    agent._open_buy_list = lambda: None
+    agent._shop_cursor_to = lambda i: rows.append(i) or len(rows) > 1
+    agent._back_out = lambda: None
+    agent._do_buy(2, "HYPER POTION")
+    assert len(talks) == 2 and len(rows) == 2, (talks, rows)
+
+
+def test_open_buy_list_presses_a_again_while_still_on_the_field_screen(tmp_path, monkeypatch):
+    """BUY 의 A 가 글에 묻히면 gMain.callback2 가 필드 그대로 -> A 를 한 번 더 (목록이 열리면 더 누르지 않음)"""
+    from pokemon_ai import agent as agent_mod
+    agent, bridge = _scripted_agent(tmp_path, monkeypatch, [_overworld([_mon(3, 60, [22])])])
+    screen = {"a": 0}
+    agent.mem.overworld_cb2 = 0x100
+    real_u32 = agent.mem.u32
+    agent.mem.u32 = lambda a: (0x100 if screen["a"] < 2 else 0x200) if a == agent_mod.G_MAIN_CB2 else real_u32(a)
+    real = bridge.press
+    def press(b, **kw):
+        if b == "A":
+            screen["a"] += 1
+        return real(b, **kw)
+    bridge.press = press
+    agent._open_buy_list()
+    assert [b for b in bridge.pressed if b != "WAIT"] == ["A", "A"]

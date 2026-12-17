@@ -3825,6 +3825,28 @@ class Agent:
             self.bridge.press("DOWN" if row < index else "UP", hold=4, wait=12)
         return self._shop_row() == index
 
+    def _open_buy_list(self) -> None:
+        """점원 메뉴에서 BUY 를 고르고 목록 화면(gMain.callback2 가 바뀜)이 열릴 때까지 기다린다.
+        pret shop.c: BUY -> 화면이 어두워진 뒤 SetMainCallback2(CB2_InitBuyMenu). 안 바뀌었으면 A 가 글에 묻힌 것"""
+        try:
+            cb = self.mem.u32(G_MAIN_CB2)
+        except Exception:
+            cb = None
+        self.bridge.wait(90 if cb is not None else 60)   # 'May I help you?' 글이 다 나오고 메뉴가 뜰 때까지
+        self.bridge.press("A", hold=6, wait=60)          # BUY
+        ow = getattr(self.mem, "overworld_cb2", None)
+        if cb is None or not isinstance(ow, int) or cb != ow:
+            return                                       # 필드 화면 값을 모르면 예전처럼 A 한 번만
+        for _ in range(3):
+            self.bridge.wait(40)
+            try:
+                if self.mem.u32(G_MAIN_CB2) != cb:
+                    self.bridge.wait(30)                 # 목록이 밝아질 때까지 (페이드 중 입력은 버려짐)
+                    return
+            except Exception:
+                return
+            self.bridge.press("A", hold=6, wait=40)      # 아직 필드 화면: 글을 넘기고 BUY
+
     def do_buy(self, quantity: int, item: str = "") -> str:
         # 피드백(game1): 석영고원에서 돈이 $5540 -> $160 이 됐는데 'last league shop' 기록이 없음 (모델이 buy 를 직접 씀)
         # -> 석영고원 상점은 누가 불렀든 결과를 피드백에 남긴다
@@ -3878,9 +3900,23 @@ class Agent:
         out = self.do_go_to(MART_CLERK.get(st.map_name, "shop clerk"))   # 점원에게 가서 A -> BUY / SELL / SEE YA
         if "pressed A" not in out:
             return "buy: could not reach the shop clerk: " + out
-        self.bridge.wait(60)                             # 'May I help you?' 글이 다 나오고 메뉴가 뜰 때까지
-        self.bridge.press("A", hold=6, wait=60)          # BUY
-        if not self._shop_cursor_to(index):
+        ok = False
+        for attempt in range(2):
+            if attempt:
+                # 피드백(game1, 노랑시티): 'cursor did not reach HYPER POTION (row 0)' 가 두 번. BUY 의 A 가
+                # 'May I help you?' 글에 묻히면 목록이 안 열리고 DOWN 은 BUY/SELL/SEE YA 커서만 움직인다
+                # (row 는 지난번 값 0 그대로). 닫고 점원에게 한 번 더 말 건다
+                for _ in range(4):
+                    self.bridge.press("B", hold=6, wait=40)
+                self._back_out()
+                out = self.do_go_to(MART_CLERK.get(st.map_name, "shop clerk"))
+                if "pressed A" not in out:
+                    break
+            self._open_buy_list()
+            if self._shop_cursor_to(index):
+                ok = True
+                break
+        if not ok:
             # 피드백(game4, 석영고원): REVIVE (4번째) 를 사려다 커서가 안 움직여 ULTRA BALL 2개 ($2400) 를 삼.
             # 목록이 페이드 인 중이면 입력을 버린다 (pret shop.c Task_BuyMenu: !gPaletteFade.active 일 때만).
             # 커서를 못 맞추면 사지 않고 닫는다
