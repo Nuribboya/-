@@ -6234,3 +6234,16 @@ def test_league_prep_battle_training_skips_mons_already_lv50(tmp_path, monkeypat
     agent, _ = _scripted_agent(tmp_path, monkeypatch, [st])
     st.battle_player = party[0]
     assert agent._trainees(st, _mon(105, 44, [125], hp=100, max_hp=100)) == []
+
+
+def test_league_prep_battle_training_only_uses_the_league_trainee(tmp_path, monkeypatch):
+    """피드백(game1): 라프라스가 쓰러지자 PARASECT Lv27 을 훈련으로 내보냄 -> 리그 준비 중엔 라프라스만"""
+    from pokemon_ai.firered import STORY_FLAGS
+    party = [_mon(3, 72, [22], hp=200, max_hp=200), _mon(131, 39, [57], hp=0, max_hp=140),
+             _mon(47, 27, [10], hp=80, max_hp=80)]
+    st = _overworld(party, map_name="VictoryRoad_2F",
+                    badges=["Boulder", "Cascade", "Thunder", "Rainbow", "Soul", "Marsh", "Volcano", "Earth"])
+    st.story.update({k: True for k in STORY_FLAGS})
+    agent, _ = _scripted_agent(tmp_path, monkeypatch, [st])
+    st.battle_player = party[0]
+    assert agent._trainees(st, _mon(41, 28, [44], hp=60, max_hp=60)) == []
