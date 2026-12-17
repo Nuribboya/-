@@ -2201,10 +2201,31 @@ class Agent:
         press = lambda b, w: self.bridge.press(b, hold=6, wait=w)
         for _ in range(2):
             press("B", 30)
-        for b in ("LEFT", "UP", "UP", "RIGHT"):
-            press(b, 12)
-        for _ in range(k):
-            press("DOWN", 12)
+        try:
+            menu_open = bool(self.mem.u32(self.G_PARTY_MENU + 4))
+        except Exception:
+            menu_open = False
+        if menu_open:
+            # 피드백(game3, 2:2 128번 'ZAPDOS was sent out' 인데 안 나옴): pret UpdatePartySelectionDoubleLayout 에서
+            # 0 칸의 UP 은 CANCEL, CANCEL 의 UP 은 마지막 칸(5) -> 예전 'LEFT, UP, UP, RIGHT' 는 5 칸에서 시작해
+            # DOWN 이 CANCEL 로 감. gPartyMenu.slotId 를 읽어 오른쪽 칸 (2 + k) 에 맞춘다 (DOWN/UP 은 한 칸씩)
+            self.bridge.wait(20)
+            target = 2 + k
+            try:
+                # 파티 화면이 열려 있는 동안 gPlayerParty 는 배틀 순서 (pret UpdatePartyToBattleOrder) -> 그대로 읽어 고른다
+                bp = self.mem.state().party
+                slots = sorted((i for i in range(2, len(bp)) if bp[i].hp > 0), key=lambda i: (-bp[i].level, i))
+                if slots:
+                    target = slots[(max(self.__dict__.get("_double_rep_try", 1), 1) - 1) % len(slots)]
+                    mon = bp[target]
+            except Exception:
+                pass
+            self._party_cursor_fix(target)
+        else:
+            for b in ("LEFT", "UP", "UP", "RIGHT"):
+                press(b, 12)
+            for _ in range(k):
+                press("DOWN", 12)
         press("A", 40)                     # SHIFT / SUMMARY / CANCEL
         press("A", 150)
         return (f"Double battle: one of your Pokemon fainted, so {mon.species} Lv{mon.level} was sent out. "

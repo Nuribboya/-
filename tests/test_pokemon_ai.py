@@ -6101,3 +6101,32 @@ def test_double_battle_party_screen_always_sends_a_replacement(tmp_path, monkeyp
     out1 = agent._fight_double(st)
     out2 = agent._fight_double(st)
     assert "ZAPDOS Lv56 was sent out" in out1 and "GRAVELER Lv27 was sent out" in out2, (out1, out2)
+
+
+def test_double_battle_replacement_moves_the_cursor_by_the_menu_slot(tmp_path, monkeypatch):
+    """피드백(game3 128번): 'ZAPDOS was sent out' 인데 안 나옴. pret: 0 칸 UP = CANCEL, CANCEL UP = 5 칸 ->
+    예전 LEFT/UP/UP/RIGHT 는 엉뚱한 칸. 파티 화면이 열려 있으면 gPartyMenu.slotId 를 읽어 맞춘다"""
+    from pokemon_ai.agent import Agent
+    lap = _mon(131, 44, [57], hp=0, max_hp=160)
+    zub = _mon(41, 21, [17], hp=40, max_hp=60)
+    dead = [_mon(3, 62, [22], hp=0, max_hp=200), _mon(93, 32, [101], hp=0, max_hp=90)]
+    zap = _mon(145, 56, [65], hp=150, max_hp=170)
+    gra = _mon(75, 27, [88], hp=60, max_hp=70)
+    st = _battle_state([lap, zub] + dead + [zap, gra], kind="trainer, double",
+                       enemy=_mon(31, 45, [33], hp=60, max_hp=141))
+    st.battle_partner = zub
+    agent, bridge = _scripted_agent(tmp_path, monkeypatch, [st])
+    cur = {"v": 5}
+    real_press = bridge.press
+    def press(b, **kw):
+        real_press(b, **kw)
+        if b == "DOWN":
+            cur["v"] = {5: 7, 7: 0}.get(cur["v"], cur["v"] + 1)
+        elif b == "UP":
+            cur["v"] = {0: 7, 7: 5}.get(cur["v"], cur["v"] - 1)
+    bridge.press = press
+    orig32, orig8 = agent.mem.u32, agent.mem.u8
+    agent.mem.u32 = lambda a: 1 if a == Agent.G_PARTY_MENU + 4 else orig32(a)
+    agent.mem.u8 = lambda a: cur["v"] if a == Agent.G_PARTY_MENU + 9 else orig8(a)
+    out = agent._double_replace(st)
+    assert "ZAPDOS Lv56 was sent out" in out and cur["v"] == 4, (out, cur, bridge.pressed)
