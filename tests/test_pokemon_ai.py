@@ -6279,3 +6279,17 @@ def test_victory_road_traversal_leads_with_the_strongest(tmp_path, monkeypatch):
     agent.do_switch = lambda name: "SWITCHED " + name
     out, _ = agent._wild_plan(st, [], party[2].moves)
     assert out is None or "Training" not in out, out
+
+
+def test_solarbeam_charge_turn_is_not_a_failed_move(tmp_path, monkeypatch):
+    """피드백(game1): SOLARBEAM 첫 턴 (빛 모으기) 뒤 같은 상태 -> 'did not work' 로 VINE WHIP. 한 번은 기다린다"""
+    ven = _mon(3, 73, [76, 22], hp=66, max_hp=215)
+    st = _battle_state([ven], kind="wild", enemy=_mon(74, 40, [33], hp=69, max_hp=69))
+    agent, bridge = _scripted_agent(tmp_path, monkeypatch, [st])
+    agent._ctrl_screen = lambda b: "action"
+    agent._wild_plan = lambda *a: (None, None)
+    out1 = agent.execute("fight", {"move": "SOLARBEAM"})
+    out2 = agent.execute("fight", {"move": "SOLARBEAM"})
+    assert "did not work" not in out2 and "SOLAR BEAM" in out2, (out1, out2)
+    out3 = agent.execute("fight", {"move": "SOLARBEAM"})
+    assert "VINE WHIP" in out3, out3

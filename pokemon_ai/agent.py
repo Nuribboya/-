@@ -1145,6 +1145,7 @@ class Agent:
 
     # ---- 사용자 요청: 한 마리로는 못 민다. 야생에서 잡고, 약한 포켓몬도 키운다 ------------------------------------
     TEAM_TARGET = 4          # 이 수보다 적으면 처음 보는 종류는 잡는다
+    TWO_TURN_MOVES = frozenset({"SOLARBEAM", "SKYATTACK", "RAZORWIND", "SKULLBASH", "FLY", "DIG", "DIVE", "BOUNCE"})
     TRAIN_GAP = 6            # 가장 센 포켓몬보다 이만큼 이상 낮으면 '키울 포켓몬'
     # 사용자 요청: 프리저 대신 LAPRAS 를 키워서 리그를 민다 (pret Lapras: Lv31 ICE BEAM -> 목호의 드래곤 4배/2배)
     FOCUS_TRAINEE = 131      # LAPRAS: 키울 포켓몬이 여럿이면 이 종을 먼저
@@ -2231,7 +2232,12 @@ class Agent:
             hit = [x for x in others if x[0] > 0]
             # 피드백(game1): 파티 화면을 B 로 닫은 직후 'DRILL PECK did not work' 로 SHOCK WAVE -> 지난번엔 기술을
             # 고르지도 않았으니 바꾸지 않는다
-            if last == slot and not skipped and (hit or (alt and not any(x[0] > 0 for x in scores))):
+            # 피드백(game1): SOLARBEAM 은 첫 턴에 빛을 모으기만 해서 상대 HP 가 그대로 -> 'did not work' 로 VINE WHIP.
+            # 2턴 기술은 같은 상태가 한 번 더 되풀이될 때만 바꾼다
+            two = bool(moves) and slot < len(moves) and moves[slot].name.upper().replace(" ", "") in self.TWO_TURN_MOVES
+            charge = two and self.__dict__.get("_charge_wait", 0) < 1
+            self._charge_wait = self.__dict__.get("_charge_wait", 0) + 1 if charge else 0
+            if last == slot and not skipped and not charge and (hit or (alt and not any(x[0] > 0 for x in scores))):
                 old = moves[slot].name
                 slot = max(hit)[1] if hit else alt[0]
                 note = f" ({old} did not work last time (maybe DISABLED), so {moves[slot].name} was used instead)"
