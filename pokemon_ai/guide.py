@@ -1796,7 +1796,14 @@ def _prep_note(st) -> str:
             f"{PREP_COUNT}.")
 
 
+# 사용자 요청 (12/17): 레벨 기준 없이 모든 게임이 지금 바로 사천왕에 도전. 지면 석영고원 센터로 돌아와 남은 돈으로
+# 기력의조각/회복약을 다시 사서 또 도전한다. False 로 두면 예전처럼 Lv50 4마리까지 키운 뒤 도전
+CHALLENGE_NOW = True
+
+
 def league_ready(st) -> bool:
+    if CHALLENGE_NOW:
+        return True
     lv = sorted((m.level for m in getattr(st, "party", []) or []), reverse=True)
     return len(lv) >= LEAGUE_COUNT and lv[LEAGUE_COUNT - 1] >= LEAGUE_LEVEL
 
@@ -1812,22 +1819,34 @@ TRAIN_CAVE = "go_to VictoryRoad_2F at x=18, y=28 (the cave mouth just south) to 
 
 # 사용자 요청: 고급상처약/기력의조각을 사서 쓰게. pret: 석영고원 상점은 고급상처약 대신 MAX POTION(2500, 전부 회복),
 # FULL RESTORE(3000), REVIVE(1500) 를 판다. 사천왕 방 사이엔 센터가 없어 agent._field_patch_up 이 방마다 이걸 쓴다
-LEAGUE_REVIVES, LEAGUE_POTIONS = 4, 10    # 사용자 요청: 방마다 풀피로 채우니 약을 넉넉히
 STRONG_POTIONS = ("HYPER POTION", "MAX POTION", "FULL RESTORE")
 
 
 def league_shop(st):
-    """(살 것, 개수) 또는 None. 돈이 모자라면 기력의조각 먼저, 그다음 회복약"""
+    """(살 것, 개수) 또는 None. 사용자 요청: 가진 돈을 기력의조각과 회복약에 몰빵하되 고르게 나눈다
+    (가방의 기력의조각 수와 센 회복약 수가 비슷해지게 번갈아 산다). 석영고원 상점엔 고급상처약이 없어서 (pret
+    IndigoPlateau mart) 회복약은 MAX POTION. 가방에 있던 고급상처약도 센 회복약으로 센다"""
     from .advisor import PRICES, bag_count
     if "IndigoPlateau_PokemonCenter_1F" in MART_GAVE_UP or getattr(st, "bag", None) is None:
         return None
     money = getattr(st, "money", 0)
-    need = LEAGUE_REVIVES - bag_count(st, ("REVIVE", "MAX REVIVE"))
-    if need > 0 and money >= PRICES["REVIVE"]:
-        return "REVIVE", min(need, money // PRICES["REVIVE"])
-    need = LEAGUE_POTIONS - bag_count(st, STRONG_POTIONS)
-    if need > 0 and money >= PRICES["MAX POTION"]:
-        return "MAX POTION", min(need, money // PRICES["MAX POTION"])
+    rp, pp = PRICES["REVIVE"], PRICES["MAX POTION"]
+    revs = bag_count(st, ("REVIVE", "MAX REVIVE"))
+    pots = bag_count(st, STRONG_POTIONS)
+    buy_r = buy_p = 0
+    while True:
+        if revs + buy_r <= pots + buy_p and money >= rp:
+            buy_r, money = buy_r + 1, money - rp
+        elif money >= pp:
+            buy_p, money = buy_p + 1, money - pp
+        elif money >= rp:
+            buy_r, money = buy_r + 1, money - rp
+        else:
+            break
+    if buy_r:
+        return "REVIVE", min(buy_r, 99)
+    if buy_p:
+        return "MAX POTION", min(buy_p, 99)
     return None
 
 

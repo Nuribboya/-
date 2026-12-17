@@ -3946,7 +3946,8 @@ def test_victory_road_pushes_the_whole_chain_and_resumes_after_a_battle():
     assert positions(CHAINS["1F"])[-1] in world["b"]
 
 
-def test_league_waits_for_four_pokemon_at_lv50_and_trains_in_the_cave():
+def test_league_waits_for_four_pokemon_at_lv50_and_trains_in_the_cave(monkeypatch):
+    monkeypatch.setattr("pokemon_ai.guide.CHALLENGE_NOW", False)   # 예전 Lv50 기준
     from pokemon_ai.guide import STAGE_NOW, league_ready
     mon = lambda lv: SimpleNamespace(level=lv, hp=100, max_hp=100, moves=[], species_id=1, status="")
     st = SimpleNamespace(map_name="IndigoPlateau_PokemonCenter_1F", x=11, y=10,
@@ -5569,7 +5570,7 @@ def test_elite_four_rooms_use_revive_and_potions_before_the_next_battle(tmp_path
     team = [_mon(3, 62, [22]), _mon(145, 55, [65]), _mon(131, 52, [57]), _mon(75, 50, [89])]
     shop = _overworld(team, bag={"Items": []}, map_name="IndigoPlateau_PokemonCenter_1F")
     shop.money = 20000
-    assert "buy with item REVIVE and quantity 4" in guide.STAGE_NOW["league"]["IndigoPlateau_PokemonCenter_1F"](shop)
+    assert "buy with item REVIVE and quantity 5" in guide.STAGE_NOW["league"]["IndigoPlateau_PokemonCenter_1F"](shop)
     shop.bag, shop.money = {"Items": [("REVIVE", 4)]}, 5000
     assert guide.league_shop(shop) == ("MAX POTION", 2)
 
@@ -6169,6 +6170,7 @@ def test_double_battle_replacement_trusts_the_party_screen_when_menu_task_reads_
 
 def test_league_training_heals_when_the_trainee_is_down(tmp_path, monkeypatch):
     """피드백(game4): 라프라스 Lv39 기절 -> ZUBAT Lv17 이 선두로 훈련. 키울 포켓몬이 쓰러졌으면 회복하러 간다"""
+    monkeypatch.setattr("pokemon_ai.guide.CHALLENGE_NOW", False)   # 예전 Lv50 기준
     from pokemon_ai.firered import STORY_FLAGS
     party = [_mon(41, 17, [44], hp=40, max_hp=50), _mon(3, 63, [22], hp=200, max_hp=200),
              _mon(131, 39, [57], hp=0, max_hp=150), _mon(145, 57, [65], hp=170, max_hp=170),
@@ -6228,6 +6230,7 @@ def test_pressing_a_outside_battle_with_no_change_runs_the_plan(tmp_path, monkey
 
 def test_league_prep_battle_training_skips_mons_already_lv50(tmp_path, monkeypatch):
     """피드백(game1): 라프라스 HP 가 낮자 Lv57 ZAPDOS 를 '뒤처졌다'며 훈련 -> Lv50 이상은 고르지 않음"""
+    monkeypatch.setattr("pokemon_ai.guide.CHALLENGE_NOW", False)   # 예전 Lv50 기준
     from pokemon_ai.firered import STORY_FLAGS
     party = [_mon(3, 72, [22], hp=200, max_hp=200), _mon(131, 39, [57], hp=20, max_hp=140),
              _mon(145, 57, [65], hp=170, max_hp=170)]
@@ -6241,6 +6244,7 @@ def test_league_prep_battle_training_skips_mons_already_lv50(tmp_path, monkeypat
 
 def test_league_prep_battle_training_only_uses_the_league_trainee(tmp_path, monkeypatch):
     """피드백(game1): 라프라스가 쓰러지자 PARASECT Lv27 을 훈련으로 내보냄 -> 리그 준비 중엔 라프라스만"""
+    monkeypatch.setattr("pokemon_ai.guide.CHALLENGE_NOW", False)   # 예전 Lv50 기준
     from pokemon_ai.firered import STORY_FLAGS
     party = [_mon(3, 72, [22], hp=200, max_hp=200), _mon(131, 39, [57], hp=0, max_hp=140),
              _mon(47, 27, [10], hp=80, max_hp=80)]
@@ -6255,6 +6259,7 @@ def test_league_prep_battle_training_only_uses_the_league_trainee(tmp_path, monk
 def test_victory_road_traversal_leads_with_the_strongest(tmp_path, monkeypatch):
     """사용자 요청: 챔피언로드를 지나는 동안 센 포켓몬을 맨 앞에 (game1/2 가 라프라스 선두로 계속 전멸).
     2F 출구 쪽 훈련 자리에서는 예전처럼 키울 포켓몬, 배틀 안 훈련 교체도 지나는 동안엔 안 함"""
+    monkeypatch.setattr("pokemon_ai.guide.CHALLENGE_NOW", False)   # 예전 Lv50 기준
     from pokemon_ai.firered import STORY_FLAGS
     party = [_mon(131, 39, [57], hp=140, max_hp=140), _mon(145, 58, [65], hp=170, max_hp=170),
              _mon(3, 72, [22], hp=200, max_hp=200)]
@@ -6293,3 +6298,22 @@ def test_solarbeam_charge_turn_is_not_a_failed_move(tmp_path, monkeypatch):
     assert "did not work" not in out2 and "SOLAR BEAM" in out2, (out1, out2)
     out3 = agent.execute("fight", {"move": "SOLARBEAM"})
     assert "VINE WHIP" in out3, out3
+
+
+def test_challenge_now_spends_all_money_on_revives_and_potions(tmp_path, monkeypatch):
+    """사용자 요청: 레벨 기준 없이 모든 게임 사천왕 도전, 돈은 기력의조각/회복약에 고르게 몰빵 (지면 남은 돈으로 또)"""
+    from pokemon_ai import guide
+    from pokemon_ai.advisor import PRICES
+    party = [_mon(131, 40, [57]), _mon(3, 72, [22])]
+    st = _overworld(party, map_name="IndigoPlateau_PokemonCenter_1F")
+    assert guide.league_ready(st)
+    st.money, st.bag = 20000, {"Items": []}
+    assert guide.league_shop(st) == ("REVIVE", 5)          # 5 + MAX POTION 5 = 20000
+    st.money = 20000 - 5 * PRICES["REVIVE"]
+    st.bag = {"Items": [("REVIVE", 5)]}
+    assert guide.league_shop(st) == ("MAX POTION", 5)
+    st.money = 1000
+    assert guide.league_shop(st) is None
+    # 지고 돌아와 돈이 반만 남아도 다시 나눠 산다 (가방에 고급상처약 3개 있으면 회복약으로 센다)
+    st.money, st.bag = 6000, {"Items": [("HYPER POTION", 3)]}
+    assert guide.league_shop(st) == ("REVIVE", 4)

@@ -1548,7 +1548,7 @@ class Agent:
         return m.group(1) if m else target
 
     BOSSES = ("brock", "misty", "surge", "erika", "koga", "sabrina", "blaine", "giovanni", "lorelei", "bruno",
-              "agatha", "lance", "rival")
+              "agatha", "lance", "rival", "champion")
 
     OFF_PLAN_ALLOW = 6  # 공략과 다른 출구를 이만큼 연달아 고집하면 보내 준다 (공략이 틀렸을 수도 있으니)
 
