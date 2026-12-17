@@ -3820,9 +3820,14 @@ class Agent:
             from . import guide
             _i, stage = guide.current(st)
             line = guide.now_line(stage.key, st) if stage else ""
-            plan = guide._potion_plan(st, st.map_name) if "buy with item" in line else None
-            if plan is None and st.map_name == "IndigoPlateau_PokemonCenter_1F":
-                plan = guide.league_shop(st)
+            plan = None
+            if stage and stage.key == "league" and st.map_name in guide.LEAGUE_MARTS:
+                # 피드백(game2): 노랑시티 상점에서 item 없이 buy -> 사천왕 계획 대신 가장 싼 공 (GREAT BALL 2개) 을 삼
+                plan = guide.league_shop(st, st.map_name)
+                if plan is None:
+                    raise ValueError("nothing more to buy for the Elite Four here (not enough money). Leave the Mart.")
+            if plan is None and "buy with item" in line:
+                plan = guide._potion_plan(st, st.map_name)
             if plan:
                 want, quantity = simple(plan[0]), plan[1]
         if not want or want in ("BALL", "BALLS", "POKEBALLS"):

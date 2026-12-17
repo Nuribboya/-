@@ -6609,3 +6609,24 @@ def test_zapdos_switches_out_against_onix(tmp_path, monkeypatch):
     out = agent._matchup_swap(st)
     assert out and "VENUSAUR" in out and out.startswith("Bad matchup"), out
     assert agent._matchup_swap(st) is None               # 같은 상대에게는 한 번만
+
+
+def test_buy_without_item_in_saffron_mart_follows_the_league_plan(tmp_path, monkeypatch):
+    """피드백(game2): 노랑시티 상점에서 item 없이 buy -> GREAT BALL 2개를 삼. 사천왕 단계면 계획대로 산다"""
+    from pokemon_ai import guide
+    zap = _mon(145, 63, [19, 65])
+    st = _overworld([zap], bag={"Items": [("REVIVE", 3)]}, map_name="SaffronCity_Mart",
+                    story={"starter": True, "map_SaffronCity": True, "map_IndigoPlateau": True})
+    st.money = 2500
+    monkeypatch.setattr(guide, "current", lambda s: (0, SimpleNamespace(key="league")))
+    agent, _ = _scripted_agent(tmp_path, monkeypatch, [st] * 3)
+    rows = []
+    agent.do_go_to = lambda t: "arrived, pressed A"
+    agent._shop_cursor_to = lambda i: rows.append(i) or False
+    agent._back_out = lambda: None
+    out = agent._do_buy(5, "")
+    from pokemon_ai.advisor import MART_ITEMS
+    assert rows and MART_ITEMS["SaffronCity_Mart"][rows[0]] == "HYPER POTION", (rows, out)
+    st.money = 100
+    with pytest.raises(ValueError, match="nothing more to buy"):
+        agent._do_buy(5, "")
