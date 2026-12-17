@@ -2205,6 +2205,10 @@ class Agent:
             menu_open = bool(self.mem.u32(self.G_PARTY_MENU + 4))
         except Exception:
             menu_open = False
+        # 피드백(game3 진단): '[screen party/busy, menu 0, cursor 0 -> 1]' - 배틀 컨트롤러는 파티 고르기
+        # (WaitForMonSelection) 인데 gPartyMenu.task 는 0 으로 읽힘 -> 커서(slotId)는 움직이니 화면 쪽을 믿는다
+        party_screen = "party" in (self._ctrl_screen(0), self._ctrl_screen(2))
+        menu_open = menu_open or party_screen
         if menu_open:
             # 피드백(game3, 2:2 128번 'ZAPDOS was sent out' 인데 안 나옴): pret UpdatePartySelectionDoubleLayout 에서
             # 0 칸의 UP 은 CANCEL, CANCEL 의 UP 은 마지막 칸(5) -> 예전 'LEFT, UP, UP, RIGHT' 는 5 칸에서 시작해
@@ -2220,7 +2224,7 @@ class Agent:
                     mon = bp[target]
             except Exception:
                 pass
-            self._party_cursor_fix(target)
+            self._party_cursor_fix(target, force=party_screen)
         else:
             for b in ("LEFT", "UP", "UP", "RIGHT"):
                 press(b, 12)
@@ -2700,9 +2704,9 @@ class Agent:
     # gPartyMenu.task (+4) 가 0 이면 파티 화면이 아니거나 못 읽음 -> 그대로 둔다
     G_PARTY_MENU = 0x0203B0A0
 
-    def _party_cursor_fix(self, slot: int) -> None:
+    def _party_cursor_fix(self, slot: int, force: bool = False) -> None:
         try:
-            if not self.mem.u32(self.G_PARTY_MENU + 4):
+            if not force and not self.mem.u32(self.G_PARTY_MENU + 4):
                 return
             for _ in range(8):
                 cur = self.mem.u8(self.G_PARTY_MENU + 9)
