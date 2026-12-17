@@ -1708,11 +1708,9 @@ class Agent:
         if not plan:
             return ""
         try:
-            out = self.do_buy(plan[1], plan[0])
+            out = self.do_buy(plan[1], plan[0])       # 결과는 do_buy 가 _shop_log 에 남긴다
         except Exception as e:
             out = f"failed: {e}"
-        # 피드백(game2): $5400 으로 석영고원에 갔는데 가방 0개로 시바까지 -> 왜 못 샀는지 피드백에 남긴다
-        self._shop_log = f"{plan[1]} {plan[0]} -> {out}"[:160]
         return f"(before the Elite Four, bought items with the money first: {plan[1]} {plan[0]}) " + out
 
     def do_go_to(self, target: str) -> str:
@@ -3706,6 +3704,19 @@ class Agent:
         return self._shop_row() == index
 
     def do_buy(self, quantity: int, item: str = "") -> str:
+        # 피드백(game1): 석영고원에서 돈이 $5540 -> $160 이 됐는데 'last league shop' 기록이 없음 (모델이 buy 를 직접 씀)
+        # -> 석영고원 상점은 누가 불렀든 결과를 피드백에 남긴다
+        try:
+            out = self._do_buy(quantity, item)
+        except Exception as e:
+            out = f"failed: {e}"
+            raise
+        finally:
+            if "IndigoPlateau" in str(getattr(self.mem.state(), "map_name", "")):
+                self._shop_log = f"{quantity} {item} -> {out}"[:160]
+        return out
+
+    def _do_buy(self, quantity: int, item: str = "") -> str:
         from .advisor import BALLS, MART_CLERK, MART_ITEMS, PRICES, bag_count
         st = self.mem.state()
         if st.in_battle or not (st.map_name.endswith("_Mart") or st.map_name in MART_ITEMS):

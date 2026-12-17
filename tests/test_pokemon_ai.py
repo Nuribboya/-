@@ -6371,7 +6371,7 @@ def test_going_to_the_elite_four_buys_league_items_first(tmp_path, monkeypatch):
     st.money = 5400
     agent, _ = _scripted_agent(tmp_path, monkeypatch, [st])
     bought = []
-    agent.do_buy = lambda q, item="": bought.append((item, q)) or "Bought"
+    agent._do_buy = lambda q, item="": bought.append((item, q)) or "Bought"
     out = agent.do_go_to("PokemonLeague_LoreleisRoom at x=4, y=1")
     assert bought == [("REVIVE", 1)] and out.startswith("(before the Elite Four"), out
     # 다른 목표나 다른 곳에선 안 산다
