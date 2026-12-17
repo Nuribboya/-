@@ -501,6 +501,35 @@ class Agent:
         return f"{self.describe(name, args)} -> {self.short_result(out)}"
 
     # ---- 행동 -------------------------------------------------------------
+    def _press_idle_redirect(self, buttons: list) -> str:
+        """피드백(game2 STUCK, 챔피언로드 2F (20,20)): 배틀이 끝난 뒤 배틀 밖에서 'press A' 만 6번+ ->
+        위치/맵/HP 가 그대로인 채 A/B 만 5번 연속이면 대사가 없는 것이므로 공략대로 go_to 한다"""
+        try:
+            st = self.mem.state()
+        except Exception:
+            return ""
+        if st.in_battle or not buttons or any(b not in ("A", "B") for b in buttons):
+            self._press_idle = (None, 0)
+            return ""
+        sig = (st.map_name, st.x, st.y, tuple(getattr(m, "hp", 0) for m in st.party))
+        last, n = self.__dict__.get("_press_idle", (None, 0))
+        n = n + 1 if last == sig else 1
+        self._press_idle = (sig, n)
+        if n < 5:
+            return ""
+        self._press_idle = (None, 0)
+        why = f"pressing {' '.join(buttons)} {n} times outside battle changed nothing"
+        try:
+            road = self._victory_road_hook() if str(st.map_name).startswith("VictoryRoad_") else ""
+        except Exception:
+            road = ""
+        if road:
+            return f"({why}) " + road
+        guided = self._guided_now()
+        if guided:
+            return f"({why}, so went to {guided} as the plan says) " + self.do_go_to(guided)
+        return ""
+
     def do_press(self, buttons: list[str]) -> str:
         buttons = buttons[:20]
         for b in buttons:
@@ -4019,6 +4048,9 @@ class Agent:
             buttons = args.get("buttons")
             if not isinstance(buttons, list) or not all(b in BUTTONS for b in buttons):
                 raise ValueError("buttons must be a list of valid button names")
+            stuck = self._press_idle_redirect(buttons)
+            if stuck:
+                return stuck
             return self.do_press(buttons)
         if name == "walk":
             if args.get("direction") not in DIRECTIONS or not isinstance(args.get("steps"), int):

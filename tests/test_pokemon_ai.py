@@ -6205,3 +6205,19 @@ def test_league_prep_battle_training_sends_the_league_trainee_first(tmp_path, mo
     st.battle_player = party[0]
     t = agent._trainees(st, _mon(67, 36, [2], hp=100, max_hp=100))
     assert t and t[0].species_id == 131, [m.species for m in t]
+
+
+def test_pressing_a_outside_battle_with_no_change_runs_the_plan(tmp_path, monkeypatch):
+    """피드백(game2 STUCK): 챔피언로드 2F (20,20) 에서 배틀이 끝난 뒤 'press A' 만 6번 -> 5번째엔 공략대로"""
+    st = _overworld([_mon(145, 57, [19, 97, 197, 65])], map_name="VictoryRoad_2F")
+    agent, _ = _scripted_agent(tmp_path, monkeypatch, [st])
+    agent.mem.state = lambda: st
+    agent._victory_road_hook = lambda: "ROAD PLAN"
+    pressed = []
+    agent.do_press = lambda b: pressed.append(b) or "Pressed"
+    outs = [agent.execute("press_buttons", {"buttons": ["A"]}) for _ in range(5)]
+    assert outs[:4] == ["Pressed"] * 4 and len(pressed) == 4
+    assert outs[4].startswith("(pressing A 5 times outside battle changed nothing) ROAD PLAN"), outs[4]
+    # 다른 버튼이 끼면 다시 센다
+    assert agent.execute("press_buttons", {"buttons": ["START"]}) == "Pressed"
+    assert agent.execute("press_buttons", {"buttons": ["A"]}) == "Pressed"
