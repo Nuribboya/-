@@ -990,6 +990,17 @@ class Agent:
         if floor == "2F" and in_2f_exit_area(st.x, st.y) and not league_ready(st):
             return self._vr2_train(st)
         log, pushes = [], 0
+        # 피드백(game1): 챔피언로드를 지나는 동안 선두가 VENONAT Lv29 (예전 훈련 선두) 그대로 -> 사천왕 준비로 키울
+        # 포켓몬 (Lv50 아래 가장 높은 쪽, 예: 라프라스) 을 맨 앞으로. 바위 밀기 hook 은 go_to 의 선두 정리보다 먼저 돈다
+        try:
+            lead = self._ensure_trainee_lead()
+        except Exception:
+            lead = ""
+        if lead:
+            log.append(lead.strip()[:80])
+            st = self.mem.state()
+            if st.in_battle or not st.map_name.endswith(floor):
+                return lead
         self._vr_restrength = False      # 한 번 부를 때마다 STRENGTH 다시 켜기는 한 번까지
         for _ in range(120):
             st = self.mem.state()
@@ -1138,7 +1149,18 @@ class Agent:
             if foe and foe.level > m.level + 4:
                 continue
             out.append(m)
-        return sorted(out, key=lambda m: (m.species_id != self.FOCUS_TRAINEE, m.level))
+        # 피드백(game1): 사천왕 준비 중인데 배틀 안 훈련은 가장 낮은 VENONAT Lv29 를 내보냄 -> Lv50 4마리째가 될
+        # 포켓몬 (Lv50 아래 가장 높은 쪽) 을 먼저
+        lt = None
+        try:
+            from .guide import current, league_ready
+            stage = current(st)[1]
+            if stage is not None and stage.key == "league" and not league_ready(st):
+                lt = self._league_trainee(st)
+        except Exception:
+            lt = None
+        pick = (lt[1].species_id, lt[1].level) if lt else None
+        return sorted(out, key=lambda m: ((m.species_id, m.level) != pick, m.species_id != self.FOCUS_TRAINEE, m.level))
 
     # pret src/data/party_menu.h sFieldMoves: 파티 화면 하위 메뉴는 SUMMARY, (기술 순서대로) 필드 기술, SWITCH, ITEM, CANCEL
     FIELD_MOVE_IDS = frozenset({148, 15, 19, 70, 57, 249, 127, 100, 91, 208, 135, 230})

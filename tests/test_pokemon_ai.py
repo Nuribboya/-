@@ -6191,3 +6191,17 @@ def test_foe_down_is_ignored_when_the_battle_menu_is_waiting(tmp_path, monkeypat
     assert agent._foe_down(st) is None
     agent._ctrl_screen = lambda b: "busy"
     assert agent._foe_down(st) is not None
+
+
+def test_league_prep_battle_training_sends_the_league_trainee_first(tmp_path, monkeypatch):
+    """피드백(game1): 사천왕 준비 중 배틀 안 훈련이 가장 낮은 VENONAT Lv29 를 고름 -> 라프라스 Lv38 (Lv50 아래 최고)"""
+    from pokemon_ai.firered import STORY_FLAGS
+    party = [_mon(3, 72, [22], hp=200, max_hp=200), _mon(131, 38, [57], hp=140, max_hp=140),
+             _mon(48, 29, [93], hp=80, max_hp=80), _mon(145, 57, [65], hp=170, max_hp=170)]
+    st = _overworld(party, map_name="VictoryRoad_1F",
+                    badges=["Boulder", "Cascade", "Thunder", "Rainbow", "Soul", "Marsh", "Volcano", "Earth"])
+    st.story.update({k: True for k in STORY_FLAGS})
+    agent, _ = _scripted_agent(tmp_path, monkeypatch, [st])
+    st.battle_player = party[0]
+    t = agent._trainees(st, _mon(67, 36, [2], hp=100, max_hp=100))
+    assert t and t[0].species_id == 131, [m.species for m in t]
