@@ -376,7 +376,8 @@ class Agent:
         self.log(event="stage", actions=self.actions, stage=idx + 1, title=title)
         print(f"  [공략] 다음 단계 {idx + 1}: {title}")
         from . import feedback
-        feedback.record(self.workdir.parent, "stage", self.workdir.name, step=idx + 1, title=title, actions=self.actions)
+        feedback.record(self.workdir.parent, "stage", self.workdir.name, step=idx + 1, title=title, actions=self.actions,
+                        time=getattr(state, "play_time", ""))
         if stage:
             notices.append(f"NEW STORY GOAL (step {idx + 1}): {stage.title}. {stage.goal}")
             self.caption("say", f"New goal: {stage.title}")
@@ -434,6 +435,11 @@ class Agent:
         if not force and now - self._status_at < 30:
             return
         self._status_at = now
+        # 사용자 요청: 롬별 타이머 -> 화면 자막 이름 칸에 게임 안 플레이 시간 (30초마다, 시:분)
+        pt = getattr(state, "play_time", "")
+        if pt and pt.rsplit(":", 1)[0] != getattr(self, "_shown_time", ""):
+            self._shown_time = pt.rsplit(":", 1)[0]
+            self.caption("who", self._who_text())
         from . import feedback
         from .guide import current
         idx, stage = current(state)
@@ -451,6 +457,7 @@ class Agent:
                               stuck_alerts=self.learn.runlog.run.get("stuck_alerts", 0),
                               reply_s=round(self.last_reply_s, 1) if self.last_reply_s else "",
                               battle=state.in_battle, last=self._doing[0][:60], version=_version(),
+                              time=getattr(state, "play_time", ""),
                               now=now_line[:200],
                               # 사용자 요청: 잡아서 키우는지 보이게 (종류+레벨, 기절은 x)
                               party=" ".join(f"{m.species.title()}{m.level}" + ("*SHINY*" if getattr(m, "shiny", False) else "")
@@ -486,6 +493,11 @@ class Agent:
             return "bag: " + ", ".join(f"{n.title()} {bag_count(state, (n,))}" for n in names)
         except Exception:
             return ""
+
+    def _who_text(self) -> str:
+        """자막 이름 칸: [게임 시간] 성격 | 모델 (에뮬레이터가 40자까지만 보여서 시간을 맨 앞에)"""
+        t = getattr(self, "_shown_time", "")
+        return (f"[{t}] " if t else "") + self.who_label(getattr(self, "_who_base", "") or "AI")
 
     def who_label(self, base: str) -> str:
         return f"{self.persona.title} | {base}" if self.persona else base
@@ -4771,7 +4783,8 @@ class Agent:
         for _ in range(max_turns):
             if self.actions >= max_actions:
                 break
-            self.caption("who", self.who_label(self.caption_label))
+            self._who_base = self.caption_label
+            self.caption("who", self._who_text())
             self.caption("think")
             resp = self.call_claude(messages)
             self.claude_calls += 1

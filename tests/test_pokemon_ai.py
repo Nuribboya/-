@@ -2265,7 +2265,7 @@ def test_feedback_records_stuck_and_crash_and_posts_batched(tmp_path, monkeypatc
     assert poster.tick(t0) is True
     body = posted[0]
     assert body.count("**STUCK** game2") == 1 and "Poke Ball at x=9" in body and "Beat Brock" in body
-    assert "| game1 | Explorer | 3. Beat Brock | Route2 (5,9) |" in body
+    assert "| game1 | Explorer | 3. Beat Brock |  | Route2 (5,9) |" in body
     # 10분 안에는 안 올림, 같은 자리 막힘은 1시간 동안 다시 안 올림
     fb.record(root, "stuck", "game2", location="PalletTown_ProfessorOaksLab", x=2, y=5, recent=[])
     assert poster.tick(t0 + 60) is False
@@ -6820,3 +6820,12 @@ def test_cleared_game_is_paused_in_gbaemu_and_its_ai_ends(tmp_path, monkeypatch)
     assert _cleared(agent, bridge) and calls == [1]
     agent = SimpleNamespace(mem=SimpleNamespace(state=lambda: SimpleNamespace(game_clear=False)))
     assert not _cleared(agent, bridge) and calls == [1]
+
+
+def test_play_time_timer_in_caption(tmp_path, monkeypatch):
+    """사용자 요청: 롬별 타이머 -> 게임 안 플레이 시간을 자막 이름 칸 앞에 [시:분] 으로"""
+    agent, _ = _scripted_agent(tmp_path, monkeypatch, [_overworld([_mon(3, 60, [22])])])
+    agent._who_base = "Local model"
+    assert agent._who_text().endswith("Local model") and not agent._who_text().startswith("[")
+    agent._shown_time = "12:34"
+    assert agent._who_text().startswith("[12:34] ")

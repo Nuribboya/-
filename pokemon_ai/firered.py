@@ -97,6 +97,7 @@ BAG_POCKETS = (("Items", 0x310, 42), ("Key Items", 0x3B8, 30), ("Poke Balls", 0x
 # SaveBlock2 오프셋
 SB2_NAME = 0x000
 SB2_ENCRYPTION_KEY = 0xF20
+SB2_PLAY_TIME = 0x00E     # pret global.h SaveBlock2: u16 playTimeHours, u8 Minutes, u8 Seconds (play_time.c, 999:59:59 에서 멈춤)
 SB2_DEX_OWNED = 0x028     # pret global.h: SaveBlock2 0x018 struct Pokedex, +0x10 owned[52] (전국도감 번호 - 1 비트)
 
 FLAG_BADGE01_GET = 0x820
@@ -335,6 +336,7 @@ class GameState:
     advice: list = field(default_factory=list)  # advisor 가 계산한 상성/도구/포획 조언
     dex_owned: bytes = b""                      # 도감 '잡음' 비트 (전국도감 번호 - 1)
     puzzle: dict = field(default_factory=dict)  # 맵 퍼즐 상태 (예: 갈색 체육관 쓰레기통 스위치)
+    play_time: str = ""                         # 게임 안 플레이 시간 H:MM:SS (사용자 요청: 롬별 타이머)
 
     def owns(self, dex_no: int) -> bool:
         """도감에 '잡음'으로 올라 있는지 (파티가 꽉 차서 PC 로 간 경우도)"""
@@ -870,6 +872,13 @@ class FireRedMemory:
             story={} if in_intro or not all_flags else
             {k: bool(all_flags[f // 8] >> (f % 8) & 1) for k, f in STORY_FLAGS.items()},
         )
+        if not in_intro:
+            try:
+                h, mi, se = struct.unpack("<HBB", self.r.read(sb2 + SB2_PLAY_TIME, 4))
+                if mi < 60 and se < 60:
+                    st.play_time = f"{h}:{mi:02d}:{se:02d}"
+            except Exception:
+                pass
         if not in_intro:
             try:
                 st.dex_owned = bytes(self.r.read(sb2 + SB2_DEX_OWNED, 52))

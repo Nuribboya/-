@@ -412,7 +412,8 @@ class HybridAgent(Agent):
 
             # ---- 로컬 모델 한 턴 ----
             user_text, image = self._local_prompt(notices)
-            self.caption("who", self.who_label(f"Local {self.local.model}"))
+            self._who_base = f"Local {self.local.model}"
+            self.caption("who", self._who_text())
             self.caption("think")
             resp = None
             for attempt in range(LOCAL_RETRIES):
