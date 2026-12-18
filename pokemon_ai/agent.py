@@ -1357,7 +1357,15 @@ class Agent:
         me, foe = getattr(st, "battle_player", None), getattr(st, "battle_enemy", None)
         if not me or not foe:
             return False
-        return getattr(self, "_switch_lock", None) == (me.species_id, me.level, foe.species_id, foe.max_hp)
+        if getattr(self, "_switch_lock", None) != (me.species_id, me.level, foe.species_id, foe.max_hp):
+            return False
+        # 피드백(game4 STUCK, 국화 방): VENUSAUR (CUT 만 PP 남음: 고스트에 0) 가 GENGAR 앞에 들어온 뒤 'switch ZUBAT'
+        # 를 6번 막음. 데미지를 줄 기술이 없으면 막지 않는다
+        from .advisor import _move_scores, types_of
+        try:
+            return max((x[0] for x in _move_scores(me, types_of(foe), foe)), default=0) > 0
+        except Exception:
+            return True
 
     def _matchup_swap(self, st):
         """사용자: 썬더 vs 롱스톤처럼 누가 봐도 불리한 대면이면 교체해야지 -> 트레이너 배틀에서 상대마다 한 번,

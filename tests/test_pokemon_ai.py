@@ -6776,7 +6776,7 @@ def test_no_second_switch_right_after_a_switch_in(tmp_path, monkeypatch):
     """사용자: 3번 포켓몬을 냈다가 4번을 내는 짓 왜 하냐 -> 들어온 포켓몬은 같은 상대 앞에서 다시 바꾸지 않는다"""
     from pokemon_ai.advisor import better_switch, battle_tips
     onix = _mon(95, 52, [88], hp=150, max_hp=150)
-    zap = _mon(145, 63, [84], hp=200, max_hp=200)
+    zap = _mon(145, 63, [65], hp=200, max_hp=200)       # DRILL PECK: ONIX 에 반감이지만 데미지는 있음
     venu = _mon(3, 81, [22, 76], hp=240, max_hp=240)
     for m, stats in ((onix, (45, 160, 70, 30, 45)), (zap, (160, 150, 170, 210, 160)), (venu, (190, 200, 180, 220, 220))):
         m.stats = stats
@@ -6829,3 +6829,16 @@ def test_play_time_timer_in_caption(tmp_path, monkeypatch):
     assert agent._who_text().endswith("Local model") and not agent._who_text().startswith("[")
     agent._shown_time = "12:34"
     assert agent._who_text().startswith("[12:34] ")
+
+
+def test_switch_lock_lifts_when_the_new_pokemon_cannot_hurt_the_foe(tmp_path, monkeypatch):
+    """피드백(game4 STUCK, 국화 방): CUT 만 남은 VENUSAUR 가 GENGAR 앞에 들어온 뒤 교체가 6번 막힘"""
+    gengar = _mon(94, 58, [247], hp=62, max_hp=155)
+    venu = _mon(3, 74, [15], hp=212, max_hp=212)                 # CUT: 고스트에 0
+    st = _battle_state([venu, _mon(41, 23, [44], hp=56, max_hp=56)], kind="trainer", enemy=gengar,
+                       map_name="PokemonLeague_AgathasRoom")
+    agent, _ = _scripted_agent(tmp_path, monkeypatch, [st])
+    agent._switch_lock = (venu.species_id, venu.level, gengar.species_id, gengar.max_hp)
+    assert not agent._just_switched_in(st)
+    venu.moves = _mon(3, 74, [89]).moves                          # EARTHQUAKE: 독에 2배
+    assert agent._just_switched_in(st)
