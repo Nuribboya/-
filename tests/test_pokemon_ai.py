@@ -6770,3 +6770,24 @@ def test_lead_for_the_next_league_room_uses_that_rooms_types(tmp_path, monkeypat
     agent._lead_retry_at = 0                       # 가짜 브리지라 첫 교체가 '실패' 로 보여 잠깐 막힘
     agent._ensure_trainee_lead(strongest=True, toward="PokemonLeague_LancesRoom")
     assert picked == [2], picked                   # 목호 방으로: LAPRAS (ICE BEAM)
+
+
+def test_no_second_switch_right_after_a_switch_in(tmp_path, monkeypatch):
+    """사용자: 3번 포켓몬을 냈다가 4번을 내는 짓 왜 하냐 -> 들어온 포켓몬은 같은 상대 앞에서 다시 바꾸지 않는다"""
+    from pokemon_ai.advisor import better_switch, battle_tips
+    onix = _mon(95, 52, [88], hp=150, max_hp=150)
+    zap = _mon(145, 63, [84], hp=200, max_hp=200)
+    venu = _mon(3, 81, [22, 76], hp=240, max_hp=240)
+    for m, stats in ((onix, (45, 160, 70, 30, 45)), (zap, (160, 150, 170, 210, 160)), (venu, (190, 200, 180, 220, 220))):
+        m.stats = stats
+    st = _battle_state([zap, venu], kind="trainer", enemy=onix, map_name="PokemonLeague_BrunosRoom")
+    assert better_switch(st)
+    agent, _ = _scripted_agent(tmp_path, monkeypatch, [st] * 4)
+    agent._switch_lock = (zap.species_id, zap.level, onix.species_id, onix.max_hp)   # ZAPDOS 가 방금 들어옴
+    assert agent._matchup_swap(st) is None
+    agent.do_fight = lambda m: "FIGHT"
+    out = agent.do_switch("VENUSAUR", by_model=True)
+    assert out.startswith("Not switching") and "just came in" in out, out
+    agent._switch_lock = None
+    agent.do_switch = lambda p, **k: f"Switched to {p}"
+    assert agent._matchup_swap(st)

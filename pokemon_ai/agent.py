@@ -1326,7 +1326,7 @@ class Agent:
         if me.level > top - self.TRAIN_GAP or foe.level <= me.level + 4:
             return None
         key = (foe.species_id, foe.level, foe.max_hp)
-        if getattr(self, "_swap_key", None) == key:
+        if getattr(self, "_swap_key", None) == key or self._just_switched_in(st):
             return None
         # 피드백(game3): 강연(불꽃) 전에 레벨만 보고 VENUSAUR 를 내보내 쓰러짐 (ZAPDOS Lv50 이 있었는데).
         # 센 포켓몬들 중 상성(때리는 쪽 + 맞는 쪽)이 좋은 쪽을 고른다
@@ -1339,6 +1339,14 @@ class Agent:
         return (f"Training: {me.species} Lv{me.level} came out first to share the EXP, now the strong "
                 f"{strong.species} takes over: " + self.do_switch(f"{strong.species} Lv{strong.level}"))
 
+    def _just_switched_in(self, st) -> bool:
+        """사용자: 3번을 냈다가 바로 4번을 내는 짓 왜 하냐 -> 교체해서(또는 쓰러져서) 들어온 포켓몬은 같은 상대 앞에서
+        다시 바꾸지 않는다 (들어오자마자 또 바꾸면 한 턴을 버리고 공짜로 한 대 맞는다)"""
+        me, foe = getattr(st, "battle_player", None), getattr(st, "battle_enemy", None)
+        if not me or not foe:
+            return False
+        return getattr(self, "_switch_lock", None) == (me.species_id, me.level, foe.species_id, foe.max_hp)
+
     def _matchup_swap(self, st):
         """사용자: 썬더 vs 롱스톤처럼 누가 봐도 불리한 대면이면 교체해야지 -> 트레이너 배틀에서 상대마다 한 번,
         훨씬 적게 다치며 이길 포켓몬이 있으면 싸우기 전에 바꾼다"""
@@ -1346,6 +1354,8 @@ class Agent:
             return None
         me, foe = st.battle_player, st.battle_enemy
         if not me or not foe or me.hp == 0 or str(me.status or "").startswith(("SLP", "FRZ")):
+            return None
+        if self._just_switched_in(st):
             return None
         from .advisor import better_switch
         key = (foe.species_id, foe.level, foe.max_hp)
@@ -3116,6 +3126,10 @@ class Agent:
             # 사용자: 이길 수 있는 싸움에서 왜 교체하냐 -> 모델이 고른 교체라도, 지금 포켓몬이 먼저 쓰러뜨리는 싸움이면 싸운다
             from .advisor import better_switch, winning
             me = getattr(st, "battle_player", None)
+            if (st.in_battle and me and me.hp > 0 and self._just_switched_in(st)
+                    and not str(me.status or "").startswith(("SLP", "FRZ"))):
+                return (f"Not switching: {me.species} just came in against {st.battle_enemy.species}; switching "
+                        "again would waste the turn and take a free hit, so it fights: " + self.do_fight("BEST"))
             better = better_switch(st) if st.in_battle else None
             simple = lambda v: "".join(ch for ch in v.upper() if ch.isalnum())
             if better and simple(better[0].species) not in simple(pokemon):
@@ -3190,7 +3204,11 @@ class Agent:
                 # 내보낼 수 없는 포켓몬이면 가장 나은 포켓몬을 대신 고른다
                 names = ", ".join(m.species for _, m in alive)
                 note = f"'{pokemon}' cannot be sent out (fainted or not in the party), so the best of {names} was chosen: "
-            pick = max(alive, key=score)
+            # 사용자: 3번 냈다가 4번 -> 쓰러져서 고를 때도 키우는 중인 약한 포켓몬 (최고 레벨 - TRAIN_GAP 이하) 은
+            # 센 포켓몬이 남아 있으면 고르지 않는다 (들어오자마자 _swap_out_trainee 가 다시 바꿈)
+            top = max(m.level for _, m in alive)
+            strong = [im for im in alive if im[1].level > top - self.TRAIN_GAP]
+            pick = max(strong or alive, key=score)
         elif foe is not None:
             # 사용자: 상성만 보고 피가 거의 없는 포켓몬을 내보냄 -> 한 방에 쓰러질 포켓몬이면 다른 길로
             def turns_left(m):
@@ -3221,6 +3239,8 @@ class Agent:
             # 피드백(game1): 거절 메시지를 무시하고 'switch IVYSAUR' 만 반복 (상대 EKANS HP 1). 거절 대신 바로 싸운다
             return "You just switched, so this turn you fight instead: " + self.do_fight("BEST")
         self._did_switch = True
+        if foe is not None:
+            self._switch_lock = (mon.species_id, mon.level, foe.species_id, foe.max_hp)
         sig = (getattr(st.battle_enemy, "species_id", None), getattr(st.battle_enemy, "hp", None),
                tuple(m.hp for m in st.party))
         again = fainted and getattr(self, "_faint_switch_sig", None) == sig
