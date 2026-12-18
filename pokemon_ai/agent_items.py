@@ -1,0 +1,640 @@
+"""Agent 의 가방/잡기/회복/도구 쓰기/사천왕 사이 회복/상점 (agent.py 에서 나눔: 동작은 그대로)."""
+
+from __future__ import annotations
+
+from .agent_common import *  # noqa: F401,F403
+from .agent_common import _where, _version  # noqa: F401
+
+
+class ItemsMixin:
+
+    def _open_bag_item(self, pocket: str, index: int, count: int) -> None:
+        self._battle_menu_reset()
+        self.bridge.press("RIGHT", hold=4, wait=8)       # BAG (오른쪽 위)
+        self.bridge.press("A", hold=6, wait=60)
+        for _ in range(5):
+            self.bridge.press("LEFT", hold=4, wait=10)
+        for _ in range(self.BAG_POCKET_INDEX[pocket]):
+            self.bridge.press("RIGHT", hold=4, wait=10)
+        for _ in range(count + 1):
+            self.bridge.press("UP", hold=4, wait=6)
+        for _ in range(index):
+            self.bridge.press("DOWN", hold=4, wait=6)
+        self.bridge.press("A", hold=6, wait=20)          # 도구 선택 -> USE / CANCEL
+        self.bridge.press("A", hold=6, wait=40)          # USE
+
+    def _back_out(self) -> None:
+        for _ in range(3):
+            self.bridge.press("B", hold=6, wait=20)
+
+    def do_catch(self) -> str:
+        from .advisor import BALLS
+        st = self.mem.state()
+        down = self._foe_down(st)
+        if down:
+            return down
+        safari = self._safari_run(st)
+        if safari:
+            return safari
+        if not st.in_battle:
+            raise ValueError("catch works only in a WILD battle. Walk in tall grass or caves to meet wild Pokemon.")
+        if st.battle_kind.startswith("trainer"):
+            raise ValueError("you cannot catch a TRAINER's Pokemon: use fight")
+        if self._ghost_marowak(st):
+            return "Not catching: this ghost MAROWAK cannot be caught, it must be beaten. " + self.do_fight("BEST")
+        legend = st.battle_enemy is not None and st.battle_enemy.species_id in LEGEND_FLAGS
+        if legend and not getattr(self, "_legend_throwing", False):
+            return "Legendary battle: " + self.do_fight("BEST")     # _legend_plan 이 깎을지 던질지 정한다
+        swap = None if legend else self._swap_out_trainee(st)
+        if swap:
+            return swap
+        if len(st.party) >= 6:
+            note = " (your party is full: it goes to the PC box)"
+        else:
+            note = ""
+        balls = st.bag.get("Poke Balls", [])
+        usable = [(i, n, q) for i, (n, q) in enumerate(balls) if n in BALLS and q > 0]
+        if not usable:
+            raise ValueError("you have no Poke Balls. Fight or run, then buy balls at a Poke Mart (buy tool).")
+        # 마스터볼은 아껴 둔다 (다른 볼이 있으면)
+        i, name, before = next((u for u in usable if u[1] != "MASTER BALL"), usable[0])
+        if legend:
+            rank = ("MASTER BALL", "ULTRA BALL", "GREAT BALL", "POKE BALL")
+            i, name, before = min(usable, key=lambda u: rank.index(u[1]) if u[1] in rank else 9)
+        foe = st.battle_enemy
+        for attempt in range(2):
+            # 피드백(game2): 배틀 시작 대사('Wild MEOWTH appeared!')가 남아 있을 때 던지면 메뉴 입력이 대사에 먹혀
+            # 'NOT thrown'. 한 번 물러났다가 대사가 끝난 뒤 다시 시도한다
+            self._open_bag_item("Poke Balls", i, len(balls))
+            self.bridge.wait(30)
+            after = self.mem.state()
+            left = next((q for n, q in after.bag.get("Poke Balls", []) if n == name), 0)
+            if not (after.in_battle and left >= before):
+                break
+            self._back_out()
+            if attempt == 0:
+                self.bridge.wait(90)
+        if after.in_battle and left >= before:
+            return (f"catch: the {name} was NOT thrown (the bag menu did not go as expected). Pressed B to go "
+                    "back. Use fight or run_away instead, or try catch once more.")
+        hp = f" Its HP was {foe.hp}/{foe.max_hp}." if foe else ""
+        # pret battle_scripts_2.s BattleScript_SuccessBallThrow: 'Gotcha' -> (새 종류면 도감 화면) -> '별명을 붙일까요?'
+        # YES/NO. A 로 넘기면 이름 입력 화면이 열리므로 B 로 넘긴다 (B = 아니오). 실패하면 배틀 메뉴로 돌아오고, 그때
+        # B 는 아무 일도 안 한다. 내 포켓몬이 쓰러지면 (야생 'Use next?' 에서 B = 도망) 멈춘다
+        self.bridge.wait(240)
+        before_ids = {m.species_id for m in st.party}
+        for _ in range(10):
+            s2 = self.mem.state()
+            if not s2.in_battle:
+                break
+            if s2.battle_player and s2.battle_player.hp == 0:
+                break
+            self.bridge.press("B", hold=6, wait=45)
+        s3 = self.mem.state()
+        if foe and not s3.in_battle and (foe.species_id in {m.species_id for m in s3.party} - before_ids
+                                         or len(s3.party) == len(st.party) == 6):
+            if foe.species_id in LEGEND_FLAGS:
+                self.caption("say", f"The legendary {foe.species} was CAUGHT!")
+            return f"Threw a {name}{note}: {foe.species} was CAUGHT! ({left} balls left)"
+        if s3.in_battle:
+            return (f"Threw a {name}{note} ({left} left).{hp} It broke free: keep weakening it (fight) or throw "
+                    "again (catch).")
+        return f"Threw a {name}{note} ({left} left).{hp} The battle is over."
+
+    def do_heal(self, item: str) -> str:
+        from .advisor import HEAL_HP, CURES
+        st = self.mem.state()
+        down = self._foe_down(st)
+        if down:
+            return down
+        safari = self._safari_run(st)
+        if safari:
+            return safari
+        if not st.in_battle:
+            patch = self._field_patch_up(st)
+            if patch:
+                return patch
+            # 피드백(game2 STUCK): 아지트 B3F 에서 배틀 밖 'heal' 만 반복 -> 거절 대신 공략이 짚은 곳으로 간다
+            guided = self._guided_now()
+            if guided:
+                return ("heal works only in battle (outside battle, the Nurse at a Pokemon Center heals for free), "
+                        f"so went on with the plan: " + self.do_go_to(guided))
+            raise ValueError("heal works in battle. Outside battle, heal for free at a Pokemon Center (talk to the nurse).")
+        revive = self._league_revive(st) or self._league_pp(st)
+        if revive:
+            return revive
+        me0 = st.battle_player
+        if me0 is not None and me0.hp == 0 and any(m.hp > 0 for m in st.party):
+            # 피드백(game2 STUCK): 라이벌전에서 ZAPDOS 가 쓰러진 채 'heal POTION' 6번 (기절한 포켓몬엔 못 씀)
+            return "Your Pokemon fainted, so it cannot be healed now: " + self.do_switch("BEST")
+        items = st.bag.get("Items", [])
+        cures = {c for pair in CURES.values() for c in pair}
+        simple = lambda v: "".join(ch for ch in v.upper() if ch.isalnum())
+        healers = [(i, n, q) for i, (n, q) in enumerate(items) if (n in HEAL_HP or n in cures) and q > 0]
+        if not healers:
+            # 피드백(game1/2): 거절 메시지 뒤에도 heal/switch 만 반복 -> 그 턴은 바로 싸운다
+            return "You have no healing items, so you fight this turn: " + self.do_fight("BEST")
+        foe = st.battle_enemy
+        if (me0 is not None and foe is not None and me0.hp > 0 and foe.level * 3 <= me0.level
+                and not (me0.status or "")):
+            # 피드백(game2 STUCK): ZAPDOS Lv51 이 야생 MANKEY Lv3 앞에서 POTION 만 시도 -> 한 방이면 끝난다
+            return (f"The foe {foe.species} is only Lv{foe.level}, so you attack instead of healing: "
+                    + self.do_fight("BEST"))
+        foe_key = (foe.species_id, foe.max_hp) if foe else None
+        if foe_key in self.__dict__.get("_bag_failed", set()):
+            return ("The bag did not open right twice against this foe, so you fight this turn: "
+                    + self.do_fight("BEST"))
+        last = getattr(self, "_last_heal", None)
+        if me0 is not None and last == (foe_key, me0.species_id, me0.hp):
+            # 피드백(game2 STUCK): 같은 HP 에서 'heal POTION' 6번 -> HP 가 그대로면 회복약이 안 들어간 것. 그 턴은 싸운다
+            self._last_heal = None
+            # 피드백(game3 STUCK, 목호 방): 여기서 부른 fight 가 _battle_heal 로 다시 heal 을 불러 가방만 열고 닫기를 6번.
+            # 이 턴은 정말로 싸운다
+            self._skip_battle_heal = True
+            return "The last potion did not raise HP, so you fight this turn: " + self.do_fight("BEST")
+        self._last_heal = (foe_key, me0.species_id, me0.hp) if me0 is not None else None
+        want = simple(item)
+        pick = next((h for h in healers if simple(h[1]) == want), None)
+        if pick is None:
+            me = st.battle_player
+            status = (me.status or "")[:3] if me else ""
+            # BEST: 상태이상이면 그 치료약, 아니면 체력약 중 남은 체력을 가장 알맞게 채우는 것
+            fix = [h for h in healers if status in CURES and h[1] in CURES[status]]
+            pots = [h for h in healers if h[1] in HEAL_HP]
+            if fix and (not me or me.hp / max(me.max_hp, 1) >= 0.3 or not pots):
+                pick = fix[0]
+            elif pots:
+                miss = (me.max_hp - me.hp) if me else 20
+                pick = min(pots, key=lambda h: (HEAL_HP[h[1]] < miss, abs(HEAL_HP[h[1]] - miss)))
+            else:
+                pick = healers[0]
+        i, name, before = pick
+        me = st.battle_player
+        hp0 = me.hp if me else 0
+        self._open_bag_item("Items", i, len(items))
+        self.bridge.press("A", hold=6, wait=60)          # 파티 화면: 첫 칸 = 지금 싸우는 포켓몬
+        # 피드백(game2 STUCK): FRLG 는 파티 화면을 닫고 '아이템 사용 연출' 뒤에야 HP/가방이 바뀐다
+        #   (pret party_menu.c Task_DoUseItemAnim -> CB2_UseItem -> ItemUseCB_MedicineStep)
+        #   -> 30프레임 만에 확인하면 '안 씀' 으로 보고 B 를 눌러 버렸다. 몇 번 더 기다리며 확인한다.
+        # 피드백(game2 STUCK): 파티 칸으로 HP 를 읽었더니 'Used POTION (26 -> 89)' 인데 실제론 그대로. pret party_menu.c:
+        # 배틀 중 파티 화면은 열릴 때만 배틀 순서 (UpdatePartyToBattleOrder), 닫히면 원래 순서라 다른 포켓몬 (ZAPDOS 89) 을
+        # 읽음 -> 가방 개수와 배틀 중 포켓몬 HP 만 본다
+        for _ in range(10):
+            self.bridge.wait(30)
+            after = self.mem.state()
+            left = next((q for n, q in after.bag.get("Items", []) if n == name), 0)
+            hp1 = after.battle_player.hp if after.battle_player else hp0
+            if left < before or hp1 > hp0:
+                break
+        if left >= before and hp1 <= hp0:
+            self._back_out()
+            fails = self.__dict__.setdefault("_bag_fails", {})
+            fails[foe_key] = fails.get(foe_key, 0) + 1
+            if fails[foe_key] >= 2:
+                self.__dict__.setdefault("_bag_failed", set()).add(foe_key)
+            return f"heal: {name} was NOT used (the bag menu did not go as expected). Pressed B to go back."
+        who = me.species if me else "your Pokemon"
+        return f"Used {name} on {who} (HP {hp0} -> {hp1}). Press A to read the text."
+
+    # 사용자 요청: 기력의조각/고급상처약 쓰는 법. 배틀 밖: START -> BAG -> Items -> 도구 -> USE (pret item_menu.c 필드 메뉴
+    # USE / GIVE / TOSS / CANCEL) -> 파티 화면 (커서 첫 칸) -> 포켓몬 -> 연출 뒤 HP 가 바뀜 (party_menu.c ItemUseCB_Medicine)
+    def do_use_item(self, item: str, slot: int, move_idx: int | None = None) -> str:
+        st = self.mem.state()
+        if st.in_battle:
+            raise ValueError("use_item is for outside battle; in battle use heal")
+        items = st.bag.get("Items", [])
+        idx = next((i for i, (n, q) in enumerate(items) if n == item and q > 0), None)
+        if idx is None:
+            raise ValueError(f"no {item} in the bag")
+        mon = st.party[slot]
+        before = items[idx][1]
+        hp0 = mon.hp
+        press = lambda b, w: self.bridge.press(b, hold=6, wait=w)
+        for _ in range(2):
+            press("B", 20)
+        cur = self.mem.u8(self.START_MENU_CURSOR)
+        press("START", 40)
+        for _ in range(abs(2 - cur)):                       # POKeDEX, POKeMON, BAG
+            press("UP" if cur > 2 else "DOWN", 10)
+        press("A", 150)                                     # 가방 (화면 전환)
+        for _ in range(3):
+            press("LEFT", 12)                               # Items 주머니 (끝에서 돌지 않음)
+        for _ in range(len(items) + 1):
+            press("UP", 6)
+        for _ in range(idx):
+            press("DOWN", 8)
+        press("A", 30)                                      # USE / GIVE / TOSS / CANCEL
+        press("A", 150)                                     # USE -> 파티 화면
+        press("LEFT", 12)                                   # 첫 칸
+        for _ in range(slot):
+            press("DOWN", 12)
+        self._party_cursor_fix(slot)
+        press("A", 60)
+        if move_idx is not None:                            # ETHER: 'Restore which move?' (pret ShowMoveSelectWindow, 커서 0)
+            for _ in range(move_idx):
+                press("DOWN", 10)
+            press("A", 60)
+        left, hp1 = before, hp0
+        for _ in range(10):                                 # 사용 연출이 끝나야 HP/가방이 바뀐다
+            self.bridge.wait(30)
+            after = self.mem.state()
+            left = next((q for n, q in after.bag.get("Items", []) if n == item), 0)
+            if slot < len(after.party):
+                hp1 = after.party[slot].hp
+            if left < before or hp1 > hp0:
+                break
+        for _ in range(2):
+            press("A", 40)                                  # 'HP was restored' 글
+        for _ in range(4):
+            press("B", 30)                                  # 가방, 시작 메뉴 닫기
+        if left < before or hp1 > hp0:
+            if move_idx is not None or "ELIXIR" in item:
+                return f"Used {item} on {mon.species} (PP restored)."
+            return f"Used {item} on {mon.species} (HP {hp0} -> {hp1})."
+        fails = self.__dict__.setdefault("_use_fails", {})
+        fails[(item, slot)] = fails.get((item, slot), 0) + 1
+        return f"{item} was NOT used on {mon.species} (the bag menu did not go as expected)."
+
+    # 사용자 요청: 배틀 중 기력의조각은 포켓몬리그 (사천왕/챔피언 방) 에서만. 레벨 상위 두 마리 중 기절한 포켓몬이 있고,
+    # 지금 싸우는 포켓몬이 HP 절반 이상 (한 턴 버틸 수 있음) 일 때 한 턴을 써서 살린다.
+    # pret: 배틀 가방 -> Items -> 도구 -> USE -> 파티 화면 (배틀 순서: 싸우는 포켓몬이 첫 칸) -> 기절한 포켓몬
+    LEAGUE_REVIVE_HP = 0.5
+
+    def _league_revive(self, st) -> str:
+        if not (getattr(st, "in_battle", False) and str(getattr(st, "map_name", "")).startswith("PokemonLeague_")):
+            return ""
+        if "double" in (getattr(st, "battle_kind", "") or ""):
+            return ""
+        me = st.battle_player
+        if me is None or me.hp < me.max_hp * self.LEAGUE_REVIVE_HP:
+            return ""
+        items = st.bag.get("Items", [])
+        revs = [(i, n, q) for i, (n, q) in enumerate(items) if n in ("MAX REVIVE", "REVIVE") and q > 0]
+        if not revs or len(st.party) < 2:
+            return ""
+        top = sorted((m.level for m in st.party), reverse=True)[:2]
+        same = [i for i, m in enumerate(st.party) if m.species_id == me.species_id and m.level == me.level]
+        active = next((i for i in same if st.party[i].hp == me.hp), same[0] if same else 0)
+        fails = self.__dict__.setdefault("_use_fails", {})
+        down = [(i, m) for i, m in enumerate(st.party)
+                if i != active and m.hp == 0 and m.level >= top[-1] and fails.get(("battle revive", i), 0) < 2]
+        if not down:
+            return ""
+        idx, mon = max(down, key=lambda im: im[1].level)
+        i, name, before = revs[-1] if revs[-1][1] == "MAX REVIVE" else revs[0]
+        order = list(range(len(st.party)))
+        order[0], order[active] = order[active], order[0]
+        pos = order.index(idx)
+        self._open_bag_item("Items", i, len(items))
+        self.bridge.press("LEFT", hold=4, wait=12)          # 파티 화면 첫 칸
+        for _ in range(pos):
+            self.bridge.press("DOWN", hold=4, wait=12)
+        self._party_cursor_fix(pos)
+        self.bridge.press("A", hold=6, wait=60)
+        left = before
+        for _ in range(10):                                 # 사용 연출이 끝나야 가방/HP 가 바뀐다
+            self.bridge.wait(30)
+            after = self.mem.state()
+            left = next((q for n, q in after.bag.get("Items", []) if n == name), 0)
+            if left < before:
+                break
+        if left >= before:
+            fails[("battle revive", idx)] = fails.get(("battle revive", idx), 0) + 1
+            self._back_out()
+            return f"Tried {name} on the fainted {mon.species} but it was NOT used. Pressed B to go back."
+        return (f"League battle: {mon.species} Lv{mon.level} had fainted, so {name} brought it back "
+                f"(your {me.species} has {me.hp}/{me.max_hp} HP). Press A to read the text.")
+
+    # 사용자 요청: 지나가다 도구(바닥의 몬스터볼 모양 아이템)가 보이면 줍는다. 가까운 것 (걸어서 ITEM_DETOUR 걸음 안)
+    # 만, 맵의 한 자리당 한 번만 시도한다. 오박사 연구소의 몬스터볼은 스타팅이라 제외
+    ITEM_DETOUR = 10
+
+    def _item_detour(self, target: str) -> str:
+        if getattr(self, "_in_detour", False):
+            return ""
+        st = self.mem.state()
+        if st.in_battle or st.map_name.startswith("PalletTown_ProfessorOaksLab") or "poke ball" in target.lower():
+            return ""
+        self.mem.state()                                    # surroundings() 가 경로를 채운다
+        routes = getattr(self.mem, "routes", {}) or {}
+        tried = self.__dict__.setdefault("_items_tried", set())
+        near = sorted(((len(v[1]), k) for k, v in routes.items()
+                       if k.startswith("poke ball") and isinstance(v[1], list) and 0 < len(v[1]) <= self.ITEM_DETOUR
+                       and (st.map_name, k) not in tried), key=lambda t: t[0])
+        if not near:
+            return ""
+        steps, key = near[0]
+        tried.add((st.map_name, key))
+        before = sum(q for items in st.bag.values() for _, q in items)
+        self._in_detour = True
+        try:
+            got = self.do_go_to(key)
+            for _ in range(3):
+                self.bridge.press("A", hold=6, wait=40)     # 'found ITEM!' / 'put it in the pocket' 글
+            after = sum(q for items in self.mem.state().bag.values() for _, q in items)
+        finally:
+            self._in_detour = False
+        what = "picked it up" if after > before else "it was not picked up"
+        return (f"An item was {steps} steps away, so went to get it first ({what}): {got}. Then: "
+                + self.do_go_to(target))
+
+    # 피드백(game3/4): TM 이 엉뚱한 포켓몬에게 감 (EARTHQUAKE 가 데구리 대신 이상해꽃에게, SOLAR BEAM 이 지워짐).
+    # 파티 화면이 열리는 페이드 중에 누른 DOWN 이 사라짐 -> pret gPartyMenu.slotId (0x0203B0A0 + 9) 로 커서를 확인하고 맞춘다.
+    # gPartyMenu.task (+4) 가 0 이면 파티 화면이 아니거나 못 읽음 -> 그대로 둔다
+    G_PARTY_MENU = 0x0203B0A0
+
+    def _party_cursor_fix(self, slot: int, force: bool = False) -> None:
+        try:
+            if not force and not self.mem.u32(self.G_PARTY_MENU + 4):
+                return
+            for _ in range(8):
+                cur = self.mem.u8(self.G_PARTY_MENU + 9)
+                cur = cur - 256 if cur > 127 else cur
+                if cur == slot or not 0 <= cur <= 7:
+                    return
+                if slot == 0:
+                    btn = "LEFT"
+                elif cur == 0:
+                    btn = "RIGHT"
+                else:
+                    btn = "DOWN" if cur < slot else "UP"
+                self.bridge.press(btn, hold=4, wait=14)
+        except Exception:
+            return
+
+    def _field_patch_up(self, st) -> str:
+        """사천왕 방 사이 (센터 없음): 기절한 포켓몬은 REVIVE, HP 가 깎였으면 회복약. 하나 쓰고 돌아간다"""
+        from .advisor import HEAL_HP
+        if getattr(st, "in_battle", False) or not str(getattr(st, "map_name", "")).startswith("PokemonLeague_"):
+            return ""
+        bag = {n: q for n, q in st.bag.get("Items", []) if q > 0}
+        fails = self.__dict__.setdefault("_use_fails", {})
+        party = list(enumerate(st.party))
+        for rev in ("MAX REVIVE", "REVIVE"):
+            if bag.get(rev):
+                for i, m in sorted(party, key=lambda im: -im[1].level):
+                    if m.hp == 0 and fails.get((rev, i), 0) < 2:
+                        return (f"Before the next battle: {m.species} has fainted, so {rev} was used: "
+                                + self.do_use_item(rev, i))
+        pots = sorted((n for n in bag if n in HEAL_HP and n not in ("ORAN BERRY", "BERRY JUICE")), key=HEAL_HP.get)
+        # 사용자 요청: 사천왕 방이 끝날 때마다 가능한 한 모두 풀피로 (전엔 절반 아래만). 레벨 높은 포켓몬부터, 깎인 만큼을
+        # 채우는 가장 작은 약 (없으면 가장 센 약). 한 번에 하나 쓰고, go_to 마다 다시 불려 다 찰 때까지 반복
+        for i, m in sorted(party, key=lambda im: -im[1].level):
+            if 0 < m.hp < m.max_hp:
+                miss = m.max_hp - m.hp
+                ok = [n for n in pots if fails.get((n, i), 0) < 2]
+                if not ok:
+                    continue
+                pick = next((n for n in ok if HEAL_HP[n] >= miss), ok[-1])
+                return (f"Before the next battle: {m.species} HP {m.hp}/{m.max_hp}, so {pick} was used to fill it up: "
+                        + self.do_use_item(pick, i))
+        # 사용자 요청: 포켓몬리그에서 기술 PP 가 떨어지면 PP 회복약 (ETHER/MAX ETHER/ELIXIR/MAX ELIXIR)
+        top4 = {i for i, _ in sorted(party, key=lambda im: -im[1].level)[:4]}
+        for i, m in sorted(party, key=lambda im: -im[1].level):
+            if i not in top4 or m.hp == 0:
+                continue
+            need = self._pp_need(m, low=True)
+            if not need:
+                continue
+            item, k = self._pp_item(bag, need)
+            if item and fails.get((item, i), 0) < 2:
+                what = m.moves[k].name if k is not None else "all moves"
+                return (f"Before the next battle: {m.species} is low on PP ({what}), so {item} was used: "
+                        + self.do_use_item(item, i, k))
+        return ""
+
+    PP_SINGLE = ("MAX ETHER", "ETHER")
+    PP_ALL = ("MAX ELIXIR", "ELIXIR")
+
+    @staticmethod
+    def _pp_need(mon, low: bool) -> list[int]:
+        """PP 를 채워야 할 공격기 칸 (센 순서). low: 기본 PP 의 1/4 이하 (방 사이), 아니면 0 (배틀 중)"""
+        from .gamedata import MOVES
+        hits = [(k, mv) for k, mv in enumerate(mon.moves) if mv.power]
+        if not hits:
+            return []
+        strong = [(k, mv) for k, mv in hits if mv.power >= 60] or hits
+        base = lambda mv: (MOVES.get(mv.id, (0, 0, 0, 0, 10))[4] or 10)
+        empty = (lambda mv: mv.pp <= max(1, base(mv) // 4)) if low else (lambda mv: mv.pp == 0)
+        if low:
+            out = [k for k, mv in strong if empty(mv)]
+        else:
+            out = [k for k, mv in strong if empty(mv)] if all(empty(mv) for _, mv in strong) else []
+        types = set(getattr(mon, "types", []) or [])
+        return sorted(out, key=lambda k: (-(mon.moves[k].type in types), -mon.moves[k].power))
+
+    def _pp_item(self, bag: dict, need: list[int]):
+        """(쓸 PP 회복약, 기술 칸 또는 None(전체)) 또는 (None, None)"""
+        if len(need) >= 2:
+            item = next((n for n in self.PP_ALL if bag.get(n)), None)
+            if item:
+                return item, None
+        item = next((n for n in self.PP_SINGLE if bag.get(n)), None)
+        if item:
+            return item, need[0]
+        item = next((n for n in self.PP_ALL if bag.get(n)), None)
+        return (item, None) if item else (None, None)
+
+    def _league_pp(self, st) -> str:
+        """포켓몬리그 배틀 중: 지금 싸우는 포켓몬의 센 공격기 PP 가 다 떨어지면 PP 회복약 (한 턴 사용)"""
+        if not (getattr(st, "in_battle", False) and str(getattr(st, "map_name", "")).startswith("PokemonLeague_")):
+            return ""
+        if "double" in (getattr(st, "battle_kind", "") or ""):
+            return ""
+        me = st.battle_player
+        if me is None or me.hp == 0:
+            return ""
+        need = self._pp_need(me, low=False)
+        if not need:
+            return ""
+        items = st.bag.get("Items", [])
+        bag = {n: q for n, q in items if q > 0}
+        item, k = self._pp_item(bag, need)
+        fails = self.__dict__.setdefault("_use_fails", {})
+        if not item or fails.get(("battle pp", item), 0) >= 2:
+            return ""
+        i, before = next((j, q) for j, (n, q) in enumerate(items) if n == item)
+        self._open_bag_item("Items", i, len(items))
+        self.bridge.press("LEFT", hold=4, wait=12)          # 파티 화면 첫 칸 = 지금 싸우는 포켓몬
+        self.bridge.press("A", hold=6, wait=60)
+        if k is not None:
+            for _ in range(k):
+                self.bridge.press("DOWN", hold=4, wait=10)
+            self.bridge.press("A", hold=6, wait=60)
+        left = before
+        for _ in range(10):
+            self.bridge.wait(30)
+            left = next((q for n, q in self.mem.state().bag.get("Items", []) if n == item), 0)
+            if left < before:
+                break
+        if left >= before:
+            fails[("battle pp", item)] = fails.get(("battle pp", item), 0) + 1
+            self._back_out()
+            return f"Tried {item} on {me.species} but it was NOT used. Pressed B to go back."
+        what = me.moves[k].name if k is not None else "all its moves"
+        return f"League battle: {me.species} ran out of PP, so {item} restored {what}. Press A to read the text."
+
+    # pret shop.c sShopData (fr.sym 0x02039934): +0x0C selectedRow, +0x0E scrollOffset (u16)
+    SHOP_ROW = 0x02039940
+
+    def _shop_row(self):
+        try:
+            v = self.mem.u32(self.SHOP_ROW)
+            return (v & 0xFFFF) + (v >> 16)
+        except Exception:
+            return None
+
+    def _shop_cursor_to(self, index: int) -> bool:
+        """상점 BUY 목록 커서를 index 칸으로. 메모리의 실제 커서를 읽으며 누른다 (못 읽으면 예전처럼 맨 위에서 세기)"""
+        row = self._shop_row()
+        if row is None:
+            for _ in range(10):                          # 목록 맨 위 (끝에서 돌지 않음, 상점 목록은 9개 이하)
+                self.bridge.press("UP", hold=4, wait=6)
+            for _ in range(index):
+                self.bridge.press("DOWN", hold=4, wait=8)
+            return True
+        for _ in range(40):
+            row = self._shop_row()
+            if row == index:
+                self.bridge.wait(10)
+                return self._shop_row() == index
+            self.bridge.press("DOWN" if row < index else "UP", hold=4, wait=12)
+        return self._shop_row() == index
+
+    def _open_buy_list(self) -> None:
+        """점원 메뉴에서 BUY 를 고르고 목록 화면(gMain.callback2 가 바뀜)이 열릴 때까지 기다린다.
+        pret shop.c: BUY -> 화면이 어두워진 뒤 SetMainCallback2(CB2_InitBuyMenu). 안 바뀌었으면 A 가 글에 묻힌 것"""
+        try:
+            cb = self.mem.u32(G_MAIN_CB2)
+        except Exception:
+            cb = None
+        self.bridge.wait(90 if cb is not None else 60)   # 'May I help you?' 글이 다 나오고 메뉴가 뜰 때까지
+        self.bridge.press("A", hold=6, wait=60)          # BUY
+        ow = getattr(self.mem, "overworld_cb2", None)
+        if cb is None or not isinstance(ow, int) or cb != ow:
+            return                                       # 필드 화면 값을 모르면 예전처럼 A 한 번만
+        for _ in range(3):
+            self.bridge.wait(40)
+            try:
+                if self.mem.u32(G_MAIN_CB2) != cb:
+                    self.bridge.wait(30)                 # 목록이 밝아질 때까지 (페이드 중 입력은 버려짐)
+                    return
+            except Exception:
+                return
+            self.bridge.press("A", hold=6, wait=40)      # 아직 필드 화면: 글을 넘기고 BUY
+
+    def do_buy(self, quantity: int, item: str = "") -> str:
+        # 피드백(game1): 석영고원에서 돈이 $5540 -> $160 이 됐는데 'last league shop' 기록이 없음 (모델이 buy 를 직접 씀)
+        # -> 석영고원 상점은 누가 불렀든 결과를 피드백에 남긴다
+        try:
+            out = self._do_buy(quantity, item)
+        except Exception as e:
+            out = f"failed: {e}"
+            raise
+        finally:
+            if str(getattr(self.mem.state(), "map_name", "")) in ("IndigoPlateau_PokemonCenter_1F", "SaffronCity_Mart"):
+                self._shop_log = f"{quantity} {item} -> {out}"[:160]
+        return out
+
+    def _do_buy(self, quantity: int, item: str = "") -> str:
+        from .advisor import BALLS, MART_CLERK, MART_ITEMS, PRICES, bag_count
+        st = self.mem.state()
+        if st.in_battle or not (st.map_name.endswith("_Mart") or st.map_name in MART_ITEMS):
+            raise ValueError("buy works inside a Poke Mart (a map ending in _Mart). go_to the town's Mart first.")
+        stock = MART_ITEMS.get(st.map_name, ["POKE BALL"])
+        simple = lambda v: "".join(ch for ch in v.upper() if ch.isalnum())
+        want = simple(item) if item else ""
+        if not want:
+            # 피드백(게임4): 안내가 SUPER POTION 을 사라고 했는데 모델이 item 을 빼먹어 ULTRA BALL 을 골랐다.
+            # item 이 없으면 안내의 회복약 계획을 먼저 따른다
+            from . import guide
+            _i, stage = guide.current(st)
+            line = guide.now_line(stage.key, st) if stage else ""
+            plan = None
+            if stage and stage.key == "league" and st.map_name in guide.LEAGUE_MARTS:
+                # 피드백(game2): 노랑시티 상점에서 item 없이 buy -> 사천왕 계획 대신 가장 싼 공 (GREAT BALL 2개) 을 삼
+                plan = guide.league_shop(st, st.map_name)
+                if plan is None:
+                    raise ValueError("nothing more to buy for the Elite Four here (not enough money). Leave the Mart.")
+            if plan is None and "buy with item" in line:
+                plan = guide._potion_plan(st, st.map_name)
+            if plan:
+                want, quantity = simple(plan[0]), plan[1]
+        if not want or want in ("BALL", "BALLS", "POKEBALLS"):
+            # 피드백: 연분홍 상점 목록 맨 위는 ULTRA BALL (1200). 공은 이 상점에서 가장 싼 공으로
+            name = next((n for n in stock if n in BALLS), stock[0])
+        else:
+            name = next((n for n in stock if simple(n) == want or simple(n) == want.rstrip("S")), None)
+            if name is None:
+                raise ValueError(f"this Mart does not sell '{item}'. It sells: {', '.join(stock)}.")
+        index = stock.index(name)
+        price = PRICES.get(name, 200)
+        if st.money < price:
+            raise ValueError(f"you have only ${st.money}: a {name} costs {price}. Win trainer battles first.")
+        quantity = max(1, min(int(quantity or 5), st.money // price, 20))
+        before = bag_count(st, (name,))
+        out = self.do_go_to(MART_CLERK.get(st.map_name, "shop clerk"))   # 점원에게 가서 A -> BUY / SELL / SEE YA
+        if "pressed A" not in out:
+            return "buy: could not reach the shop clerk: " + out
+        ok = False
+        for attempt in range(2):
+            if attempt:
+                # 피드백(game1, 노랑시티): 'cursor did not reach HYPER POTION (row 0)' 가 두 번. BUY 의 A 가
+                # 'May I help you?' 글에 묻히면 목록이 안 열리고 DOWN 은 BUY/SELL/SEE YA 커서만 움직인다
+                # (row 는 지난번 값 0 그대로). 닫고 점원에게 한 번 더 말 건다
+                for _ in range(4):
+                    self.bridge.press("B", hold=6, wait=40)
+                self._back_out()
+                out = self.do_go_to(MART_CLERK.get(st.map_name, "shop clerk"))
+                if "pressed A" not in out:
+                    break
+            self._open_buy_list()
+            if self._shop_cursor_to(index):
+                ok = True
+                break
+        if not ok:
+            # 피드백(game4, 석영고원): REVIVE (4번째) 를 사려다 커서가 안 움직여 ULTRA BALL 2개 ($2400) 를 삼.
+            # 목록이 페이드 인 중이면 입력을 버린다 (pret shop.c Task_BuyMenu: !gPaletteFade.active 일 때만).
+            # 커서를 못 맞추면 사지 않고 닫는다
+            for _ in range(4):
+                self.bridge.press("B", hold=6, wait=40)
+            self._back_out()
+            fails = self.__dict__.setdefault("_buy_fails", {})
+            fails[st.map_name] = fails.get(st.map_name, 0) + 1
+            if fails[st.map_name] >= 3:
+                from . import guide
+                guide.MART_GAVE_UP.add(st.map_name)
+            return f"buy: the shop list cursor did not reach {name} (row {self._shop_row()}), so nothing was bought."
+        # 피드백(game1, 석영고원): REVIVE 3개를 사려다 1개만 삼. 'REVIVE? Certainly. How many would you like?' 가
+        # 다 찍혀야 개수 창이 뜨고 (pret shop.c BuyMenuDisplayMessage -> Task_BuyHowManyDialogueInit), 그 전의 UP 은
+        # 버려진다. 글 속도 보통이면 한 글자 4프레임이라 60프레임으론 모자람 -> 충분히 기다린다
+        self.bridge.press("A", hold=6, wait=200)         # 'How many?' (1 부터)
+        for _ in range(quantity - 1):
+            self.bridge.press("UP", hold=4, wait=8)
+        self.bridge.press("A", hold=6, wait=200)         # 'That will be $X. OK?' 가 다 찍히고 YES/NO 가 뜰 때까지
+        self.bridge.press("A", hold=6, wait=60)          # YES
+        for _ in range(2):                               # 'Here you go!' (+ 10개면 프리미어볼 글)
+            self.bridge.press("A", hold=6, wait=40)
+        self._back_out()
+        after = self.mem.state()
+        got = bag_count(after, (name,)) - before
+        if got > 0:
+            return f"Bought {got} {name.title()}s (${st.money} -> ${after.money}). Now leave the Mart."
+        # 피드백(game3): 노랑시티 상점에서 HYPER POTION 'buy' 가 6번 연속 실패 (원인 미확인). 진단값을 남기고,
+        # 같은 상점에서 두 번 실패하면 더 사지 말고 상점을 나간다 (안내가 계속 'buy' 를 시켜도 멈추지 않게)
+        fails = getattr(self, "_buy_fails", {})
+        self._buy_fails = fails
+        fails[st.map_name] = fails.get(st.map_name, 0) + 1
+        diag = f"(money ${st.money} -> ${after.money}, tried {quantity} x ${price}, list index {index})"
+        if fails[st.map_name] >= 2:
+            from . import guide
+            guide.MART_GAVE_UP.add(st.map_name)
+            town = st.map_name.split("_")[0]
+            return (f"buy: no {name} was added again {diag}, so gave up buying here and left: "
+                    + self.do_go_to(town))
+        return (f"buy: no {name} was added {diag}. The clerk may not sell it yet (Poke Balls need the Pokedex "
+                "first), or the menu went differently. Press B to close menus.")
+
+    # B 와 A 를 번갈아 (A 두 번 연속은 없음). pret party_menu.c: 'Delete a move?' 와 'Stop learning X?' 는 둘 다 B = NO
+    # 라 서로를 다시 부른다 -> B 만 누르면 영원히 못 나옴. B 다음 A 면 어느 쪽에서 시작해도 'Stop learning? YES' 로 끝난다
+    ESCAPE_KEYS = ("B", "A", "B", "A", "B", "B", "B", "A", "B", "B", "B", "B")
