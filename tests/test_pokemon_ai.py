@@ -6724,3 +6724,16 @@ def test_open_buy_list_presses_a_again_while_still_on_the_field_screen(tmp_path,
     bridge.press = press
     agent._open_buy_list()
     assert [b for b in bridge.pressed if b != "WAIT"] == ["A", "A"]
+
+
+def test_lance_room_leads_with_ice_beam_lapras_ten_levels_lower(tmp_path, monkeypatch):
+    """피드백(game3, 목호 방): ZAPDOS Lv70 선두, LAPRAS Lv60 (ICE BEAM) 은 레벨 차로 후보에서 빠짐.
+    사천왕 방에서는 효과가 굉장한 기술이 있으면 레벨 차 12 안쪽도 선두 후보"""
+    party = [_mon(145, 70, [65, 84], hp=200, max_hp=200), _mon(3, 68, [22], hp=200, max_hp=200),
+             _mon(131, 60, [58, 57], hp=220, max_hp=220)]
+    st = _overworld(party, map_name="PokemonLeague_LancesRoom")
+    agent, _ = _scripted_agent(tmp_path, monkeypatch, [st])
+    picked = []
+    agent._party_cursor_fix = lambda slot: picked.append(slot)
+    agent._ensure_trainee_lead(strongest=True)
+    assert picked == [2], picked

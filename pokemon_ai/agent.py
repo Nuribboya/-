@@ -1185,6 +1185,7 @@ class Agent:
     # ---- 사용자 요청: 한 마리로는 못 민다. 야생에서 잡고, 약한 포켓몬도 키운다 ------------------------------------
     TEAM_TARGET = 4          # 이 수보다 적으면 처음 보는 종류는 잡는다
     TWO_TURN_MOVES = frozenset({"SOLARBEAM", "SKYATTACK", "RAZORWIND", "SKULLBASH", "FLY", "DIG", "DIVE", "BOUNCE"})
+    LEAGUE_GAP = 12          # 사천왕 방: 효과가 굉장한 기술이 있으면 이만큼 낮아도 선두 후보
     TRAIN_GAP = 6            # 가장 센 포켓몬보다 이만큼 이상 낮으면 '키울 포켓몬'
     # 사용자 요청: 프리저 대신 LAPRAS 를 키워서 리그를 민다 (pret Lapras: Lv31 ICE BEAM -> 목호의 드래곤 4배/2배)
     FOCUS_TRAINEE = 131      # LAPRAS: 키울 포켓몬이 여럿이면 이 종을 먼저
@@ -1385,7 +1386,14 @@ class Agent:
             learned = (lambda m: book.room_bonus(room, m.species)) if room and book else (lambda m: 0.0)
             alive = [(i, m) for i, m in enumerate(st.party) if m.hp > 0]
             top = max((m.level for _, m in alive), default=0)
-            strong = [(i, m) for i, m in alive if m.level > top - self.TRAIN_GAP]
+            # 피드백(game3, 목호 방): ZAPDOS Lv70 이 선두, LAPRAS Lv60 (냉동빔: 드래곤/비행에 4배) 은 레벨 차 6 이상이라
+            # 후보에서 빠졌다. 사천왕 방에서는 방 타입에 효과가 굉장한 공격기가 있으면 레벨 차 LEAGUE_GAP 까지 후보
+            from .advisor import mult
+            def super_eff(m):
+                return bool(gtypes) and any(mv.power and mv.pp > 0 and mv.type and mult(mv.type, gtypes) >= 2
+                                            for mv in m.moves)
+            strong = [(i, m) for i, m in alive if m.level > top - self.TRAIN_GAP
+                      or (room and m.level > top - self.LEAGUE_GAP and super_eff(m))]
             # 사용자: 상성만 보고 피가 적은 포켓몬을 앞에 세우지 않게 -> 남은 HP 비율이 낮으면 감점 (반 피면 -1)
             hpf = lambda m: 2 * (m.hp / max(m.max_hp, 1)) - 2
             slot = max(strong, key=lambda im: (self._matchup(im[1], gtypes) + learned(im[1]) + hpf(im[1]),
