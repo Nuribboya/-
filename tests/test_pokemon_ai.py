@@ -6791,3 +6791,32 @@ def test_no_second_switch_right_after_a_switch_in(tmp_path, monkeypatch):
     agent._switch_lock = None
     agent.do_switch = lambda p, **k: f"Switched to {p}"
     assert agent._matchup_swap(st)
+
+
+def test_cleared_game_is_paused_in_gbaemu_and_its_ai_ends(tmp_path, monkeypatch):
+    """사용자: 클리어된 판은 일시정지하고 나머지 위주로 -> 그 판만 숫자+P, 이미 멈췄으면 그대로. AI 는 끝낸다"""
+    from pokemon_ai import winkeys
+    from pokemon_ai.__main__ import _cleared
+    monkeypatch.setattr(winkeys.tempfile, "gettempdir", lambda: str(tmp_path))
+    state = {"focus": 1, "paused": {}}
+    def title(h):
+        f = state["focus"]
+        return f"나만의 GBA - 게임 4개 | 1배속 | 조작: {f}번 FR{'(정지)' if state['paused'].get(f) else ''} | 동시입력 끔"
+    pressed = []
+    def press(h, vk):
+        pressed.append(vk)
+        if 0x31 <= vk <= 0x39:
+            state["focus"] = vk - 0x30
+        elif vk == winkeys.VK_P:
+            state["paused"][state["focus"]] = not state["paused"].get(state["focus"])
+    out = winkeys.pause_gbaemu(8890, 7, title, [("post", press)])
+    assert pressed == [0x33, winkeys.VK_P] and state["paused"][3] and "paused" in out, out
+    pressed.clear()
+    out = winkeys.pause_gbaemu(8890, 7, title, [("post", press)])
+    assert pressed == [] and state["paused"][3] and "already" in out, out      # 다시 눌러 풀지 않는다
+    calls = []
+    bridge = SimpleNamespace(pause_game=lambda: calls.append(1) or "game 3 paused")
+    agent = SimpleNamespace(mem=SimpleNamespace(state=lambda: SimpleNamespace(game_clear=True)))
+    assert _cleared(agent, bridge) and calls == [1]
+    agent = SimpleNamespace(mem=SimpleNamespace(state=lambda: SimpleNamespace(game_clear=False)))
+    assert not _cleared(agent, bridge) and calls == [1]

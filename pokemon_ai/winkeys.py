@@ -185,6 +185,27 @@ def unpause_gbaemu(port: int, hwnd: int, title=window_title, presses=None) -> st
         return f"keys did not reach the window: {title(hwnd)[:90]}"
 
 
+def pause_gbaemu(port: int, hwnd: int, title=window_title, presses=None) -> str:
+    """사용자: 클리어한 판은 일시정지 -> 이 판을 숫자 키로 고르고 P (이미 '(정지)' 면 그대로). 한 일을 한 줄로"""
+    presses = presses or [("post", post_key), ("focus", send_key)]
+    idx = port - BASE_PORT
+    if not 0 <= idx < 9:
+        return f"port {port} is not a game slot"
+    with key_lock():
+        for how, press in presses:
+            if f"조작: {idx + 1}번" not in title(hwnd):
+                press(hwnd, 0x31 + idx)
+            t = title(hwnd)
+            if f"조작: {idx + 1}번" not in t:
+                continue
+            if "(정지)" in t:
+                return f"game {idx + 1} is already paused"
+            press(hwnd, VK_P)
+            if "(정지)" in title(hwnd):
+                return f"game {idx + 1} paused: pressed P ({how})"
+        return f"keys did not reach the window: {title(hwnd)[:90]}"
+
+
 def gbaemu_window_for_port(port: int) -> int | None:
     try:
         pid = pid_for_port(port)

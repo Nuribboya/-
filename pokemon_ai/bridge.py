@@ -95,6 +95,20 @@ class MGBABridge:
             return None
         return a != b
 
+    def pause_game(self) -> str:
+        """사용자: 클리어한 판은 일시정지해서 나머지를 빨리 -> 에뮬레이터 창에서 이 판만 멈춘다 (윈도우 전용)"""
+        import os
+        if os.name != "nt":
+            return "not Windows: pause it by hand (game number key, then P)"
+        try:
+            from . import winkeys
+            hwnd = winkeys.gbaemu_window_for_port(self.port)
+            if not hwnd:
+                return "emulator window not found: pause it by hand (game number key, then P)"
+            return winkeys.pause_gbaemu(self.port, hwnd)
+        except Exception as e:
+            return f"pause failed: {type(e).__name__}: {e}"
+
     def _maybe_unpause(self) -> None:
         import os
         if os.name != "nt" or time.time() - getattr(self, "_unpause_at", 0.0) < self.UNPAUSE_EVERY:

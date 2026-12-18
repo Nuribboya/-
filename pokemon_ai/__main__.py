@@ -232,6 +232,8 @@ def main(argv: list[str] | None = None) -> int:
         agent = make_agent()  # 판마다 새로 만든다: 새 판 번호, 지난 판 일지/조언을 다시 읽음
         agent.update_watcher = watcher
         interrupted = False
+        if _cleared(agent, bridge):
+            break
         try:
             agent.run(max_actions=args.max_actions)
         except UpdateAvailable:
@@ -279,11 +281,8 @@ def main(argv: list[str] | None = None) -> int:
         if watcher is not None and watcher.newer():  # 판 사이에도 한 번 확인
             restart = True
             break
-        try:
-            if agent.mem.state().game_clear:
-                break
-        except Exception:
-            pass
+        if _cleared(agent, bridge):
+            break
         print("\n=== 다음 판으로 이어서 계속합니다 (--keep-going) ===")
     print(f"토큰 사용량: {agent.usage}")
     if restart:
@@ -298,6 +297,29 @@ def main(argv: list[str] | None = None) -> int:
 
 
 CRASH_WAIT = 30  # 초
+
+
+def _cleared(agent, bridge) -> bool:
+    """사용자: 클리어된 판은 일시정지하고 나머지 위주로 -> 전당 등록이 끝난 판이면 에뮬레이터에서 이 판을 멈추고 AI 를 끝낸다
+    (다시 켜도 클리어한 판은 바로 멈추고 끝남: 다른 판들이 로컬 모델을 나눠 쓰므로 더 빨라진다)"""
+    try:
+        if not agent.mem.state().game_clear:
+            return False
+    except Exception:
+        return False
+    try:
+        did = bridge.pause_game()
+    except Exception as e:
+        did = f"pause failed: {e}"
+    print(f"\n*** 게임 클리어: 이 판은 멈추고 AI 를 끝냅니다 ({did}) ***")
+    try:   # 피드백 표에 'closed or crashed' 대신 '클리어' 로 보이게 (박동 스레드도 멈춤)
+        from . import feedback
+        from .agent import Agent
+        Agent._beat_owner.pop(agent.workdir.name, None)
+        feedback.write_beat(agent.workdir.parent, agent.workdir.name, cleared=True, doing=did)
+    except Exception:
+        pass
+    return True
 
 
 def restart_with_new_code(argv: list[str] | None) -> int:
