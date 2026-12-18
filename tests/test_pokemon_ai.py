@@ -3988,7 +3988,7 @@ def test_no_trainee_lead_when_walking_to_a_gym_leader(tmp_path):
     mem, sb1 = build_world()
     agent = Agent(FakeBridge(mem, sb1), workdir=tmp_path / "game1")
     calls = []
-    agent._ensure_trainee_lead = lambda strongest=False: calls.append(strongest) or ""
+    agent._ensure_trainee_lead = lambda strongest=False, **k: calls.append(strongest) or ""
     agent._find_route = lambda t: ("koga", ("talk", ["DOWN"]))
     agent.do_go_to("Koga")
     assert calls == [True]                   # 관장 앞: 가장 센 포켓몬을 맨 앞으로
@@ -6754,3 +6754,19 @@ def test_heal_loop_through_fight_battle_heal_is_broken(tmp_path, monkeypatch):
     agent.do_fight = lambda m: "FIGHT -> DRILL PECK"
     out = agent.execute("heal", {"item": "HYPER POTION"})
     assert "fight this turn" in out and "DRILL PECK" in out, out
+
+
+def test_lead_for_the_next_league_room_uses_that_rooms_types(tmp_path, monkeypatch):
+    """피드백(game3): 시바 방에서 국화 방으로 가며 시바 상성(격투/바위)으로 LAPRAS 선두 -> 국화전 LAPRAS 선두로 쓰러짐"""
+    party = [_mon(145, 70, [65, 84], hp=200, max_hp=200), _mon(3, 69, [89, 22], hp=200, max_hp=200),
+             _mon(131, 66, [58, 57], hp=220, max_hp=220)]
+    st = _overworld(party, map_name="PokemonLeague_BrunosRoom")
+    agent, _ = _scripted_agent(tmp_path, monkeypatch, [st])
+    picked = []
+    agent._party_cursor_fix = lambda slot: picked.append(slot)
+    agent._ensure_trainee_lead(strongest=True, toward="PokemonLeague_AgathasRoom")
+    assert picked == [1], picked                   # 국화 방으로: VENUSAUR (EARTHQUAKE: 독에 2배)
+    picked.clear()
+    agent._lead_retry_at = 0                       # 가짜 브리지라 첫 교체가 '실패' 로 보여 잠깐 막힘
+    agent._ensure_trainee_lead(strongest=True, toward="PokemonLeague_LancesRoom")
+    assert picked == [2], picked                   # 목호 방으로: LAPRAS (ICE BEAM)

@@ -1361,7 +1361,7 @@ class Agent:
                 + (" (it would faint first)" if c_me >= 1 else "") + f" against {foe.species}; {m.species} only "
                 f"about {c_m * 100:.0f}%, so it comes in: " + self.do_switch(f"{m.species} Lv{m.level}"))
 
-    def _ensure_trainee_lead(self, strongest: bool = False) -> str:
+    def _ensure_trainee_lead(self, strongest: bool = False, toward: str = "") -> str:
         """길을 걷기 전에 키울 포켓몬을 맨 앞으로 (START -> POKeMON -> 그 포켓몬 -> SWITCH -> 첫 칸).
         strongest: 관장/사천왕에게 갈 때는 가장 센 포켓몬을 맨 앞으로 (피드백(game4): 독수전에 GEODUDE Lv23 이 선두)"""
         st = self.mem.state()
@@ -1378,7 +1378,9 @@ class Agent:
             if self._vr_strong_lead(st):
                 gtypes = ()      # 챔피언로드 야생/트레이너는 관장 타입과 무관 -> 가장 높은 레벨
             from .bossbook import LEAGUE_TYPES
-            room = st.map_name if st.map_name in LEAGUE_TYPES else (
+            # 피드백(game3): 시바 방에서 국화 방으로 가며 시바(격투/바위) 상성으로 LAPRAS 를 선두로 -> 국화전에 LAPRAS 선두.
+            # 다음 사천왕 방으로 가는 길이면 그 방의 타입으로 고른다
+            room = toward if toward in LEAGUE_TYPES else st.map_name if st.map_name in LEAGUE_TYPES else (
                 "PokemonLeague_LoreleisRoom" if st.map_name == "IndigoPlateau_PokemonCenter_1F" else "")
             if room:
                 gtypes = LEAGUE_TYPES[room]   # 피드백: 시바/국화 방에서도 칸나(얼음/물) 상성으로 선두를 골랐음
@@ -1844,7 +1846,8 @@ class Agent:
             # 피드백(game1/2/4): 독수 앞에서 'switch VENUSAUR' (배틀 밖이라 에러) 반복, game2 는 독수에게 짐. 훈련용으로
             # 약한 포켓몬을 맨 앞에 세운 채 관장에게 가면 첫 턴을 교체에 쓰고 센 포켓몬이 공짜로 맞는다
             boss = any(b in target.lower() for b in self.BOSSES)
-            lead_note = self._ensure_trainee_lead(strongest=boss or self._vr_strong_lead(self.mem.state()))
+            lead_note = self._ensure_trainee_lead(strongest=boss or self._vr_strong_lead(self.mem.state()),
+                                                  toward=target)
         except Exception:
             lead_note = ""
         if lead_note:
