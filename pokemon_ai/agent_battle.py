@@ -137,28 +137,6 @@ class BattleMixin:
         dfn = max((mult(t, mine) for t in ftypes), default=1.0) if mine else 1.0
         return off - dfn
 
-    def _swap_out_trainee(self, st):
-        """배틀 중 맨 앞의 약한 포켓몬이 센 상대와 마주하면 한 번 센 포켓몬으로 바꾼다 (교체는 공격보다 먼저 일어남)"""
-        me, foe = getattr(st, "battle_player", None), getattr(st, "battle_enemy", None)
-        if not me or not foe or me.hp == 0 or not st.party or foe.hp == 0:
-            return None
-        top = max(m.level for m in st.party)
-        if me.level > top - self.TRAIN_GAP or foe.level <= me.level + 4:
-            return None
-        key = (foe.species_id, foe.level, foe.max_hp)
-        if getattr(self, "_swap_key", None) == key or self._just_switched_in(st):
-            return None
-        # 피드백(game3): 강연(불꽃) 전에 레벨만 보고 VENUSAUR 를 내보내 쓰러짐 (ZAPDOS Lv50 이 있었는데).
-        # 센 포켓몬들 중 상성(때리는 쪽 + 맞는 쪽)이 좋은 쪽을 고른다
-        ftypes = self._types(foe)
-        strong = max((m for m in st.party if m.hp > m.max_hp * 0.4 and m.level > top - self.TRAIN_GAP),
-                     key=lambda m: (self._matchup(m, ftypes), m.level, m.hp), default=None)
-        if strong is None:
-            return None
-        self._swap_key = key
-        return (f"Training: {me.species} Lv{me.level} came out first to share the EXP, now the strong "
-                f"{strong.species} takes over: " + self.do_switch(f"{strong.species} Lv{strong.level}"))
-
     def _just_switched_in(self, st) -> bool:
         """사용자: 3번을 냈다가 바로 4번을 내는 짓 왜 하냐 -> 교체해서(또는 쓰러져서) 들어온 포켓몬은 같은 상대 앞에서
         다시 바꾸지 않는다 (들어오자마자 또 바꾸면 한 턴을 버리고 공짜로 한 대 맞는다)"""
@@ -175,29 +153,60 @@ class BattleMixin:
         except Exception:
             return True
 
-    def _matchup_swap(self, st):
-        """사용자: 썬더 vs 롱스톤처럼 누가 봐도 불리한 대면이면 교체해야지 -> 트레이너 배틀에서 상대마다 한 번,
-        훨씬 적게 다치며 이길 포켓몬이 있으면 싸우기 전에 바꾼다"""
-        if "trainer" not in (getattr(st, "battle_kind", "") or "") or "double" in (st.battle_kind or ""):
-            return None
-        me, foe = st.battle_player, st.battle_enemy
-        if not me or not foe or me.hp == 0 or str(me.status or "").startswith(("SLP", "FRZ")):
+    def _learned_factor(self, st):
+        """사용자 요청(학습): 사천왕 기록에서 이 상대를 자주 쓰러뜨린 포켓몬은 높게 (교체 비용을 나눈다)"""
+        book, foe = getattr(self, "bossbook", None), getattr(st, "battle_enemy", None)
+        if book and foe and str(getattr(st, "map_name", "")).startswith("PokemonLeague_"):
+            return lambda m: book.foe_factor(foe.species, m.species)
+        return lambda m: 1.0
+
+    def _switch_plan(self, st, kinds=("trainee", "matchup")):
+        """스스로 하는 교체는 모두 여기서 정한다 (사용자: 교체 규칙 합치기 / 3번 냈다가 4번 내는 짓 왜 하냐).
+        비교 기준은 advisor.switch_cost 하나 (상대를 쓰러뜨릴 때까지 잃는 HP 비율, 들어오는 쪽은 한 대 더).
+        - 방금 들어온 포켓몬은 다시 바꾸지 않는다 (_just_switched_in), 같은 상대에게는 한 번만
+        - trainee: 경험치를 나눠 받으려고 먼저 나온 약한 포켓몬이 센 상대를 만나면 센 포켓몬 중 비용이 가장 낮은 쪽
+        - matchup: 트레이너 배틀에서 누가 봐도 불리한 대면이면 (advisor.better_switch) 바꾼다"""
+        me, foe = getattr(st, "battle_player", None), getattr(st, "battle_enemy", None)
+        kind = getattr(st, "battle_kind", "") or ""
+        if not me or not foe or me.hp == 0 or foe.hp == 0 or not st.party or "double" in kind:
             return None
         if self._just_switched_in(st):
             return None
-        from .advisor import better_switch
         key = (foe.species_id, foe.level, foe.max_hp)
-        done = self.__dict__.setdefault("_matchup_swaps", set())
-        if key in done:
+        seen = self.__dict__.setdefault("_matchup_swaps", set())
+        if key in seen:
             return None
-        better = better_switch(st)
-        if not better:
-            return None
-        done.add(key)
-        m, c_me, c_m = better
-        return (f"Bad matchup: {me.species} would lose about {min(c_me, 1) * 100:.0f}% of its HP"
-                + (" (it would faint first)" if c_me >= 1 else "") + f" against {foe.species}; {m.species} only "
-                f"about {c_m * 100:.0f}%, so it comes in: " + self.do_switch(f"{m.species} Lv{m.level}"))
+        from .advisor import better_switch, switch_cost
+        factor = self._learned_factor(st)
+        top = max(m.level for m in st.party)
+        if "trainee" in kinds and me.level <= top - self.TRAIN_GAP and foe.level > me.level + 4:
+            strong = [m for m in st.party if m.hp > m.max_hp * 0.4 and m.level > top - self.TRAIN_GAP]
+            if strong:
+                ftypes = self._types(foe)
+                def rank(m):
+                    c = switch_cost(m, foe, entering=True, factor=factor(m))
+                    # 피드백(game3): 강연(불꽃) 전에 레벨만 보고 VENUSAUR -> 능력치를 못 읽으면 상성, 레벨, HP 순
+                    return (0, c) if c is not None else (1, -self._matchup(m, ftypes), -m.level, -m.hp)
+                pick = min(strong, key=rank)
+                seen.add(key)
+                return (f"Training: {me.species} Lv{me.level} came out first to share the EXP, now the strong "
+                        f"{pick.species} takes over: " + self.do_switch(f"{pick.species} Lv{pick.level}"))
+        if ("matchup" in kinds and "trainer" in kind
+                and not str(me.status or "").startswith(("SLP", "FRZ"))):
+            better = better_switch(st, factor)
+            if better:
+                seen.add(key)
+                m, c_me, c_m = better
+                return (f"Bad matchup: {me.species} would lose about {min(c_me, 1) * 100:.0f}% of its HP"
+                        + (" (it would faint first)" if c_me >= 1 else "") + f" against {foe.species}; {m.species} "
+                        f"only about {c_m * 100:.0f}%, so it comes in: " + self.do_switch(f"{m.species} Lv{m.level}"))
+        return None
+
+    def _swap_out_trainee(self, st):
+        return self._switch_plan(st, ("trainee",))
+
+    def _matchup_swap(self, st):
+        return self._switch_plan(st, ("matchup",))
 
     def _ensure_trainee_lead(self, strongest: bool = False, toward: str = "") -> str:
         """길을 걷기 전에 키울 포켓몬을 맨 앞으로 (START -> POKeMON -> 그 포켓몬 -> SWITCH -> 첫 칸).
@@ -555,7 +564,7 @@ class BattleMixin:
             return ("The battle has not started yet (text is showing), so A was pressed to advance the text. "
                     "Keep pressing A until the battle starts, then use fight.")
         self._fight_outside = 0
-        swap = self._swap_out_trainee(st) or self._matchup_swap(st)
+        swap = self._switch_plan(st)
         if swap:
             return swap
         revive = self._league_revive(st) or self._league_pp(st)
@@ -996,7 +1005,7 @@ class BattleMixin:
                     and not str(me.status or "").startswith(("SLP", "FRZ"))):
                 return (f"Not switching: {me.species} just came in against {st.battle_enemy.species}; switching "
                         "again would waste the turn and take a free hit, so it fights: " + self.do_fight("BEST"))
-            better = better_switch(st) if st.in_battle else None
+            better = better_switch(st, self._learned_factor(st)) if st.in_battle else None
             simple = lambda v: "".join(ch for ch in v.upper() if ch.isalnum())
             if better and simple(better[0].species) not in simple(pokemon):
                 pokemon = f"{better[0].species} Lv{better[0].level}"   # 더 나은 쪽이 있으면 그쪽으로
@@ -1048,21 +1057,18 @@ class BattleMixin:
             if any(h is None for h in hits):
                 return None
             return max(((lo + hi) / 2 * hit for lo, hi, hit in hits), default=0.0)
+        from .advisor import switch_cost
+        entering = not (me and me.hp == 0)
         def score(im):
             # 피드백(game3): 사브리나 체육관 KADABRA Lv38 상대로 CUBONE Lv18 을 골라 (위력x상성만 보고 레벨을 안 봄)
-            # 바로 쓰러짐. 능력치를 읽을 수 있으면 '상대를 쓰러뜨리는 데 걸리는 턴' 대비 '버티는 턴' 으로 고른다
+            # 바로 쓰러짐. 능력치를 읽을 수 있으면 스스로 바꿀 때와 같은 기준 (advisor.switch_cost) 으로 고른다
             m = im[1]
-            if foe is not None and foe.moves:
-                deal, take = avg(m, foe, m.moves), avg(foe, m, foe.moves)
-                if deal is not None and take is not None:
-                    to_ko = foe.hp / max(deal, 0.5)
-                    to_die = m.hp / max(take, 0.5)
-                    return (1, min(to_die / max(to_ko, 0.05), 20.0) * learned(m), m.level)
+            c = switch_cost(m, foe, entering=entering, factor=learned(m)) if foe is not None and foe.moves else None
+            if c is not None:
+                return (1, -c, m.level)
             return (0, rough(im) * learned(m) if rough(im) > 0 else rough(im) / learned(m), m.level)
         # 사용자 요청(학습): 사천왕 기록에서 이 상대를 자주 쓰러뜨린 포켓몬은 높게, 자주 쓰러진 포켓몬은 낮게
-        book = getattr(self, "bossbook", None)
-        in_league = str(st.map_name).startswith("PokemonLeague_")
-        learned = (lambda m: book.foe_factor(foe.species, m.species)) if book and foe and in_league else (lambda m: 1.0)
+        learned = self._learned_factor(st)
         note = ""
         if pick is None:
             if want not in ("BEST", ""):

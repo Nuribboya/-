@@ -6842,3 +6842,25 @@ def test_switch_lock_lifts_when_the_new_pokemon_cannot_hurt_the_foe(tmp_path, mo
     assert not agent._just_switched_in(st)
     venu.moves = _mon(3, 74, [89]).moves                          # EARTHQUAKE: 독에 2배
     assert agent._just_switched_in(st)
+
+
+def test_switch_rules_share_one_cost_and_one_per_foe(tmp_path, monkeypatch):
+    """사용자: 교체 규칙 합치기 -> 훈련 교체와 상성 교체가 같은 기준 (switch_cost), 같은 상대에게 한 번만"""
+    from pokemon_ai.advisor import switch_cost
+    onix = _mon(95, 52, [88], hp=150, max_hp=150)
+    zap = _mon(145, 63, [65], hp=200, max_hp=200)
+    venu = _mon(3, 81, [22, 76], hp=240, max_hp=240)
+    zubat = _mon(41, 20, [44], hp=50, max_hp=50)
+    for m, stats in ((onix, (45, 160, 70, 30, 45)), (zap, (160, 150, 170, 210, 160)),
+                     (venu, (190, 200, 180, 220, 220)), (zubat, (50, 40, 40, 30, 30))):
+        m.stats = stats
+    assert switch_cost(venu, onix, entering=True) > switch_cost(venu, onix, entering=False)
+    assert switch_cost(venu, onix, factor=2.0) < switch_cost(venu, onix)
+    # 훈련용 ZUBAT 가 먼저 나옴 -> 센 포켓몬 중 비용이 낮은 VENUSAUR (ZAPDOS 아님)
+    st = _battle_state([zubat, zap, venu], kind="trainer", active=zubat, enemy=onix,
+                       map_name="Route23")
+    agent, _ = _scripted_agent(tmp_path, monkeypatch, [st])
+    agent.do_switch = lambda p, **k: f"Switched to {p}"
+    out = agent._switch_plan(st)
+    assert out and out.startswith("Training") and "VENUSAUR" in out, out
+    assert agent._switch_plan(st) is None                # 같은 상대에게 두 번째 교체 없음

@@ -266,29 +266,34 @@ def winning(me, foe, fast_first: bool = True) -> bool:
     return math.ceil(to_ko - 1e-9) <= max(math.ceil(to_die - 1e-9) - (0 if fast_first else 1), 0) or to_ko <= 1
 
 
-def better_switch(state):
+def switch_cost(m, foe, entering: bool = True, factor: float = 1.0):
+    """교체 판단의 단 하나의 기준 (사용자: 교체 규칙 합치기). 상대를 쓰러뜨릴 때까지 잃는 HP 비율: 낮을수록 좋고 1 이상이면
+    먼저 쓰러진다. entering: 바꿔 들어오면 한 대 더 맞는다 (쓰러져서 내보낼 때는 False). factor: 사천왕 기록에서 이 상대를
+    잘 잡았으면 1 보다 크다 (bossbook.foe_factor). 능력치를 못 읽으면 None"""
+    ex = exchange(m, foe)
+    if ex is None:
+        return None
+    to_ko, to_die = ex
+    return (to_ko + (1 if entering else 0)) / max(to_die, 0.01) / max(factor, 0.01)
+
+
+def better_switch(state, factor=None):
     """사용자: 썬더 vs 롱스톤처럼 누가 봐도 불리한 대면이면 바꿔야 함 -> (바꿀 포켓몬, 지금 손실, 그 포켓몬 손실) 또는 None.
-    손실 = 상대를 쓰러뜨릴 때까지 깎이는 HP 비율 (1 이상이면 먼저 쓰러짐). 바꿔 들어오는 쪽은 들어오면서 한 대 더 맞는다.
-    지금 포켓몬이 이기더라도 HP 를 많이 잃고, 훨씬 적게 잃는 포켓몬이 있으면 바꾼다 (다음 배틀까지 회복이 없으니)"""
+    지금 포켓몬이 이기더라도 HP 를 많이 잃고 (35% 이상), 훨씬 적게 잃는 (90% 미만, 0.3 이상 차이) 포켓몬이 있으면 바꾼다
+    (다음 배틀까지 회복이 없으니). 손실은 switch_cost"""
     me, foe = getattr(state, "battle_player", None), getattr(state, "battle_enemy", None)
     if not me or not foe or me.hp == 0 or foe.hp == 0:
         return None
-    mine = exchange(me, foe)
-    if mine is None:
-        return None
-    cost_me = mine[0] / max(mine[1], 0.01)
-    if cost_me < 0.35:
+    f = factor or (lambda m: 1.0)
+    cost_me = switch_cost(me, foe, entering=False, factor=f(me))
+    if cost_me is None or cost_me < 0.35:
         return None
     best = None
     for m in getattr(state, "party", []) or []:
         if m.hp == 0 or (m.species_id == me.species_id and m.level == me.level and m.hp == me.hp):
             continue
-        ex = exchange(m, foe)
-        if ex is None:
-            continue
-        to_ko, to_die = ex
-        cost = (1 + to_ko) / max(to_die, 0.01)
-        if cost < 0.9 and cost + 0.3 < cost_me and (best is None or cost < best[2]):
+        cost = switch_cost(m, foe, entering=True, factor=f(m))
+        if cost is not None and cost < 0.9 and cost + 0.3 < cost_me and (best is None or cost < best[2]):
             best = (m, cost_me, cost)
     return best
 
