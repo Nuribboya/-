@@ -1837,6 +1837,7 @@ class Agent:
         if detour:
             return detour
         self._battle_heals = 0   # 배틀 밖에서 걸으면 다음 배틀의 회복약 횟수를 새로 센다
+        self._bag_failed, self._bag_fails = set(), {}
         target = self._guide_exit(target)
         lead_note = ""
         try:
@@ -2165,6 +2166,10 @@ class Agent:
             return ""
         if me.level < max(m.level for m in st.party) or not bag_count(st, tuple(HEAL_HP)):
             return ""
+        if self.__dict__.pop("_skip_battle_heal", False):
+            return ""
+        if foe and (foe.species_id, foe.max_hp) in self.__dict__.get("_bag_failed", set()):
+            return ""             # 이 상대 앞에서 가방이 두 번 안 열림 -> 이 상대와는 그냥 싸운다
         used = getattr(self, "_battle_heals", 0)
         if used >= self.BATTLE_HEAL_MAX:
             return ""
@@ -2769,10 +2774,16 @@ class Agent:
             return (f"The foe {foe.species} is only Lv{foe.level}, so you attack instead of healing: "
                     + self.do_fight("BEST"))
         foe_key = (foe.species_id, foe.max_hp) if foe else None
+        if foe_key in self.__dict__.get("_bag_failed", set()):
+            return ("The bag did not open right twice against this foe, so you fight this turn: "
+                    + self.do_fight("BEST"))
         last = getattr(self, "_last_heal", None)
         if me0 is not None and last == (foe_key, me0.species_id, me0.hp):
             # 피드백(game2 STUCK): 같은 HP 에서 'heal POTION' 6번 -> HP 가 그대로면 회복약이 안 들어간 것. 그 턴은 싸운다
             self._last_heal = None
+            # 피드백(game3 STUCK, 목호 방): 여기서 부른 fight 가 _battle_heal 로 다시 heal 을 불러 가방만 열고 닫기를 6번.
+            # 이 턴은 정말로 싸운다
+            self._skip_battle_heal = True
             return "The last potion did not raise HP, so you fight this turn: " + self.do_fight("BEST")
         self._last_heal = (foe_key, me0.species_id, me0.hp) if me0 is not None else None
         want = simple(item)
@@ -2810,6 +2821,10 @@ class Agent:
                 break
         if left >= before and hp1 <= hp0:
             self._back_out()
+            fails = self.__dict__.setdefault("_bag_fails", {})
+            fails[foe_key] = fails.get(foe_key, 0) + 1
+            if fails[foe_key] >= 2:
+                self.__dict__.setdefault("_bag_failed", set()).add(foe_key)
             return f"heal: {name} was NOT used (the bag menu did not go as expected). Pressed B to go back."
         who = me.species if me else "your Pokemon"
         return f"Used {name} on {who} (HP {hp0} -> {hp1}). Press A to read the text."

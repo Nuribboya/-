@@ -6737,3 +6737,20 @@ def test_lance_room_leads_with_ice_beam_lapras_ten_levels_lower(tmp_path, monkey
     agent._party_cursor_fix = lambda slot: picked.append(slot)
     agent._ensure_trainee_lead(strongest=True)
     assert picked == [2], picked
+
+
+def test_heal_loop_through_fight_battle_heal_is_broken(tmp_path, monkeypatch):
+    """피드백(game3 STUCK, 목호 방): heal -> 'HP 그대로, 싸운다' -> fight 안의 _battle_heal 이 다시 heal -> 가방 실패
+    를 6번. 그 턴은 _battle_heal 을 건너뛰고, 같은 상대 앞에서 가방이 두 번 실패하면 그 상대와는 회복하지 않는다"""
+    zap = _mon(145, 70, [65, 84], hp=39, max_hp=214)
+    foe = _mon(148, 54, [82], hp=146, max_hp=146)
+    st = _battle_state([zap], bag={"Items": [("HYPER POTION", 2)]}, kind="trainer", enemy=foe,
+                       map_name="PokemonLeague_LancesRoom")
+    agent, _ = _scripted_agent(tmp_path, monkeypatch, [st])
+    agent._skip_battle_heal = True
+    assert agent._battle_heal(st) == ""
+    agent._bag_failed = {(foe.species_id, foe.max_hp)}
+    assert agent._battle_heal(st) == ""
+    agent.do_fight = lambda m: "FIGHT -> DRILL PECK"
+    out = agent.execute("heal", {"item": "HYPER POTION"})
+    assert "fight this turn" in out and "DRILL PECK" in out, out
