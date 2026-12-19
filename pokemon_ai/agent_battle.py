@@ -1090,7 +1090,18 @@ class BattleMixin:
         if safari:
             return safari
         if not st.in_battle:
-            raise ValueError("switch works only in battle")
+            # 피드백(game3 STUCK): 갈색 체육관 입구에서 'switch WARTORTLE' 6번 (배틀 밖). 선두를 바꾸고 싶은 것 ->
+            # 관장 상성으로 가장 좋은 포켓몬을 맨 앞에 두고 공략이 짚은 곳으로 간다
+            try:
+                lead = self._ensure_trainee_lead(strongest=True)
+            except Exception:
+                lead = ""
+            guided = self._guided_now()
+            msg = ("switch works only in battle; outside battle the best Pokemon for the next fight is put first "
+                   f"for you{(' (' + lead.strip() + ')') if lead else ''}")
+            if guided:
+                return f"{msg}, so went on with the plan: " + self.do_go_to(guided)
+            raise ValueError(msg + ". Follow the plan's RIGHT NOW step.")
         if "double" in (getattr(st, "battle_kind", "") or ""):
             # 피드백(game4 STUCK, 챔피언로드 3F 2:2): 썬더가 쓰러지고 남은 건 이미 나와 있는 데구리뿐인데 'switch GRAVELER'
             # 6번. 2:2 는 교체 대신 빈 자리를 채우거나 (_double_replace) 남은 포켓몬으로 싸운다

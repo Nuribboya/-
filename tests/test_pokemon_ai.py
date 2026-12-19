@@ -7294,3 +7294,14 @@ def test_disabled_only_attack_falls_back_to_leech_seed(tmp_path, monkeypatch):
     outs = [agent.execute("fight", {"move": "RAZOR LEAF"}) for _ in range(4)]
     assert outs[0].startswith("FIGHT -> RAZOR LEAF") and outs[2].startswith("FIGHT -> RAZOR LEAF"), outs
     assert outs[3].startswith("FIGHT -> LEECH SEED"), outs
+
+
+def test_switch_outside_battle_sets_lead_and_follows_the_plan(tmp_path, monkeypatch):
+    """피드백(game3 STUCK): 체육관 입구에서 배틀 밖 'switch WARTORTLE' 6번"""
+    st = _overworld([_mon(41, 17, [141]), _mon(8, 32, [91, 55])], map_name="VermilionCity_Gym")
+    agent, _ = _scripted_agent(tmp_path, monkeypatch, [st])
+    monkeypatch.setattr(agent, "_ensure_trainee_lead", lambda strongest=False, toward="": "WARTORTLE now leads")
+    monkeypatch.setattr(agent, "_guided_now", lambda: "sign or machine at x=9, y=12")
+    monkeypatch.setattr(agent, "do_go_to", lambda t: f"go_to {t}: arrived")
+    out = agent.execute("switch", {"pokemon": "WARTORTLE"})
+    assert "WARTORTLE now leads" in out and "go_to sign or machine at x=9, y=12: arrived" in out, out
