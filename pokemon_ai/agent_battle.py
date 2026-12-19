@@ -32,6 +32,9 @@ class BattleMixin:
             return False
         if foe.species_id in {m.species_id for m in st.party}:
             return False
+        from .guide import need_cut_catch
+        if foe.species_id in self.CUT_SPECIES and need_cut_catch(st):
+            return True    # 피드백(game3): 파티에 CUT 을 배울 포켓몬이 없다 -> 6번도로 뚜벅쵸/나옹은 꼭 잡는다
         if SPECIES.get(foe.species_id, (None, None, None, 0))[3] < WEAK_BST and len(st.party) >= 2:
             return False
         me = st.battle_player

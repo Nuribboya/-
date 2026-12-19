@@ -7219,3 +7219,42 @@ def test_surge_catches_a_cut_learner_when_nobody_can_learn_cut(monkeypatch):
     assert "SOUTH" in guide.STAGE_NOW["surge"]["Route6"](st)
     st.map_name = "VermilionCity"
     assert "learn tool" in guide.STAGE_NOW["surge"]["VermilionCity"](st)
+
+
+def test_route6_catch_walk_ignores_a_fainted_trainee():
+    """피드백(game3 STUCK): 주뱃 (키울 포켓몬) 기절 -> 풀숲 걷기를 안 하고 벽에 RIGHT 만 38번"""
+    from pokemon_ai import guide
+    from pokemon_ai.agent import Agent
+    party = [_mon(41, 17, [141], hp=0, max_hp=50), _mon(8, 31, [91, 55], hp=90, max_hp=90)]
+    a = Agent.__new__(Agent)
+    pos = {"x": 21, "y": 18}
+    walks = []
+
+    def state():
+        s2 = _overworld(party, map_name="Route6")
+        s2.x, s2.y = pos["x"], pos["y"]
+        return s2
+    a.mem = type("M", (), {"state": lambda self: state(), "reach": {(12, 17): ["UP"] + ["LEFT"] * 9}})()
+    a._walk_path = lambda path: pos.update(x=12, y=17) or ""
+    a._trainee_down = lambda s: True
+    a._ensure_trainee_lead = lambda: (_ for _ in ()).throw(AssertionError("no trainee lead"))
+
+    def walk(d, n):
+        walks.append((d, n))
+        pos["x"] += n if d == "RIGHT" else -n
+        return f"moved {n}/{n}"
+    a.do_walk = walk
+    out = a._grass_train(state(), guide.ROUTE6_GRASS, "Route 6", lambda s: False, lambda s: "catch", trainee=False)
+    assert "Training on Route 6" in out and walks and walks[0] == ("RIGHT", 5), (out, walks)
+
+
+def test_wants_to_catch_a_cut_learner_when_nobody_can_learn_cut():
+    from pokemon_ai.agent import Agent
+    a = Agent.__new__(Agent)
+    a.team = "core"
+    st = _overworld([_mon(41, 17, [141]), _mon(8, 31, [91, 55])], map_name="Route6")
+    st.in_battle, st.battle_kind = True, "wild"
+    st.battle_enemy = _mon(43, 14, [71])          # ODDISH
+    st.battle_player = st.party[1]
+    st.bag = {"Poke Balls": [("POKE BALL", 3)]}
+    assert a._want_catch(st)

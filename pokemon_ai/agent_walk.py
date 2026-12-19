@@ -303,7 +303,7 @@ class WalkMixin:
                         and not _badly_hurt(st)):
                     return self._grass_train(st, ROUTE6_GRASS, "Route 6", lambda s: not need_cut_catch(s),
                                              lambda s: "looking for an ODDISH or MEOWTH to learn CUT: use catch on "
-                                                       "one, fight anything else")
+                                                       "one, fight anything else", trainee=False)
                 return ""
             if st.map_name == "Route25" and not st.in_battle:
                 from .guide import (current, gym_train_level, _hurt, route25_next_trainer, ROUTE25_GRASS)
@@ -335,22 +335,23 @@ class WalkMixin:
         from .guide import ROUTE23_GRASS, _badly_hurt, prep_ready
         return self._grass_train(st, ROUTE23_GRASS, "Route 23", lambda s: prep_ready(s) or _badly_hurt(s))
 
-    def _grass_train(self, st, grass, label, done, note=None) -> str:
+    def _grass_train(self, st, grass, label, done, note=None, trainee=True) -> str:
         """풀숲 한 줄까지 걸어가 좌우로 왔다 갔다 (배틀이 나면 멈춤). done(st) 이면 하지 않는다"""
         from .guide import _prep_note
         _prep_note = note or _prep_note
         ROUTE23_GRASS = grass
-        if done(st) or self._trainee_down(st):
+        # 피드백(game3 STUCK, 6번도로): 포획하러 왔는데 키울 포켓몬 (주뱃) 이 기절해 있어 아무것도 안 함 -> 벽에 RIGHT 만 38번
+        if done(st) or (trainee and self._trainee_down(st)):
             return ""
         xs = [x for x, _ in ROUTE23_GRASS]
         try:
-            lead = self._ensure_trainee_lead()
+            lead = self._ensure_trainee_lead() if trainee else ""
         except Exception:
             lead = ""
         log = [lead.strip()] if lead else []
         if (st.x, st.y) not in ROUTE23_GRASS:
             reach = getattr(self.mem, "reach", None) or {}
-            path = reach.get(ROUTE23_GRASS[0])
+            path = next((reach[g] for g in ROUTE23_GRASS if g in reach), None)
             if path is None:
                 return ""                     # 물 건너 남쪽: 공략대로 go_to (파도타기) 하면 입구 쪽 땅에 닿는다
             why = self._walk_path(path)
