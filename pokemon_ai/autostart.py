@@ -160,6 +160,7 @@ def _ollama_app_running() -> bool:
 def warn_if_cpu(url: str, model: str) -> None:
     """모델을 한 번 불러 본 뒤 /api/ps 의 size_vram 으로 GPU 에 올라갔는지 본다 (CPU 면 응답이 수십 배 느림)"""
     base = url.rstrip("/")
+    print(f"AI 모델({model})을 불러오는 중입니다. 처음엔 1~3분 걸릴 수 있어요...", flush=True)
     try:
         req = urllib.request.Request(base + "/api/generate", method="POST",
                                      data=json.dumps({"model": model, "prompt": "hi", "stream": False,
@@ -292,8 +293,6 @@ def run_autostart(mode: str = "free", count: int = 0, base_port: int = 8888, emu
         return 1
     if mode in ("free", "hybrid") and not ensure_ollama(ollama_url):
         return 1
-    if mode in ("free", "hybrid"):
-        warn_if_cpu(ollama_url, local_model)
 
     # 1) 에뮬레이터
     if port_open(base_port):
@@ -325,6 +324,11 @@ def run_autostart(mode: str = "free", count: int = 0, base_port: int = 8888, emu
             print("에뮬레이터가 AI 포트를 열지 않았습니다. 게임이 하나도 없으면(빈 창) ROM 을 끌어다 놓은 뒤 다시 실행하세요.")
             return 1
         time.sleep(1.0)  # 나머지 게임 포트도 열릴 시간
+
+    # 피드백(스크린샷: '[업데이트] 최신 버전입니다' 한 줄만 뜨고 에뮬레이터 창이 안 뜸): GPU 확인이 모델을 불러오느라
+    # 아무 말 없이 최대 3분 걸렸다. 에뮬레이터를 먼저 띄우고, 확인하는 동안 기다리라고 알린다
+    if mode in ("free", "hybrid"):
+        warn_if_cpu(ollama_url, local_model)
 
     # 2) 게임 수
     n = count or count_games(base_port)
