@@ -509,7 +509,9 @@ class HybridAgent(Agent):
             # 4판 모두 STUCK 로 보고됨. 인트로에서 버튼 누르기는 반복으로 세지 않는다
             if name == "press_buttons" and getattr(self, "_in_intro", False):
                 self._same = 1
-            if self._same in (6, 30):
+            # 피드백(game1/3, 웅 격파 직후): 승리 대사 + 기술머신 받기 대사가 길어 'The foe fainted ...' 가 6번 같아
+            # STUCK 신고 (실제로는 A/B 로 넘기는 중). 쓰러진 뒤 대사 넘기기는 30번째에만 막힘으로 본다
+            if self._same in (6, 30) and not (self._same == 6 and out.startswith("The foe fainted")):
                 try:
                     for key in ("A", "A", "A"):
                         self.bridge.press(key, hold=6, wait=40)
