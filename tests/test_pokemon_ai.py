@@ -7016,3 +7016,14 @@ def test_b_is_never_pressed_while_a_pokemon_evolves(tmp_path, monkeypatch):
     agent.bridge.press("B", hold=6, wait=40)
     assert bridge.pressed[-1] == "B"
     assert 0x080CE710 in agent.EVOLUTION_CB2
+
+
+def test_buys_potions_in_pewter_before_mt_moon(tmp_path):
+    """피드백(game1): 달맞이산 B2F 에서 회복약 0개 ($5192) -> 들어가기 전 회색시티 상점에서 산다"""
+    from pokemon_ai import guide
+    st = _overworld([_mon(1, 16, [22, 77], hp=40, max_hp=40)], map_name="PewterCity")
+    st.money = 5192
+    out = guide.STAGE_NOW["misty"]["PewterCity"](st)
+    assert "PewterCity_Mart" in out and "POTION" in out, out
+    st.bag = {"Items": [("POTION", 5)]}
+    assert "EAST" in guide.STAGE_NOW["misty"]["PewterCity"](st)

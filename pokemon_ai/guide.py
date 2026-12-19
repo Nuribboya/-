@@ -349,8 +349,21 @@ STAGE_NOW["brock"].update({
     "PewterCity_PokemonCenter_1F": _center("PewterCity"),
 })
 
+def _pewter_before_mt_moon(st):
+    """피드백(game1): 달맞이산 B2F 에서 회복약 0개 ($5192), 이상해씨 하나 남고 기술 PP 도 0 -> 동굴은 길고 포켓몬센터가 멀다.
+    들어가기 전에 회색시티 상점에서 상처약을 산다"""
+    if _hurt(st):
+        return "your Pokemon are hurt: go_to PewterCity_PokemonCenter_1F and talk to the Nurse first."
+    plan = _potion_plan(st, "PewterCity_Mart")
+    if plan:
+        return (f"Mt. Moon is a long cave with no Pokemon Center inside: go_to PewterCity_Mart first and use buy with "
+                f"item {plan[0]} and quantity {plan[1]}.")
+    return "use go_to EAST (to Route 3)."
+
+
 STAGE_NOW["misty"] = {
-    "PewterCity": "use go_to EAST (to Route 3). Heal at the Pokemon Center first if your HP is low.",
+    "PewterCity": _pewter_before_mt_moon,
+    "PewterCity_Mart": _mart_before_gym("PewterCity"),
     "Route3": "use go_to NORTH (to Route 4 and the Mt. Moon cave). Trainers here will battle you.",
     "Route4": lambda st: ("use go_to MtMoon_1F (the cave entrance). There is a Pokemon Center next to it."
                           if st.x < 26 else "use go_to EAST (to Cerulean City)."),
