@@ -7100,8 +7100,9 @@ def test_misty_training_does_not_bounce_back_to_cerulean(tmp_path, monkeypatch):
     agent, _ = _scripted_agent(tmp_path, monkeypatch, [st])
     monkeypatch.setattr(agent, "do_go_to", lambda t: f"go_to {t}: arrived")
     out = agent.execute("go_to", {"target": "CeruleanCity"})
-    assert "go_to NORTH: arrived" in out, out
+    assert "go_to Route25: arrived" in out, out
     assert "SOUTH" not in guide.STAGE_NOW["misty"]["Route24"](st)
+    assert "go_to Route25" in guide.STAGE_NOW["misty"]["Route24"](st)
     st.party[0].hp = 10
     assert "SOUTH" in guide.STAGE_NOW["misty"]["Route24"](st)
     assert agent._gym_training_redirect("CeruleanCity") == ""
@@ -7118,3 +7119,14 @@ def test_pewter_goes_to_the_mart_before_mt_moon_without_potions(tmp_path, monkey
     assert "go_to PewterCity_Mart: arrived" in out, out
     st.bag = {"Items": [("POTION", 5)]}
     assert agent.execute("go_to", {"target": "Route3"}) == "go_to Route3: arrived"
+
+
+def test_route25_keeps_training_until_the_level_then_heads_back():
+    from pokemon_ai import guide
+    guide.GYM_LOSSES.clear()
+    guide.GYM_LOSSES["CeruleanCity_Gym"] = 1
+    st = _overworld([_mon(5, 21, [10, 52], hp=60, max_hp=60)], map_name="Route25")
+    assert "EAST" in guide.STAGE_NOW["misty"]["Route25"](st)
+    st.party[0].level = 25
+    assert "WEST" in guide.STAGE_NOW["misty"]["Route25"](st)
+    guide.GYM_LOSSES.clear()

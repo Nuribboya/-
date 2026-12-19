@@ -381,9 +381,19 @@ def _route24_train(st):
         return "your Pokemon are hurt: go_to SOUTH (Cerulean City) and heal at the Pokemon Center, then come back."
     if need:
         # 피드백(game2/4): '다치면 SOUTH' 문장 때문에 안 다쳐도 마을로 돌아가 경계에서 왕복 -> 다쳤을 때만 말한다
-        return (f"train here: go_to NORTH over the bridge (trainers battle you on the way) and keep going until your "
-                f"strongest Pokemon is Lv{need}. Do not go back to Cerulean City before that.")
+        # 피드백(game4 STUCK): Route24 엔 북쪽 출구가 없다 (pret: 남 Cerulean, 동 Route25). 'go_to NORTH' no route 6번
+        # -> 다리를 따라 위로 가서 오른쪽 끝의 Route25 를 목표로 (가는 길에 다리 트레이너 5명)
+        return (f"train here: go_to Route25 (up over the bridge, then east at the top; trainers battle you on the way) "
+                f"and keep battling until your strongest Pokemon is Lv{need}. Do not go back to Cerulean City before that.")
     return "go_to SOUTH (Cerulean City) and battle Misty in the gym."
+
+
+def _route25_train(st):
+    need = gym_train_level(st, "CeruleanCity_Gym")
+    if need and not _hurt(st):
+        return (f"train here: go_to EAST along Route 25 and beat its trainers (and wild Pokemon in the grass) until "
+                f"your strongest Pokemon is Lv{need}.")
+    return "go_to WEST (Route 24), then back south over the bridge to Cerulean City."
 
 
 def _pewter_before_mt_moon(st):
@@ -411,6 +421,7 @@ STAGE_NOW["misty"] = {
     # 피드백(game2/4): 회복약 없이 이슬에게 전멸 -> 웅/이슬 전에도 그 마을 상점에서 회복약을 산다
     "CeruleanCity": _cerulean_misty,
     "Route24": _route24_train,
+    "Route25": _route25_train,
     "CeruleanCity_Mart": _mart_before_gym("CeruleanCity"),
     "CeruleanCity_Gym": _gym("CeruleanCity", "Misty"),
     "CeruleanCity_PokemonCenter_1F": _center("CeruleanCity"),

@@ -502,8 +502,8 @@ class Agent(WalkMixin, BattleMixin, ItemsMixin, MovesMixin, EventsMixin):
         if st.map_name != "Route24" or not guide.gym_train_level(st, "CeruleanCity_Gym") or guide._hurt(st):
             return ""
         need = guide.gym_train_level(st, "CeruleanCity_Gym")
-        return (f"(not back to Cerulean yet: train until your strongest Pokemon is Lv{need}, so went NORTH over the "
-                "bridge where trainers battle you) " + self.do_go_to("NORTH"))
+        return (f"(not back to Cerulean yet: train until your strongest Pokemon is Lv{need}, so went up the bridge "
+                "toward Route 25, where trainers battle you) " + self.do_go_to("Route25"))
 
     def execute(self, name: str, args: dict) -> str:
         self.set_doing(self.describe(name, args))
