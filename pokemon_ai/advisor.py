@@ -807,12 +807,28 @@ def plan_tm(state, banned=()):
                 gain = team_value(party, trial, foes, core) - base
                 if gain <= max(5.0, base * 0.05):
                     continue
-                if best is None or gain > best[0] + 1e-6:
+                # 피드백(game3): DIG 이 WARTORTLE 의 WATER PULSE 를 지움 (WATER GUN, RAPID SPIN 은 남음). 다음 관장
+                # (전기) 상대로는 DIG 이 가장 세서 어느 칸을 지워도 gain 이 같았고 첫 칸이 뽑혔다 -> 같으면 약한 기술을 지운다
+                weak = _drop_value(mon, ids[drop], ids + [mid]) if drop is not None else -1.0
+                if (best is None or gain > best[0] + 0.5
+                        or (abs(gain - best[0]) <= 0.5 and best[3] == i and weak < best[6])):
                     lost = MOVES[ids[drop]][0] if drop is not None else ""
                     why = (f"{MOVES[mid][0]} for {mon.species} (vs {who}"
                            + (f", replaces {lost})" if lost else ")"))
-                    best = (gain, tm, mid, i, drop, why)
-    return best
+                    best = (gain, tm, mid, i, drop, why, weak)
+    return best[:6] if best else None
+
+
+def _drop_value(mon, mid, kept=()) -> float:
+    """지울 후보 기술의 값어치: 위력 x 자속(1.5). 같은 타입의 더 센 기술이 (새 기술 포함) 있으면 거의 0 (겹침).
+    상태기 (수면가루 등) 는 30 으로 쳐서, 겹치는 약한 공격기보다는 남긴다"""
+    name, mtype, power = MOVES.get(mid, ("", "", 0))[:3]
+    if not power:
+        return 30.0
+    value = power * (1.5 if mtype in types_of(mon) else 1.0)
+    if any(x != mid and MOVES.get(x, ("", "", 0))[1] == mtype and (MOVES[x][2] or 0) > power for x in kept):
+        value *= 0.1
+    return value
 
 
 def stab_tm_plan(state, banned=()):

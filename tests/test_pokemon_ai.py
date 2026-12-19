@@ -7076,3 +7076,16 @@ def test_north_of_cerulean_houses_is_not_behind_the_robbed_house(tmp_path):
     st.nearby = ["EXIT (door/stairs/mat) at x=31, y=8 -> CeruleanCity_House2 (1 DOWN; walk: DOWN 1)",
                  "Team Rocket member at x=33, y=6 (2 RIGHT, 1 DOWN; to talk: RIGHT 2)"]
     assert "go_to Team Rocket member at x=33, y=6" in guide.STAGE_NOW["ssanne"]["CeruleanCity"](st)
+
+
+def test_tm_drops_the_weakest_move_when_gains_tie(monkeypatch):
+    """피드백(game3): DIG 이 WARTORTLE 의 WATER PULSE 를 지우고 WATER GUN / RAPID SPIN 을 남김 -> 같으면 약한 것을
+    (WATER PULSE 가 있으면 WATER GUN 은 같은 타입의 약한 기술이라 가장 먼저 지운다)"""
+    from pokemon_ai import advisor
+    from pokemon_ai.gamedata import MOVES
+    monkeypatch.setattr(advisor, "plan_foes", lambda st: ("Lt. Surge", [("ELECTR",)] * 4))
+    wart = _mon(8, 28, [352, 44, 55, 229], hp=80, max_hp=80)       # WATER PULSE, BITE, WATER GUN, RAPID SPIN
+    st = _overworld([wart], bag={"TMs & HMs": [("TM28", 1)]})
+    plan = advisor.plan_tm(st)
+    assert plan is not None and MOVES[plan[2]][0] == "DIG", plan
+    assert wart.moves[plan[4]].name == "WATER GUN", plan
