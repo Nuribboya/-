@@ -491,6 +491,10 @@ def _vermilion_before_ship(st):
     배에 타기 전에 갈색시티 센터에서 회복 (다시 깨어나는 곳도 여기로) 하고 상점에서 좋은상처약을 산다"""
     if _hurt(st):
         return "your Pokemon are hurt: go_to VermilionCity_PokemonCenter_1F and talk to the Nurse first."
+    heal = getattr(st, "heal_map", "")
+    if heal and not heal.startswith("Vermilion"):
+        return ("go_to VermilionCity_PokemonCenter_1F and talk to the Nurse first: if you lose on the ship you "
+                f"wake up there instead of back in {heal.split('_')[0]}.")
     plan = _potion_plan(st, "VermilionCity_Mart")
     if plan:
         return (f"before the ship (your rival battles you on board): go_to VermilionCity_Mart and use buy with item "

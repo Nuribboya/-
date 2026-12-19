@@ -7143,3 +7143,22 @@ def test_vermilion_buys_potions_before_the_ship(tmp_path):
     assert "SSAnne_Exterior" in guide.STAGE_NOW["ssanne"]["VermilionCity"](st)
     st.party[0].hp = 15
     assert "PokemonCenter" in guide.STAGE_NOW["ssanne"]["VermilionCity"](st)
+
+
+def test_vermilion_sets_respawn_at_the_center_before_the_ship():
+    """피드백(game3): 갈색시티 센터를 안 들러서 상트앤호에서 전멸 -> 꽃님시티에서 깨어남 (두 번)"""
+    from pokemon_ai import guide
+    st = _overworld([_mon(8, 30, [91, 44, 55], hp=90, max_hp=90)], map_name="VermilionCity")
+    st.bag = {"Items": [("SUPER POTION", 5)]}
+    st.heal_map = "CeruleanCity_PokemonCenter_1F"
+    out = guide.STAGE_NOW["ssanne"]["VermilionCity"](st)
+    assert "VermilionCity_PokemonCenter_1F" in out and "CeruleanCity" in out, out
+    st.heal_map = "VermilionCity_PokemonCenter_1F"
+    assert "SSAnne_Exterior" in guide.STAGE_NOW["ssanne"]["VermilionCity"](st)
+
+
+def test_state_reads_last_heal_location():
+    from pokemon_ai import firered
+    from pokemon_ai.maps import map_name
+    assert firered.SB1_LAST_HEAL == 0x1C
+    assert map_name(9, 1) == "VermilionCity_PokemonCenter_1F"

@@ -91,6 +91,7 @@ SB1_POS = 0x0000
 SB1_LOCATION = 0x0004
 SB1_MONEY = 0x0290
 SB1_FLAGS = 0x0EE0
+SB1_LAST_HEAL = 0x1C
 SB1_VARS = 0x1000   # pret include/global.h SaveBlock1 /*0x1000*/ u16 vars[] (VAR_0x4000 부터)
 BAG_POCKETS = (("Items", 0x310, 42), ("Key Items", 0x3B8, 30), ("Poke Balls", 0x430, 13),
                ("TMs & HMs", 0x464, 58), ("Berries", 0x54C, 43))
@@ -337,6 +338,7 @@ class GameState:
     dex_owned: bytes = b""                      # 도감 '잡음' 비트 (전국도감 번호 - 1)
     puzzle: dict = field(default_factory=dict)  # 맵 퍼즐 상태 (예: 갈색 체육관 쓰레기통 스위치)
     play_time: str = ""                         # 게임 안 플레이 시간 H:MM:SS (사용자 요청: 롬별 타이머)
+    heal_map: str = ""                          # 전멸하면 깨어나는 곳 (SaveBlock1 lastHealLocation 의 맵 이름)
 
     def owns(self, dex_no: int) -> bool:
         """도감에 '잡음'으로 올라 있는지 (파티가 꽉 차서 PC 로 간 경우도)"""
@@ -877,6 +879,14 @@ class FireRedMemory:
                 h, mi, se = struct.unpack("<HBB", self.r.read(sb2 + SB2_PLAY_TIME, 4))
                 if mi < 60 and se < 60:
                     st.play_time = f"{h}:{mi:02d}:{se:02d}"
+            except Exception:
+                pass
+        if not in_intro:
+            # pret include/global.h SaveBlock1 /*0x1C*/ struct WarpData lastHealLocation (s8 mapGroup, s8 mapNum)
+            # 피드백(game3): 갈색시티 센터를 안 들러서 상트앤호에서 전멸하면 꽃님시티로 돌아감
+            try:
+                hg, hn = struct.unpack("<bb", self.r.read(sb1 + SB1_LAST_HEAL, 2))
+                st.heal_map = map_name(hg, hn)
             except Exception:
                 pass
         if not in_intro:
