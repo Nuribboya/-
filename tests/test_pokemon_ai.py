@@ -3380,6 +3380,20 @@ def test_each_game_takes_a_different_starter(monkeypatch):
     assert guide.now_line("starter", S()) == ""
 
 
+def test_every_pokemon_gets_an_attack_of_its_own_type_from_the_bag():
+    """사용자(2회차): 리자몽/거북왕도, 전체 포켓몬 기술 신경 쓰기 -> 자속 공격기가 없으면 가방의 자기 타입 TM 을 먼저"""
+    from pokemon_ai.advisor import stab_tm_plan
+    from pokemon_ai.gamedata import ITEM_NAMES, TM_MOVE
+    tm_name = {mid: ITEM_NAMES[item] for item, mid in TM_MOVE.items()}
+    class S:
+        party = [_mon(6, 40, [17, 163, 99, 45])]          # CHARIZARD: WING ATTACK, SLASH, RAGE, GROWL (불꽃 기술 없음)
+        bag = {"TMs & HMs": [(tm_name[53], 1)]}            # TM35 FLAMETHROWER
+    plan = stab_tm_plan(S())
+    assert plan and plan[2] == 53 and plan[3] == 0 and S.party[0].moves[plan[4]].name == "GROWL"
+    S.party = [_mon(6, 40, [52, 17])]                      # EMBER(불꽃) + WING ATTACK(비행) 이 있으면 할 일 없음
+    assert stab_tm_plan(S()) is None
+
+
 def test_ball_that_will_not_go_twice_stops_the_catch_loop(tmp_path, monkeypatch):
     """피드백(game2): MEOWTH 에 'POKE BALL was NOT thrown' 만 반복 -> 두 번 실패하면 그 배틀은 싸운다"""
     ivy = _mon(2, 30, [22, 45])

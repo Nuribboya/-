@@ -813,3 +813,43 @@ def plan_tm(state, banned=()):
                            + (f", replaces {lost})" if lost else ")"))
                     best = (gain, tm, mid, i, drop, why)
     return best
+
+
+def stab_tm_plan(state, banned=()):
+    """사용자(2회차): 썬더/라프라스만이 아니라 모든 포켓몬이 자기 타입 공격기를 갖게. 레벨 높은 순으로, 자기 타입
+    (두 타입이면 첫 타입부터 각각) 의 데미지 기술이 없으면 가방의 그 타입 TM (pret tmhm_learnsets.h 로 배울 수 있는 것)
+    중 가장 센 것을 가르친다. 예: 리자몽(불꽃/비행) 이 날개치기뿐이면 화염방사.
+    plan_tm 과 같은 (gain, TM 이름, 기술 번호, 파티 칸, 지울 칸 또는 None, 설명) 또는 None"""
+    party = list(getattr(state, "party", []) or [])
+    tms = [n for n, q in (getattr(state, "bag", {}) or {}).get("TMs & HMs", []) if q > 0 and n.startswith("TM")]
+    if not party or not tms:
+        return None
+    name_to_item = {v: k for k, v in ITEM_NAMES.items() if k in TM_MOVE}
+    for i, mon in sorted(enumerate(party), key=lambda im: -im[1].level):
+        types = [t[:6] for t in types_of(mon)]       # 'ELECTRIC' / 'ELECTR' 둘 다
+        have = {(mv.type or "")[:6] for mv in mon.moves if mv.power}
+        for want in [t for t in types if t not in have]:
+            best = None
+            for tm in tms:
+                item = name_to_item.get(tm)
+                mid = TM_MOVE.get(item)
+                if not mid or mid not in MOVES or (tm, mid) in banned or item not in TM_LEARN.get(mon.species_id, []):
+                    continue
+                name, mtype, power = MOVES[mid][0], MOVES[mid][1], MOVES[mid][2]
+                if power and mtype[:6] == want and not any(mv.id == mid for mv in mon.moves):
+                    if best is None or power > best[0]:
+                        best = (power, tm, mid, name)
+            if not best:
+                continue
+            drop = None
+            if len(mon.moves) >= 4:
+                # 지울 기술: HM 도, 이미 있는 자기 타입 공격기도 아닌 것 중 위력이 가장 낮은 것 (변화기 먼저)
+                cands = [(mv.power or 0, k) for k, mv in enumerate(mon.moves)
+                         if mv.id not in HM_MOVES and not (mv.power and (mv.type or "")[:6] in types)]
+                if not cands:
+                    continue
+                drop = min(cands)[1]
+            lost = f", replaces {mon.moves[drop].name}" if drop is not None else ""
+            return (100.0, best[1], best[2], i, drop,
+                    f"{best[3]} for {mon.species} (it had no {want} attack of its own{lost})")
+    return None
