@@ -55,7 +55,8 @@ SKIP_ARTICUNO = True
 STAGES: list[Stage] = [
     Stage("starter", "Get your first Pokemon",
           lambda st: _s(st, "starter") or bool(st.party),
-          "Leave the house (stairs DOWN, then the door at the bottom of 1F). In Pallet Town walk NORTH to the top "
+          "Leave the house (go_to PalletTown_PlayersHouse_1F for the stairs, then go_to PalletTown for the door "
+          "at the bottom of 1F). In Pallet Town walk NORTH to the top "
           "edge, toward Route 1. Professor Oak stops you and takes you to his lab: press A through the talk. "
           "In the lab the three Poke Balls are on the table right of Oak (x=8..10, y=4): stand on the tile just BELOW "
           "one (y=5), face UP, press A, then choose YES (Bulbasaur x=8, Squirtle x=9, Charmander x=10: take the one "
@@ -205,7 +206,17 @@ def _lab_starter(st) -> str | None:
 
 
 STAGE_NOW = {
-    "starter": {"PalletTown_ProfessorOaksLab": _lab_starter},
+    "starter": {
+        "PalletTown_ProfessorOaksLab": _lab_starter,
+        # 피드백(game3, 14:21): 1층 계단 (10,2) 에 선 채 LEFT -> 다시 2층, 2층에서 RIGHT -> 1층 ... 20분 반복.
+        # pret PalletTown_PlayersHouse_1F/2F 계단은 둘 다 (10,2), 옆 계단이라 그 칸에서 좌우로 걸으면 바로 반대층으로
+        "PalletTown_PlayersHouse_2F": "use go_to PalletTown_PlayersHouse_1F (the stairs at x=10, y=2).",
+        "PalletTown_PlayersHouse_1F": lambda st: (
+            "walk DOWN 1 first (walking LEFT or RIGHT on these stairs takes you back upstairs), then go_to PalletTown "
+            "(the door at the bottom)." if (st.x, st.y) == (10, 2) else
+            "use go_to PalletTown (the door at the bottom). Do not go back to the stairs."),
+        "PalletTown": "use go_to NORTH (the top edge, toward Route 1): Professor Oak stops you and takes you to his lab.",
+    },
     "brock": {
         "PalletTown": "use go_to NORTH (to Route 1). Do NOT walk UP into the lab door: that goes back inside.",
         "Route1": "use go_to NORTH (to Viridian City).",

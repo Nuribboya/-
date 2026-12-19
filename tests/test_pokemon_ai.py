@@ -3410,6 +3410,18 @@ def test_every_pokemon_gets_an_attack_of_its_own_type_from_the_bag():
     assert stab_tm_plan(S()) is None
 
 
+def test_house_stairs_guide_does_not_loop_between_floors():
+    """피드백(game3): 1층 계단 (10,2) 에서 LEFT -> 2층, RIGHT -> 1층 을 20분 반복 (pret: 두 층 계단 모두 (10,2) 옆 계단)"""
+    from pokemon_ai import guide
+    class S:
+        map_name, x, y, in_battle, party, nearby = "PalletTown_PlayersHouse_1F", 10, 2, False, [], []
+    assert "walk DOWN 1 first" in guide.now_line("starter", S())
+    S.x, S.y = 8, 5
+    assert "go_to PalletTown" in guide.now_line("starter", S())
+    S.map_name = "PalletTown_PlayersHouse_2F"
+    assert "go_to PalletTown_PlayersHouse_1F" in guide.now_line("starter", S())
+
+
 def test_ball_that_will_not_go_twice_stops_the_catch_loop(tmp_path, monkeypatch):
     """피드백(game2): MEOWTH 에 'POKE BALL was NOT thrown' 만 반복 -> 두 번 실패하면 그 배틀은 싸운다"""
     ivy = _mon(2, 30, [22, 45])
