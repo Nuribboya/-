@@ -652,10 +652,13 @@ class WalkMixin:
         return got
 
     # ---- 사용자 요청: 한 마리로는 못 민다. 야생에서 잡고, 약한 포켓몬도 키운다 ------------------------------------
-    TEAM_TARGET = 4          # 이 수보다 적으면 처음 보는 종류는 잡는다
+    # 사용자(2회차): 다양하게 잡고, 잡은 포켓몬도 스타팅 포켓몬과 레벨을 최대한 가깝게 맞춰 간다
+    TEAM_TARGET = 6          # 이 수보다 적으면 팀에 없는 타입을 더하는 종류는 잡는다
+    CATCH_GAP = 10           # 팀이 3마리 이상이면, 가장 센 포켓몬보다 이만큼 넘게 낮은 야생은 (관장 대비가 아니면) 안 잡는다
     TWO_TURN_MOVES = frozenset({"SOLARBEAM", "SKYATTACK", "RAZORWIND", "SKULLBASH", "FLY", "DIG", "DIVE", "BOUNCE"})
     LEAGUE_GAP = 12          # 사천왕 방: 효과가 굉장한 기술이 있으면 이만큼 낮아도 선두 후보
-    TRAIN_GAP = 6            # 가장 센 포켓몬보다 이만큼 이상 낮으면 '키울 포켓몬'
+    TRAIN_GAP = 3            # 가장 센 포켓몬보다 이만큼 이상 낮으면 '키울 포켓몬' (사용자: 레벨을 최대한 가깝게, 6 -> 3)
+    STRONG_GAP = 6           # 가장 센 포켓몬과 이만큼 안쪽이면 강한 상대를 맡길 '센 포켓몬' (교체/선두 고르기)
 
     def _find_route(self, target: str):
         self.mem.state()  # surroundings() 가 경로를 다시 계산

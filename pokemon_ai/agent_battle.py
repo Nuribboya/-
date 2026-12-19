@@ -35,7 +35,17 @@ class BattleMixin:
         me = st.battle_player
         if me and me.max_hp and me.hp < me.max_hp * 0.25:
             return False   # 내 포켓몬이 위험하면 잡기보다 살기
-        return len(st.party) < self.TEAM_TARGET or catch_value(st, foe.species_id)[0] >= 1
+        value = catch_value(st, foe.species_id)[0]
+        if len(st.party) >= 3 and value < 2:
+            # 사용자(2회차): 다양하게 잡기 -> 팀에 이미 있는 타입뿐이면 굳이 안 잡고, 레벨도 스타팅 포켓몬과 가까운 쪽을 잡는다
+            # (너무 낮으면 키우느라 오래 걸림). 관장 대비로 꼭 필요한 포켓몬(점수 2)은 예외
+            from .advisor import types_of
+            team_types = {t for m in st.party for t in types_of(m)}
+            if not set(SPECIES.get(foe.species_id, (None, ()))[1]) - team_types:
+                return False
+            if foe.level < max(m.level for m in st.party) - self.CATCH_GAP:
+                return False
+        return len(st.party) < self.TEAM_TARGET or value >= 1
 
     def _trainees(self, st, foe) -> list:
         """경험치를 먹일 약한 포켓몬 (살아 있고, 체력 절반 이상, 데미지 기술 있음, 상대가 너무 세지 않음)"""
@@ -179,8 +189,8 @@ class BattleMixin:
         from .advisor import better_switch, switch_cost
         factor = self._learned_factor(st)
         top = max(m.level for m in st.party)
-        if "trainee" in kinds and me.level <= top - self.TRAIN_GAP and foe.level > me.level + 4:
-            strong = [m for m in st.party if m.hp > m.max_hp * 0.4 and m.level > top - self.TRAIN_GAP]
+        if "trainee" in kinds and me.level <= top - self.STRONG_GAP and foe.level > me.level + 4:
+            strong = [m for m in st.party if m.hp > m.max_hp * 0.4 and m.level > top - self.STRONG_GAP]
             if strong:
                 ftypes = self._types(foe)
                 def rank(m):
@@ -241,7 +251,7 @@ class BattleMixin:
             def super_eff(m):
                 return bool(gtypes) and any(mv.power and mv.pp > 0 and mv.type and mult(mv.type, gtypes) >= 2
                                             for mv in m.moves)
-            strong = [(i, m) for i, m in alive if m.level > top - self.TRAIN_GAP
+            strong = [(i, m) for i, m in alive if m.level > top - self.STRONG_GAP
                       or (room and m.level > top - self.LEAGUE_GAP and super_eff(m))]
             # 사용자: 상성만 보고 피가 적은 포켓몬을 앞에 세우지 않게 -> 남은 HP 비율이 낮으면 감점 (반 피면 -1)
             hpf = lambda m: 2 * (m.hp / max(m.max_hp, 1)) - 2
@@ -1079,7 +1089,7 @@ class BattleMixin:
             # 사용자: 3번 냈다가 4번 -> 쓰러져서 고를 때도 키우는 중인 약한 포켓몬 (최고 레벨 - TRAIN_GAP 이하) 은
             # 센 포켓몬이 남아 있으면 고르지 않는다 (들어오자마자 _swap_out_trainee 가 다시 바꿈)
             top = max(m.level for _, m in alive)
-            strong = [im for im in alive if im[1].level > top - self.TRAIN_GAP]
+            strong = [im for im in alive if im[1].level > top - self.STRONG_GAP]
             pick = max(strong or alive, key=score)
         elif foe is not None:
             # 사용자: 상성만 보고 피가 거의 없는 포켓몬을 내보냄 -> 한 방에 쓰러질 포켓몬이면 다른 길로

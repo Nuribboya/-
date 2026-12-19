@@ -3331,6 +3331,21 @@ def test_wild_battle_catches_new_pokemon_for_a_small_team(tmp_path, monkeypatch)
     assert not agent._want_catch(st2)
 
 
+def test_second_run_catches_new_types_near_the_starter_level(tmp_path, monkeypatch):
+    """사용자(2회차): 다양하게 잡고, 스타팅 포켓몬과 레벨이 가까운 쪽을 잡는다. 레벨도 최대한 맞춰 키운다"""
+    balls = {"Poke Balls": [("POKE BALL", 5)]}
+    team = [_mon(2, 30, [22, 45]), _mon(4, 28, [52]), _mon(7, 28, [55])]       # 풀/독, 불꽃, 물
+    def want(enemy):
+        st = _battle_state(team, bag=balls, enemy=enemy)
+        agent, _ = _scripted_agent(tmp_path, monkeypatch, [st])
+        return agent._want_catch(st)
+    assert want(_mon(19, 27, [33], hp=8, max_hp=40))          # RATTATA (노말: 새 타입), 레벨 비슷 -> 잡기
+    assert not want(_mon(19, 12, [33], hp=8, max_hp=40))      # 너무 낮음 -> 키우느라 오래 걸림
+    assert not want(_mon(77, 28, [52], hp=8, max_hp=40))      # PONYTA (불꽃): 팀에 이미 있는 타입뿐
+    from pokemon_ai.agent import Agent
+    assert Agent.TEAM_TARGET == 6 and Agent.TRAIN_GAP == 3 and Agent.STRONG_GAP == 6
+
+
 def test_ball_that_will_not_go_twice_stops_the_catch_loop(tmp_path, monkeypatch):
     """피드백(game2): MEOWTH 에 'POKE BALL was NOT thrown' 만 반복 -> 두 번 실패하면 그 배틀은 싸운다"""
     ivy = _mon(2, 30, [22, 45])

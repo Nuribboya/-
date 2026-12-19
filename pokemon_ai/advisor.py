@@ -396,8 +396,8 @@ def catch_value(state, sid: int) -> tuple[int, str]:
             return 1, f"strong vs {leader}, but takes {risk:g}x from their attacks"
     team_types = {t for m in state.party for t in types_of(m)}
     new = [t for t in types if t not in team_types]
-    if len(state.party) < 3 and new:
-        return 1, f"adds a new type ({'/'.join(new)}) to your small team"
+    if len(state.party) < 6 and new:
+        return 1, f"adds a new type ({'/'.join(new)}) to your team"
     return 0, ""
 
 
