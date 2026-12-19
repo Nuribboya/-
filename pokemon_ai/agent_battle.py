@@ -770,7 +770,10 @@ class BattleMixin:
             two = bool(moves) and slot < len(moves) and moves[slot].name.upper().replace(" ", "") in self.TWO_TURN_MOVES
             charge = two and self.__dict__.get("_charge_wait", 0) < 1
             self._charge_wait = self.__dict__.get("_charge_wait", 0) + 1 if charge else 0
-            if last == slot and not skipped and not charge and (hit or (alt and not any(x[0] > 0 for x in scores))):
+            # 피드백(game2): ODDISH 에 EMBER 가 먹힌 (30 -> 14) 다음 턴 'EMBER did not work' 로 METAL CLAW. 잠듦/마비/얼음이면
+            # 턴을 쉬어 상태가 그대로일 수 있다 -> 상태 이상일 땐 기술 탓으로 보지 않는다
+            held = me is not None and str(me.status or "").upper()[:3] in ("SLP", "PAR", "FRZ")
+            if last == slot and not skipped and not charge and not held and (hit or (alt and not any(x[0] > 0 for x in scores))):
                 old = moves[slot].name
                 slot = max(hit)[1] if hit else alt[0]
                 note = f" ({old} did not work last time (maybe DISABLED), so {moves[slot].name} was used instead)"
@@ -801,7 +804,9 @@ class BattleMixin:
         rep = (name, now)
         self._fight_rep = (rep, getattr(self, "_fight_rep", (None, 0))[1] + 1) \
             if getattr(self, "_fight_rep", (None, 0))[0] == rep else (rep, 1)
-        if now and self._fight_rep[1] >= 2:
+        # 마비/잠듦으로 턴을 쉰 건 기술 탓이 아니다 (위의 'did not work' 와 같은 이유)
+        rested = me is not None and str(me.status or "").upper()[:3] in ("SLP", "PAR", "FRZ")
+        if now and self._fight_rep[1] >= 2 and not rested:
             self._fight_ban = (name,)
         elif getattr(self, "_fight_ban", None) and self._fight_ban[0] != name:
             self._fight_ban = None

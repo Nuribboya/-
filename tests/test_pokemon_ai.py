@@ -6976,3 +6976,19 @@ def test_new_foe_first_turn_does_not_count_as_move_failed(tmp_path, monkeypatch)
     agent.mem.state = lambda: st2
     out2 = agent.execute("fight", {"move": "EMBER"})
     assert "did not work" not in out2 and "EMBER" in out2, out2
+
+
+def test_paralyzed_turn_does_not_count_as_move_failed(tmp_path, monkeypatch):
+    """피드백(game2): ODDISH 에 EMBER 가 먹힌 다음 턴 'EMBER did not work (maybe DISABLED)' 로 METAL CLAW.
+    마비/잠듦으로 턴을 쉬어 상태가 같으면 기술을 바꾸지 않는다"""
+    cm = _mon(5, 19, [10, 45, 52, 232], hp=53, max_hp=53)
+    cm.status = "PAR"
+    st = _battle_state([cm], kind="wild", enemy=_mon(43, 12, [71], hp=14, max_hp=30))
+    agent, bridge = _scripted_agent(tmp_path, monkeypatch, [st])
+    agent._ctrl_screen = lambda b: "action"
+    out1 = agent.execute("fight", {"move": "EMBER"})
+    out2 = agent.execute("fight", {"move": "EMBER"})
+    assert "did not work" not in out2 and "EMBER" in out2, (out1, out2)
+    cm.status = ""
+    out3 = agent.execute("fight", {"move": "EMBER"})
+    assert "METAL CLAW" in out3, out3          # 상태 이상이 없으면 예전처럼 다른 기술로
