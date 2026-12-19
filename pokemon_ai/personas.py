@@ -68,3 +68,14 @@ def team_plan(choice: str, workdir_name: str) -> str:
         return choice
     m = re.fullmatch(r"game(\d+)", workdir_name)
     return TEAMS[(int(m.group(1)) - 1) % len(TEAMS)] if m else "even"
+
+
+# 사용자(2회차): 스타팅도 다양하게. pret PalletTown_ProfessorOaksLab map.json: 볼은 (8,4) 이상해씨, (9,4) 꼬부기,
+# (10,4) 파이리. 파이리는 3마리(game2)/6마리(game4) 둘 다 해 봐서 팀 방식끼리 바로 비교된다
+STARTERS = ("BULBASAUR", "CHARMANDER", "SQUIRTLE", "CHARMANDER")
+STARTER_BALL_X = {"BULBASAUR": 8, "SQUIRTLE": 9, "CHARMANDER": 10}
+
+
+def starter_for(workdir_name: str) -> str:
+    m = re.fullmatch(r"game(\d+)", workdir_name)
+    return STARTERS[(int(m.group(1)) - 1) % len(STARTERS)] if m else ""

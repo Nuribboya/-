@@ -58,8 +58,8 @@ STAGES: list[Stage] = [
           "Leave the house (stairs DOWN, then the door at the bottom of 1F). In Pallet Town walk NORTH to the top "
           "edge, toward Route 1. Professor Oak stops you and takes you to his lab: press A through the talk. "
           "In the lab the three Poke Balls are on the table right of Oak (x=8..10, y=4): stand on the tile just BELOW "
-          "one (y=5), face UP, press A, then choose YES (Squirtle at x=9 or Bulbasaur at x=8 make the first gyms "
-          "easier). Then walk toward the exit at the bottom: your rival battles you, choose FIGHT and an attack."),
+          "one (y=5), face UP, press A, then choose YES (Bulbasaur x=8, Squirtle x=9, Charmander x=10: take the one "
+          "your play style names). Then walk toward the exit at the bottom: your rival battles you, choose FIGHT and an attack."),
     Stage("parcel", "Deliver Oak's Parcel",
           lambda st: _s(st, "pokedex"),
           "If you are still in Oak's lab, leave through the EXIT at the bottom (x=5..7, y=12). Go NORTH through Route 1 to Viridian City (follow the 'MAP EDGE NORTH -> Route1' route in the Nearby list; walk around fences). Enter the Poke Mart (blue roof) and talk to the clerk to get "
@@ -192,7 +192,20 @@ PARCEL_DELIVER_NOW = {
 
 
 # 다른 단계도 같은 문제 (스크린샷: Brock 단계에서 연구소 앞 'head north' -> walk UP -> 연구소로 다시 들어감)
+STARTER = ""   # 사용자(2회차): 판마다 다른 스타팅. Agent 가 personas.starter_for 로 채운다
+
+
+def _lab_starter(st) -> str | None:
+    from .personas import STARTER_BALL_X
+    if not STARTER or STARTER not in STARTER_BALL_X:
+        return None
+    others = ", ".join(f"{n} x={x}" for n, x in STARTER_BALL_X.items() if n != STARTER)
+    return (f"take {STARTER}: go_to Poke Ball at x={STARTER_BALL_X[STARTER]}, y=4, then choose YES. "
+            f"(The other balls are {others}: if the game names a different Pokemon, choose NO.)")
+
+
 STAGE_NOW = {
+    "starter": {"PalletTown_ProfessorOaksLab": _lab_starter},
     "brock": {
         "PalletTown": "use go_to NORTH (to Route 1). Do NOT walk UP into the lab door: that goes back inside.",
         "Route1": "use go_to NORTH (to Viridian City).",

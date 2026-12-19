@@ -3365,6 +3365,21 @@ def test_two_games_keep_three_strong_two_games_raise_six_evenly(tmp_path, monkey
     assert agent._want_catch(st) and agent._core(st) is None
 
 
+def test_each_game_takes_a_different_starter(monkeypatch):
+    """사용자(2회차): 스타팅도 다양하게. pret 연구소 볼: (8,4) 이상해씨, (9,4) 꼬부기, (10,4) 파이리"""
+    from pokemon_ai import guide
+    from pokemon_ai.personas import starter_for
+    assert [starter_for(f"game{i}") for i in (1, 2, 3, 4)] == ["BULBASAUR", "CHARMANDER", "SQUIRTLE", "CHARMANDER"]
+    assert starter_for("solo") == ""
+    class S:
+        map_name, x, y, in_battle = "PalletTown_ProfessorOaksLab", 6, 6, False
+        party, nearby = [], []
+    monkeypatch.setattr(guide, "STARTER", "SQUIRTLE")
+    assert "go_to Poke Ball at x=9, y=4" in guide.now_line("starter", S())
+    monkeypatch.setattr(guide, "STARTER", "")
+    assert guide.now_line("starter", S()) == ""
+
+
 def test_ball_that_will_not_go_twice_stops_the_catch_loop(tmp_path, monkeypatch):
     """피드백(game2): MEOWTH 에 'POKE BALL was NOT thrown' 만 반복 -> 두 번 실패하면 그 배틀은 싸운다"""
     ivy = _mon(2, 30, [22, 45])

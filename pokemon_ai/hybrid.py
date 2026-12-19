@@ -72,7 +72,7 @@ DEFAULT_PLAN = """Opening plan for Pokemon FireRed (follow in order, cross off w
 1. In your bedroom (PalletTown_PlayersHouse_2F) the stairs are in the top-right corner. Walk onto them to go down.
 2. On the first floor, walk to the door at the bottom of the room to go outside.
 3. In Pallet Town, walk NORTH to the top edge of town toward Route 1. Professor Oak will stop you; press A through his talk.
-4. In Oak's lab, choose a starter Poke Ball on the table (Squirtle is easiest for the first gym), then press A through the rival battle.
+4. In Oak's lab, choose the starter Poke Ball your play style names (Bulbasaur x=8, Squirtle x=9, Charmander x=10), then press A through the rival battle.
 5. Go north through Route 1 to Viridian City, visit the Poke Mart, and bring Oak's Parcel back to Oak in Pallet Town."""
 
 COACH_INTRO = """[You are the COACH this time]
