@@ -7130,3 +7130,16 @@ def test_route25_keeps_training_until_the_level_then_heads_back():
     st.party[0].level = 25
     assert "WEST" in guide.STAGE_NOW["misty"]["Route25"](st)
     guide.GYM_LOSSES.clear()
+
+
+def test_vermilion_buys_potions_before_the_ship(tmp_path):
+    """피드백(game3): 상트앤호 라이벌전 전멸 ($10116, 상처약 0) -> 배 타기 전에 갈색시티 상점"""
+    from pokemon_ai import guide
+    st = _overworld([_mon(8, 29, [91, 44, 55], hp=77, max_hp=77)], map_name="VermilionCity")
+    st.money = 10116
+    out = guide.STAGE_NOW["ssanne"]["VermilionCity"](st)
+    assert "VermilionCity_Mart" in out and "SUPER POTION" in out, out
+    st.bag = {"Items": [("SUPER POTION", 5)]}
+    assert "SSAnne_Exterior" in guide.STAGE_NOW["ssanne"]["VermilionCity"](st)
+    st.party[0].hp = 15
+    assert "PokemonCenter" in guide.STAGE_NOW["ssanne"]["VermilionCity"](st)

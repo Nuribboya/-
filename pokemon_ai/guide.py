@@ -302,7 +302,7 @@ MART_GAVE_UP: set = set()
 def _potion_plan(st, mart: str):
     """(살 회복약 이름, 개수) 또는 None: 회복약이 적고 돈이 있을 때."""
     from .advisor import HEAL_HP, MART_ITEMS, PRICES, bag_count
-    if mart in MART_GAVE_UP:
+    if mart in MART_GAVE_UP or not hasattr(st, "bag"):
         return None
     item = next((n for n in ("HYPER POTION", "SUPER POTION", "POTION") if n in MART_ITEMS.get(mart, [])), None)
     if not item or bag_count(st, tuple(HEAL_HP)) >= POTIONS_BEFORE_GYM:
@@ -486,6 +486,19 @@ def _cerulean_south(st):
             "Behind the house, beat the Team Rocket member, then the way SOUTH is down the east side.")
 
 
+def _vermilion_before_ship(st):
+    """피드백(game3): 상트앤호 라이벌전에서 전멸 -> 마지막으로 회복한 꽃님시티로 돌아감 ($10116, 상처약 0개).
+    배에 타기 전에 갈색시티 센터에서 회복 (다시 깨어나는 곳도 여기로) 하고 상점에서 좋은상처약을 산다"""
+    if _hurt(st):
+        return "your Pokemon are hurt: go_to VermilionCity_PokemonCenter_1F and talk to the Nurse first."
+    plan = _potion_plan(st, "VermilionCity_Mart")
+    if plan:
+        return (f"before the ship (your rival battles you on board): go_to VermilionCity_Mart and use buy with item "
+                f"{plan[0]} and quantity {plan[1]}.")
+    return ("go_to SSAnne_Exterior at x=23, y=34 (the harbor at the bottom; the sailor checks your S.S. TICKET, "
+            "press A through the text).")
+
+
 STAGE_NOW.setdefault("ssanne", {}).update({
     "CeruleanCity": _cerulean_south,
     "CeruleanCity_House2": "go_to CeruleanCity at x=4, y=1 (the hole in the back wall, at the top of the room).",
@@ -502,12 +515,16 @@ STAGE_NOW.setdefault("ssanne", {}).update({
                                         "x=3, y=60). It is one long tunnel: keep going down.",
     "UndergroundPath_SouthEntrance": "go_to Route6 (the door at the bottom, y=8).",
     "Route6": "go_to SOUTH (Vermilion City).",
-    "VermilionCity": "go_to SSAnne_Exterior at x=23, y=34 (the harbor at the bottom; the sailor checks your "
-                     "S.S. TICKET, press A through the text).",
+    "VermilionCity": _vermilion_before_ship,
+    "VermilionCity_Mart": _mart_before_gym("VermilionCity"),
+    "VermilionCity_PokemonCenter_1F": _center("VermilionCity"),
     "SSAnne_Exterior": "go_to SSAnne_1F_Corridor (the ship's door).",
     "SSAnne_1F_Corridor": "go_to SSAnne_2F_Corridor at x=3, y=8 (the stairs on the left).",
-    "SSAnne_2F_Corridor": "go_to SSAnne_CaptainsOffice at x=30, y=2 (the door at the far right end). Your rival "
-                          "may stop you for a battle first.",
+    "SSAnne_2F_Corridor": lambda st: (
+        "your Pokemon are hurt and your rival battles you in this corridor: use the heal tool with a potion first "
+        "(or go back to VermilionCity_PokemonCenter_1F)." if _hurt(st) else
+        "go_to SSAnne_CaptainsOffice at x=30, y=2 (the door at the far right end). Your rival may stop you for a "
+        "battle first."),
     "SSAnne_CaptainsOffice": "go_to person at x=5, y=4 (the Captain) and press A through all the text: he gives "
                              "you HM01 CUT.",
 })
