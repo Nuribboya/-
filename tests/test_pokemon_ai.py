@@ -6959,3 +6959,18 @@ def test_switch_rules_share_one_cost_and_one_per_foe(tmp_path, monkeypatch):
     out = agent._switch_plan(st)
     assert out and out.startswith("Training") and "VENUSAUR" in out, out
     assert agent._switch_plan(st) is None                # 같은 상대에게 두 번째 교체 없음
+
+
+def test_new_foe_first_turn_does_not_count_as_move_failed(tmp_path, monkeypatch):
+    """피드백(game2): 새 상대 첫 턴에 'EMBER did not work last time (maybe DISABLED)' 로 SCRATCH.
+    상대가 쓰러지거나 바뀌면 지난 fight 와 비교하지 않는다"""
+    cm = _mon(4, 10, [10, 45, 52], hp=27, max_hp=27)
+    st1 = _battle_state([cm], kind="wild", enemy=_mon(10, 4, [33], hp=14, max_hp=14))
+    agent, bridge = _scripted_agent(tmp_path, monkeypatch, [st1])
+    agent._ctrl_screen = lambda b: "action"
+    out1 = agent.execute("fight", {"move": "EMBER"})
+    assert "EMBER" in out1, out1
+    st2 = _battle_state([cm], kind="wild", enemy=_mon(19, 4, [33], hp=14, max_hp=14))
+    agent.mem.state = lambda: st2
+    out2 = agent.execute("fight", {"move": "EMBER"})
+    assert "did not work" not in out2 and "EMBER" in out2, out2

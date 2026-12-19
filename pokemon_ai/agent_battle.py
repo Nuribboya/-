@@ -525,6 +525,9 @@ class BattleMixin:
                 self.bridge.press("B", hold=6, wait=40)
             return (f"The foe fainted and the text did not move with B, so pressed A once (YES), then B [screen {scr}]. "
                     "Press A to read the text.")
+        # 피드백(game2): 새 상대 첫 턴에 'EMBER did not work last time (maybe DISABLED)' 로 SCRATCH. 지난 상대와 비교했음 ->
+        # 상대가 쓰러지면 지난 fight 기억을 지운다
+        self._fight_sig = self._fight_slot = None
         for _ in range(3):
             self.bridge.press("B", hold=6, wait=40)
         return ("The foe fainted, so there is nothing to attack: pressed B to read the text (and answered NO "
@@ -714,8 +717,9 @@ class BattleMixin:
                 old_name = moves[slot].name
                 slot = max(left)[1] if left else alt[0]
                 note = f" ({old_name} did nothing the last times, so {moves[slot].name} was used instead)"
+        foe0 = st.battle_enemy
         sig = (me.species_id if me else 0, me.hp if me else 0, tuple(m.pp for m in moves),
-               st.battle_enemy.hp if st.battle_enemy else 0)
+               foe0.hp if foe0 else 0, foe0.species_id if foe0 else 0, foe0.level if foe0 else 0)
         scr0 = self._ctrl_screen(0) if getattr(self, "_fight_sig", None) == sig else None
         self._fight_wait = self.__dict__.get("_fight_wait", 0) + 1 if scr0 in ("busy", "party", "bag") else 0
         skipped = self.__dict__.pop("_fight_skipped", False)
