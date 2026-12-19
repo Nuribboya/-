@@ -6992,3 +6992,27 @@ def test_paralyzed_turn_does_not_count_as_move_failed(tmp_path, monkeypatch):
     cm.status = ""
     out3 = agent.execute("fight", {"move": "EMBER"})
     assert "METAL CLAW" in out3, out3          # 상태 이상이 없으면 예전처럼 다른 기술로
+
+
+def test_b_is_never_pressed_while_a_pokemon_evolves(tmp_path, monkeypatch):
+    """사용자 지적: 꼬부기 Lv22 / 이상해씨 Lv16 인데 진화 안 함. 진화 화면의 B 는 진화 취소 ->
+    진화 화면에선 B 대신 기다리고, 다음 행동 전에 A 로 진화를 끝까지 넘긴다"""
+    st = _overworld([_mon(7, 22, [33, 55])])
+    agent, bridge = _scripted_agent(tmp_path, monkeypatch, [st])
+    evo = {"n": 3}
+    agent._evolving = lambda: evo["n"] > 0
+    bridge.pressed.clear()
+    agent.bridge.press("B", hold=6, wait=40)
+    assert "B" not in bridge.pressed, bridge.pressed
+
+    orig_wait = bridge.wait
+    def wait(n):
+        evo["n"] -= 1
+        return orig_wait(n)
+    bridge.wait = wait
+    out = agent.execute("walk", {"direction": "UP", "steps": 1})
+    assert out.startswith("A Pokemon was evolving") and "B" not in bridge.pressed, (out, bridge.pressed)
+    evo["n"] = 0
+    agent.bridge.press("B", hold=6, wait=40)
+    assert bridge.pressed[-1] == "B"
+    assert 0x080CE710 in agent.EVOLUTION_CB2

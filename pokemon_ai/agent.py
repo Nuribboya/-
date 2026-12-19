@@ -33,6 +33,7 @@ class Agent(WalkMixin, BattleMixin, ItemsMixin, MovesMixin, EventsMixin):
     ):
         self.bridge = bridge
         self.mem = FireRedMemory(bridge)
+        self._guard_evolution(bridge)
         try:
             self.client = anthropic.Anthropic()
         except Exception:  # API 키 없이 --local-only 로 쓰는 경우
@@ -405,8 +406,48 @@ class Agent(WalkMixin, BattleMixin, ItemsMixin, MovesMixin, EventsMixin):
             return f"Notes not saved this time ({type(e).__name__}); try again later."
         return "Notes saved."
 
+    # pret pokefirered (v1.0) symbols: 진화 화면의 gMain.callback2
+    EVOLUTION_CB2 = frozenset([0x080CDD18, 0x080CE0E8, 0x080CE710])   # Begin / LoadGraphics / Update
+
+    def _evolving(self) -> bool:
+        try:
+            # mem.u32 를 거치지 않고 바로 읽는다 (화면 전환을 u32 로 지켜보는 다른 코드의 읽기 순서를 흐트리지 않게)
+            return int.from_bytes(self.mem.r.read(G_MAIN_CB2, 4), "little") in self.EVOLUTION_CB2
+        except Exception:
+            return False
+
+    def _guard_evolution(self, bridge) -> None:
+        """사용자 지적: 꼬부기 Lv22, 이상해씨 Lv16 인데 진화를 안 함. 진화 화면에서 B 를 누르면 진화가 취소된다
+        (pret evolution_scene.c: B -> 'Huh? X stopped evolving!'). 배틀 뒤 대사 넘기기 / 메뉴 빠져나오기의 B 가
+        진화 화면에 눌렸음 -> 진화 화면에선 B 를 누르지 않고 기다린다"""
+        orig = bridge.press
+
+        def press(keys, hold=6, wait=20, _orig=orig):
+            if keys == "B" and self._evolving():
+                bridge.wait(hold + wait)
+                return None
+            return _orig(keys, hold=hold, wait=wait)
+        try:
+            bridge.press = press
+        except Exception:
+            pass
+
+    def _finish_evolution(self) -> str:
+        """진화 화면이면 끝날 때까지 A 로 글을 넘긴다 (A 는 진화를 멈추지 않는다)"""
+        if not self._evolving():
+            return ""
+        for _ in range(40):
+            self.bridge.wait(60)
+            if not self._evolving():
+                break
+            self.bridge.press("A", hold=6, wait=30)
+        return "A Pokemon was evolving: waited and pressed A (never B, which cancels it) until it finished. "
+
     def execute(self, name: str, args: dict) -> str:
         self.set_doing(self.describe(name, args))
+        evo = self._finish_evolution()
+        if evo:
+            return evo + "Continue with your plan."
         last = getattr(self, "_last_state", None)
         if last is not None and name not in ("fight", "catch", "run_away", "switch", "heal", "learn"):
             self._last_state = None
