@@ -377,9 +377,12 @@ def _cerulean_misty(st):
 
 def _route24_train(st):
     need = gym_train_level(st, "CeruleanCity_Gym")
+    if need and _hurt(st):
+        return "your Pokemon are hurt: go_to SOUTH (Cerulean City) and heal at the Pokemon Center, then come back."
     if need:
-        return (f"train here: walk north over the bridge and beat the trainers (and wild Pokemon in the grass) until "
-                f"your strongest Pokemon is Lv{need}. Heal in Cerulean City (go_to SOUTH) when hurt.")
+        # 피드백(game2/4): '다치면 SOUTH' 문장 때문에 안 다쳐도 마을로 돌아가 경계에서 왕복 -> 다쳤을 때만 말한다
+        return (f"train here: go_to NORTH over the bridge (trainers battle you on the way) and keep going until your "
+                f"strongest Pokemon is Lv{need}. Do not go back to Cerulean City before that.")
     return "go_to SOUTH (Cerulean City) and battle Misty in the gym."
 
 

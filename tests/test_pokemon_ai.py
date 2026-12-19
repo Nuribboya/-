@@ -7089,3 +7089,32 @@ def test_tm_drops_the_weakest_move_when_gains_tie(monkeypatch):
     plan = advisor.plan_tm(st)
     assert plan is not None and MOVES[plan[2]][0] == "DIG", plan
     assert wart.moves[plan[4]].name == "WATER GUN", plan
+
+
+def test_misty_training_does_not_bounce_back_to_cerulean(tmp_path, monkeypatch):
+    """피드백(game2/4): 24번도로 <-> 꽃님시티 경계에서 30분 왕복 -> 훈련 중엔 go_to CeruleanCity 를 다리 위(NORTH)로"""
+    from pokemon_ai import guide
+    guide.GYM_LOSSES.clear()
+    guide.GYM_LOSSES["CeruleanCity_Gym"] = 1
+    st = _overworld([_mon(5, 21, [10, 52], hp=60, max_hp=60)], map_name="Route24")
+    agent, _ = _scripted_agent(tmp_path, monkeypatch, [st])
+    monkeypatch.setattr(agent, "do_go_to", lambda t: f"go_to {t}: arrived")
+    out = agent.execute("go_to", {"target": "CeruleanCity"})
+    assert "go_to NORTH: arrived" in out, out
+    assert "SOUTH" not in guide.STAGE_NOW["misty"]["Route24"](st)
+    st.party[0].hp = 10
+    assert "SOUTH" in guide.STAGE_NOW["misty"]["Route24"](st)
+    assert agent._gym_training_redirect("CeruleanCity") == ""
+    guide.GYM_LOSSES.clear()
+
+
+def test_pewter_goes_to_the_mart_before_mt_moon_without_potions(tmp_path, monkeypatch):
+    """피드백(game1): 달맞이산 전멸 뒤 회색시티에서 상처약 없이 'go_to Route3' -> 상점부터"""
+    st = _overworld([_mon(2, 17, [22], hp=50, max_hp=50)], badges=("Boulder",), map_name="PewterCity")
+    st.money = 2620
+    agent, _ = _scripted_agent(tmp_path, monkeypatch, [st])
+    monkeypatch.setattr(agent, "do_go_to", lambda t: f"go_to {t}: arrived")
+    out = agent.execute("go_to", {"target": "Route3"})
+    assert "go_to PewterCity_Mart: arrived" in out, out
+    st.bag = {"Items": [("POTION", 5)]}
+    assert agent.execute("go_to", {"target": "Route3"}) == "go_to Route3: arrived"

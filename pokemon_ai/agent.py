@@ -480,6 +480,31 @@ class Agent(WalkMixin, BattleMixin, ItemsMixin, MovesMixin, EventsMixin):
                 self.bridge.press("A", hold=6, wait=30)
         return "A Pokemon was evolving: waited without pressing anything until it finished (B would cancel it). "
 
+    def _gym_training_redirect(self, target: str) -> str:
+        """피드백(game2/4): 이슬에게 진 뒤 24번도로 <-> 꽃님시티 경계에서 'go_to CeruleanCity' / 'go_to Route24' 만
+        30분 반복 (훈련 레벨 미달, 다치지도 않음). 훈련이 끝나기 전엔 마을로 돌아가지 않고 다리 위로 (트레이너)"""
+        from . import guide
+        t = "".join(ch for ch in target.upper() if ch.isalnum())
+        if t in ("ROUTE3", "EAST", "MTMOON1F", "ROUTE4"):
+            # 피드백(game1): 달맞이산에서 전멸 -> 회색시티로 돌아와 상처약 없이 ($2620) 바로 'go_to Route3'.
+            # 동굴 앞에선 공략대로 상점부터
+            st = self.mem.state()
+            badges = getattr(st, "badges", ()) or ()
+            if (st.map_name == "PewterCity" and "Boulder" in badges and "Cascade" not in badges
+                    and not guide._hurt(st) and guide._potion_plan(st, "PewterCity_Mart")):
+                item, n = guide._potion_plan(st, "PewterCity_Mart")
+                return (f"(Mt. Moon has no Pokemon Center inside, so went to the Poke Mart first: buy {n} {item} there) "
+                        + self.do_go_to("PewterCity_Mart"))
+            return ""
+        if t not in ("CERULEANCITY", "SOUTH", "CERULEANCITYGYM", "MISTY") or not guide.GYM_LOSSES.get("CeruleanCity_Gym"):
+            return ""
+        st = self.mem.state()
+        if st.map_name != "Route24" or not guide.gym_train_level(st, "CeruleanCity_Gym") or guide._hurt(st):
+            return ""
+        need = guide.gym_train_level(st, "CeruleanCity_Gym")
+        return (f"(not back to Cerulean yet: train until your strongest Pokemon is Lv{need}, so went NORTH over the "
+                "bridge where trainers battle you) " + self.do_go_to("NORTH"))
+
     def execute(self, name: str, args: dict) -> str:
         self.set_doing(self.describe(name, args))
         evo = self._finish_evolution()
@@ -540,6 +565,9 @@ class Agent(WalkMixin, BattleMixin, ItemsMixin, MovesMixin, EventsMixin):
             vr = self._victory_road_hook()
             if vr:
                 return vr
+            train = self._gym_training_redirect(args["target"])
+            if train:
+                return train
             target = self._mansion_statue_target(args["target"])
             out = self.do_go_to(target)
             if target != args["target"]:
