@@ -503,6 +503,10 @@ class HybridAgent(Agent):
             # (A 는 FIGHT -> 기술이라 HP 32 프리저를 쓰러뜨릴 수 있다). 볼을 던진 결과는 반복으로 세지 않는다
             if "Threw a " in out:
                 self._same = 1
+            # 피드백(새 게임 4개, 13:42): 오프닝 글(오박사 전 안내/대사)은 A 를 계속 누르는 게 정답인데 결과 문구가 같아
+            # 4판 모두 STUCK 로 보고됨. 인트로에서 버튼 누르기는 반복으로 세지 않는다
+            if name == "press_buttons" and getattr(self, "_in_intro", False):
+                self._same = 1
             if self._same in (6, 30):
                 try:
                     for key in ("A", "A", "A"):
@@ -514,6 +518,7 @@ class HybridAgent(Agent):
             since_claude += 1
 
             state, notices, events = self.after_action(self.action_summary(name, args, out))
+            self._in_intro = bool(getattr(state, "in_intro", False))
             if state.game_clear:
                 print("\n*** 전당 등록 완료! 게임 클리어 ***")
                 self.log(event="game_clear", actions=self.actions)
