@@ -7060,3 +7060,19 @@ def test_after_losing_to_misty_trains_on_the_bridge_first(tmp_path):
     st.party[0].level = 25
     assert "SOUTH" in guide.STAGE_NOW["misty"]["Route24"](st)
     guide.GYM_LOSSES.clear()
+
+
+def test_north_of_cerulean_houses_is_not_behind_the_robbed_house(tmp_path):
+    """피드백(game3 STUCK): (28,2) 에서 'go_to Route5' 40번. 집 위쪽 길이지 뒷마당이 아님 -> 집 안을 지나가라고"""
+    from pokemon_ai import guide
+    st = _overworld([_mon(8, 28, [55])], map_name="CeruleanCity")
+    st.x, st.y = 28, 2
+    st.nearby = ["EXIT (door/stairs/mat) at x=31, y=8 -> CeruleanCity_House2 (3 RIGHT, 6 DOWN; no walkable path from here)",
+                 "Team Rocket member at x=33, y=6 (5 RIGHT, 4 DOWN; no walkable path from here)",
+                 "MAP EDGE SOUTH -> Route5: no walkable path from here"]
+    out = guide.STAGE_NOW["ssanne"]["CeruleanCity"](st)
+    assert "CeruleanCity_House2 at x=30, y=11" in out, out
+    st.x, st.y = 31, 7
+    st.nearby = ["EXIT (door/stairs/mat) at x=31, y=8 -> CeruleanCity_House2 (1 DOWN; walk: DOWN 1)",
+                 "Team Rocket member at x=33, y=6 (2 RIGHT, 1 DOWN; to talk: RIGHT 2)"]
+    assert "go_to Team Rocket member at x=33, y=6" in guide.STAGE_NOW["ssanne"]["CeruleanCity"](st)

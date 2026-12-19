@@ -445,9 +445,22 @@ def _edge_open(st, direction: str) -> bool:
 
 # pret data/maps/CeruleanCity: 남쪽 길(Route 5)은 (26,32) Cut 나무가 막고 있고, 도둑맞은 집(House2, 문 (30,11))을
 # 지나 뒷문 (31,8) 로 나가 동쪽 가장자리(x=39~40)로 내려가야 이어진다. 피드백(game3): 'go_to Route5' no route 반복
+def _behind_house(st) -> bool:
+    """피드백(game3 STUCK): (28,2) 는 집들 위쪽 길이지 뒷마당이 아닌데 좌표만 보고 '집 뒤' 라고 해 'go_to Route5' 40번.
+    뒷마당이면 뒷문 (31,8) 이 걸어서 닿는다 -> 주변 목록의 그 문으로 판단 (목록이 없을 때만 좌표)"""
+    for n in getattr(st, "nearby", []) or []:
+        if n.startswith("EXIT (door/stairs/mat) at x=31, y=8"):
+            return "no walkable path" not in n
+    return getattr(st, "y", 99) <= 8 and 29 <= getattr(st, "x", 0) <= 36
+
+
 def _cerulean_south(st):
-    if getattr(st, "y", 99) <= 8 and 28 <= getattr(st, "x", 0) <= 36:
+    if _behind_house(st):
         # 피드백(game1/2): 뒷문으로 나와 (31,8) 에서 'walk DOWN' -> 바로 아래 (31,9) 가 다시 집으로 들어가는 문이라 왕복
+        if any(n.startswith("Team Rocket member at x=33, y=6") for n in getattr(st, "nearby", []) or []):
+            # pret CeruleanCity: 로켓단 (33,6) 이 한 칸 길을 막고 (33,5)/(33,7) 을 밟으면 배틀
+            return ("you are BEHIND the house. The Team Rocket member at x=33, y=6 blocks the path: go_to Team Rocket "
+                    "member at x=33, y=6 and beat him. Then go_to SOUTH down the east side of the city.")
         return ("you are BEHIND the house. Do NOT walk DOWN (the door right below you leads back into the house). "
                 "go_to SOUTH: the path goes RIGHT along the back of the house, then down the east side of the city.")
     if _edge_open(st, "SOUTH"):
