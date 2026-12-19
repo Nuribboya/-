@@ -3113,6 +3113,22 @@ def test_lead_with_one_attack_gets_cut_even_if_paras_knows_it(tmp_path, monkeypa
     assert agent._cut_for_lead(st) is None
 
 
+def test_poke_ball_target_goes_to_the_assigned_starter_not_oak(tmp_path, monkeypatch):
+    """피드백(game2): go_to 'PalletTown_ProfessorOaksLab_PokeBall' 이 'professor oak' 에 걸려 오박사와만 6번 말함"""
+    from pokemon_ai import guide
+    lab = lambda: _overworld([], map_name="PalletTown_ProfessorOaksLab")
+    agent, _ = _scripted_agent(tmp_path, monkeypatch, [lab()])
+    agent.mem.routes = {"professor oak at x=6, y=3": ("talk", ["UP"]),
+                        "poke ball (item, or a starter in oak's lab) at x=8, y=4": ("talk", ["RIGHT"]),
+                        "poke ball (item, or a starter in oak's lab) at x=10, y=4": ("talk", ["DOWN", "RIGHT"])}
+    monkeypatch.setattr(agent.mem, "state", lab)
+    monkeypatch.setattr(guide, "STARTER", "CHARMANDER")
+    assert agent._find_route("PalletTown_ProfessorOaksLab_PokeBall")[0].endswith("x=10, y=4")
+    assert agent._find_route("Professor Oak")[0] == "professor oak at x=6, y=3"
+    monkeypatch.setattr(guide, "STARTER", "")
+    assert agent._find_route("Poke Ball")[0].startswith("poke ball")
+
+
 def test_go_to_with_coordinates_matches_them_exactly(tmp_path, monkeypatch):
     """피드백(game3): 'sign or machine at x=11, y=1' (포스터) 이 'x=11, y=10' (슬롯머신) 으로 감"""
     agent, _ = _scripted_agent(tmp_path, monkeypatch, [_overworld([_mon(3, 43, [22])], map_name="CeladonCity_GameCorner")])

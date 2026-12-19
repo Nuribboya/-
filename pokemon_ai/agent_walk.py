@@ -691,6 +691,16 @@ class WalkMixin:
                     if k.startswith("person at ") and v[0] != "exit":
                         return k, v
             return None, None
+        # 피드백(game2, 14:09): 'PalletTown_ProfessorOaksLab_PokeBall' 이 글자 포함 비교로 'professor oak' 에 걸려 오박사와만
+        # 6번 말함. 볼을 찾으면 볼로, 연구소에서 정해진 스타팅(guide.STARTER)이 있으면 그 볼로
+        if "pokeball" in simple(t):
+            balls = [(k, v) for k, v in routes.items() if simple(k).startswith("pokeball") and v[0] != "exit"]
+            from . import guide as _g
+            from .personas import STARTER_BALL_X
+            x = STARTER_BALL_X.get(getattr(_g, "STARTER", ""))
+            mine = [kv for kv in balls if x is not None and re.search(rf"x={x}, *y=4\b", kv[0])]
+            if mine or balls:
+                return (mine or balls)[0]
         for k, v in routes.items():  # 'viridian city' -> 'viridiancity', 'oak' -> 'professor oak'
             # 피드백(game3): 사브리나 체육관에서 'go_to SaffronCity' 가 'saffroncity_gym' 순간이동 바닥에 걸려
             # (20,12) <-> (20,4) 를 40번 오감. 다른 맵 (이름 뒤에 _ 가 더 붙은 맵) 의 출구는 고르지 않는다
