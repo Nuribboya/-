@@ -245,6 +245,7 @@ class Agent(WalkMixin, BattleMixin, ItemsMixin, MovesMixin, EventsMixin):
                               moves="; ".join(f"{m.species.title()}{m.level}: " + "/".join(mv.name.title() for mv in m.moves)
                                               for m in state.party)
                               + (f" | last teach: {self._teach_log}" if getattr(self, "_teach_log", "") else "")
+                              + self._evolution_note(state)
                               # 사용자 요청 (사천왕 도전): 돈을 기력의조각/회복약에 나눠 샀는지 피드백에서 확인
                               + f" | ${getattr(state, 'money', 0)} " + self._league_bag_note(state)
                               + (f" | last league shop: {self._shop_log}" if getattr(self, "_shop_log", "") else "")
@@ -420,10 +421,12 @@ class Agent(WalkMixin, BattleMixin, ItemsMixin, MovesMixin, EventsMixin):
         """사용자 지적: 꼬부기 Lv22, 이상해씨 Lv16 인데 진화를 안 함. 진화 화면에서 B 를 누르면 진화가 취소된다
         (pret evolution_scene.c: B -> 'Huh? X stopped evolving!'). 배틀 뒤 대사 넘기기 / 메뉴 빠져나오기의 B 가
         진화 화면에 눌렸음 -> 진화 화면에선 B 를 누르지 않고 기다린다"""
+        self._evo_seen = {}
         orig = bridge.press
 
         def press(keys, hold=6, wait=20, _orig=orig):
             if keys == "B" and self._evolving():
+                self._evo_seen["b_held"] = self._evo_seen.get("b_held", 0) + 1
                 bridge.wait(hold + wait)
                 return None
             return _orig(keys, hold=hold, wait=wait)
@@ -432,10 +435,33 @@ class Agent(WalkMixin, BattleMixin, ItemsMixin, MovesMixin, EventsMixin):
         except Exception:
             pass
 
+    G_EVOLUTION_TABLE = 0x08259754      # pret pokefirered (v1.0) gEvolutionTable: 종마다 5칸 x 8바이트
+    EVO_LEVEL = 4
+
+    def _evolution_note(self, state) -> str:
+        """사용자 지적 (진화 안 함): 진화 화면을 봤는지, B 를 몇 번 막았는지, 진화 레벨을 넘긴 포켓몬을 피드백에 남긴다"""
+        late = []
+        try:
+            for m in state.party:
+                raw = self.mem.r.read(self.G_EVOLUTION_TABLE + m.species_id * 40, 40)
+                for i in range(5):
+                    method, param = int.from_bytes(raw[i * 8:i * 8 + 2], "little"), int.from_bytes(raw[i * 8 + 2:i * 8 + 4], "little")
+                    if method == self.EVO_LEVEL and 0 < param <= m.level:
+                        late.append(f"{m.species.title()}{m.level}(evolves at {param})")
+                        break
+        except Exception:
+            pass
+        seen = getattr(self, "_evo_seen", {})
+        if not late and not seen:
+            return ""
+        return (f" | evolution: screens {seen.get('scenes', 0)}, B held {seen.get('b_held', 0)}"
+                + (f", overdue {', '.join(late)}" if late else ""))
+
     def _finish_evolution(self) -> str:
         """진화 화면이면 끝날 때까지 A 로 글을 넘긴다 (A 는 진화를 멈추지 않는다)"""
         if not self._evolving():
             return ""
+        self._evo_seen["scenes"] = self._evo_seen.get("scenes", 0) + 1
         for _ in range(40):
             self.bridge.wait(60)
             if not self._evolving():

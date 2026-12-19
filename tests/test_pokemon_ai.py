@@ -7027,3 +7027,12 @@ def test_buys_potions_in_pewter_before_mt_moon(tmp_path):
     assert "PewterCity_Mart" in out and "POTION" in out, out
     st.bag = {"Items": [("POTION", 5)]}
     assert "EAST" in guide.STAGE_NOW["misty"]["PewterCity"](st)
+
+
+def test_buys_potions_in_cerulean_before_misty(tmp_path):
+    """피드백(game2/4): 회복약 없이 이슬에게 전멸 -> 꽃님시티 상점에서 상처약을 먼저 산다"""
+    from pokemon_ai import guide
+    st = _overworld([_mon(5, 23, [10, 52], hp=60, max_hp=60)], map_name="CeruleanCity")
+    st.money = 6000
+    out = guide.STAGE_NOW["misty"]["CeruleanCity"](st)
+    assert "CeruleanCity_Mart" in out and "SUPER POTION" in out, out

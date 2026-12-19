@@ -344,7 +344,8 @@ def _center(town: str):
 
 # 피드백: 체육관 안(웅 바로 앞)에서 'go_to PokemonCenter' 40번 -> 지금 맵 기준으로 할 일 하나
 STAGE_NOW["brock"].update({
-    "PewterCity": _town_with_gym("PewterCity_PokemonCenter_1F", "PewterCity_Gym"),
+    "PewterCity": _town_with_gym("PewterCity_PokemonCenter_1F", "PewterCity_Gym", "PewterCity_Mart"),
+    "PewterCity_Mart": _mart_before_gym("PewterCity"),
     "PewterCity_Gym": _gym("PewterCity", "Brock"),
     "PewterCity_PokemonCenter_1F": _center("PewterCity"),
 })
@@ -371,7 +372,9 @@ STAGE_NOW["misty"] = {
     "MtMoon_1F": "use go_to MtMoon_B1F at x=5, y=6 (the ladder in the top-left of the cave).",
     "MtMoon_B1F": _mt_moon_b1f,
     "MtMoon_B2F": _mt_moon_b2f,
-    "CeruleanCity": _town_with_gym("CeruleanCity_PokemonCenter_1F", "CeruleanCity_Gym"),
+    # 피드백(game2/4): 회복약 없이 이슬에게 전멸 -> 웅/이슬 전에도 그 마을 상점에서 회복약을 산다
+    "CeruleanCity": _town_with_gym("CeruleanCity_PokemonCenter_1F", "CeruleanCity_Gym", "CeruleanCity_Mart"),
+    "CeruleanCity_Mart": _mart_before_gym("CeruleanCity"),
     "CeruleanCity_Gym": _gym("CeruleanCity", "Misty"),
     "CeruleanCity_PokemonCenter_1F": _center("CeruleanCity"),
     "PewterCity_PokemonCenter_1F": _center("PewterCity"),
