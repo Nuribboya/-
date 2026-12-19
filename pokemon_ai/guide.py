@@ -586,8 +586,19 @@ def need_cut_catch(st) -> bool:
     return not _knows_cut(st) and not _cut_learner(st)
 
 
+def cut_catch_hp_ok(st) -> bool:
+    """6번도로 야생은 Lv10~16 -> 가장 센 포켓몬 HP 만 본다 (40% 이상)"""
+    alive = [m for m in getattr(st, "party", []) or [] if m.hp > 0]
+    top = max(alive, key=lambda m: m.level) if alive else None
+    return top is not None and top.hp >= top.max_hp * 0.4
+
+
 def _route6_surge(st):
     if need_cut_catch(st):
+        if not cut_catch_hp_ok(st):
+            # 피드백(game3 STUCK x3): 어니부기 HP 가 낮아 풀숲 걷기가 꺼졌는데 공략은 '잡아라' 만 -> 벽에 RIGHT 반복
+            return ("your strongest Pokemon is low on HP: go_to SOUTH (Vermilion City) and heal at "
+                    "VermilionCity_PokemonCenter_1F first, then come back here to catch an ODDISH or MEOWTH.")
         return ("catch an ODDISH or MEOWTH here (they learn CUT): walk in the tall grass and use catch when one "
                 "appears.")
     return "go_to SOUTH (Vermilion City)."
@@ -606,6 +617,9 @@ def _vermilion_surge(st):
         if not _has_balls(st):
             return ("nobody in your party can learn CUT: go_to VermilionCity_Mart and use buy with item POKE BALL and "
                     "quantity 5, then catch an ODDISH or MEOWTH on Route 6.")
+        if not cut_catch_hp_ok(st):
+            return ("nobody in your party can learn CUT, and your strongest Pokemon is low on HP: go_to "
+                    "VermilionCity_PokemonCenter_1F first, then catch an ODDISH or MEOWTH on Route 6 (NORTH).")
         return ("nobody in your party can learn CUT (WARTORTLE/ZUBAT cannot): go_to NORTH (Route 6) and catch an "
                 "ODDISH or MEOWTH in the tall grass (both learn CUT and are easy to catch), then come back and use "
                 "the learn tool.")

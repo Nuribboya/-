@@ -7273,3 +7273,14 @@ def test_route6_hook_walks_grass_with_one_of_two_fainted(monkeypatch):
     a._walk_path = lambda p: setattr(st, "x", 17) or ""
     a.do_walk = lambda d, n: setattr(st, "x", st.x + (n if d == "RIGHT" else -n)) or "ok"
     assert "Training on Route 6" in a._victory_road_hook()
+
+
+def test_route6_sends_a_low_hp_team_to_the_center_first(monkeypatch):
+    from pokemon_ai import guide
+    st = _overworld([_mon(41, 17, [141], hp=0, max_hp=50), _mon(8, 31, [91], hp=20, max_hp=90)], map_name="Route6")
+    assert "PokemonCenter" in guide.STAGE_NOW["surge"]["Route6"](st)
+    st.map_name = "VermilionCity"
+    st.bag = {"Poke Balls": [("POKE BALL", 3)]}
+    assert "PokemonCenter" in guide.STAGE_NOW["surge"]["VermilionCity"](st)
+    st.party[1].hp = 90
+    assert "Route 6" in guide.STAGE_NOW["surge"]["VermilionCity"](st)

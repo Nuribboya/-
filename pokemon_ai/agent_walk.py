@@ -298,13 +298,13 @@ class WalkMixin:
                     return self._route23_train(st)
                 return ""
             if st.map_name == "Route6" and not st.in_battle:
-                from .guide import current, need_cut_catch, ROUTE6_GRASS
+                from .guide import current, need_cut_catch, ROUTE6_GRASS, cut_catch_hp_ok
                 # 피드백(game3 STUCK): 주뱃 기절 = 2마리 중 1마리 -> _badly_hurt 가 참이라 또 안 걸음. 야생은 Lv10~16 이라
-                # 가장 센 포켓몬 (어니부기 Lv31) HP 만 본다
-                alive = [m for m in st.party if m.hp > 0]
-                top = max(alive, key=lambda m: m.level) if alive else None
-                if (current(st)[1] is not None and current(st)[1].key == "surge" and need_cut_catch(st)
-                        and top is not None and top.hp >= top.max_hp * 0.4):
+                # 가장 센 포켓몬 (어니부기 Lv31) HP 만 본다 (공략과 같은 기준)
+                stage = current(st)[1]
+                self._guided_dbg = (f"route6 hook stage={getattr(stage, 'key', None)} need={need_cut_catch(st)} "
+                                    f"hp_ok={cut_catch_hp_ok(st)}")
+                if stage is not None and stage.key == "surge" and need_cut_catch(st) and cut_catch_hp_ok(st):
                     return self._grass_train(st, ROUTE6_GRASS, "Route 6", lambda s: not need_cut_catch(s),
                                              lambda s: "looking for an ODDISH or MEOWTH to learn CUT: use catch on "
                                                        "one, fight anything else", trainee=False)

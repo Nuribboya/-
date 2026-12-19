@@ -542,6 +542,9 @@ class Agent(WalkMixin, BattleMixin, ItemsMixin, MovesMixin, EventsMixin):
             if redirect:
                 return redirect
             out = self.do_walk(args["direction"], args["steps"])
+            dbg = str(self.__dict__.get("_guided_dbg", ""))
+            if " moved 0/" in out and dbg.startswith(("route6 hook", "victory road error")):
+                out += f" [{dbg}]"            # 진단: 왜 풀숲 걷기가 안 켜졌는지 피드백에 남긴다
             if " moved 0/" in out:
                 # 피드백(game3): 6번도로 (19,29) 에서 막힌 'walk DOWN 9' 만 6번+ (공략은 go_to SOUTH, 경로도 있음).
                 # 같은 자리에서 같은 방향이 두 번 막히면 공략의 RIGHT NOW 가 짚은 목표로 대신 간다
