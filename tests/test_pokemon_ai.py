@@ -7258,3 +7258,18 @@ def test_wants_to_catch_a_cut_learner_when_nobody_can_learn_cut():
     st.battle_player = st.party[1]
     st.bag = {"Poke Balls": [("POKE BALL", 3)]}
     assert a._want_catch(st)
+
+
+def test_route6_hook_walks_grass_with_one_of_two_fainted(monkeypatch):
+    """피드백(game3 STUCK x2): 주뱃 기절 (2마리 중 1마리) 이라 _badly_hurt 로 훅이 꺼져 RIGHT 만 반복"""
+    from pokemon_ai import guide
+    from pokemon_ai.agent import Agent
+    party = [_mon(41, 17, [141], hp=0, max_hp=50), _mon(8, 31, [91, 55], hp=90, max_hp=90)]
+    st = _overworld(party, map_name="Route6")
+    st.x, st.y = 21, 17
+    monkeypatch.setattr(guide, "current", lambda s: (None, type("S", (), {"key": "surge"})()))
+    a = Agent.__new__(Agent)
+    a.mem = type("M", (), {"state": lambda self: st, "reach": {(17, 17): ["LEFT"] * 4}})()
+    a._walk_path = lambda p: setattr(st, "x", 17) or ""
+    a.do_walk = lambda d, n: setattr(st, "x", st.x + (n if d == "RIGHT" else -n)) or "ok"
+    assert "Training on Route 6" in a._victory_road_hook()
