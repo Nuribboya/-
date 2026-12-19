@@ -416,6 +416,10 @@ class Agent(WalkMixin, BattleMixin, ItemsMixin, MovesMixin, EventsMixin):
     # pret pokefirered (v1.0) symbols: 진화 화면의 gMain.callback2
     EVOLUTION_CB2 = frozenset([0x080CDD18, 0x080CE0E8, 0x080CE710])   # Begin / LoadGraphics / Update
 
+    def _cb2(self) -> int:
+        """지금 화면의 gMain.callback2 (Thumb 끝 비트 지움)"""
+        return int.from_bytes(self.mem.r.read(G_MAIN_CB2, 4), "little") & ~1
+
     def _evolving(self) -> bool:
         try:
             # mem.u32 를 거치지 않고 바로 읽는다 (화면 전환을 u32 로 지켜보는 다른 코드의 읽기 순서를 흐트리지 않게)

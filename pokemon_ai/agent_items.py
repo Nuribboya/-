@@ -190,12 +190,17 @@ class ItemsMixin:
             if left < before or hp1 > hp0:
                 break
         if left >= before and hp1 <= hp0:
+            # 진단: 어느 화면에서 멈췄는지 (gMain.callback2, pret 심볼로 찾아본다)
+            try:
+                scr = f" [screen {self._cb2():#x}]"
+            except Exception:
+                scr = ""
             self._back_out()
             fails = self.__dict__.setdefault("_bag_fails", {})
             fails[foe_key] = fails.get(foe_key, 0) + 1
             if fails[foe_key] >= 2:
                 self.__dict__.setdefault("_bag_failed", set()).add(foe_key)
-            return f"heal: {name} was NOT used (the bag menu did not go as expected). Pressed B to go back."
+            return f"heal: {name} was NOT used (the bag menu did not go as expected){scr}. Pressed B to go back."
         who = me.species if me else "your Pokemon"
         return f"Used {name} on {who} (HP {hp0} -> {hp1}). Press A to read the text."
 
