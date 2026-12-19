@@ -45,6 +45,9 @@ class ItemsMixin:
         legend = st.battle_enemy is not None and st.battle_enemy.species_id in LEGEND_FLAGS
         if legend and not getattr(self, "_legend_throwing", False):
             return "Legendary battle: " + self.do_fight("BEST")     # _legend_plan 이 깎을지 던질지 정한다
+        if not legend and getattr(self, "team", "") == "core" and len(st.party) >= self.TEAM_TARGET:
+            return (f"Not catching: this game keeps {self.TEAM_TARGET} strong Pokemon only, so it fights for EXP instead. "
+                    + self.do_fight("BEST"))
         swap = None if legend else self._switch_plan(st, ("trainee",))
         if swap:
             return swap

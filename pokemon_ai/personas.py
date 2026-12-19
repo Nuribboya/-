@@ -52,3 +52,19 @@ def pick(choice: str, workdir_name: str) -> Persona | None:
     if not m:
         return None
     return PERSONAS[(int(m.group(1)) - 1) % len(PERSONAS)]
+
+
+# 사용자(2회차): 롬 2개는 '센 3마리', 롬 2개는 '6마리 균등'. 성격과 맞춰 Speedrunner(game2)/Careful(game3) = 3마리,
+# Explorer(game1)/Wildcard(game4) = 6마리 (원래 많이 잡는 성격). game5 부터는 같은 순서로 되풀이
+TEAMS = ("even", "core", "core", "even")
+TEAM_TEXT = {
+    "core": "Team plan: 3 STRONG Pokemon. Keep your 3 best Pokemon and train only them; do not catch more once you have 3.",
+    "even": "Team plan: 6 EVEN Pokemon. Catch different types until you have 6 and keep their levels close to your starter.",
+}
+
+
+def team_plan(choice: str, workdir_name: str) -> str:
+    if choice in TEAM_TEXT:
+        return choice
+    m = re.fullmatch(r"game(\d+)", workdir_name)
+    return TEAMS[(int(m.group(1)) - 1) % len(TEAMS)] if m else "even"

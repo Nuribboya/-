@@ -29,6 +29,7 @@ class Agent(WalkMixin, BattleMixin, ItemsMixin, MovesMixin, EventsMixin):
         rewind_on_whiteout: bool = False,
         share: bool = True,
         persona: str = "auto",
+        team: str = "auto",
     ):
         self.bridge = bridge
         self.mem = FireRedMemory(bridge)
@@ -64,6 +65,10 @@ class Agent(WalkMixin, BattleMixin, ItemsMixin, MovesMixin, EventsMixin):
         # 판마다 다른 플레이 성격 (game1=Explorer, game2=Speedrunner ...). 4판이 똑같이 움직이지 않게
         from .personas import pick
         self.persona = pick(persona, self.workdir.name)
+        from .personas import team_plan
+        self.team = team_plan(team, self.workdir.name)
+        if self.team == "core":
+            self.TEAM_TARGET = 3    # 인스턴스 값이 클래스 기본(6)을 가린다
         self.caption_label = f"Claude {model.replace('claude-', '')}"
         # 방송 비용 계기판: 이 AI 가 쓴 API 비용을 날짜별로 기록 (pokemon_ai_run/costs/)
         self.ledger = Ledger(self.workdir.parent, self.workdir.name)
@@ -116,9 +121,11 @@ class Agent(WalkMixin, BattleMixin, ItemsMixin, MovesMixin, EventsMixin):
         return bool(self.bridge.u8(G_MAIN_IN_BATTLE_BYTE) >> 1 & 1)
 
     def style_block(self) -> str:
+        from .personas import TEAM_TEXT
+        team = TEAM_TEXT.get(getattr(self, "team", ""), "")
         if not self.persona:
-            return ""
-        return f"[Your play style: {self.persona.title}]\n{self.persona.style}\n\n"
+            return f"{team}\n\n" if team else ""
+        return f"[Your play style: {self.persona.title}]\n{self.persona.style}\n{team}\n\n"
 
     def goal_block(self) -> str:
         from .guide import goal_text

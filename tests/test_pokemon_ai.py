@@ -3346,6 +3346,25 @@ def test_second_run_catches_new_types_near_the_starter_level(tmp_path, monkeypat
     assert Agent.TEAM_TARGET == 6 and Agent.TRAIN_GAP == 3 and Agent.STRONG_GAP == 6
 
 
+def test_two_games_keep_three_strong_two_games_raise_six_evenly(tmp_path, monkeypatch):
+    """사용자(2회차): 롬 2개는 센 3마리, 롬 2개는 6마리 균등"""
+    from pokemon_ai.personas import team_plan
+    assert [team_plan("auto", f"game{i}") for i in (1, 2, 3, 4, 5)] == ["even", "core", "core", "even", "even"]
+    assert team_plan("core", "game1") == "core" and team_plan("auto", "solo") == "even"
+    balls = {"Poke Balls": [("POKE BALL", 5)]}
+    team = [_mon(2, 30, [22, 45]), _mon(4, 28, [52]), _mon(7, 28, [55]), _mon(16, 10, [33])]
+    st = _battle_state(team, bag=balls, enemy=_mon(19, 27, [33], hp=8, max_hp=40))
+    agent, _ = _scripted_agent(tmp_path, monkeypatch, [st])
+    agent.team, agent.TEAM_TARGET = "core", 3
+    assert not agent._want_catch(st)
+    assert agent._core(st) == {(2, 30), (4, 28), (7, 28)}       # PIDGEY Lv10 은 키우지 않는다
+    assert all(m.species_id != 16 for m in agent._trainees(st, None))
+    assert "3 STRONG" in agent.style_block()
+    agent.team, agent.TEAM_TARGET = "even", 6
+    st.battle_enemy = _mon(25, 27, [84], hp=8, max_hp=40)          # PIKACHU (전기: 새 타입)
+    assert agent._want_catch(st) and agent._core(st) is None
+
+
 def test_ball_that_will_not_go_twice_stops_the_catch_loop(tmp_path, monkeypatch):
     """피드백(game2): MEOWTH 에 'POKE BALL was NOT thrown' 만 반복 -> 두 번 실패하면 그 배틀은 싸운다"""
     ivy = _mon(2, 30, [22, 45])

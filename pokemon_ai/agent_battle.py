@@ -35,6 +35,8 @@ class BattleMixin:
         me = st.battle_player
         if me and me.max_hp and me.hp < me.max_hp * 0.25:
             return False   # 내 포켓몬이 위험하면 잡기보다 살기
+        if getattr(self, "team", "") == "core" and len(st.party) >= self.TEAM_TARGET:
+            return False   # 사용자: 센 3마리만 키우는 판
         value = catch_value(st, foe.species_id)[0]
         if len(st.party) >= 3 and value < 2:
             # 사용자(2회차): 다양하게 잡기 -> 팀에 이미 있는 타입뿐이면 굳이 안 잡고, 레벨도 스타팅 포켓몬과 가까운 쪽을 잡는다
@@ -47,12 +49,20 @@ class BattleMixin:
                 return False
         return len(st.party) < self.TEAM_TARGET or value >= 1
 
+    def _core(self, st) -> set | None:
+        """team=core: 키울 3마리 (레벨 높은 순 3마리). even 이면 None (모두 키움)"""
+        if getattr(self, "team", "even") != "core" or not st.party:
+            return None
+        best = sorted(st.party, key=lambda m: -m.level)[:self.TEAM_TARGET]
+        return {(m.species_id, m.level) for m in best}
+
     def _trainees(self, st, foe) -> list:
         """경험치를 먹일 약한 포켓몬 (살아 있고, 체력 절반 이상, 데미지 기술 있음, 상대가 너무 세지 않음)"""
         if not st.party:
             return []
         top = max(m.level for m in st.party)
         me = st.battle_player
+        core = self._core(st)
         out = []
         for m in st.party:
             if me and m.species_id == me.species_id and m.level == me.level:
@@ -63,6 +73,8 @@ class BattleMixin:
                 continue
             if foe and foe.level > m.level + 4:
                 continue
+            if core is not None and (m.species_id, m.level) not in core:
+                continue   # 사용자: 센 3마리만 키우는 판
             out.append(m)
         # 피드백(game1): 사천왕 준비 중인데 배틀 안 훈련은 가장 낮은 VENONAT Lv29 를 내보냄 -> Lv50 4마리째가 될
         # 포켓몬 (Lv50 아래 가장 높은 쪽) 을 먼저
@@ -93,6 +105,9 @@ class BattleMixin:
             return None
         top = max(m.level for m in party)
         cands = [(i, m) for i, m in enumerate(party) if m.hp > 0 and m.level <= top - self.TRAIN_GAP]
+        core = self._core(st)
+        if core is not None:
+            cands = [(i, m) for i, m in cands if (m.species_id, m.level) in core]
         try:
             from .guide import LEAGUE_LEVEL, current, league_ready
             league = current(st)[1] is not None and current(st)[1].key == "league" and not league_ready(st)
