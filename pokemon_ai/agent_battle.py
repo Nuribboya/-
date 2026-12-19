@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import json
+
 from .agent_common import *  # noqa: F401,F403
 from .agent_common import _where, _version  # noqa: F401
 
@@ -486,12 +488,27 @@ class BattleMixin:
         self.bridge.press("UP", hold=4, wait=8)
         self.bridge.press("LEFT", hold=4, wait=8)
 
+    def _record_gym_loss(self, st) -> None:
+        """피드백(game2/4): 이슬에게 몇 번이고 전멸 (돈 $0). 체육관에서 진 횟수를 남겨 공략이 먼저 훈련시키게 한다
+        (전멸 대사 동안 이 함수가 여러 번 불려도 한 번만 센다)"""
+        import time
+        from . import guide
+        if not str(st.map_name).endswith("_Gym") or time.time() - self.__dict__.get("_loss_at", 0) < 120:
+            return
+        self._loss_at = time.time()
+        guide.GYM_LOSSES[st.map_name] = guide.GYM_LOSSES.get(st.map_name, 0) + 1
+        try:
+            (self.workdir / "gym_losses.json").write_text(json.dumps(guide.GYM_LOSSES), encoding="utf-8")
+        except Exception:
+            pass
+
     def _foe_down(self, st):
         """피드백(game2): 상대 ZUBAT HP 0 (쓰러짐) 인데 'heal BEST' 만 6번+. 게임은 경험치 대사나 트레이너전의
         'Will you change POKeMON?' 질문 -> 기술/가방이 아니라 대사 넘기기. B 는 대사를 넘기고 질문엔 NO"""
         foe, me = st.battle_enemy, st.battle_player
         if st.in_battle and me and me.hp == 0 and st.party and not any(m.hp > 0 for m in st.party):
             # 피드백(game2): 파티 전멸인데 'switch ZUBAT' / 'heal' 만 반복 -> 대사만 넘기면 포켓몬센터에서 깨어남
+            self._record_gym_loss(st)
             for _ in range(3):
                 self.bridge.press("A", hold=6, wait=40)
             return ("All your Pokemon fainted: pressed A through the text. You wake up at the last Pokemon Center; "
@@ -773,10 +790,15 @@ class BattleMixin:
             # 피드백(game2): ODDISH 에 EMBER 가 먹힌 (30 -> 14) 다음 턴 'EMBER did not work' 로 METAL CLAW. 잠듦/마비/얼음이면
             # 턴을 쉬어 상태가 그대로일 수 있다 -> 상태 이상일 땐 기술 탓으로 보지 않는다
             held = me is not None and str(me.status or "").upper()[:3] in ("SLP", "PAR", "FRZ")
-            if last == slot and not skipped and not charge and not held and (hit or (alt and not any(x[0] > 0 for x in scores))):
+            # 피드백(game1): GEODUDE 의 ROCK TOMB (명중 80) 이 한 번 빗나가 상태가 같았을 뿐인데 'did not work' 로 TACKLE.
+            # 한 번 빗나가는 건 흔하다 -> 같은 상태가 두 번 이어질 때만 기술 탓으로 본다 (DISABLE 은 몇 턴 간다)
+            self._fail_streak = self.__dict__.get("_fail_streak", 0) + 1
+            if last == slot and not skipped and not charge and not held and self._fail_streak >= 2 and (hit or (alt and not any(x[0] > 0 for x in scores))):
                 old = moves[slot].name
                 slot = max(hit)[1] if hit else alt[0]
                 note = f" ({old} did not work last time (maybe DISABLED), so {moves[slot].name} was used instead)"
+        if getattr(self, "_fight_sig", None) != sig:
+            self._fail_streak = 0
         self._fight_sig = sig
         self._fight_slot = slot
         self._battle_menu_reset()

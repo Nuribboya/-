@@ -350,6 +350,39 @@ STAGE_NOW["brock"].update({
     "PewterCity_PokemonCenter_1F": _center("PewterCity"),
 })
 
+# 피드백(game2/4): 이슬에게 계속 전멸 -> 진 체육관은 먼저 훈련. agent 가 전멸할 때 기록 (workdir/gym_losses.json)
+GYM_LOSSES: dict = {}
+# pret FRLG 관장 마지막 포켓몬 레벨
+GYM_ACE = {"PewterCity_Gym": 14, "CeruleanCity_Gym": 21, "VermilionCity_Gym": 24, "CeladonCity_Gym": 29,
+           "FuchsiaCity_Gym": 43, "SaffronCity_Gym": 43, "CinnabarIsland_Gym": 47, "ViridianCity_Gym": 50}
+
+
+def gym_train_level(st, gym: str) -> int:
+    """진 적 있는 체육관이면 가장 센 포켓몬이 도달해야 할 레벨 (0 = 훈련 필요 없음)"""
+    lost = GYM_LOSSES.get(gym, 0)
+    if not lost or gym not in GYM_ACE:
+        return 0
+    need = GYM_ACE[gym] + 2 + 2 * lost
+    top = max((m.level for m in getattr(st, "party", []) or []), default=0)
+    return need if top < need else 0
+
+
+def _cerulean_misty(st):
+    need = gym_train_level(st, "CeruleanCity_Gym")
+    if need and not _hurt(st):
+        return (f"you lost to Misty before: train first. go_to NORTH (Route 24, the bridge) and beat its trainers "
+                f"for EXP until your strongest Pokemon is Lv{need}. The last one gives a NUGGET (sell it for money).")
+    return _town_with_gym("CeruleanCity_PokemonCenter_1F", "CeruleanCity_Gym", "CeruleanCity_Mart")(st)
+
+
+def _route24_train(st):
+    need = gym_train_level(st, "CeruleanCity_Gym")
+    if need:
+        return (f"train here: walk north over the bridge and beat the trainers (and wild Pokemon in the grass) until "
+                f"your strongest Pokemon is Lv{need}. Heal in Cerulean City (go_to SOUTH) when hurt.")
+    return "go_to SOUTH (Cerulean City) and battle Misty in the gym."
+
+
 def _pewter_before_mt_moon(st):
     """피드백(game1): 달맞이산 B2F 에서 회복약 0개 ($5192), 이상해씨 하나 남고 기술 PP 도 0 -> 동굴은 길고 포켓몬센터가 멀다.
     들어가기 전에 회색시티 상점에서 상처약을 산다"""
@@ -373,7 +406,8 @@ STAGE_NOW["misty"] = {
     "MtMoon_B1F": _mt_moon_b1f,
     "MtMoon_B2F": _mt_moon_b2f,
     # 피드백(game2/4): 회복약 없이 이슬에게 전멸 -> 웅/이슬 전에도 그 마을 상점에서 회복약을 산다
-    "CeruleanCity": _town_with_gym("CeruleanCity_PokemonCenter_1F", "CeruleanCity_Gym", "CeruleanCity_Mart"),
+    "CeruleanCity": _cerulean_misty,
+    "Route24": _route24_train,
     "CeruleanCity_Mart": _mart_before_gym("CeruleanCity"),
     "CeruleanCity_Gym": _gym("CeruleanCity", "Misty"),
     "CeruleanCity_PokemonCenter_1F": _center("CeruleanCity"),

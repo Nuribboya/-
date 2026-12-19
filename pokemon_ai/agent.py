@@ -45,6 +45,12 @@ class Agent(WalkMixin, BattleMixin, ItemsMixin, MovesMixin, EventsMixin):
         self.save_slot = save_slot
         self.workdir = Path(workdir)
         self.workdir.mkdir(parents=True, exist_ok=True)
+        try:      # 피드백(game2/4): 체육관에서 진 횟수 (업데이트로 다시 켜져도 유지)
+            import json as _json
+            from . import guide as _g
+            _g.GYM_LOSSES.update(_json.loads((self.workdir / "gym_losses.json").read_text(encoding="utf-8")))
+        except Exception:
+            pass
         self.notes_path = self.workdir / "notes.md"
         self.log_path = self.workdir / "log.jsonl"
         # AI 마다 다른 파일 (여러 판을 동시에 돌리면 같은 파일을 서로 덮어써서 깨진 그림을 읽었다)

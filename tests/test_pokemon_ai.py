@@ -3028,7 +3028,10 @@ def test_repeated_fight_tries_another_move(tmp_path, monkeypatch):
     first = agent.execute("fight", {"move": "VINE WHIP"})
     assert "VINE WHIP" in first
     second = agent.execute("fight", {"move": "VINE WHIP"})
-    assert second.startswith("FIGHT -> TACKLE") and "DISABLED" in second
+    # 피드백(game1): 한 번 같은 건 빗나감일 수 있다 (ROCK TOMB 명중 80) -> 두 번 이어져야 다른 기술
+    assert second.startswith("FIGHT -> VINE WHIP") and "DISABLED" not in second, second
+    third = agent.execute("fight", {"move": "VINE WHIP"})
+    assert third.startswith("FIGHT -> TACKLE"), third
 
 
 def test_learn_with_nothing_to_learn_follows_the_plan(tmp_path, monkeypatch):
@@ -7041,3 +7044,19 @@ def test_buys_potions_in_cerulean_before_misty(tmp_path):
     st.money = 6000
     out = guide.STAGE_NOW["misty"]["CeruleanCity"](st)
     assert "CeruleanCity_Mart" in out and "SUPER POTION" in out, out
+
+
+def test_after_losing_to_misty_trains_on_the_bridge_first(tmp_path):
+    """피드백(game2/4): 이슬에게 계속 전멸 (돈 $0) -> 진 뒤엔 24번도로 다리 트레이너로 먼저 훈련"""
+    from pokemon_ai import guide
+    guide.GYM_LOSSES.clear()
+    st = _overworld([_mon(5, 21, [10, 52], hp=60, max_hp=60)], map_name="CeruleanCity")
+    st.money = 0
+    assert "Route 24" not in guide.STAGE_NOW["misty"]["CeruleanCity"](st)
+    guide.GYM_LOSSES["CeruleanCity_Gym"] = 1
+    out = guide.STAGE_NOW["misty"]["CeruleanCity"](st)
+    assert "Route 24" in out and "Lv25" in out, out
+    assert "Lv25" in guide.STAGE_NOW["misty"]["Route24"](st)
+    st.party[0].level = 25
+    assert "SOUTH" in guide.STAGE_NOW["misty"]["Route24"](st)
+    guide.GYM_LOSSES.clear()
