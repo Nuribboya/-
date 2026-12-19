@@ -7284,3 +7284,13 @@ def test_route6_sends_a_low_hp_team_to_the_center_first(monkeypatch):
     assert "PokemonCenter" in guide.STAGE_NOW["surge"]["VermilionCity"](st)
     st.party[1].hp = 90
     assert "Route 6" in guide.STAGE_NOW["surge"]["VermilionCity"](st)
+
+
+def test_disabled_only_attack_falls_back_to_leech_seed(tmp_path, monkeypatch):
+    """피드백(game1 STUCK): DROWZEE 1/47 의 DISABLE 로 RAZOR LEAF 가 묶임, 나머지는 변화기뿐 -> 6번 반복"""
+    ivy = _mon(2, 24, [77, 79, 73, 75])                 # POISONPOWDER, SLEEP POWDER, LEECH SEED, RAZOR LEAF
+    st = _battle_state([ivy], kind="trainer", enemy=_mon(96, 17, [95], hp=1, max_hp=47))
+    agent, _ = _scripted_agent(tmp_path, monkeypatch, [st])
+    outs = [agent.execute("fight", {"move": "RAZOR LEAF"}) for _ in range(4)]
+    assert outs[0].startswith("FIGHT -> RAZOR LEAF") and outs[2].startswith("FIGHT -> RAZOR LEAF"), outs
+    assert outs[3].startswith("FIGHT -> LEECH SEED"), outs

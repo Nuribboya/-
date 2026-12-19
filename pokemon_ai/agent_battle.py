@@ -800,6 +800,16 @@ class BattleMixin:
                 old = moves[slot].name
                 slot = max(hit)[1] if hit else alt[0]
                 note = f" ({old} did not work last time (maybe DISABLED), so {moves[slot].name} was used instead)"
+            elif (last == slot and not skipped and not charge and not held and self._fail_streak >= 3 and alt
+                  and not hit):
+                # 피드백(game1 STUCK): DROWZEE 1/47 의 DISABLE 로 RAZOR LEAF 가 묶였는데 나머지가 전부 변화기라 6번 반복.
+                # 데미지가 쌓이는 변화기 (씨뿌리기/독) 를 먼저, 없으면 다른 기술
+                rank = {n: k for k, n in enumerate(self.RESIDUAL_MOVES)}
+                dot = sorted((i for i in alt if moves[i].name.upper().replace(" ", "") in rank),
+                             key=lambda i: rank[moves[i].name.upper().replace(" ", "")])
+                old = moves[slot].name
+                slot = dot[0] if dot else alt[0]
+                note = f" ({old} did not work 3 times (maybe DISABLED), so {moves[slot].name} was used instead)"
         if getattr(self, "_fight_sig", None) != sig:
             self._fail_streak = 0
         self._fight_sig = sig
@@ -1053,6 +1063,7 @@ class BattleMixin:
     # FRLG 가방 주머니 순서: Items, Key Items, Poke Balls (pret item_menu.c). 주머니는 끝에서 돌지 않으므로
     # LEFT 를 여러 번 누르면 어디서 시작하든 Items 로 간다. 목록도 UP 을 많이 누르면 맨 위.
     BAG_POCKET_INDEX = {"Items": 0, "Key Items": 1, "Poke Balls": 2}
+    RESIDUAL_MOVES = ("LEECHSEED", "TOXIC", "POISONPOWDER", "POISONGAS", "WILLOWISP")   # 먼저 쓸 순서 (명중 높은 순)
 
     def do_switch(self, pokemon: str, by_model: bool = False) -> str:
         st = self.mem.state()
