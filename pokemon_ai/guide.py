@@ -198,6 +198,14 @@ STARTER = ""   # 사용자(2회차): 판마다 다른 스타팅. Agent 가 perso
 
 def _lab_starter(st) -> str | None:
     from .personas import STARTER_BALL_X
+    scene = (getattr(st, "puzzle", None) or {}).get("lab_scene")
+    if scene == 1:
+        return "Professor Oak is talking: press A through his talk, then pick your starter."
+    if scene is not None and scene < 2:
+        # pret: 장면 변수가 2 가 되기 전엔 볼이 'Those are POKe BALLS' 만 말한다 -> 오박사가 데려오는 장면부터
+        return ("the Poke Balls only say 'Those are POKe BALLS' until Professor Oak brings you here himself. "
+                "Leave: go_to PalletTown, then go_to NORTH (the top edge of town). Oak stops you and walks you back "
+                "to the lab; press A through his talk, then pick your starter.")
     if not STARTER or STARTER not in STARTER_BALL_X:
         return None
     others = ", ".join(f"{n} x={x}" for n, x in STARTER_BALL_X.items() if n != STARTER)

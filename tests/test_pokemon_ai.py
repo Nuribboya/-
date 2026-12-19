@@ -3392,6 +3392,10 @@ def test_each_game_takes_a_different_starter(monkeypatch):
         party, nearby = [], []
     monkeypatch.setattr(guide, "STARTER", "SQUIRTLE")
     assert "go_to Poke Ball at x=9, y=4" in guide.now_line("starter", S())
+    S.puzzle = {"lab_scene": 0}                 # 오박사가 데려오기 전에 혼자 들어옴 -> 볼이 반응하지 않는다
+    assert "go_to NORTH" in guide.now_line("starter", S())
+    S.puzzle = {"lab_scene": 2}
+    assert "x=9, y=4" in guide.now_line("starter", S())
     monkeypatch.setattr(guide, "STARTER", "")
     assert guide.now_line("starter", S()) == ""
 

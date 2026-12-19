@@ -919,6 +919,14 @@ class FireRedMemory:
             # pret RocketHideout_B1F OnLoad: GRUNT_12 (21,27) 을 이기기 전까지 엘리베이터 쪽과 계단 쪽 사이 바리케이드
             f = 0x500 + 362
             st.puzzle = {"grunt_21_27": bool(all_flags[f // 8] >> (f % 8) & 1)}
+        if st.map_name == "PalletTown_ProfessorOaksLab":
+            # 피드백(game1/game4): 볼 앞에서 A 만 수십 번, 파티는 그대로. pret PalletTown_ProfessorOaksLab
+            # EventScript_*Ball: VAR_MAP_SCENE_PALLET_TOWN_PROFESSOR_OAKS_LAB (0x4055) 가 2 가 아니면 'Those are POKe BALLS'
+            # 만 나온다. 2 는 오박사가 마을 북쪽에서 붙잡아 데려온 장면(ChooseStarterScene)이 끝나야 된다
+            try:
+                st.puzzle = {"lab_scene": struct.unpack("<H", self.r.read(sb1 + SB1_VARS + 2 * (0x4055 - 0x4000), 2))[0]}
+            except Exception:
+                pass
         if st.map_name.startswith("VictoryRoad_") and all_flags:
             # pret VictoryRoad_*F/scripts.inc: 바위가 스위치에 서면 VAR_MAP_SCENE_VICTORY_ROAD_* = 100 (boulders.py)
             try:
