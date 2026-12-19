@@ -297,6 +297,16 @@ class WalkMixin:
                 if current(st)[1] is not None and current(st)[1].key == "league":
                     return self._route23_train(st)
                 return ""
+            if st.map_name == "Route25" and not st.in_battle:
+                from .guide import (current, gym_train_level, _hurt, route25_next_trainer, ROUTE25_GRASS)
+                if (current(st)[1] is not None and current(st)[1].key == "misty"
+                        and gym_train_level(st, "CeruleanCity_Gym") and not _hurt(st)
+                        and not route25_next_trainer(st)):
+                    return self._grass_train(st, ROUTE25_GRASS, "Route 25",
+                                             lambda s: not gym_train_level(s, "CeruleanCity_Gym") or _hurt(s),
+                                             lambda s: f"until your strongest Pokemon is Lv"
+                                                       f"{gym_train_level(s, 'CeruleanCity_Gym') or 'ready'}")
+                return ""
             if not st.map_name.startswith("VictoryRoad_"):
                 return ""
             from .guide import current, prep_ready
@@ -314,8 +324,15 @@ class WalkMixin:
     def _route23_train(self, st) -> str:
         """사용자 요청: 챔피언로드 전에 23번도로 풀숲 (pret Lv32~44) 에서 키운다. 풀숲 줄 (13..16, 42) 까지 걸어가
         좌우로 왔다 갔다 한다. 배틀이 나면 멈추고 (약한 포켓몬이 먼저 나와 경험치를 나눔), 많이 다쳤으면 하지 않는다"""
-        from .guide import ROUTE23_GRASS, _badly_hurt, prep_ready, _prep_note
-        if prep_ready(st) or _badly_hurt(st) or self._trainee_down(st):
+        from .guide import ROUTE23_GRASS, _badly_hurt, prep_ready
+        return self._grass_train(st, ROUTE23_GRASS, "Route 23", lambda s: prep_ready(s) or _badly_hurt(s))
+
+    def _grass_train(self, st, grass, label, done, note=None) -> str:
+        """풀숲 한 줄까지 걸어가 좌우로 왔다 갔다 (배틀이 나면 멈춤). done(st) 이면 하지 않는다"""
+        from .guide import _prep_note
+        _prep_note = note or _prep_note
+        ROUTE23_GRASS = grass
+        if done(st) or self._trainee_down(st):
             return ""
         xs = [x for x, _ in ROUTE23_GRASS]
         try:
@@ -330,19 +347,19 @@ class WalkMixin:
                 return ""                     # 물 건너 남쪽: 공략대로 go_to (파도타기) 하면 입구 쪽 땅에 닿는다
             why = self._walk_path(path)
             if why:
-                return f"Training on Route 23: walking to the tall grass stopped ({why})."
+                return f"Training on {label}: walking to the tall grass stopped ({why})."
             log.append("walked to the tall grass")
         for i in range(8):
             st = self.mem.state()
             if st.in_battle:
-                return (f"Training on Route 23 ({_prep_note(st)}): {', '.join(log)}. A wild Pokemon appeared: "
+                return (f"Training on {label} ({_prep_note(st)}): {', '.join(log)}. A wild Pokemon appeared: "
                         "fight it, then go_to again.")
             if (st.x, st.y) not in ROUTE23_GRASS:
                 break
             d, n = ("RIGHT", max(xs) - st.x) if st.x < max(xs) else ("LEFT", st.x - min(xs))
             self.do_walk(d, n)
             log.append(f"{d} {n}")
-        return f"Training on Route 23 ({_prep_note(self.mem.state())}): {', '.join(log)} in the tall grass."
+        return f"Training on {label} ({_prep_note(self.mem.state())}): {', '.join(log)} in the tall grass."
 
     def _league_trainee(self, st):
         """사천왕 준비 중 키울 포켓몬 (칸, 포켓몬): Lv50 아래에서 가장 높은 (데미지 기술 있는) 포켓몬. 기절해도 포함"""

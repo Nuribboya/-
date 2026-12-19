@@ -7126,7 +7126,7 @@ def test_route25_keeps_training_until_the_level_then_heads_back():
     guide.GYM_LOSSES.clear()
     guide.GYM_LOSSES["CeruleanCity_Gym"] = 1
     st = _overworld([_mon(5, 21, [10, 52], hp=60, max_hp=60)], map_name="Route25")
-    assert "EAST" in guide.STAGE_NOW["misty"]["Route25"](st)
+    assert "train here" in guide.STAGE_NOW["misty"]["Route25"](st)
     st.party[0].level = 25
     assert "WEST" in guide.STAGE_NOW["misty"]["Route25"](st)
     guide.GYM_LOSSES.clear()
@@ -7162,3 +7162,41 @@ def test_state_reads_last_heal_location():
     from pokemon_ai.maps import map_name
     assert firered.SB1_LAST_HEAL == 0x1C
     assert map_name(9, 1) == "VermilionCity_PokemonCenter_1F"
+
+
+def test_route25_training_goes_trainer_by_trainer_then_grass(monkeypatch):
+    """피드백(game2/4): 25번도로엔 동쪽 출구가 없어 'go_to EAST' no route 반복 -> 다음 트레이너, 다 끝나면 풀숲"""
+    from pokemon_ai import guide
+    monkeypatch.setitem(guide.GYM_LOSSES, "CeruleanCity_Gym", 2)
+    st = _overworld([_mon(5, 22, [10, 52], hp=60, max_hp=60)], map_name="Route25")
+    st.x, st.y = 0, 9
+    st.nearby = ["person at x=11, y=4 (11 RIGHT)", "person at x=17, y=7 (17 RIGHT)", "person at x=49, y=10"]
+    out = guide.STAGE_NOW["misty"]["Route25"](st)
+    assert "go_to person at x=11, y=4" in out and "EAST" not in out, out
+    st.x, st.y = 10, 4                                   # 첫 트레이너 옆 -> 다음 트레이너
+    assert "person at x=17, y=7" in guide.STAGE_NOW["misty"]["Route25"](st)
+    st.x = 45                                            # 트레이너가 끝났으면 풀숲
+    assert guide.route25_next_trainer(st) == ""
+    assert "tall grass" in guide.STAGE_NOW["misty"]["Route25"](st)
+    # 에이전트: 풀숲 줄까지 걸어가 좌우로
+    from pokemon_ai.agent import Agent
+    a = Agent.__new__(Agent)
+    pos = {"x": 1, "y": 4}
+    walks = []
+
+    def state():
+        s2 = _overworld(st.party, map_name="Route25")
+        s2.x, s2.y = pos["x"], pos["y"]
+        return s2
+    a.mem = type("M", (), {"state": lambda self: state(), "reach": {}})()
+    a._trainee_down = lambda s: False
+    a._ensure_trainee_lead = lambda: ""
+
+    def walk(d, n):
+        walks.append((d, n))
+        pos["x"] += n if d == "RIGHT" else -n
+        return f"moved {n}/{n}"
+    a.do_walk = walk
+    out = a._grass_train(state(), guide.ROUTE25_GRASS, "Route 25",
+                         lambda s: not guide.gym_train_level(s, "CeruleanCity_Gym"), lambda s: "goal")
+    assert "Training on Route 25" in out and walks[:2] == [("RIGHT", 7), ("LEFT", 7)], (out, walks)

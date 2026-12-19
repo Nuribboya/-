@@ -388,11 +388,34 @@ def _route24_train(st):
     return "go_to SOUTH (Cerulean City) and battle Misty in the gym."
 
 
+# pret data/maps/Route25/map.json 트레이너 (TRAINER_TYPE_NORMAL) 자리, data/layouts/Route25/map.bin MB_TALL_GRASS
+ROUTE25_TRAINERS = {(11, 4), (18, 2), (17, 7), (22, 4), (22, 8), (27, 9), (28, 4), (36, 4), (42, 5)}
+ROUTE25_GRASS = [(x, 4) for x in range(1, 9)]
+
+
+def route25_next_trainer(st) -> str:
+    """동쪽에 남은 다음 트레이너 (주변 목록에 있는 것). 피드백(game2/4): 'go_to EAST' 는 25번도로에 동쪽 출구가 없어 no route"""
+    best = None
+    for n in getattr(st, "nearby", []) or []:
+        m = re.match(r"person at x=(\d+), y=(\d+)", n)
+        if not m:
+            continue
+        x, y = int(m.group(1)), int(m.group(2))
+        if (x, y) in ROUTE25_TRAINERS and x > st.x + 1 and (best is None or x < best[0]):
+            best = (x, y)
+    return f"person at x={best[0]}, y={best[1]}" if best else ""
+
+
 def _route25_train(st):
     need = gym_train_level(st, "CeruleanCity_Gym")
     if need and not _hurt(st):
-        return (f"train here: go_to EAST along Route 25 and beat its trainers (and wild Pokemon in the grass) until "
-                f"your strongest Pokemon is Lv{need}.")
+        nxt = route25_next_trainer(st)
+        if nxt:
+            return (f"train here: go_to {nxt} (the next trainer to the east) and battle; keep going east trainer by "
+                    f"trainer until your strongest Pokemon is Lv{need}.")
+        return (f"train here: the trainers are done, so battle wild Pokemon in the tall grass at the west end "
+                f"(x=1..8, y=3..4): go_to walks you there, then walk LEFT and RIGHT in it until your strongest "
+                f"Pokemon is Lv{need}.")
     return "go_to WEST (Route 24), then back south over the bridge to Cerulean City."
 
 
