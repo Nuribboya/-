@@ -22,6 +22,7 @@
  *   F5 / F8 = 상태 저장 / 불러오기   F12 = 선택 게임 스크린샷   F10 = 창 전체 스크린샷
  *   F9 = 선택한 게임을 처음부터 (리셋)
  *   F7 = 맨 위 비용 계기판 보이기/숨기기 (AI 비용 vs 후원, --no-meter 로 끄고 시작)
+ *   F1 = 비용 계기판 글자 크기 바꾸기 (보통 -> 크게 -> 아주 크게 -> 보통, --meter-size 0~2 로 시작 크기)
  *   F6 = AI 자막 줄 보이기/숨기기 (--ai 일 때 게임 아래에 AI 의 생각을 영문으로 표시, --no-captions 로 끄고 시작)
  *   - / + (=) = 배속 내리기/올리기 (1~8배, --speed N 으로 시작 배속 지정)
  * 이어하기: 종료할 때와 1분마다 게임마다 지금 상태를 "게임이름.resume.state" 에 자동 저장하고,
@@ -470,8 +471,16 @@ static SDL_Texture *meter_tex;
 static int meter_w, meter_h;
 static uint32_t meter_key;
 
-static int meter_height(int out_w) {
+/* 사용자 요청: 계기판이 너무 작다 -> 기본을 한 단계 키우고 F1 로 더 키울 수 있게 */
+static int meter_boost = 1;
+
+static int meter_scale(int out_w) {
     int fs = out_w / 960 > 1 ? out_w / 960 : 1;
+    return fs + meter_boost;
+}
+
+static int meter_height(int out_w) {
+    int fs = meter_scale(out_w);
     return (FONT_H * fs + 3 * fs) * 2 + 4 * fs;
 }
 
@@ -495,7 +504,7 @@ static void draw_meter(SDL_Renderer *ren, int w, int h) {
         uint32_t *px = malloc((size_t)w * h * 4);
         if (!px) return;
         for (int i = 0; i < w * h; i++) px[i] = 0xFF0E1018;
-        int fs = w / 960 > 1 ? w / 960 : 1;
+        int fs = meter_scale(w);
         int lh = FONT_H * fs + 3 * fs, x = 8 * fs, y1 = 2 * fs, y2 = y1 + lh + 2 * fs;
         char a[96], b[96], c[96];
         snprintf(a, sizeof a, "AI COST today $%.2f", m->cost_today);
@@ -633,6 +642,7 @@ int main(int argc, char **argv) {
         else if (!strcmp(a, "--empty")) start_empty = true;
         else if (!strcmp(a, "--no-captions")) show_captions = false;
         else if (!strcmp(a, "--no-meter")) show_meter = false;
+        else if (!strcmp(a, "--meter-size") && i + 1 < argc) { meter_boost = atoi(argv[++i]); if (meter_boost < 0 || meter_boost > 2) meter_boost = 1; }
         else if (!strcmp(a, "--speed") && more) {
             g_speed = atoi(argv[++i]);
             if (g_speed < 1) g_speed = 1;
@@ -763,6 +773,7 @@ int main(int argc, char **argv) {
             case SDLK_F4: show_border = !show_border; break;
             case SDLK_F6: show_captions = !show_captions; break;
             case SDLK_F7: show_meter = !show_meter; break;
+            case SDLK_F1: meter_boost = (meter_boost + 1) % 3; meter_w = 0; break;
             case SDLK_EQUALS: case SDLK_PLUS: case SDLK_KP_PLUS:
                 if (g_speed < MAX_SPEED) g_speed++;
                 printf("배속: %d배\n", g_speed);
