@@ -413,7 +413,9 @@ class Agent(WalkMixin, BattleMixin, ItemsMixin, MovesMixin, EventsMixin):
     def _evolving(self) -> bool:
         try:
             # mem.u32 를 거치지 않고 바로 읽는다 (화면 전환을 u32 로 지켜보는 다른 코드의 읽기 순서를 흐트리지 않게)
-            return int.from_bytes(self.mem.r.read(G_MAIN_CB2, 4), "little") in self.EVOLUTION_CB2
+            # 피드백(꼬부기 Lv25 또 진화 안 함): GBA 함수 포인터는 Thumb 표시로 끝 비트가 1 (0x080CE711) ->
+            # 심볼 주소 (0x080CE710) 와 비교하려면 끝 비트를 지운다. 예전엔 한 번도 맞지 않았다
+            return (int.from_bytes(self.mem.r.read(G_MAIN_CB2, 4), "little") & ~1) in self.EVOLUTION_CB2
         except Exception:
             return False
 
@@ -425,7 +427,9 @@ class Agent(WalkMixin, BattleMixin, ItemsMixin, MovesMixin, EventsMixin):
         orig = bridge.press
 
         def press(keys, hold=6, wait=20, _orig=orig):
-            if keys == "B" and self._evolving():
+            # 사용자 요청: 진화할 땐 아무것도 누르지 않게. pret evolution_scene.c 에서 진화를 멈추는 건 B 뿐이고
+            # A 는 진화 뒤 기술 배우기 질문에 필요해서 A 만 남긴다
+            if keys != "A" and self._evolving():
                 self._evo_seen["b_held"] = self._evo_seen.get("b_held", 0) + 1
                 bridge.wait(hold + wait)
                 return None
@@ -462,12 +466,13 @@ class Agent(WalkMixin, BattleMixin, ItemsMixin, MovesMixin, EventsMixin):
         if not self._evolving():
             return ""
         self._evo_seen["scenes"] = self._evo_seen.get("scenes", 0) + 1
-        for _ in range(40):
+        for i in range(40):
             self.bridge.wait(60)
             if not self._evolving():
                 break
-            self.bridge.press("A", hold=6, wait=30)
-        return "A Pokemon was evolving: waited and pressed A (never B, which cancels it) until it finished. "
+            if i >= 12:                 # 진화 애니메이션 (약 10초) 동안은 아무것도 누르지 않는다
+                self.bridge.press("A", hold=6, wait=30)
+        return "A Pokemon was evolving: waited without pressing anything until it finished (B would cancel it). "
 
     def execute(self, name: str, args: dict) -> str:
         self.set_doing(self.describe(name, args))

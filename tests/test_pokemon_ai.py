@@ -7003,7 +7003,8 @@ def test_b_is_never_pressed_while_a_pokemon_evolves(tmp_path, monkeypatch):
     agent._evolving = lambda: evo["n"] > 0
     bridge.pressed.clear()
     agent.bridge.press("B", hold=6, wait=40)
-    assert "B" not in bridge.pressed, bridge.pressed
+    agent.bridge.press("DOWN", hold=6, wait=40)
+    assert "B" not in bridge.pressed and "DOWN" not in bridge.pressed, bridge.pressed
 
     orig_wait = bridge.wait
     def wait(n):
@@ -7016,6 +7017,10 @@ def test_b_is_never_pressed_while_a_pokemon_evolves(tmp_path, monkeypatch):
     agent.bridge.press("B", hold=6, wait=40)
     assert bridge.pressed[-1] == "B"
     assert 0x080CE710 in agent.EVOLUTION_CB2
+    # 실제 메모리의 함수 포인터는 Thumb 표시로 끝 비트가 1
+    del agent._evolving
+    agent.mem.r.read = lambda a, n: (0x080CE711).to_bytes(4, "little")
+    assert agent._evolving()
 
 
 def test_buys_potions_in_pewter_before_mt_moon(tmp_path):
