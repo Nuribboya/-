@@ -496,7 +496,9 @@ class HybridAgent(Agent):
             # 피드백(game1/game4): 배틀 안에서 'switch IVYSAUR' / 'fight ASTONISH' 가 같은 결과로 수백 번 반복되고
             # 위치도 그대로인데, 배틀 행동이라 막힘 알림도 안 뜸. 같은 행동+결과가 계속되면 글/질문 창일 수 있으니
             # A 로 넘겨 보고, 막힘으로 보고한다 (화면 확인용)
-            sig = (name, json.dumps(args, sort_keys=True), out[:100])
+            # 피드백(game1 STUCK, 상록숲): METAPOD HP 11->8->6->4 로 진행 중인데 'fight TACKLE' 결과 앞 100자가
+            # '...(TACKLE PP 2' 에서 잘려 6번 같다고 봄 -> 결과 전체를 비교한다
+            sig = (name, json.dumps(args, sort_keys=True), out)
             self._same = (self._same + 1) if sig == getattr(self, "_same_sig", None) else 1
             self._same_sig = sig
             # 피드백(game4): 전설 포켓몬에 볼을 던지는 건 매번 볼이 줄어드는 진행인데 결과 앞 100자가 같아 A x3 이 눌림
