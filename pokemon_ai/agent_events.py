@@ -1,0 +1,326 @@
+"""Agent 의 맵 이벤트: PC 맡기기/전설 조우/포켓몬 저택/퀴즈 (agent.py 에서 나눔: 동작은 그대로)."""
+
+from __future__ import annotations
+
+from .agent_common import *  # noqa: F401,F403
+from .agent_common import _where, _version  # noqa: F401
+
+
+class EventsMixin:
+
+    # ---- 포켓몬센터 PC: 서핑 포켓몬을 박스에서 꺼낸다 (사용자 승인) ------------------------------------------------
+    # 피드백(game3): 파티 6마리 중 SURF 를 배울 포켓몬이 없어 무인발전소/홍련섬에 못 감. 실프 7층 LAPRAS 는 파티가
+    # 꽉 차 PC 로 갔다. pret: pc.inc (booted up -> Which PC? -> someone's PC -> Storage opened), pss_menu.c
+    # (WITHDRAW, DEPOSIT, MOVE, ITEMS, SEE YA; 처음 커서 = 지난번 고른 것), pss_data.c (맡기기: 파티 칸 0 부터 DOWN,
+    # 메뉴 첫 줄 STORE / 꺼내기: 박스 칸 0 부터 6열, 메뉴 첫 줄 WITHDRAW, 제목에서 LEFT/RIGHT = 박스 넘김, DOWN = 칸 2),
+    # pss_tasks.c (B -> 'Continue Box operations?' YES/NO, B = 나가기)
+    PC_SPOT = (11, 2)            # LAYOUT_POKEMON_CENTER_1F: PC (11,1) (MB_PC 0x83) 바로 아래에서 위를 보고 A
+    PC_TRIES = 2
+
+    def _needs_surfer(self, st) -> bool:
+        if not st.party or st.in_battle:
+            return False
+        # HM03 이 가방에 있는지는 보지 않는다 (피드백: game3 이 센터에서 PC 를 한 번도 안 쓰고 간호사만 반복 -
+        # 조용히 건너뛸 조건을 줄이고, 꺼낸 뒤 가르치기가 안 되면 그 이유를 결과로 남긴다)
+        return not any(m.species_id in self.SURF_SPECIES or any(mv.id == self.SURF_ID for mv in m.moves)
+                       for m in st.party)
+
+    PC_RETRY_AFTER = 1200   # 3번 실패 뒤 20분 지나면 다시 시도
+
+    LEGENDS = (145, 144, 146, 150)    # ZAPDOS, ARTICUNO, MOLTRES, MEWTWO
+
+    def _legend_hook(self, st) -> str:
+        """사용자 피드백: game3 이 썬더를 잡았는데 파티가 꽉 차 PC 로 가서 엔트리에 없음 (Lv50 이 놀고 있음).
+        센터 안에서 PC 박스에 전설 포켓몬이 있고 파티에 없으면 가장 약한 포켓몬과 바꾼다. 없으면 10분 동안 다시 안 본다"""
+        if time.time() < getattr(self, "_legend_quiet_until", 0) or getattr(self, "_legend_fails", 0) >= 2:
+            return ""
+        if len(st.party) >= 6 and self._deposit_slot(st) is None:
+            return ""
+        try:
+            _cur, mons = self.mem.read_boxes()
+        except Exception:
+            self._legend_quiet_until = time.time() + 600
+            return ""
+        have = {m.species_id for m in st.party}
+        pick = next(((b, i, sp) for want in self.LEGENDS for b, i, sp in mons if sp == want and sp not in have), None)
+        if pick is None:
+            self._legend_quiet_until = time.time() + 600
+            return ""
+        name = self.mem.species_name(pick[2])
+        out = self.do_pc_swap(pick)
+        if any(m.species_id == pick[2] for m in self.mem.state().party):
+            return f"(Took {name} out of the PC box into the party: it is much stronger than the others.) " + out
+        self._legend_fails = getattr(self, "_legend_fails", 0) + 1
+        return f"(PC: tried to take {name} out of the box, but it did not work: {out.strip('() ')}) "
+
+    def _pc_hook(self, st) -> str:
+        """센터 안이고 파티에 서핑 포켓몬이 없으면 PC 에서 꺼낸다. 피드백(사용자): game3 이 센터에서 무한 반복 ->
+        실패 이유를 행동 결과로 남기고 (피드백 표에 보임), 3번 실패하면 공략이 센터로 보내지 않게 한다"""
+        from . import guide
+        try:
+            if guide.PC_GAVE_UP and time.time() - getattr(self, "_pc_gave_up_at", 0) > self.PC_RETRY_AFTER:
+                guide.PC_GAVE_UP, self._pc_fails = False, 0          # 포기는 영원하지 않게: 시간이 지나면 다시 시도
+            if (not getattr(st, "in_battle", True) and str(getattr(st, "map_name", "")).endswith("_PokemonCenter_1F")
+                    and not self._needs_surfer(st)):
+                return self._legend_hook(st)
+            if (getattr(st, "in_battle", True) or not str(getattr(st, "map_name", "")).endswith("_PokemonCenter_1F")
+                    or not self._needs_surfer(st) or guide.PC_GAVE_UP or not guide._s(st, "lapras")):
+                # 피드백(game1/game2): 아직 LAPRAS 를 안 받았는데 센터마다 PC 를 열어 행동을 버림 -> 받은 뒤에만
+                return ""
+            self._pc_fails = getattr(self, "_pc_fails", 0)
+            try:
+                cur, mons = self.mem.read_boxes()
+            except Exception as e:
+                cur, mons, why = 0, [], f"could not read the PC boxes ({type(e).__name__})"
+            else:
+                why = ""
+            pick = next(((b, i, sp) for b, i, sp in mons if sp in self.SURF_SPECIES), None)
+            if pick is None:
+                why = why or (f"no Pokemon that can SURF is in the PC boxes ({len(mons)} Pokemon in the boxes, "
+                              f"box {cur + 1} open)")
+                out = ""
+            else:
+                out = self.do_pc_swap(pick)
+                if any(m.species_id == pick[2] for m in self.mem.state().party):
+                    self._pc_fails = 0
+                    return out
+                why = out.strip("() ") or "the PC menus did not go as expected"
+            self._pc_fails += 1
+            guide.PC_WHY = why
+            if self._pc_fails >= 3:
+                guide.PC_GAVE_UP, self._pc_gave_up_at = True, time.time()
+                return f"(PC: {why}. Gave up on the PC after 3 tries; follow the plan.) "
+            return f"(PC try {self._pc_fails}/3: {why}.) "
+        except Exception as e:
+            return f"(PC error: {type(e).__name__}: {e}) "
+
+    def _deposit_slot(self, st):
+        """맡길 포켓몬: HM 기술이 없고 가장 레벨이 낮은 포켓몬 (가장 센 포켓몬은 빼고). 같으면 뒤쪽"""
+        top = max(m.level for m in st.party)
+        cands = [(m.level, -i, i) for i, m in enumerate(st.party)
+                 if not any(mv.id in self.HM_MOVE_IDS for mv in m.moves) and m.level < top]
+        return min(cands)[2] if cands else None
+
+    def do_pc_swap(self, pick) -> str:
+        st = self.mem.state()
+        box, pos, species = pick
+        press = lambda b, w, h=6: self.bridge.press(b, hold=h, wait=w)
+        name = self.mem.species_name(species)
+        need_room = len(st.party) >= 6
+        drop = self._deposit_slot(st) if need_room else None
+        if need_room and drop is None:
+            return "(no Pokemon can be left in the PC: every one knows an HM move)"
+        # 1. PC 앞 (11,2) 까지 걷고 위를 본다. 센터 안 사람이 좌우로 걸어 다녀 길을 막으면 다시 길을 찾는다
+        for _attempt in range(4):
+            if tuple(self._position()[2:]) == self.PC_SPOT:
+                break
+            if _attempt:
+                st = self.mem.state()
+            path = (getattr(self.mem, "reach", {}) or {}).get(self.PC_SPOT)
+            if path is None:
+                if _attempt:
+                    self.bridge.wait(60)
+                    continue
+                return f"(no path to the PC spot x=11, y=2 from x={st.x}, y={st.y})"
+            runs = []
+            for d in path:
+                if runs and runs[-1][0] == d:
+                    runs[-1][1] += 1
+                else:
+                    runs.append([d, 1])
+            for d, n in runs:
+                if "moved 0/" in str(self.do_walk(d, n)):
+                    break
+        if tuple(self._position()[2:]) != self.PC_SPOT:
+            return f"(walked toward the PC but stopped at {tuple(self._position()[2:])})"
+        press("UP", 12, 3)
+        ow = self.mem.u32(G_MAIN_CB2)
+        self.mem.overworld_cb2 = ow
+        # 2. 'booted up the PC.' -> 'Which PC?' (SOMEONE'S PC) -> 'Accessed someone's PC.' -> 'Storage System opened.'
+        # 글이 다 나오기 전에 A 를 누르면 글만 빨리 끝나고 다음으로 안 넘어가 한 칸씩 밀린다 (피드백 game3: 'storage menu
+        # did not open'). 글자 속도 보통이면 'POKéMON Storage System opened.' 가 130 프레임쯤 -> 넉넉히 기다린다
+        for _ in range(4):
+            press("A", 260)
+        # PC 를 새로 켜면 저장 메뉴 커서는 항상 WITHDRAW (pss_menu.c ShowPokemonStorageSystemPC: tSelectedOption = 0).
+        # 박스에서 돌아올 때만 방금 고른 메뉴에 커서가 있다. 예전엔 지난번 값을 기억해 두 번째 시도부터 메뉴가 어긋났다
+        option = 0
+
+        def enter(want: int) -> bool:
+            nonlocal option
+            for _ in range((option - want) % 5):
+                press("UP", 20)
+            press("A", 180)
+            option = want
+            return self.mem.u32(G_MAIN_CB2) != ow
+
+        def leave_box():
+            press("B", 60)                                # 'Continue Box operations?'
+            press("B", 180)                               # NO -> 저장 메뉴로
+
+        log = []
+        if drop is not None:
+            dropped = st.party[drop]
+            if not enter(1):                              # DEPOSIT
+                self._escape_menus()
+                return "(tried the PC to get a Pokemon that can SURF, but the storage menu did not open)"
+            self.bridge.wait(60)
+            for _ in range(drop):
+                press("DOWN", 14)
+            press("A", 40)                                # STORE / SUMMARY / MARK / RELEASE / CANCEL
+            press("A", 90)                                # STORE -> 'Deposit in which BOX?'
+            press("A", 150)                               # 지금 박스
+            leave_box()
+            log.append(f"put {dropped.species} Lv{dropped.level} in the PC box")
+            cur, mons = self.mem.read_boxes()
+            again = next(((b, i, sp) for b, i, sp in mons if sp == species), None)
+            if again:
+                box, pos = again[0], again[1]
+        if not enter(0):                                  # WITHDRAW
+            self._escape_menus()
+            return f"(PC: {', '.join(log) or 'nothing done'}; the box did not open to take out {name})"
+        self.bridge.wait(60)
+        cur, _ = self.mem.read_boxes()
+        start = 0
+        if cur != box:
+            press("UP", 20)                               # 칸 0 -> 박스 제목
+            for _ in range(14):                           # 한 번에 한 박스씩 넘기고 메모리로 확인
+                cur, _ = self.mem.read_boxes()
+                if cur == box:
+                    break
+                press("RIGHT" if (box - cur) % 14 <= 7 else "LEFT", 70, 4)
+            press("DOWN", 20)                             # 제목 -> 칸 2
+            start = 2
+        for _ in range(pos // 6):
+            press("DOWN", 14)
+        col = pos % 6 - start % 6
+        for _ in range(abs(col)):
+            press("RIGHT" if col > 0 else "LEFT", 14)
+        press("A", 40)                                    # WITHDRAW / SUMMARY / MARK / RELEASE / CANCEL
+        press("A", 150)                                   # WITHDRAW
+        leave_box()
+        press("B", 90)                                    # 저장 메뉴 -> 'Which PC?'
+        press("B", 90)                                    # PC 끄기
+        for _ in range(2):
+            press("B", 30)
+        self._escape_menus()
+        after = self.mem.state()
+        if any(m.species_id == species for m in after.party):
+            log.append(f"took {name} out of the box")
+            out = f"(At the PC: {', '.join(log)}.) "
+            if not any(mv.id == self.SURF_ID for m in after.party for mv in m.moves):
+                try:
+                    out += self.do_teach_hm("SURF", name)
+                except Exception as e:
+                    out += f"Teach SURF with the learn tool next ({e})."
+            return out
+        return f"(PC: {', '.join(log) or 'nothing done'}; {name} is not in the party yet, will try again.)"
+
+    def _mansion_statue_target(self, target: str) -> str:
+        """피드백(game4): 저택 B1F 에서 공략은 '(24,29) 석상' 인데 가까운 (27,5) 만 눌러 켰다 껐다 30번.
+        저택에서 다른 석상을 고르면 공략의 석상으로 바꿔 간다 (석상마다 하는 일이 달라 엉뚱한 것은 길을 다시 막는다)"""
+        if "sign or machine at" not in target.lower():
+            return target
+        try:
+            st = self.mem.state()
+            if not (str(st.map_name).startswith("PokemonMansion") or st.map_name == "CinnabarIsland_Gym"):
+                return target
+            from .guide import goal_text
+            now = next((ln for ln in goal_text(st).splitlines() if ln.startswith("RIGHT NOW")), "")
+        except Exception:
+            return target
+        m = re.search(r"go_to (sign or machine at x=\d+, y=\d+)", now)
+        if m and m.group(1).lower() != target.strip().lower():
+            return m.group(1)
+        return target
+
+    def _cinnabar_quiz(self, target: str) -> str:
+        """피드백(game3/4): 홍련 체육관에서 퀴즈 기계에 말을 건 뒤 규칙 글 5장 + YES/NO 를 못 넘김.
+        pret CinnabarIsland_Gym: 규칙 msgbox 5장 -> 질문 MSGBOX_YESNO (커서 YES) -> 맞으면 문이 열리고 FLAG_CINNABAR_GYM_QUIZ_n,
+        틀리면 트레이너 배틀 (그 뒤에도 문이 열림). 느린 글자 속도에서도 한 장이 다 나오게 기다린다"""
+        st0 = self.mem.state()
+        if st0.map_name != "CinnabarIsland_Gym" or st0.in_battle:
+            return ""
+        m = re.search(r"x=(\d+), y=(\d+)", target)
+        if not m:
+            return ""
+        from .guide import CINNABAR_QUIZ
+        x, y = int(m.group(1)), int(m.group(2))
+        idx = next((i for i, ((qx, qy), _a) in enumerate(CINNABAR_QUIZ) if qy == y and x in (qx, qx + 1)), None)
+        if idx is None:
+            return ""
+        ans = CINNABAR_QUIZ[idx][1]
+        done = lambda: bool(((self.mem.state().puzzle or {}).get("quiz") or [False] * 6)[idx])
+        if done():
+            return ""
+        self.bridge.wait(400)
+        for _ in range(5):                                  # 규칙 글 5장
+            self.bridge.press("A", hold=6, wait=400)
+        if ans == "NO":
+            self.bridge.press("DOWN", hold=4, wait=30)
+        self.bridge.press("A", hold=6, wait=300)
+        for _ in range(4):                                  # 'Correct! Go on through.' 등 닫기 (B 는 다시 말을 걸지 않음)
+            st = self.mem.state()
+            if st.in_battle or done():
+                break
+            self.bridge.press("B", hold=6, wait=150)
+        st = self.mem.state()
+        if st.in_battle:
+            return f" Answered {ans} to quiz {idx + 1}: it was judged wrong, a trainer battle started (the door opens after it)."
+        return (f" Answered {ans} to quiz {idx + 1}: the door opened." if done()
+                else f" Tried to answer {ans} to quiz {idx + 1}, but the door did not open yet.")
+
+    # (맵, 사람 좌표) -> 받으면 켜지는 story 플래그
+    GIFT_MONS = {("SilphCo_7F", 0, 7): ("lapras", "LAPRAS")}
+
+    def _gift_mon_text(self, target: str) -> str:
+        """선물 포켓몬: pret SilphCo_7F LaprasGuy 는 givemon 뒤 'Give a nickname?' YES/NO (기본 YES) 를 묻고 마지막에야
+        FLAG_GOT_LAPRAS_FROM_SILPH 를 켠다. 피드백(game1): A 만 눌러 이름 짓는 화면에 들어가 (0,8) 에서 go_to 3번+.
+        B 는 글을 넘기고 YES/NO 에는 NO 로 답한다. 이미 이름 화면이면 START (OK 로) -> A 로 기본 이름으로 끝낸다"""
+        m = re.search(r"x=(\d+), y=(\d+)", target)
+        xy = (int(m.group(1)), int(m.group(2))) if m else None
+        if xy is None or not any(k[1:] == xy for k in self.GIFT_MONS):
+            return ""
+        st = self.mem.state()
+        gift = self.GIFT_MONS.get((st.map_name, *xy))
+        if not gift or st.story.get(gift[0]):
+            return ""
+        flag, name = gift
+        got = lambda: bool(self.mem.state().story.get(flag))
+        for i in range(14):
+            if i == 8:
+                self.bridge.press("START", hold=6, wait=30)   # 이름 화면: 커서를 OK 로
+                self.bridge.press("A", hold=6, wait=90)
+                continue
+            self.bridge.wait(40)
+            if got():
+                break
+            self.bridge.press("B", hold=6, wait=40)
+        for _ in range(3):
+            self.bridge.press("B", hold=6, wait=30)
+        if got():
+            return f" Got {name} (answered NO to the nickname question); it is in your party or the PC."
+        return f" Pressed B through the text, but {name} is not confirmed yet: press A on him again."
+
+    def _mansion_switch_yes(self) -> str:
+        """피드백(game3/4): 저택 석상 앞에서 go_to 만 반복 - A 한 번이면 'A secret switch! Press it?' YES/NO 가 뜨고,
+        다음 go_to 의 방향키가 커서를 NO 로 옮겨 매번 '안 누름'. 글이 다 나오면 YES(기본 커서) 를 A 로 고르고,
+        'Who wouldn't?' 는 B 로 닫는다 (A 를 또 누르면 석상에 다시 말을 걸어 스위치가 되돌아감)"""
+        st0 = self.mem.state()
+        if not str(st0.map_name).startswith("PokemonMansion") or st0.in_battle:
+            return ""
+        # 피드백(game4): game3 은 됐는데 game4 는 '안 바뀜' 반복 - 게임마다 글자 속도 설정이 달라, 느린 글은 120 프레임에
+        # 다 안 나옴 -> A 는 글만 빨리 끝내고 뒤이은 B 가 YES/NO 에서 NO 를 고름. 느림 (8 프레임/글자) 기준으로 기다린다.
+        # 스위치 깃발은 'Who wouldn't?' 를 닫은 뒤에 바뀐다 -> B 로 닫고 (A 는 석상에 다시 말을 걺) 바뀔 때까지 확인
+        # 피드백(game4): 위 방법도 '안 바뀜' 반복 -> 대화가 어느 단계에 있든 통하게, A 를 한 번씩 누르고 깃발을 확인한다.
+        # (글 넘기기 -> YES -> 'Who wouldn't?' 닫기 순서. 깃발이 바뀌는 즉시 멈춰 석상에 다시 말을 걸지 않는다)
+        before = bool((st0.puzzle or {}).get("switch"))
+        self.bridge.wait(300)
+        after, presses = before, 0
+        for presses in range(1, 7):
+            self.bridge.press("A", hold=6, wait=250)
+            after = bool((self.mem.state().puzzle or {}).get("switch"))
+            if after != before:
+                break
+        self.bridge.press("B", hold=6, wait=60)
+        return (f" Answered YES: the secret switch is now {'ON' if after else 'OFF'} (walls changed, A x{presses})."
+                if after != before else f" Tried to answer YES (A x{presses}), but the switch did not change.")

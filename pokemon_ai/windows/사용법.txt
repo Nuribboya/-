@@ -1,0 +1,124 @@
+포켓몬 AI 실행 파일 (윈도우)
+
+[놓는 곳]
+이 .bat 파일들을 pokemon_ai 폴더 "안"에 넣으세요. (pokemon_ai 폴더 옆에 두어도 됩니다)
+
+[한 번에 시작 (추천)]
+START_ALL.bat 하나만 더블클릭하면:
+  Ollama 확인 -> 에뮬레이터 실행(방송 모드 + AI 연결, 지난 게임 이어서) -> 게임마다 AI 창이 열립니다.
+이제 창은 두 개뿐입니다: 게임 화면(에뮬레이터)과 START_ALL 검은 창 하나. AI 4개, 피드백, Streamlabs 가 모두
+그 한 창에서 [AI1] [AI2] [Feedback] 같은 머리표를 달고 돌아갑니다. 하나가 오류로 꺼지면 1분 뒤 저절로 다시 켜집니다.
+전부 멈추려면 그 창에서 Ctrl+C (또는 창 닫기). 예전처럼 AI 마다 창을 따로 열고 싶으면 START_ALL.bat 의
+autostart 줄 끝에 --many-windows 를 붙이세요. 에뮬레이터의 출력은 pokemon_ai_run\emulator.log 에 남습니다.
+에뮬레이터가 이미 켜져 있으면 AI 만 붙입니다. 에뮬레이터 위치는 처음에 바탕 화면/다운로드에서 찾아 기억합니다.
+설정은 START_ALL.bat 을 메모장으로 열어 맨 위에서 바꿉니다 (MODE=free/hybrid/claude, COUNT, 배속 등).
+바탕 화면에서 누르고 싶으면 START_ALL.bat 을 오른쪽 클릭 -> "바로 가기 만들기" -> 그 바로 가기를 바탕 화면으로 옮기세요.
+
+[따로 시작할 때 순서]
+1. 에뮬레이터 폴더의 stream_mode_ai.bat 을 더블클릭해서 에뮬레이터를 AI 연결 모드로 켭니다.
+   창 제목에 "AI 0/N 연결" 이 보이면 준비된 것입니다.
+2. 아래 중 하나를 더블클릭합니다. AI 하나당 검은 창이 하나씩 열리고, 그 창에 AI 의 생각과 행동이 나옵니다.
+   그 창을 닫으면 그 AI 만 멈춥니다. (진행 상황은 저장됩니다)
+
+[파일]
+START_ALL.bat      한 번에 시작 (에뮬레이터 + 게임마다 AI)
+AI_check.bat       롬 버전과 1번 게임 상태 확인 (무료)
+AI_free_local.bat  완전 무료: 내 그래픽 카드의 로컬 모델만 사용 (Ollama 필요)
+AI_hybrid.bat      추천: 로컬 모델이 플레이, 막히면 Claude(Haiku)가 코치 (Ollama + API 키 필요)
+AI_claude.bat      Claude(Haiku)만 사용 (API 키 필요, 행동마다 요금)
+AI_stats.bat       게임별 성적(배지, 전멸, 막힘 횟수) 보기
+AI_journal.bat     게임별 플레이 일지(JOURNAL.md)를 메모장으로 열기
+ADD_DONATION.bat   후원 기록 (금액, 이름 입력) -> 방송 화면 계기판에 바로 반영
+METER.bat          오늘/이번 달 AI 비용과 후원 합계 보기
+STREAMLABS_SETUP.bat  (한 번만) Streamlabs 토큰 저장 -> 이후 후원 자동 반영
+STREAMLABS.bat     Streamlabs 후원 자동 반영 창 (START_ALL 이 토큰이 있으면 자동으로 엶)
+
+[몇 판을 AI 로 돌릴지]
+.bat 파일을 메모장으로 열어서 "set COUNT=1" 의 숫자를 바꾸세요.
+1 이면 1번 게임만, 4 면 1~4번 게임에 AI 가 하나씩 붙습니다.
+그래픽 카드가 하나라서 로컬 모델은 판이 많을수록 느려집니다. 처음엔 1로 시작하세요.
+"set MAX_ACTIONS=1000" 은 AI 하나가 이만큼 행동하면 멈추는 상한입니다 (요금 안전장치).
+
+[Ollama 준비 (로컬 모델)]
+https://ollama.com 에서 윈도우용을 설치한 뒤, 명령 프롬프트에서 한 번만:
+  ollama pull qwen3-vl:4b-instruct
+그래픽 카드 메모리가 8GB 면 4b-instruct 를 쓰세요. (그냥 "4b" 는 답하기 전에 길게 생각하는 thinking 버전이라 느리고 답이 비기 쉽습니다) 8b 는 다운로드는 6GB 지만 실행하면 약 9.4GB 를 써서
+일부가 CPU 로 넘어가 매우 느려집니다 (ollama ps 의 PROCESSOR 가 100% GPU 인지 확인). 12GB 이상이면 8b.
+
+[API 키 준비 (hybrid / claude)]
+https://platform.claude.com 에서 크레딧 충전 후 키를 만들고, 명령 프롬프트에서 한 번만:
+  setx ANTHROPIC_API_KEY "여기에_키"
+그 다음 열려 있던 명령 프롬프트/탐색기를 닫았다 다시 열어야 적용됩니다.
+
+[방송 비용 계기판]
+에뮬레이터 화면 맨 위에 "AI COST today $x | FUNDED today $y" 와 이번 달 합계, 오늘 비용 중 후원이 채운 비율 막대,
+마지막 후원자, 안내 문구가 표시됩니다 (F7 로 켜고 끄기). 비용은 AI 가 실제 API 응답의 토큰 수에 공식 단가를
+곱해서 계산하고, 4판 합계입니다 (pokemon_ai_run\costs\날짜\). 로컬 모델은 0원.
+- Streamlabs 후원은 자동 반영됩니다 (아래 [Streamlabs] 참고). 다른 경로로 받은 후원은 ADD_DONATION.bat 으로 직접 입력.
+- 안내 문구를 바꾸려면 pokemon_ai_run\meter_message.txt 파일을 만들어 한 줄로 쓰세요 (영문).
+- 정확한 청구 금액은 Claude Console 이 기준입니다. 계기판은 추정치입니다.
+
+[Streamlabs 후원 자동 반영]
+1. Streamlabs 대시보드 -> Settings -> API Settings -> API Tokens 에서 "Your Socket API Token" 을 복사
+   (이 토큰은 비밀번호와 같습니다. 방송 화면에 보이지 않게 하세요)
+2. STREAMLABS_SETUP.bat 더블클릭 -> 토큰 붙여넣기 -> Enter  (필요한 프로그램도 같이 설치됨)
+3. 이후 START_ALL.bat 을 누르면 "Streamlabs" 창이 같이 열리고, 후원이 오면 그 창과 방송 계기판에 표시됩니다.
+- 유튜브 수익화 후 슈퍼챗도 Streamlabs 에 유튜브를 연결해 두면 같이 반영됩니다.
+- 달러(USD) 후원만 계기판 합계에 들어갑니다. 다른 통화는 donations.csv 에 기록만 됩니다.
+  Streamlabs 팁 페이지의 통화를 USD 로 설정해 두세요.
+- Streamlabs 대시보드의 "테스트 알림"은 기록하지 않습니다(테스트 표시가 있는 경우).
+
+[플레이 일지]
+AI 가 끝날 때마다(최대 행동 도달, 창 닫기, Ctrl+C) 그 판의 보고서를 씁니다.
+  pokemon_ai_run\game1\journal\run_001_날짜.md  : 판 하나의 보고서 (어디까지 갔는지, 어디서 막히고 전멸했는지,
+                                                   새로 배운 교훈, 한국어 요약, 다음 판 조언)
+  pokemon_ai_run\game1\JOURNAL.md               : 판마다 요약이 쌓이는 누적 일지
+  pokemon_ai_run\game1\next_run_advice.md       : 다음 판 시작 때 AI 에게 자동으로 보여 주는 조언 (영문)
+Claude 가 연결돼 있으면 Claude 가 보고서를 읽고 한국어 요약 + 영어 조언을 씁니다 (호출 1번).
+로컬 전용 모드에서는 기록만으로 조언을 자동으로 만듭니다. next_run_advice.md 를 직접 고쳐서 힌트를 줘도 됩니다.
+
+[자동 업데이트] START_ALL.bat 의 AUTO_UPDATE=on (기본) 이면 파일을 직접 받을 필요가 없습니다.
+  - START_ALL.bat 을 켤 때 새 버전이 있으면 먼저 받아서 적용합니다.
+  - 돌아가는 AI 는 10분마다 확인해서, 새 버전이 있으면 그 판의 일지를 쓰고 새 코드로 스스로 다시 시작합니다.
+    에뮬레이터와 게임은 그대로 계속되고, AI 만 몇 초 동안 쉬었다가 다시 붙습니다.
+  - START_ALL.bat 은 사용자가 고친 설정이 있어서 자동으로 바꾸지 않습니다.
+  - 에뮬레이터(gbaemu.exe)는 자동으로 바뀌지 않습니다 (바뀔 일이 생기면 따로 알려 드립니다).
+  - 지금 바로 확인하려면: py -m pokemon_ai update
+
+[실시간 피드백] AI 가 막히거나 오류가 나면 그 상황을 GitHub 피드백 스레드에 자동으로 올립니다.
+  Claude 가 그걸 보고 고쳐서 올리면, 자동 업데이트로 10분 안에 방송 PC 에 반영됩니다.
+  - 준비 (한 번만): FEEDBACK_SETUP.bat 실행 -> GitHub 토큰 붙여 넣기
+    토큰 만들기: GitHub -> Settings -> Developer settings -> Fine-grained tokens -> Generate new token
+      Repository access: Only select repositories -> Nuribboya/-
+      Permissions: Issues = Read and write, Pull requests = Read and write
+  - 그 뒤로는 START_ALL.bat 이 Feedback 창을 같이 엽니다 (평소엔 10분마다 모아서, 오류는 바로 올림).
+  - 올라가는 내용: 막힌 위치/주변/최근 행동, 오류 메시지, 30분마다 4판 상황표. 저장소가 공개라 댓글도 공개입니다.
+    PC 경로(사용자 이름)와 토큰은 지우고 올립니다.
+
+[계속 돌리기] START_ALL.bat 의 KEEP_GOING=on (기본) 이면 AI 가 MAX_ACTIONS(1000) 번 행동할 때마다
+  그 판의 일지와 다음 판 조언을 쓰고, 같은 게임을 다음 판으로 바로 이어서 계속합니다. 방송 중에 꺼지지 않습니다.
+  한 판만 하고 끝내려면 KEEP_GOING=off. 게임을 클리어하거나 AI 창에서 Ctrl+C 를 누르면 멈춥니다.
+
+[기록]
+AI 의 메모, 교훈, 지도, 성적은 pokemon_ai 폴더 옆의 pokemon_ai_run\game1, game2 ... 에 쌓입니다.
+여러 판을 같이 돌리면 교훈과 지도는 pokemon_ai_run\shared 에 모여서 모든 AI 가 같이 씁니다.
+  - 한 AI 가 뚫은 길, 알아낸 벽, 남긴 교훈을 나머지 AI 도 바로 봅니다.
+  - 막혔다가 풀렸을 때 / 전멸했을 때 / 배지를 땄을 때는 교훈이 자동으로 저장됩니다 (로컬 모델만 써도 쌓임).
+  - 다른 AI 의 교훈을 쓰면 자막에 "Using a tip from AI #2: ..." 처럼 나옵니다.
+  - 따로 배우게 하고 싶으면 START_ALL.bat 을 메모장으로 열어 SHARE=off 로 바꾸세요.
+  - 예전에 각 game 폴더에 쌓인 교훈/지도는 처음 켤 때 한 번 shared 로 옮겨집니다.
+
+[AI 성격] 4판이 똑같이 움직이지 않도록 판마다 성격과 무작위성이 다릅니다.
+  #1 Explorer    : 안 가본 곳, NPC/표지판 우선 (무작위성 0.7)
+  #2 Speedrunner : 계획대로 최단 경로, 야생 배틀은 도망 (0.2)
+  #3 Careful     : 자주 회복, 체육관 전에 레벨업 (0.4)
+  #4 Wildcard    : 막히면 남들이 안 해 본 방법부터 (0.9)
+  5번째 판부터는 다시 Explorer 부터 돌아갑니다. 자막에 "#2 Speedrunner | Local ..." 처럼 표시됩니다.
+  지금 서 있는 칸에서 이미 막힌 방향(다른 AI 가 알아낸 것 포함)은 AI 에게 글로 직접 알려 줍니다.
+  성격을 끄려면 play 옵션에 --persona none, 무작위성을 직접 정하려면 --local-temp 0.5
+
+[자동 공략] 게임 진행도(배지, 이벤트 플래그)를 읽어서 '지금 할 일'을 AI 에게 보여 줍니다.
+  스타팅 -> 도감 -> 브록 -> 이슬 -> 빌(배표) -> 상트앤호(풀베기) -> 마티스 -> 민화 -> 로켓단 아지트
+  -> 포켓몬타워(후지 노인) -> 독수 -> 사파리(파도타기/괴력) -> 실프주식회사 -> 초련 -> 강연 -> 비주기 -> 챔피언 (17단계)
+  단계가 바뀌면 자막에 "New goal: ..." 이 뜹니다. 팀 레벨이 상대보다 많이 낮으면 먼저 훈련하라고 알려 줍니다.
+  Claude 코치가 계획을 새로 써 주면 그 계획도 같이 보여 줍니다 (혼합 모드).
