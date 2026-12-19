@@ -297,6 +297,14 @@ class WalkMixin:
                 if current(st)[1] is not None and current(st)[1].key == "league":
                     return self._route23_train(st)
                 return ""
+            if st.map_name == "Route6" and not st.in_battle:
+                from .guide import current, need_cut_catch, ROUTE6_GRASS, _badly_hurt
+                if (current(st)[1] is not None and current(st)[1].key == "surge" and need_cut_catch(st)
+                        and not _badly_hurt(st)):
+                    return self._grass_train(st, ROUTE6_GRASS, "Route 6", lambda s: not need_cut_catch(s),
+                                             lambda s: "looking for an ODDISH or MEOWTH to learn CUT: use catch on "
+                                                       "one, fight anything else")
+                return ""
             if st.map_name == "Route25" and not st.in_battle:
                 from .guide import (current, gym_train_level, _hurt, route25_next_trainer, ROUTE25_GRASS)
                 if (current(st)[1] is not None and current(st)[1].key == "misty"

@@ -7200,3 +7200,22 @@ def test_route25_training_goes_trainer_by_trainer_then_grass(monkeypatch):
     out = a._grass_train(state(), guide.ROUTE25_GRASS, "Route 25",
                          lambda s: not guide.gym_train_level(s, "CeruleanCity_Gym"), lambda s: "goal")
     assert "Training on Route 25" in out and walks[:2] == [("RIGHT", 7), ("LEFT", 7)], (out, walks)
+
+
+def test_surge_catches_a_cut_learner_when_nobody_can_learn_cut(monkeypatch):
+    """피드백(game3): 어니부기+주뱃 (둘 다 CUT 못 배움) -> 'learn forget CUT' 만 반복. 6번도로에서 뚜벅쵸/나옹을 잡는다"""
+    from pokemon_ai import guide
+    st = _overworld([_mon(41, 17, [141, 310]), _mon(8, 31, [91, 44, 55])], map_name="VermilionCity")
+    st.bag = {"Poke Balls": [("POKE BALL", 3)], "TMs & HMs": [("HM01", 1)]}
+    assert guide.need_cut_catch(st)
+    out = guide.STAGE_NOW["surge"]["VermilionCity"](st)
+    assert "ODDISH" in out and "Route 6" in out, out
+    st.bag = {}
+    assert "VermilionCity_Mart" in guide.STAGE_NOW["surge"]["VermilionCity"](st)
+    st.map_name = "Route6"
+    assert "catch" in guide.STAGE_NOW["surge"]["Route6"](st)
+    st.party.append(_mon(43, 14, [71]))                    # ODDISH 를 잡았으면 다시 갈색시티로, 가르치기
+    assert not guide.need_cut_catch(st)
+    assert "SOUTH" in guide.STAGE_NOW["surge"]["Route6"](st)
+    st.map_name = "VermilionCity"
+    assert "learn tool" in guide.STAGE_NOW["surge"]["VermilionCity"](st)

@@ -566,6 +566,33 @@ STAGE_NOW["surge"].setdefault("Route24", "go_to SOUTH (Cerulean City), then sout
 STAGE_NOW["surge"].setdefault("Route25", "go_to WEST (Route 24), then south to Cerulean City and Vermilion City.")
 
 
+# pret Route6 wild (FireRed): ODDISH/MEOWTH Lv10~16, 둘 다 HM01 을 배운다. data/layouts/Route6/map.bin MB_TALL_GRASS 줄
+ROUTE6_GRASS = [(x, 17) for x in range(10, 18)]
+
+
+def _cut_learner(st) -> bool:
+    """피드백(game3): 어니부기+주뱃만 있어 HM01 을 받고도 'learn' 만 반복 (아무도 CUT 을 못 배움)"""
+    from .agent_moves import MovesMixin
+    return any(m.species_id in MovesMixin.CUT_SPECIES for m in getattr(st, "party", []) or [])
+
+
+def _has_balls(st) -> bool:
+    from .advisor import BALLS
+    return any(n in BALLS and q > 0 for n, q in (getattr(st, "bag", {}) or {}).get("Poke Balls", []))
+
+
+def need_cut_catch(st) -> bool:
+    """서지 단계인데 CUT 을 아는 포켓몬도, 배울 수 있는 포켓몬도 없다"""
+    return not _knows_cut(st) and not _cut_learner(st)
+
+
+def _route6_surge(st):
+    if need_cut_catch(st):
+        return ("catch an ODDISH or MEOWTH here (they learn CUT): walk in the tall grass and use catch when one "
+                "appears.")
+    return "go_to SOUTH (Vermilion City)."
+
+
 def _knows_cut(st) -> bool:
     return any(mv.id == 15 for m in getattr(st, "party", []) or [] for mv in m.moves)
 
@@ -575,6 +602,13 @@ def _vermilion_surge(st):
     # 피드백(game4): 체육관 문까지 이미 길이 있는데 나무 앞에서 A 만 반복 -> 길이 있으면 체육관부터
     if any("-> VermilionCity_Gym" in n and "walk:" in n for n in getattr(st, "nearby", []) or []):
         return "go_to VermilionCity_Gym (the door at x=14, y=25). The way is open."
+    if not _knows_cut(st) and not _cut_learner(st):
+        if not _has_balls(st):
+            return ("nobody in your party can learn CUT: go_to VermilionCity_Mart and use buy with item POKE BALL and "
+                    "quantity 5, then catch an ODDISH or MEOWTH on Route 6.")
+        return ("nobody in your party can learn CUT (WARTORTLE/ZUBAT cannot): go_to NORTH (Route 6) and catch an "
+                "ODDISH or MEOWTH in the tall grass (both learn CUT and are easy to catch), then come back and use "
+                "the learn tool.")
     if not _knows_cut(st):
         return ("none of your Pokemon knows CUT yet: use the learn tool now (outside battle it teaches HM01 CUT "
                 "from your bag).")
@@ -607,6 +641,7 @@ def _vermilion_gym(st):
 STAGE_NOW.setdefault("surge", {}).update({
     "VermilionCity_Gym": _vermilion_gym,
     "VermilionCity": _vermilion_surge,
+    "Route6": _route6_surge,
     "SSAnne_CaptainsOffice": "you have HM01: leave the ship (go_to SSAnne_2F_Corridor, then down to the exit).",
     "SSAnne_2F_Corridor": "go_to SSAnne_1F_Corridor at x=2, y=2 (the stairs at the far left).",
     "SSAnne_1F_Corridor": "go_to SSAnne_Exterior (the door at the top right) to leave the ship.",
