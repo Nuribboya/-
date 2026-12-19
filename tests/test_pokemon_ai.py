@@ -2727,7 +2727,9 @@ def test_learn_tool_answers_the_delete_a_move_question(tmp_path, monkeypatch):
     agent, bridge = _scripted_agent(tmp_path, monkeypatch, [_overworld([lv13]), _overworld([done])])
     out = agent.execute("learn", {"forget": "BEST"})
     assert "forgot GROWL and learned METAL CLAW" in out
-    assert bridge.pressed == ["A", "DOWN", "A", "A", "A", "A"]   # GROWL = 2번째 칸
+    # 피드백(game1): 기술 화면이 열리길 기다린 뒤 (WAIT) 커서를 움직인다
+    assert [k for k in bridge.pressed if k != "WAIT"] == ["A", "DOWN", "A", "A", "A", "A"]   # GROWL = 2번째 칸
+    assert bridge.pressed.index("DOWN") > bridge.pressed.index("WAIT")
     agent, bridge = _scripted_agent(tmp_path, monkeypatch, [_overworld([lv13])])
     assert "did not learn" in agent.execute("learn", {"forget": "NONE"})
     assert bridge.pressed == ["B", "A"]   # 피드백(game4): B(=NO) -> 'Stop learning?' 에 A(=YES)

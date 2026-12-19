@@ -539,9 +539,17 @@ class MovesMixin:
                 self.bridge.press("A", hold=6, wait=150)
             return f"{mon.species} did not learn {new} (its current moves are better). Press A to continue."
         name, slot = choice
-        self.bridge.press("A", hold=6, wait=90)          # YES -> 기술 고르는 화면
+        # 피드백(game1): BULBASAUR 가 GROWL 대신 TACKLE 을 잊음 (POISON POWDER). YES 뒤 화면이 바뀌는(페이드) 동안
+        # DOWN 이 묻혀 커서가 첫 칸에 남았음 -> 기술 화면(콜백)이 바뀐 걸 보고 조금 더 기다린 뒤 커서를 움직인다
+        cb = self.mem.u32(G_MAIN_CB2)
+        self.bridge.press("A", hold=6, wait=60)          # YES -> 기술 고르는 화면
+        for _ in range(8):
+            if self.mem.u32(G_MAIN_CB2) != cb:
+                break
+            self.bridge.wait(20)
+        self.bridge.wait(45)
         for _ in range(slot):
-            self.bridge.press("DOWN", hold=4, wait=8)
+            self.bridge.press("DOWN", hold=4, wait=16)
         self.bridge.press("A", hold=6, wait=60)
         for _ in range(3):                               # '1, 2, and... Poof!' 글
             self.bridge.press("A", hold=6, wait=40)
