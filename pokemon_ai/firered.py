@@ -910,6 +910,10 @@ class FireRedMemory:
             from .guide import ROUTE25_TRAINERS
             st.puzzle = {"beaten": {xy for xy, t in ROUTE25_TRAINERS.items()
                                     if all_flags[(0x500 + t) // 8] >> ((0x500 + t) % 8) & 1}}
+        if st.map_name in ("VermilionCity", "Route11") and all_flags:
+            from .guide import ROUTE11_TRAINERS
+            st.puzzle = {"r11_beaten": {xy for xy, t in ROUTE11_TRAINERS.items()
+                                        if all_flags[(0x500 + t) // 8] >> ((0x500 + t) % 8) & 1}}
         if st.map_name == "RocketHideout_B4F" and all_flags:
             # pret RocketHideout_B4F/scripts.inc: 문 앞 단원 GRUNT_16 (16,14) / GRUNT_17 (19,14) 둘 다 이겨야 바리케이드
             # (17~18, 12~13) 가 열린다. 트레이너 플래그 = TRAINER_FLAGS_START 0x500 + 트레이너 번호 (opponents.h)

@@ -357,14 +357,55 @@ GYM_ACE = {"PewterCity_Gym": 14, "CeruleanCity_Gym": 21, "VermilionCity_Gym": 24
            "FuchsiaCity_Gym": 43, "SaffronCity_Gym": 43, "CinnabarIsland_Gym": 47, "ViridianCity_Gym": 50}
 
 
-def gym_train_level(st, gym: str) -> int:
-    """진 적 있는 체육관이면 가장 센 포켓몬이 도달해야 할 레벨 (0 = 훈련 필요 없음)"""
+def loss_level(st, gym: str) -> int:
+    """진 적 있는 체육관이면 가장 센 포켓몬이 도달해야 할 레벨 (0 = 진 적 없거나 이미 도달)"""
     lost = GYM_LOSSES.get(gym, 0)
     if not lost or gym not in GYM_ACE:
         return 0
     need = GYM_ACE[gym] + 2 + 2 * lost
     top = max((m.level for m in getattr(st, "party", []) or []), default=0)
     return need if top < need else 0
+
+
+def gym_train_level(st, gym: str) -> int:
+    """24/25번도로에서 이 레벨까지 훈련 (0 = 필요 없음). 피드백(game2/4): 거기 야생은 약해 몇 시간을 해도 그대로 ->
+    HM01 을 받고 돌아온 뒤에는 훈련하지 않고 바로 이슬에게 도전한다 (훈련은 11번도로 트레이너, 도전 자체도 경험치)"""
+    if gym == "CeruleanCity_Gym" and _s(st, "hm01"):
+        return 0
+    return loss_level(st, gym)
+
+
+# pret data/maps/Route11/map.json 에서 제자리에 서 있는 트레이너 (Lv17~21), 값은 opponents.h 번호.
+# 걸어 다니는 DAVE (28,10) / YASU (50,14) 는 자리가 바뀌어 뺐다 (지나가다 눈에 띄면 배틀)
+ROUTE11_TRAINERS = {(19, 8): 97, (16, 17): 258, (31, 8): 98, (32, 18): 222, (38, 15): 259, (42, 8): 221,
+                    (50, 4): 261, (57, 16): 260}
+ROUTE11_SKIP: set = set()      # 여러 번 가도 배틀이 안 된 트레이너 (agent_walk 가 넣음)
+
+
+def route11_left(st) -> list:
+    """이슬에게 진 팀이 11번도로에서 더 싸울 트레이너 (레벨이 됐거나 플래그를 못 읽으면 없음)"""
+    beaten = (getattr(st, "puzzle", None) or {}).get("r11_beaten")
+    if beaten is None or not loss_level(st, "CeruleanCity_Gym"):
+        return []
+    return [xy for xy in ROUTE11_TRAINERS if xy not in beaten and xy not in ROUTE11_SKIP]
+
+
+def _route11_misty(st):
+    if route11_left(st) and not _badly_hurt(st):
+        x, y = route11_left(st)[0]
+        return (f"train here: battle the trainers on this road until your strongest Pokemon is "
+                f"Lv{loss_level(st, 'CeruleanCity_Gym')}. go_to person at x={x}, y={y} (it walks to the next trainer).")
+    return "go_to WEST (Vermilion City)."
+
+
+def _vermilion_misty(st):
+    stop = _supplies_stop(st, "VermilionCity", "Misty is next")
+    if stop:
+        return stop
+    if route11_left(st):
+        return ("train before Misty: go_to EAST (Route 11) and battle the trainers there until your strongest Pokemon "
+                f"is Lv{loss_level(st, 'CeruleanCity_Gym')}.")
+    return "go_to NORTH (Route 6), then back to Cerulean City to battle Misty."
 
 
 def _cerulean_misty(st):
@@ -892,8 +933,8 @@ for _k in ("VermilionCity", "VermilionCity_Mart", "VermilionCity_PokemonCenter_1
            "UndergroundPath_SouthEntrance", "UndergroundPath_NorthSouthTunnel", "UndergroundPath_NorthEntrance", "Route5"):
     STAGE_NOW["misty"][_k] = STAGE_NOW["erika"][_k]
 STAGE_NOW["misty"].update({
-    "VermilionCity": lambda st: (_supplies_stop(st, "VermilionCity", "Misty is next")
-                                 or "go_to NORTH (Route 6), then back to Cerulean City to battle Misty."),
+    "VermilionCity": _vermilion_misty,
+    "Route11": _route11_misty,
     "CeruleanCity": _cerulean_back_to_misty,
     "CeruleanCity_House2": "go_to CeruleanCity at x=3, y=7 (the front door at the bottom).",
 })

@@ -319,6 +319,11 @@ class WalkMixin:
                                              lambda s: f"until your strongest Pokemon is Lv"
                                                        f"{gym_train_level(s, 'CeruleanCity_Gym') or 'ready'}")
                 return ""
+            if st.map_name == "Route11" and not st.in_battle:
+                from .guide import current, _badly_hurt
+                if current(st)[1] is not None and current(st)[1].key == "misty" and not _badly_hurt(st):
+                    return self._route11_train(st)
+                return ""
             if not st.map_name.startswith("VictoryRoad_"):
                 return ""
             from .guide import current, prep_ready
@@ -332,6 +337,34 @@ class WalkMixin:
         except Exception as e:  # 바위 밀기가 실패해도 보통 go_to/walk 는 된다
             self._guided_dbg = f"victory road error {type(e).__name__}: {e}"[:80]
             return ""
+
+    def _route11_train(self, st) -> str:
+        """이슬에게 진 팀: 11번도로에서 안 이긴 가장 가까운 트레이너에게 걸어가 말을 건다. 사람은 화면 근처에 있어야
+        목록에 나오므로 옆 칸까지 먼저 걷는다. 3번 가도 배틀이 안 되면 그 트레이너는 건너뛴다"""
+        from .guide import ROUTE11_SKIP, route11_left
+        reach = getattr(self.mem, "reach", None) or {}
+        best = None
+        for x, y in route11_left(st):
+            for spot in ((x, y + 1), (x - 1, y), (x + 1, y), (x, y - 1)):
+                path = [] if spot == (st.x, st.y) else reach.get(spot)
+                if path is not None and (best is None or len(path) < len(best[1])):
+                    best = ((x, y), path)
+        if best is None:
+            return ""
+        (x, y), path = best
+        lead = (self._ensure_trainee_lead() or "").strip()
+        label = f"Training on Route 11 before Misty (trainer at x={x}, y={y})" + (f" {lead}" if lead else "")
+        why = self._walk_path(path) if path else ""
+        if self.mem.state().in_battle:
+            return f"{label}: a battle started, fight it."
+        # 가는 길 풀숲에서 야생을 만난 것은 세지 않는다
+        tries = self.__dict__.setdefault("_r11_tries", {})
+        tries[(x, y)] = tries.get((x, y), 0) + 1
+        if tries[(x, y)] >= 3:
+            ROUTE11_SKIP.add((x, y))
+        if why:
+            return f"{label}: stopped on the way ({why}). go_to again."
+        return f"{label}: " + self.do_go_to(f"person at x={x}, y={y}")
 
     def _route23_train(self, st) -> str:
         """사용자 요청: 챔피언로드 전에 23번도로 풀숲 (pret Lv32~44) 에서 키운다. 풀숲 줄 (13..16, 42) 까지 걸어가

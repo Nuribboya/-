@@ -7091,23 +7091,64 @@ def test_tm_drops_the_weakest_move_when_gains_tie(monkeypatch):
     assert wart.moves[plan[4]].name == "WATER GUN", plan
 
 
-def test_misty_training_does_not_bounce_back_to_cerulean(tmp_path, monkeypatch):
-    """피드백(game2/4): 24번도로 <-> 꽃님시티 경계에서 30분 왕복 -> 훈련 중엔 go_to CeruleanCity 를 다리 위(NORTH)로"""
+def test_after_hm01_no_more_route25_grind_before_misty(tmp_path, monkeypatch):
+    """피드백(game2/4): 25번도로 훈련은 몇 시간을 해도 레벨이 그대로 -> HM01 뒤에는 바로 이슬에게"""
     from pokemon_ai import guide
-    guide.GYM_LOSSES.clear()
-    guide.GYM_LOSSES["CeruleanCity_Gym"] = 1
-    st = _overworld([_mon(5, 21, [10, 52], hp=60, max_hp=60)], map_name="Route24",
+    monkeypatch.setitem(guide.GYM_LOSSES, "CeruleanCity_Gym", 3)
+    st = _overworld([_mon(5, 25, [10, 52], hp=60, max_hp=60)], map_name="Route24",
                     story={"starter": True, "hm01": True})
+    assert "go_to SOUTH" in guide.STAGE_NOW["misty"]["Route24"](st)
     agent, _ = _scripted_agent(tmp_path, monkeypatch, [st])
-    monkeypatch.setattr(agent, "do_go_to", lambda t: f"go_to {t}: arrived")
-    out = agent.execute("go_to", {"target": "CeruleanCity"})
-    assert "go_to Route25: arrived" in out, out
-    assert "SOUTH" not in guide.STAGE_NOW["misty"]["Route24"](st)
-    assert "go_to Route25" in guide.STAGE_NOW["misty"]["Route24"](st)
-    st.party[0].hp = 10
-    assert "SOUTH" in guide.STAGE_NOW["misty"]["Route24"](st)
     assert agent._gym_training_redirect("CeruleanCity") == ""
-    guide.GYM_LOSSES.clear()
+    st.map_name, st.x, st.y = "CeruleanCity", 22, 20
+    st.bag = {"Items": [("SUPER POTION", 9)]}
+    assert "CeruleanCity_Gym" in guide.STAGE_NOW["misty"]["CeruleanCity"](st)
+
+
+def test_route11_trainers_train_the_team_that_lost_to_misty(monkeypatch):
+    from pokemon_ai import guide
+    from pokemon_ai.agent import Agent
+    monkeypatch.setitem(guide.GYM_LOSSES, "CeruleanCity_Gym", 3)          # Lv29 까지
+    monkeypatch.setattr(guide, "ROUTE11_SKIP", set())
+    st = _overworld([_mon(5, 25, [10, 52], hp=60, max_hp=60)], badges=("Boulder",), map_name="VermilionCity",
+                    story={"starter": True, "pokedex": True, "ss_ticket": True, "hm01": True})
+    st.bag, st.puzzle = {"Items": [("SUPER POTION", 9)]}, {"r11_beaten": set()}
+    now = guide.STAGE_NOW["misty"]
+    assert "go_to EAST" in now["VermilionCity"](st)
+    st.map_name, st.x, st.y = "Route11", 5, 9
+    a, done = Agent.__new__(Agent), []
+    a.mem = type("M", (), {"state": lambda self: st, "reach": {(19, 9): ["RIGHT"] * 14, (31, 9): ["RIGHT"] * 26}})()
+    a._ensure_trainee_lead = lambda: ""
+    a._walk_path = lambda p: done.append(len(p)) or ""
+    a.do_go_to = lambda t: done.append(t) or "arrived"
+    assert "Training on Route 11" in a._victory_road_hook() and done == [14, "person at x=19, y=8"]
+    a._walk_path = lambda p: setattr(st, "in_battle", True) or "battle"   # 가는 길 야생은 횟수에 안 센다
+    for _ in range(4):
+        assert "a battle started" in a._victory_road_hook()
+        st.in_battle = False
+    assert not guide.ROUTE11_SKIP
+    a._walk_path = lambda p: ""
+    st.puzzle = {"r11_beaten": {(19, 8)}}                                 # 이긴 트레이너는 건너뛴다
+    for _ in range(3):
+        a._victory_road_hook()
+    assert done[-1] == "person at x=31, y=8" and (31, 8) in guide.ROUTE11_SKIP
+    assert a._victory_road_hook() == ""                                   # 3번 가도 안 되면 그만
+    st.party[0].hp = 10
+    assert "WEST" in now["Route11"](st) and a._victory_road_hook() == ""
+    st.party[0].hp, st.party[0].level = 60, 29                            # 레벨이 되면 이슬에게
+    assert "WEST" in now["Route11"](st)
+    st.map_name = "VermilionCity"
+    assert "go_to NORTH" in now["VermilionCity"](st)
+
+
+def test_route11_beaten_trainers_are_read_from_flags():
+    from pokemon_ai.maps import map_name
+    group, num = next((g, n) for g in range(44) for n in range(70) if map_name(g, n) == "Route11")
+    mem, sb1 = build_world()
+    mem.write(sb1, struct.pack("<hhbb", 5, 5, group, num))
+    f = 0x500 + 97
+    mem.write(sb1 + fr.SB1_FLAGS + f // 8, bytes([1 << (f % 8)]))
+    assert fr.FireRedMemory(mem).state().puzzle == {"r11_beaten": {(19, 8)}}
 
 
 def test_pewter_goes_to_the_mart_before_mt_moon_without_potions(tmp_path, monkeypatch):
