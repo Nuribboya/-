@@ -306,8 +306,9 @@ class Director:
         if not fresh or (game == self.camera.game and self.picked and t < self.picked[1] + 25):
             return
         self.picked_vote = self.chat.voted_at
-        votes = "   ".join(f"{i + 1}: {c}" for i, c in enumerate(self.chat.count))
-        self.picked = (Note(f"CHAT PICKED {self.tracks[game].name}!", [f"Votes   {votes}", "Type 1, 2, 3 or 4 to switch."],
+        got = sorted((-c, i) for i, c in enumerate(self.chat.count) if c)
+        votes = " · ".join(f"{self.tracks[i].name} {-c}" for c, i in got)
+        self.picked = (Note(f"CHAT PICKED {self.tracks[game].name}!", [f"Votes: {votes}", "Type 1, 2, 3 or 4 to switch."],
                             ("robot", game, "happy")), t + PICK_NOTE)
 
     def _files(self, t: float) -> None:

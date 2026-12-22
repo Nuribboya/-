@@ -8503,6 +8503,7 @@ def test_director_follows_people_and_recovers(tmp_path, monkeypatch):
     b.hear("a", str(pick + 1), clock[0])
     play(1)
     assert d.hero == pick and d.picked[0].title.startswith("CHAT PICKED")
+    assert d.picked[0].lines[0] == f"Votes: {d.tracks[pick].name} 1"
     link.s.update(fixed=1, focus=(pick + 1) % 4 + 1)                       # C 키로 고정하면 채팅보다 먼저
     play(1)
     assert d.hero == (pick + 1) % 4
