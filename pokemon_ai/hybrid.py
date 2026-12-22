@@ -410,6 +410,13 @@ class HybridAgent(Agent):
                 continue
             reason = None
 
+            if self._viewer_chat():
+                state, notices, _ = self.after_action("viewers played through the YouTube chat")
+                notices.append("Viewers just played this game through the chat, so your position, menus or battle may "
+                               "have changed. Look at the state below and continue your plan from here.")
+                if state.game_clear:
+                    self.bridge.save_state(self.save_slot)
+                    return
             # ---- 로컬 모델 한 턴 ----
             user_text, image = self._local_prompt(notices)
             self._who_base = f"Local {self.local.model}"

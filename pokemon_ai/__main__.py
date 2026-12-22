@@ -46,6 +46,12 @@ def main(argv: list[str] | None = None) -> int:
     sl = sub.add_parser("streamlabs", help="Streamlabs 후원을 자동으로 계기판에 반영 (켜 두기)")
     sl.add_argument("--set-token", default=None, help="Streamlabs Socket API 토큰 저장 (한 번만)")
     sl.add_argument("--root", default="pokemon_ai_run")
+    ch = sub.add_parser("chat", help="유튜브 채팅으로 시청자가 게임 하나를 조종 (켜 두기)")
+    ch.add_argument("--root", default="pokemon_ai_run")
+    ch.add_argument("--set-key", default=None, help="YouTube Data API 키 저장 (한 번만)")
+    ch.add_argument("--source", default=None, help="채널 @이름 또는 방송 링크")
+    ch.add_argument("--game", type=int, default=None, help="채팅이 조종할 게임 번호 (기본 4)")
+    ch.add_argument("--say", default=None, help="시험: 채팅에 이 말이 올라온 것처럼 (예: --say \"up 3\")")
     hl = sub.add_parser("highlights", help="저장된 하이라이트 장면을 세로 영상(mp4)으로 만들기 (켜 두기)")
     hl.add_argument("--root", default="pokemon_ai_run")
     hl.add_argument("--once", action="store_true", help="지금 있는 것만 만들고 끝내기")
@@ -139,6 +145,27 @@ def main(argv: list[str] | None = None) -> int:
         from .learning import RunLog
         print(RunLog.report(Path(args.workdir) / "runs.json"))
         return 0
+    if args.cmd == "chat":
+        from . import chatplay
+        root = Path(args.root)
+        if args.say is not None:
+            cmd = chatplay.parse_command(args.say)
+            if cmd is None:
+                print("명령이 아닙니다: up, down, left, right, a, b, start (up 3 처럼 숫자도 가능)")
+                return 1
+            if not (chatplay.folder(root) / "config.json").exists():
+                chatplay.save_config(root, game=4)
+            chatplay.push(root, *cmd, who="test")
+            print(f"보냄: {cmd[0]} x{cmd[1]} -> 게임{chatplay.load_config(root)['game']}")
+            return 0
+        if args.set_key or args.source or args.game:
+            root.mkdir(parents=True, exist_ok=True)
+            if args.set_key:
+                chatplay.key_path(root).write_text(args.set_key.strip(), encoding="utf-8")
+            cfg = chatplay.save_config(root, source=args.source, game=args.game)
+            print(f"저장했습니다. 채팅이 조종할 게임: {cfg['game']}번")
+            return 0
+        return chatplay.listen(root)
     if args.cmd == "highlights":
         from .highlights import watch
         return watch(Path(args.root), once=args.once)

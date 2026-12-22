@@ -263,6 +263,27 @@ class Agent(WalkMixin, BattleMixin, ItemsMixin, MovesMixin, EventsMixin):
                               recent=[str(r)[:300] for r in list(getattr(self, "recent_full", None) or getattr(self, "recent", None)
                                                                   or self.learn.progress.recent)[-3:]])
 
+    _chat_checked = 0.0
+
+    def _viewer_chat(self) -> int:
+        """사용자 요청: 시청자가 채팅을 치면 그대로 움직이는 게임 (chatplay.py). CHAT_SETUP 에서 고른 게임만"""
+        from . import chatplay
+        try:
+            pilot = self.__dict__.get("_chat_pilot")
+            if time.time() - self._chat_checked > 30:      # 켜 둔 채로 설정을 바꿔도 반영되게
+                self._chat_checked = time.time()
+                root = self.workdir.parent
+                mine = (chatplay.folder(root) / "config.json").exists() \
+                    and self.workdir.name == f"game{chatplay.load_config(root)['game']}"
+                if not mine:
+                    pilot = self._chat_pilot = None
+                elif pilot is None:
+                    pilot = self._chat_pilot = chatplay.ChatPilot(root)
+            return chatplay.session(self, pilot) if pilot else 0
+        except (OSError, ValueError) as e:
+            print(f"  [채팅] 건너뜀: {type(e).__name__}: {e}")
+            return 0
+
     def _highlight(self, st) -> None:
         """사용자 요청: 하이라이트 자동 제작 -> 배지/전멸/포획/진화 순간의 화면을 저장 (highlights.py)"""
         rec = self.__dict__.get("_recorder")

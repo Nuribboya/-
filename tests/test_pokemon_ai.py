@@ -7808,3 +7808,110 @@ def test_highlight_titles_fit_and_failed_clips_are_kept(tmp_path, monkeypatch):
     assert (raw / "a.gbclip").exists() and (raw / "a.failed").exists() and not (raw / "a.json").exists()
     monkeypatch.setattr(hl, "find_ffmpeg", lambda: "")
     assert hl.watch(tmp_path, once=True) == 1          # ffmpeg 가 없으면 안내만
+
+
+# ---- 시청자 채팅으로 조종 (chatplay.py) ---------------------------------------------
+def test_chat_commands_are_whole_messages_only():
+    from pokemon_ai.chatplay import parse_command
+    assert parse_command("up") == ("UP", 1) and parse_command(" !Left ") == ("LEFT", 1)
+    assert parse_command("up 3") == ("UP", 3) and parse_command("r3") == ("RIGHT", 3) and parse_command("A!") == ("A", 1)
+    assert parse_command("down 99") == ("DOWN", 5)              # 한 번에 5칸까지
+    for chat in ("a nice game", "upup", "lol", "", "select", "go up", "3", "up 1000"):
+        assert parse_command(chat) is None
+
+
+def test_chat_votes_one_per_viewer_and_old_messages_ignored(tmp_path):
+    from pokemon_ai import chatplay as c
+    c.push(tmp_path, "START", 1, "old", at=time.time() - 60)
+    pilot = c.ChatPilot(tmp_path)
+    assert not pilot.poll()
+    for _ in range(5):
+        c.push(tmp_path, "DOWN", 1, "spammer")
+    c.push(tmp_path, "UP", 3, "v1")
+    c.push(tmp_path, "UP", 3, "v2")
+    assert pilot.poll() and pilot.winner() == ("UP", 3, 2) and not pilot.votes
+    assert "spammer" not in (tmp_path / "chat" / "commands.jsonl").read_text()     # 시청자 번호는 해시로만
+    b = FakeBridge(*build_world())
+    held = []
+    b.press = lambda k, hold=6, wait=20: held.append((k, hold))
+    c.press_for_chat(b, "UP", 3, menu=False)
+    c.press_for_chat(b, "A", 2, menu=False)
+    c.press_for_chat(b, "UP", 2, menu=True)
+    assert held == [("UP", 46), ("A", 6), ("A", 6), ("UP", 6), ("UP", 6)]
+
+
+def test_chat_plays_only_the_chosen_game_and_gives_back_control(tmp_path, monkeypatch):
+    from pokemon_ai import chatplay as c
+    monkeypatch.setattr(c, "WINDOW", 0.01)
+    monkeypatch.setattr(c, "IDLE", 0.6)
+    world = _overworld([_mon(4, 10, [10])])
+    c.save_config(tmp_path, game=4, source="@x")
+    a3, b3 = _scripted_agent(tmp_path / "game3", monkeypatch, [world])
+    a4, b4 = _scripted_agent(tmp_path / "game4", monkeypatch, [world])
+    for a in (a3, a4):
+        a.report_status = lambda *x, **k: None
+    assert a4._viewer_chat() == 0 and b4.pressed == []           # 채팅이 없으면 AI 가 계속 한다
+    c.push(tmp_path, "UP", 1, "v1")
+    assert a3._viewer_chat() == 0 and "UP" not in b3.pressed
+    assert a4._viewer_chat() == 1 and b4.pressed.count("UP") == 1
+    # 타이틀 화면에서는 채팅을 받지 않는다 (NEW GAME 을 누르면 진행이 사라진다)
+    title = _overworld([_mon(4, 10, [10])])
+    title.in_intro = True
+    a4.mem.state = lambda: title
+    c.push(tmp_path, "A", 1, "v1")
+    assert a4._viewer_chat() == 0 and "A" not in b4.pressed
+
+
+def test_youtube_chat_stream_end_to_end(tmp_path, monkeypatch):
+    """가짜 유튜브 서버: 채널 -> 라이브 -> 채팅을 조각내어 밀어 주고 방송 끝"""
+    import http.server
+    import threading
+    from datetime import datetime, timezone
+    from pokemon_ai import chatplay as c
+    seen = []
+
+    def msg(text, ago=0, who="UCviewer"):
+        t = datetime.fromtimestamp(time.time() - ago, timezone.utc).isoformat().replace("+00:00", "Z")
+        return {"id": text, "snippet": {"type": "textMessageEvent", "publishedAt": t, "displayMessage": text},
+                "authorDetails": {"channelId": who}}
+
+    class H(http.server.BaseHTTPRequestHandler):
+        def log_message(self, *a):
+            pass
+
+        def do_GET(self):
+            seen.append((self.path, self.headers.get("X-Goog-Api-Key")))
+            path = self.path.split("?")[0]
+            self.send_response(200)
+            self.end_headers()
+            if path.endswith("/stream"):
+                pages = [{"nextPageToken": "t1", "items": [msg("up", ago=300), msg("안녕 {up}"), msg("left 2")]},
+                         {"nextPageToken": "t2", "items": [msg("a", who="UCother")]}, {"offlineAt": "x", "items": []}]
+                raw = json.dumps(pages, ensure_ascii=False).encode()
+                for i in range(0, len(raw), 37):
+                    self.wfile.write(raw[i:i + 37])
+                    self.wfile.flush()
+                return
+            out = {"/channels": {"items": [{"contentDetails": {"relatedPlaylists": {"uploads": "UU1"}}}]},
+                   "/playlistItems": {"items": [{"contentDetails": {"videoId": "aaaaaaaaaaa"}}]},
+                   "/videos": {"items": [{"liveStreamingDetails": {"activeLiveChatId": "CHAT"}}]}}[path]
+            self.wfile.write(json.dumps(out).encode())
+
+    srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), H)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    monkeypatch.setattr(c, "API", f"http://127.0.0.1:{srv.server_port}/")
+    try:
+        api = c.Api(tmp_path, "SECRET")
+        assert c.find_chat(api, "https://www.youtube.com/@mychannel") == "CHAT"
+        with pytest.raises(c.ChatOver):
+            c.follow(tmp_path, api, "CHAT", sleep=lambda s: None)
+    finally:
+        srv.shutdown()
+        srv.server_close()
+    got = [json.loads(x) for x in (tmp_path / "chat" / "commands.jsonl").read_text().splitlines()]
+    assert [(g["key"], g["n"]) for g in got] == [("LEFT", 2), ("A", 1)]       # 5분 전 채팅과 잡담은 빠진다
+    assert all(k == "SECRET" and "SECRET" not in p for p, k in seen)           # 키는 주소에 남지 않는다
+    assert json.loads((tmp_path / "chat" / "quota.json").read_text())["used"] == 8
+    monkeypatch.setattr(c, "DAILY_UNITS", 8)
+    with pytest.raises(c.QuotaDone):
+        api.get("videos")

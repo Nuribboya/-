@@ -353,6 +353,10 @@ def run_autostart(mode: str = "free", count: int = 0, base_port: int = 8888, emu
     if feedback.load_token(froot) and feedback.thread_number(froot):
         launch([sys.executable, "-m", "pokemon_ai", "feedback", "--root", str(workdir_root)], "Feedback")
         print("실시간 피드백 창도 열었습니다.")
+    # 유튜브 API 키가 있으면 시청자 채팅 조종도
+    from . import chatplay
+    if chatplay.load_key(froot):
+        launch([sys.executable, "-m", "pokemon_ai", "chat", "--root", str(workdir_root)], "Chat")
     # 6) 하이라이트 영상 만들기 (장면은 AI 들이 저장하고, 이 프로세스가 하나씩 mp4 로)
     launch([sys.executable, "-m", "pokemon_ai", "highlights", "--root", str(workdir_root)], "Highlights")
     if box:
