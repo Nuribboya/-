@@ -258,9 +258,38 @@ class Agent(WalkMixin, BattleMixin, ItemsMixin, MovesMixin, EventsMixin):
                               + self._count_league_trip(state)
                               + (f" | learned leads: {self.bossbook.summary()}"
                                  if getattr(self, "bossbook", None) and self.bossbook.summary() else ""),
+                              gym_loss=self._gym_loss_text(state),
                               # 피드백 진단: 상태표만으로는 같은 구간을 맴도는 이유(go_to 가 어디서 멈추는지)가 안 보임
                               recent=[str(r)[:300] for r in list(getattr(self, "recent_full", None) or getattr(self, "recent", None)
                                                                   or self.learn.progress.recent)[-3:]])
+
+    def _note_gym_turn(self, st) -> None:
+        """피드백(game2): 이슬에게 5번 졌는데 어떻게 졌는지 기록이 없음 -> 체육관 배틀의 턴마다 한 줄, 지면 파일로 남긴다"""
+        try:
+            log = self.__dict__.setdefault("_gym_turns", [])
+            if not (st.in_battle and str(st.map_name).endswith("_Gym")):
+                log.clear()
+                return
+            me, foe = st.battle_player, st.battle_enemy
+            if me and foe:
+                line = (f"{self._doing[0][:24]}: {me.species.title()}{me.level} {me.hp}/{me.max_hp} vs "
+                        f"{foe.species.title()}{foe.level} {foe.hp}/{foe.max_hp}")
+                if not log or log[-1] != line:
+                    log.append(line)
+                del log[:-30]
+        except Exception:
+            pass
+
+    def _gym_loss_text(self, st) -> str:
+        """진 체육관의 배지를 아직 못 땄으면 마지막으로 진 배틀 과정"""
+        try:
+            from . import guide
+            gym, text = (self.workdir / "gym_last_loss.txt").read_text(encoding="utf-8").split("\n", 1)
+            here = guide.current(st)[1]
+            town = getattr(here, "title", "")
+            return text if gym.replace("_Gym", "")[:7] in town.replace(" ", "") else ""
+        except Exception:
+            return ""
 
     def _count_league_trip(self, state) -> str:
         """사천왕 방에 들어갈 때마다 1 씩 (석영고원 상점 포기를 다음 방문에 풀려고)"""
@@ -747,6 +776,7 @@ class Agent(WalkMixin, BattleMixin, ItemsMixin, MovesMixin, EventsMixin):
             self.log(event="stuck", actions=self.actions, map=state.map_name, x=state.x, y=state.y,
                      recent=list(self.learn.progress.recent))
             self.report_stuck(state)
+        self._note_gym_turn(state)
         self.report_status(state)
         if not state.in_intro:
             self._seen_world = True

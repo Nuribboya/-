@@ -7512,3 +7512,26 @@ def test_go_to_small_tree_picks_the_tree_from_the_plan(monkeypatch):
     assert a._planned_tree("small tree at x=52, y=22").endswith("x=52, y=22")     # 좌표를 말했으면 그대로
     now[0] = "RIGHT NOW (Route9): go_to small tree, press A"
     assert a._planned_tree("small tree") == "small tree"
+
+
+def test_lost_gym_battle_turns_reach_the_feedback(tmp_path, monkeypatch):
+    """피드백(game2): 이슬에게 5번 졌는데 어떻게 졌는지 안 보임"""
+    from pokemon_ai import feedback, guide
+    monkeypatch.setitem(guide.GYM_LOSSES, "CeruleanCity_Gym", 4)
+    me, foe = _mon(5, 31, [10, 52], hp=81, max_hp=81), _mon(121, 21, [55], hp=59, max_hp=59)
+    st = _overworld([me], badges=("Boulder",), map_name="CeruleanCity_Gym",
+                    story={"starter": True, "pokedex": True, "ss_ticket": True, "hm01": True})
+    agent, _ = _scripted_agent(tmp_path, monkeypatch, [st])
+    st.in_battle, st.battle_player, st.battle_enemy = True, me, foe
+    agent._doing = ("use SCRATCH", 0)
+    agent._note_gym_turn(st)
+    me.hp = 36
+    agent._note_gym_turn(st)
+    agent._note_gym_turn(st)                                 # 같은 줄은 한 번만
+    agent._record_gym_loss(st)
+    text = agent._gym_loss_text(st)
+    assert text.startswith("loss 5: use SCRATCH: ") and text.count(" > ") == 1 and "36/81" in text
+    body = feedback.render([], {"game2": {"gym_loss": text}}, True)
+    assert "last lost gym battle" in body and "36/81" in body
+    st.badges = ["Boulder", "Cascade"]                        # 이기면 더 안 보낸다
+    assert agent._gym_loss_text(st) == ""

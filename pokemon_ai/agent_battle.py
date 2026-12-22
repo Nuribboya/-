@@ -501,6 +501,12 @@ class BattleMixin:
         self._loss_at = time.time()
         guide.GYM_LOSSES[st.map_name] = guide.GYM_LOSSES.get(st.map_name, 0) + 1
         try:
+            turns = self.__dict__.get("_gym_turns") or []
+            (self.workdir / "gym_last_loss.txt").write_text(
+                f"{st.map_name}\nloss {guide.GYM_LOSSES[st.map_name]}: " + " > ".join(turns), encoding="utf-8")
+        except Exception:
+            pass
+        try:
             (self.workdir / "gym_losses.json").write_text(json.dumps(guide.GYM_LOSSES), encoding="utf-8")
         except Exception:
             pass
