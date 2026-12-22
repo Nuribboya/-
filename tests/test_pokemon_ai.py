@@ -7315,3 +7315,39 @@ def test_repeated_go_to_in_battle_fights_instead(tmp_path, monkeypatch):
     with pytest.raises(ValueError, match="BATTLE"):
         agent.execute("go_to", {"target": "PokeMart"})
     assert agent.execute("go_to", {"target": "PokeMart"}).endswith("FIGHT BEST")
+
+
+def test_route25_skips_trainers_already_beaten(monkeypatch):
+    """피드백(game2/4): 이긴 트레이너를 계속 찾아다녀 5시간 동안 레벨 그대로"""
+    from pokemon_ai import guide
+    from pokemon_ai.agent import Agent
+    monkeypatch.setitem(guide.GYM_LOSSES, "CeruleanCity_Gym", 2)
+    st = _overworld([_mon(5, 22, [10, 52], hp=60, max_hp=60)], map_name="Route25")
+    st.x, st.y = 8, 4
+    st.nearby = ["person at x=11, y=4 (3 RIGHT)", "person at x=17, y=7 (9 RIGHT)"]
+    st.puzzle = {"beaten": {(11, 4)}}
+    assert guide.route25_next_trainer(st) == "person at x=17, y=7"
+    st.x = 30                                             # 지나친 트레이너도 안 이겼으면 돌아간다
+    assert guide.route25_next_trainer(st) == "person at x=17, y=7"
+    st.x, st.puzzle = 8, {"beaten": set(guide.ROUTE25_TRAINERS)}
+    assert guide.route25_next_trainer(st) == "" and "tall grass" in guide.STAGE_NOW["misty"]["Route25"](st)
+    # 다 이겼으면 'go_to person' 을 불러도 풀숲에서 훈련
+    monkeypatch.setattr(guide, "current", lambda s: (None, type("S", (), {"key": "misty"})()))
+    a = Agent.__new__(Agent)
+    a.mem = type("M", (), {"state": lambda self: st, "reach": {}})()
+    a._trainee_down = lambda s: False
+    a._ensure_trainee_lead = lambda: ""
+    a.do_walk = lambda d, n: setattr(st, "x", st.x + (n if d == "RIGHT" else -n)) or "ok"
+    assert "Training on Route 25" in a._victory_road_hook()
+
+
+def test_route25_beaten_trainers_are_read_from_flags():
+    from pokemon_ai import guide
+    from pokemon_ai.maps import map_name
+    group, num = next((g, n) for g in range(44) for n in range(70) if map_name(g, n) == "Route25")
+    mem, sb1 = build_world()
+    mem.write(sb1, struct.pack("<hhbb", 5, 5, group, num))
+    f = 0x500 + 182                                       # HIKER FRANKLIN (11,4)
+    mem.write(sb1 + fr.SB1_FLAGS + f // 8, bytes([1 << (f % 8)]))
+    st = fr.FireRedMemory(mem).state()
+    assert st.map_name == "Route25" and st.puzzle["beaten"] == {(11, 4)}
