@@ -7562,3 +7562,56 @@ def test_buys_potions_in_the_celadon_store_before_the_hideout(monkeypatch):
     assert "GameCorner" in now["CeladonCity"](st)
     st.bag, st.party[0].hp = {}, 10                                         # 다쳤으면 센터부터
     assert "PokemonCenter" in now["CeladonCity"](st)
+
+
+def test_potion_when_the_next_hit_would_knock_out():
+    """피드백(game2, 이슬): 32/83 (39%) 에서 공격 -> 물의파동에 쓰러짐, 상처약이 남아 있었다"""
+    from pokemon_ai.agent import Agent
+    me, foe = _mon(5, 32, [10, 52], hp=32, max_hp=83), _mon(121, 21, [352], hp=30, max_hp=56)
+    me.stats, foe.stats = (50, 45, 60, 60, 50), (40, 40, 55, 50, 40)
+    st = _overworld([me], bag={"Items": [("SUPER POTION", 3)]}, map_name="CeruleanCity_Gym")
+    st.in_battle, st.battle_kind, st.battle_player, st.battle_enemy = True, "trainer", me, foe
+    a = Agent.__new__(Agent)
+    a.do_heal = lambda i: "healed"
+    assert a._next_hit_kills(st) and "potion was used" in a._battle_heal(st)
+    foe.hp = 3                                              # 이번 턴에 끝낼 수 있으면 공격
+    assert a._battle_heal(st) == ""
+    foe.hp, me.hp = 30, 60                                  # 한 번은 버틴다
+    assert a._battle_heal(st) == ""
+    me.hp, st.bag = 32, {}
+    assert a._battle_heal(st) == ""
+
+
+def test_team_without_grass_trains_to_charizard_before_misty(monkeypatch):
+    from pokemon_ai import guide
+    from pokemon_ai.agent import Agent
+    monkeypatch.setitem(guide.GYM_LOSSES, "CeruleanCity_Gym", 6)
+    monkeypatch.setattr(guide, "ROUTE11_SKIP", set(guide.ROUTE11_TRAINERS))
+    st = _overworld([_mon(46, 15, [10], hp=39, max_hp=39), _mon(5, 32, [10, 52], hp=83, max_hp=83)], badges=("Boulder",),
+                    story={"starter": True, "pokedex": True, "ss_ticket": True, "hm01": True}, map_name="CeruleanCity")
+    st.bag, st.x, st.y = {"Items": [("SUPER POTION", 9)]}, 22, 20
+    now = guide.STAGE_NOW["misty"]
+    assert guide.misty_grind(st) == 36
+    assert "CeruleanCity_House2 at x=30, y=11" in now["CeruleanCity"](st)
+    assert "Leave" in now["CeruleanCity_Gym"](st)
+    assert "x=4, y=1" in now["CeruleanCity_House2"](st)
+    assert "UndergroundPath_NorthEntrance" in now["Route5"](st)
+    assert "Route6" in now["UndergroundPath_SouthEntrance"](st)
+    st.map_name = "VermilionCity"
+    assert "NORTH (Route 6)" in now["VermilionCity"](st)
+    st.map_name, st.x, st.y = "Route6", 12, 17
+    assert "train here" in now["Route6"](st)
+    a, lead = Agent.__new__(Agent), []
+    a.mem = type("M", (), {"state": lambda self: st, "reach": {}})()
+    a._ensure_trainee_lead = lambda strongest=False, toward="": lead.append(strongest) or ""
+    a.do_walk = lambda d, n: setattr(st, "x", st.x + (n if d == "RIGHT" else -n)) or "ok"
+    assert "Training on Route 6" in a._victory_road_hook() and lead == [True]
+    assert a._trainees(st, _mon(43, 13, [71])) == []        # 약한 포켓몬으로 바꾸지 않는다
+    st.party[1].hp = 20
+    assert "SOUTH" in now["Route6"](st) and a._victory_road_hook() == ""
+    st.party[1].hp, st.party[1].level, st.party[1].species_id = 83, 36, 6
+    assert guide.misty_grind(st) == 0                        # 리자몽이 되면 북쪽 이슬에게
+    assert "UndergroundPath_SouthEntrance" in now["Route6"](st) and "NORTH" in now["Route5"](st)
+    assert "Misty" in now["CeruleanCity_Gym"](st)
+    st.party = [_mon(43, 20, [71], hp=52, max_hp=52), _mon(5, 27, [10], hp=71, max_hp=71)]
+    assert guide.misty_grind(st) == 0                        # 풀 기술 (흡수) 이 있는 팀은 바로 도전

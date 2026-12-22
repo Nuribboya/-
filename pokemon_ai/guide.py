@@ -391,6 +391,21 @@ def route11_left(st) -> list:
     return [xy for xy in ROUTE11_TRAINERS if xy not in beaten and xy not in ROUTE11_SKIP]
 
 
+def misty_grind(st) -> int:
+    """피드백(game2): 11번도로 트레이너를 다 이기고 Lv31~32 로 가도 6번째 패배 (스타미를 15/56 까지 깎았는데 이슬이 회복).
+    풀/전기 공격기가 없는 팀이 5번 넘게 졌으면 더 키운다. 리자드는 Lv36 에 리자몽 + 날개치기 (pret LEARNSET).
+    돌려주는 값 = 목표 레벨 (0 = 필요 없음)"""
+    party = getattr(st, "party", []) or []
+    lost = GYM_LOSSES.get("CeruleanCity_Gym", 0)
+    if not party or lost < 5 or not _s(st, "hm01") or "Cascade" in (getattr(st, "badges", None) or []):
+        return 0
+    if any(mv.power and mv.type in ("GRASS", "ELECTR", "ELECTRIC") for m in party for mv in m.moves):
+        return 0
+    top = max(party, key=lambda m: m.level)
+    need = 36 if top.species_id == 5 else min(36, GYM_ACE["CeruleanCity_Gym"] + 2 + 2 * lost)
+    return need if top.level < need else 0
+
+
 def _route11_misty(st):
     if route11_left(st) and not _badly_hurt(st):
         x, y = route11_left(st)[0]
@@ -406,6 +421,9 @@ def _vermilion_misty(st):
     if route11_left(st):
         return ("train before Misty: go_to EAST (Route 11) and battle the trainers there until your strongest Pokemon "
                 f"is Lv{loss_level(st, 'CeruleanCity_Gym')}.")
+    if misty_grind(st):
+        return (f"train before Misty: go_to NORTH (Route 6) and battle in the tall grass until your strongest Pokemon is "
+                f"Lv{misty_grind(st)}.")
     return "go_to NORTH (Route 6), then back to Cerulean City to battle Misty."
 
 
@@ -921,6 +939,9 @@ STAGE_NOW.setdefault("erika", {}).update({
 def _cerulean_back_to_misty(st):
     """갈색시티에서 돌아온 팀 (이슬 배지 전이라 Cut 나무 (26,32) 를 못 자름). pret CeruleanCity map.bin: 남쪽 줄 y=33 ->
     동쪽 x=39~40 -> 뒷마당 -> House2 뒷문 (31,8) 이 걸어서 이어진다"""
+    if misty_grind(st) and (_behind_house(st) or getattr(st, "y", 0) >= 33 or not _hurt(st)):
+        return (f"train on Route 6 until your strongest Pokemon is Lv{misty_grind(st)} before Misty again: "
+                + _cerulean_south(st))
     if _behind_house(st) or getattr(st, "y", 0) >= 33:
         return ("go_to CeruleanCity_House2 at x=31, y=8 (up the east side of the city, to the hole in the back wall of "
                 "the house) and walk through the house into the city.")
@@ -937,8 +958,20 @@ STAGE_NOW["misty"].update({
     "VermilionCity": _vermilion_misty,
     "Route11": _route11_misty,
     "CeruleanCity": _cerulean_back_to_misty,
-    "CeruleanCity_House2": "go_to CeruleanCity at x=3, y=7 (the front door at the bottom).",
+    "CeruleanCity_Gym": lambda st: (
+        f"not yet: train on Route 6 until your strongest Pokemon is Lv{misty_grind(st)}. Leave: go_to CeruleanCity."
+        if misty_grind(st) else _gym("CeruleanCity", "Misty")(st)),
+    "Route6": lambda st: (
+        STAGE_NOW["erika"]["Route6"] if not misty_grind(st) else
+        "your team is badly hurt: go_to SOUTH (Vermilion City) and heal at the Pokemon Center." if _badly_hurt(st) else
+        f"train here: battle wild Pokemon in the tall grass (x=10..17, y=17) until your strongest Pokemon is "
+        f"Lv{misty_grind(st)}: walk LEFT and RIGHT in it."),
+    "CeruleanCity_House2": lambda st: (STAGE_NOW["ssanne"]["CeruleanCity_House2"] if misty_grind(st) else
+                                       "go_to CeruleanCity at x=3, y=7 (the front door at the bottom)."),
 })
+# 더 키워야 하면 남쪽 (6번도로), 아니면 북쪽 (이슬) 으로
+for _k in ("Route5", "UndergroundPath_NorthEntrance", "UndergroundPath_NorthSouthTunnel", "UndergroundPath_SouthEntrance"):
+    STAGE_NOW["misty"][_k] = lambda st, k=_k: STAGE_NOW["ssanne" if misty_grind(st) else "erika"][k]
 for _k in ("bill", "ssanne"):
     STAGE_NOW[_k].setdefault("CeruleanCity_Mart", _mart_supplies("CeruleanCity"))
     STAGE_NOW[_k].setdefault("CeruleanCity_PokemonCenter_1F", _center("CeruleanCity"))

@@ -65,6 +65,12 @@ class BattleMixin:
         """경험치를 먹일 약한 포켓몬 (살아 있고, 체력 절반 이상, 데미지 기술 있음, 상대가 너무 세지 않음)"""
         if not st.party:
             return []
+        try:
+            from .guide import misty_grind
+            if st.map_name == "Route6" and misty_grind(st):
+                return []             # 이슬 재도전 준비: 가장 센 포켓몬에게 경험치를 몰아준다
+        except Exception:
+            pass
         top = max(m.level for m in st.party)
         me = st.battle_player
         core = self._core(st)
@@ -561,6 +567,24 @@ class BattleMixin:
 
     BATTLE_HEAL_AT, BATTLE_HEAL_MAX = 0.35, 6
 
+    def _next_hit_kills(self, st) -> bool:
+        """피드백(game2, 이슬): 리자드 HP 32/83 (39%) 이라 35% 기준에 안 걸려 공격 -> 물의파동 (최대 36) 에 쓰러짐, 상처약은 남음.
+        상대의 가장 센 기술 한 번에 쓰러지고, 우리가 이번 턴에 끝내지 못하고, 회복하면 버틸 수 있을 때 참"""
+        try:
+            from .advisor import HEAL_HP, bag_count, damage
+            me, foe = st.battle_player, st.battle_enemy
+            hits = [d for d in (damage(foe, me, mv) for mv in foe.moves if mv.power) if d]
+            worst = max((d[1] for d in hits), default=0)
+            if not worst or worst < me.hp or me.hp >= me.max_hp * 0.6:
+                return False
+            mine = [d for d in (damage(me, foe, mv) for mv in me.moves if mv.power and mv.pp > 0) if d]
+            if any(d[0] >= foe.hp and d[2] >= 0.9 for d in mine):
+                return False
+            pots = [v for n, v in HEAL_HP.items() if bag_count(st, (n,))]
+            return bool(pots) and min(me.max_hp, me.hp + max(pots)) > worst
+        except Exception:
+            return False
+
     def _battle_heal(self, st) -> str:
         """피드백(4게임 모두): 독수전에서 VENUSAUR 가 HP 20/154 인데 'fight CUT' 만 하다 쓰러짐 (회복약은 heal 도구로만 씀).
         트레이너 배틀에서 가장 센 포켓몬의 HP 가 35% 아래이고 상대가 곧 쓰러질 상태가 아니면 회복약을 먼저 쓴다
@@ -570,7 +594,7 @@ class BattleMixin:
         legend = foe is not None and foe.species_id in LEGEND_FLAGS
         if not me or not foe or not ("trainer" in (st.battle_kind or "") or legend) or not me.max_hp or me.hp == 0:
             return ""
-        if me.hp >= me.max_hp * self.BATTLE_HEAL_AT or foe.hp <= foe.max_hp * 0.25:
+        if not self._next_hit_kills(st) and (me.hp >= me.max_hp * self.BATTLE_HEAL_AT or foe.hp <= foe.max_hp * 0.25):
             return ""
         if me.level < max(m.level for m in st.party) or not bag_count(st, tuple(HEAL_HP)):
             return ""

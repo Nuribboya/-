@@ -298,7 +298,14 @@ class WalkMixin:
                     return self._route23_train(st)
                 return ""
             if st.map_name == "Route6" and not st.in_battle:
-                from .guide import current, need_cut_catch, ROUTE6_GRASS, cut_catch_hp_ok
+                from .guide import (current, need_cut_catch, ROUTE6_GRASS, cut_catch_hp_ok, misty_grind, _badly_hurt)
+                if (current(st)[1] is not None and current(st)[1].key == "misty" and misty_grind(st)
+                        and not _badly_hurt(st)):
+                    lead = (self._ensure_trainee_lead(strongest=True) or "").strip()
+                    out = self._grass_train(st, ROUTE6_GRASS, "Route 6", lambda s: not misty_grind(s) or _badly_hurt(s),
+                                            lambda s: f"until your strongest Pokemon is Lv{misty_grind(s) or 'ready'}",
+                                            trainee=False)
+                    return f"{lead} {out}".strip() if out else ""
                 # 피드백(game3 STUCK): 주뱃 기절 = 2마리 중 1마리 -> _badly_hurt 가 참이라 또 안 걸음. 야생은 Lv10~16 이라
                 # 가장 센 포켓몬 (어니부기 Lv31) HP 만 본다 (공략과 같은 기준)
                 stage = current(st)[1]
