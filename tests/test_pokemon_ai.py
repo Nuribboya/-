@@ -7615,3 +7615,16 @@ def test_team_without_grass_trains_to_charizard_before_misty(monkeypatch):
     assert "Misty" in now["CeruleanCity_Gym"](st)
     st.party = [_mon(43, 20, [71], hp=52, max_hp=52), _mon(5, 27, [10], hp=71, max_hp=71)]
     assert guide.misty_grind(st) == 0                        # 풀 기술 (흡수) 이 있는 팀은 바로 도전
+
+
+def test_every_gym_and_mart_has_a_way_out():
+    """피드백(game4 STUCK): 이슬을 이긴 뒤 바로 마티스 단계라 블루 체육관 안 안내가 없음"""
+    from pokemon_ai import guide
+    st = _overworld([_mon(44, 21, [71], hp=54, max_hp=54)], badges=("Boulder", "Cascade"), map_name="CeruleanCity_Gym",
+                    story={"starter": True, "pokedex": True, "ss_ticket": True, "hm01": True})
+    assert guide.current(st)[1].key == "surge"
+    assert "go_to CeruleanCity." in guide.goal_text(st)
+    st.map_name, st.bag = "CeruleanCity_Mart", {"Items": [("SUPER POTION", 9)]}
+    assert "go_to CeruleanCity." in guide.now_line("surge", st)
+    st.map_name = "Route11"
+    assert "WEST" in guide.now_line("surge", st)

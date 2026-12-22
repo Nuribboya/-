@@ -646,6 +646,7 @@ STAGE_NOW.setdefault("ssanne", {}).update({
 for _k in ("CeruleanCity", "CeruleanCity_House2", "Route5", "UndergroundPath_NorthEntrance",
            "UndergroundPath_NorthSouthTunnel", "UndergroundPath_SouthEntrance", "Route6"):
     STAGE_NOW.setdefault("surge", {}).setdefault(_k, STAGE_NOW["ssanne"][_k])
+STAGE_NOW["surge"].setdefault("Route11", "go_to WEST (Vermilion City).")
 STAGE_NOW["surge"].setdefault("Route24", "go_to SOUTH (Cerulean City), then south to Vermilion City.")
 STAGE_NOW["surge"].setdefault("Route25", "go_to WEST (Route 24), then south to Cerulean City and Vermilion City.")
 
@@ -1312,6 +1313,11 @@ def now_line(stage_key: str, state: GameState) -> str:
     if now is None and state.map_name.endswith("_PokemonCenter_1F"):
         # 피드백(game3): 배표 단계에서 블루시티 센터 안 안내가 없어 들어갔다 나왔다 반복 -> 어느 단계든 센터 안 할 일
         now = _center(state.map_name[:-len("_PokemonCenter_1F")])(state)
+    if now is None and state.map_name.endswith("_Gym"):
+        # 피드백(game4 STUCK): 배표를 먼저 하느라 이슬 다음이 마티스 단계 -> 블루 체육관 안 안내가 없어 'learn CUT' 만 반복
+        now = f"nothing more to do in this gym: leave with go_to {state.map_name[:-len('_Gym')]}."
+    if now is None and state.map_name.endswith("_Mart"):
+        now = f"when you are done shopping, leave with go_to {state.map_name[:-len('_Mart')]}."
     if now is None and state.map_name.startswith("PalletTown_") and stage_key == "brock":
         now = "leave this building: go_to PalletTown."
     return f"RIGHT NOW ({state.map_name}): {now}" if now else ""
