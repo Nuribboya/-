@@ -17,7 +17,10 @@ from pathlib import Path
 
 from . import firered as fr, show_art as art, show_panels as panels
 from .chatplay import put_json
+from .show_canvas import Alerts, Canvas
 from .show_story import Camera, Event, Note, Store, Track, leader, notes, place, pretty, titles
+from .show_tall import Tall
+from .show_web import Web
 
 POLL = 0.35                 # 초
 SLIDE = 650                 # ms: 카메라가 바뀔 때 화면이 움직이는 시간
@@ -26,9 +29,6 @@ CHAT_PICK = 45.0            # 초: 채팅이 고른 카메라가 유지되는 �
 CHAT_ALIVE = 240.0          # 초: 채팅 창이 이 안에 신호를 남겼으면 살아 있는 것
 VOTE_OPEN = 120.0           # 초: 보스전 시작 뒤 예상 투표를 받는 시간
 RESTART = 75                # 새 버전이 올라와서 다시 시작해야 함
-BANNER_SECONDS = {"boss": 5.5, "badge": 9, "champion": 14, "loss": 7.5, "shiny": 9, "catch": 5, "evolution": 6, "tip": 9,
-                  "request": 6}
-BANNER_WAIT = {"badge": 60, "champion": 120, "tip": 120, "request": 40}    # 초: 차례가 이보다 늦어진 알림은 버린다
 PICK_NOTE = 9.0             # 초: '채팅이 골랐다' 안내
 
 
@@ -69,6 +69,12 @@ class Link:
         if not r.startswith("OK"):
             raise LinkError(f"{line.split(' ')[0]} -> {r}")
         return r[3:]
+
+    def orders(self, commands: list[bytes]) -> None:
+        """그림판(Canvas)이 모아 둔 명령을 보낸다"""
+        bad = [r for r in self.batch(commands) if not r.startswith("OK")]
+        if bad:
+            raise LinkError(f"화면 명령 실패: {bad[0]}")
 
     def state(self) -> dict:
         return json.loads(self.ask("STATE"))
@@ -154,48 +160,6 @@ def snapshots(link: Link, mems: list[Memory]) -> list:
     return out
 
 
-class Canvas:
-    """화면 하나에 이미 보낸 것을 기억해서, 바뀐 것만 보낸다"""
-
-    def __init__(self, screen: int = 0):
-        self.s, self.queue = screen, []
-        self.have: dict = {}
-        self.spot: dict = {}
-
-    def begin(self, w: int, h: int) -> None:
-        self.have, self.spot = {}, {}
-        self.queue = [f"DROP {self.s} * 0\n".encode(), f"CANVAS {self.s} {w} {h} {art.NAVY[1:]}\n".encode()]
-
-    def image(self, name: str, key, make, x: int, y: int, z: int, ms: int = 0) -> None:
-        if self.have.get(name) == key:
-            return
-        im = make().convert("RGBA")
-        data = im.tobytes("raw", "BGRA")
-        self.queue.append(f"IMAGE {self.s} {name} {x} {y} {im.width} {im.height} {z} {ms} {len(data)}\n".encode() + data)
-        self.have[name], self.spot[name] = key, (x, y, im.width, im.height)
-
-    def move(self, name: str, x: int, y: int, w: int, h: int, ms: int) -> None:
-        if name in self.have and self.spot.get(name) != (x, y, w, h):
-            self.queue.append(f"MOVE {self.s} {name} {x} {y} {w} {h} {ms}\n".encode())
-            self.spot[name] = (x, y, w, h)
-
-    def view(self, game: int, x: int, y: int, w: int, h: int, z: int, ms: int, lines: int = 160) -> None:
-        """lines: 게임 화면 160줄 중 위에서부터 이만큼만 보여 준다"""
-        if self.have.get(("view", game)) != (x, y, w, h, z):
-            self.queue.append(f"VIEW {self.s} {game} {x} {y} {w} {h} {z} {ms} 0 0 240 {lines}\n".encode())
-            self.have[("view", game)] = (x, y, w, h, z)
-
-    def drop(self, name: str, ms: int = 0) -> None:
-        if self.have.pop(name, None) is not None:
-            self.queue.append(f"DROP {self.s} {name} {ms}\n".encode())
-
-    def flush(self, link: Link) -> None:
-        q, self.queue = self.queue, []
-        bad = [r for r in link.batch(q) if not r.startswith("OK")]
-        if bad:
-            raise LinkError(f"화면 명령 실패: {bad[0]}")
-
-
 class ChatDesk:
     """채팅 프로세스와 파일로 주고받는다: votes.json(합계만), poll.json(지금 묻는 것), alive.json"""
 
@@ -250,7 +214,8 @@ def model_name(who: str) -> str:
 
 
 class Director:
-    def __init__(self, link: Link, root: Path, games: int):
+    def __init__(self, link: Link, root: Path, games: int, web=None):
+        """web: 세로 방송 페이지로 보내는 곳 (show_web.Web). 없으면 에뮬레이터 창만 꾸민다"""
         self.link, self.root = link, Path(root)
         self.store = Store(root)
         self.tracks = [Track(i, self.store) for i in range(games)]
@@ -260,9 +225,7 @@ class Director:
         self.size = (0, 0)
         self.epoch = None
         self.hero = -1
-        self.waiting: list[tuple[Event, float]] = []         # 띄울 차례를 기다리는 알림과 생긴 시각
-        self.banner: tuple[Event, float] | None = None       # (사건, 내릴 시각)
-        self.flash: dict[int, float] = {}
+        self.alerts = Alerts()
         self.note_at, self.note_no = 0.0, -1
         self.note = None
         self.picked: tuple[Note, float] | None = None        # '채팅이 골랐다' 안내와 내릴 시각
@@ -274,13 +237,23 @@ class Director:
         self.climb: dict[int, float] = {}                    # 로봇이 올라가는 중이면 끝나는 시각
         self.known_tips = None
         self.took = 0.0                                      # 초: 한 번 읽고 그리는 데 걸리는 시간 (느린 평균)
+        self.web = self.tall = None
+        self.rest, self.trouble = -1e9, None                 # 세로 화면을 쉬게 할 때까지의 시각과 그 까닭
+        if web is not None:
+            self.add_page(web)
+
+    def add_page(self, web) -> None:
+        self.web, self.tall = web, Tall(self, web)
 
     def report(self, s: dict) -> str:
         """멀리서 확인할 한 줄 (피드백 상황표에 올라간다)"""
         w, h = s["window"]
+        tall = self.web.report() if self.web else "off"
+        if tall != "off" and "feeds" not in s:
+            tall += " (old gbaemu.exe: no game pictures)"
         return (f"on, {w}x{h}, {'new' if s['show'] else 'old'} screen, big game {self.hero + 1}, "
                 f"games read {''.join(str(k.i + 1) if k.st else '-' for k in self.tracks)}, {self.took * 1000:.0f} ms per update, "
-                f"chat {'on' if self.chat.alive(time.time()) else 'off'}")
+                f"chat {'on' if self.chat.alive(time.time()) else 'off'}, vertical {tall}")
 
     # ---- 읽기 ----
     def tick(self, t: float | None = None, s: dict | None = None) -> None:
@@ -294,23 +267,38 @@ class Director:
             if st is not None:
                 events += k.feed(st, t)
         self._events(events, t)
+        forced = s["focus"] - 1 if s["fixed"] else self.chat.pick(time.time(), len(self.tracks), self.camera.game)
+        if forced is not None and not s["fixed"]:
+            self._thank_voters(forced, t)
+        hero, meter = self.camera.choose(self.tracks, t, forced), bool(s["meter"])
+        if self.tall and t < self.rest:
+            self.web.push([])                                 # 쉬는 동안에도 마지막 화면과 게임 그림은 계속 나가게
+        elif self.tall:
+            try:
+                self.tall.tick(hero, t, meter)
+            except (OSError, LinkError):
+                raise
+            except Exception as e:                            # 세로 화면이 잘못돼도 가로 화면은 그대로 간다
+                self.trouble, self.rest = e, t + 60
         w, h = s["window"]
         size = (panels.W, max(1000, min(1080, round(panels.W * h / w))) if w > 0 and h > 0 else 1080)
-        if not s["show"]:                                     # V 키: 예전 화면을 보는 중 (이야기만 계속 따라간다)
+        if not s["show"]:                                     # V 키: 창에서는 예전 화면을 보는 중
             self.size = (0, 0)
             return
         if size != self.size or s["epoch"] != self.epoch:
             self.size, self.epoch, self.hero = size, s["epoch"], -1
             self.canvas.begin(*size)
-            self.banner, self.flash, self.climb = None, {}, {}
-        forced = s["focus"] - 1 if s["fixed"] else self.chat.pick(time.time(), len(self.tracks), self.camera.game)
-        if forced is not None and not s["fixed"]:
-            self._thank_voters(forced, t)
-        self._draw(self.camera.choose(self.tracks, t, forced), t, bool(s["meter"]))
+            self.alerts.reset()
+            self.climb = {}
+        self._draw(hero, t, meter)
         self.canvas.flush(self.link)
 
+    def _screens(self) -> list[Alerts]:
+        return [self.alerts] + ([self.tall.alerts] if self.tall else [])
+
     def _wait(self, e: Event, t: float) -> None:
-        self.waiting.append((e, t))
+        for a in self._screens():
+            a.add(e, t)
 
     def _thank_voters(self, game: int, t: float) -> None:
         """채팅이 고른 카메라: 표가 먹혔다는 걸 바로 보여 준다 (새 표가 왔을 때만, 잇달아 와도 화면을 차지하지 않게)"""
@@ -373,12 +361,13 @@ class Director:
 
     # ---- 사건 -> 알림과 투표 ----
     def _events(self, events: list[Event], t: float) -> None:
-        """events: 이번에 새로 생긴 사건만 (띄울 차례를 기다리는 것은 self.waiting)"""
+        """events: 이번에 새로 생긴 사건만"""
         for e in events:
             if e.kind == "boss":
                 self._open_poll(e, t)
-            if e.kind in ("won", "beat", "champion", "loss"):               # 싸움이 끝났다: 아직 못 띄운 '시작' 알림은 버린다
-                self.waiting = [w for w in self.waiting if w[0].game != e.game or w[0].kind != "boss"]
+            if e.kind in ("won", "beat", "champion", "loss"):
+                for a in self._screens():
+                    a.over(e.game)
                 if self.poll and e.game == self.poll["game"]:
                     self._close_poll(e.kind != "loss", t)
             if e.title:
@@ -413,7 +402,7 @@ class Director:
                          f"{max(yes, no)} of {yes + no} said {'YES' if yes > no else 'NO'}", 5, "happy" if won else "dizzy"), t)
 
     # ---- 그리기 ----
-    def _slots(self, hero: int) -> list[int]:
+    def slots(self, hero: int) -> list[int]:
         others = [i for i in range(len(self.tracks)) if i != hero]
         if len(others) > 3:                                                 # 5판 이상: 볼만한 셋만
             others = sorted(sorted(others, key=lambda i: -self.camera.heat(self.tracks[i], self.camera.since))[:3])
@@ -423,7 +412,7 @@ class Director:
         c, H, ks = self.canvas, self.size[1], self.tracks
         ms = 0 if self.hero < 0 else SLIDE
         moved, self.hero = hero != self.hero, hero
-        slots = self._slots(hero)
+        slots = self.slots(hero)
         small = panels.small_h(H, len(slots))
         top = leader(ks)
 
@@ -438,9 +427,7 @@ class Director:
 
         # 이름표
         if moved:
-            for i in list(self.flash):
-                c.drop(f"flash{i}")
-            self.flash.clear()
+            self.alerts.clear_small(c)
             for i in range(len(ks)):
                 c.drop(f"tag{i}", 0)
         for i in slots:
@@ -452,7 +439,8 @@ class Director:
         self._draw_tower(hero, top, t)
         self._draw_hero(ks[hero], t)
         self._draw_note(len(slots) * small, t, meter)
-        self._draw_banners(hero, slots, small, t)
+        self.alerts.draw(c, hero, slots, t, self.picture, (panels.SIDE, 300, panels.FEAT_W, 220),
+                         lambda n: (panels.RIGHT + 3, n * small + 105, panels.SMALL_W - 3, 130))
 
     def _draw_tower(self, hero: int, top: int | None, t: float) -> None:
         c, ks = self.canvas, self.tracks[:4]
@@ -483,12 +471,12 @@ class Director:
         if top is None:
             c.drop("crown")
 
-    def _icon(self, k: Track):
+    def icon(self, k: Track):
         return self.mems[k.i].pictures.icon if self.mems[k.i].ok else None
 
-    def _draw_hero(self, k: Track, t: float) -> None:
-        c, H = self.canvas, self.size[1] - panels.FEAT_H
-        y0 = panels.FEAT_H
+    @staticmethod
+    def portrait(k: Track) -> panels.Hero:
+        """큰 화면에 나올 AI 의 지금 모습 (가로와 세로가 같이 쓴다)"""
         st = k.st
         team, where, near, clock = (), "", "", ""
         if st and not st.in_intro:
@@ -507,11 +495,20 @@ class Director:
         say = k.say or ("Waiting for the AI to connect..." if not k.on else "Let me look around first.")
         if k.paused:
             say = "I beat the game! I'm resting now." if st and st.game_clear else "This game is paused."
-        h = panels.Hero(k.i, k.name, k.title, text, alert, k.act if k.on and not k.paused else "", where, near, clock, say, team)
-        c.image("hero", (h, H), lambda: panels.hero(h, H, self._icon(k)), 0, y0, 5)
+        return panels.Hero(k.i, k.name, k.title, text, alert, k.act if k.on and not k.paused else "", where, near, clock, say, team)
+
+    @staticmethod
+    def live_face(k: Track, t: float) -> str:
+        """표정. 가끔 눈을 깜빡인다"""
         face = k.face(t)
-        if face in ("normal", "think") and t % 5.2 < 0.4:
-            face = "blink"
+        return "blink" if face in ("normal", "think") and t % 5.2 < 0.4 else face
+
+    def _draw_hero(self, k: Track, t: float) -> None:
+        c, H = self.canvas, self.size[1] - panels.FEAT_H
+        y0 = panels.FEAT_H
+        h = self.portrait(k)
+        c.image("hero", (h, H), lambda: panels.hero(h, H, self.icon(k)), 0, y0, 5)
+        face = self.live_face(k, t)
         px = panels.hero_px(H)
         x, y = panels.hero_spot(H)
         c.image("face", (k.i, px, face), lambda: art.robot(k.i, px, face), x, y0 + y, 7)
@@ -560,7 +557,7 @@ class Director:
             return art.robot(n.icon[1], 4, n.icon[2])
         return art.trophy(5) if n.icon[0] == "trophy" else art.badge(n.icon[1], 80)
 
-    def _picture(self, e: Event):
+    def picture(self, e: Event):
         if not e.picture:
             return None
         kind, n = e.picture
@@ -571,43 +568,40 @@ class Director:
             return None
         return m.pictures.trainer(n) if kind == "trainer" else m.pictures.front(n)
 
-    def _draw_banners(self, hero: int, slots: list[int], small_h: int, t: float) -> None:
-        c = self.canvas
-        if self.banner and (t >= self.banner[1] or self.banner[0].game != hero and self.banner[0].kind != "tip"):
-            c.drop("banner", 250)
-            self.banner = None
-        for i, until in list(self.flash.items()):
-            if t >= until or i not in slots:
-                c.drop(f"flash{i}", 250)
-                del self.flash[i]
-        keep = []
-        for e, at in sorted(self.waiting, key=lambda w: -w[0].rank):
-            secs = BANNER_SECONDS.get(e.kind, 6.5)
-            if t - at > BANNER_WAIT.get(e.kind, 20):
-                continue
-            if e.game == hero or e.kind == "tip":
-                if self.banner is None:
-                    big = lambda: panels.banner(e.game, e.title, e.sub, e.face, self._picture(e), gold=e.gold)
-                    y = 300
-                    c.image("banner", (e.title, e.sub, t), big, panels.SIDE, y, 9)
-                    c.move("banner", panels.SIDE, y + 105, panels.FEAT_W, 10, 0)     # 가운데 선에서 펼쳐진다
-                    c.move("banner", panels.SIDE, y, panels.FEAT_W, 220, 260)
-                    self.banner = (e, t + secs)
-                else:
-                    keep.append((e, at))
-            elif e.game in slots:
-                if e.game not in self.flash:
-                    small = lambda: panels.banner(e.game, e.title, e.sub, e.face, None, panels.SMALL_W - 3, 130, e.gold)
-                    c.image(f"flash{e.game}", (e.title, t), small, panels.RIGHT + 3, slots.index(e.game) * small_h + 105, 9, 250)
-                    self.flash[e.game] = t + secs
-                else:
-                    keep.append((e, at))
-        self.waiting = keep[:6]
-
 
 # ---- 켜 두기 ----------------------------------------------------------------------
+class Page:
+    """세로 방송 페이지. 못 열면 (번호를 다른 프로그램이 쓰는 중) 1분마다 다시 해 본다"""
+
+    def __init__(self, port: int):
+        self.port, self.web, self.at = port, None, -1e9
+
+    def open(self):
+        if self.web is None and time.monotonic() - self.at > 60:
+            first, self.at = self.at < 0, time.monotonic()
+            try:
+                self.web = Web(self.port, self.port + 1)
+                print(f"세로 방송 화면 주소 (Streamlabs 의 브라우저 소스에 넣으세요): http://127.0.0.1:{self.port}/", flush=True)
+            except OSError as e:
+                if first:
+                    print(f"세로 방송 화면을 열지 못했습니다 ({self.port}번을 다른 프로그램이 쓰는 중): {e}", flush=True)
+        return self.web
+
+    def close(self) -> None:
+        if self.web:
+            self.web.close()
+
+
 def run(root: Path, port: int = 8887, stop_after: float | None = None, watcher=None) -> int:
-    """에뮬레이터가 켜지면 붙어서 화면을 꾸민다. 꺼지면 기다렸다가 다시 붙는다"""
+    """에뮬레이터가 켜지면 붙어서 화면을 꾸민다. 꺼지면 기다렸다가 다시 붙는다. 세로 방송 페이지는 바로 앞 번호에서 늘 열어 둔다"""
+    page = Page(port - 1)
+    try:
+        return _run(root, port, stop_after, watcher, page)
+    finally:
+        page.close()
+
+
+def _run(root: Path, port: int, stop_after: float | None, watcher, page: Page) -> int:
     from . import feedback
     from .updater import local_version
     start, told, errors, noted = time.monotonic(), "", set(), -1e9
@@ -638,6 +632,7 @@ def run(root: Path, port: int = 8887, stop_after: float | None = None, watcher=N
 
     while not over():
         link = None
+        page.open()
         try:
             link = Link(port)
             d, bad, noted = None, 0, -1e9
@@ -650,12 +645,19 @@ def run(root: Path, port: int = 8887, stop_after: float | None = None, watcher=N
                     if n == 0:
                         time.sleep(2)
                         continue
-                    d = Director(link, root, n)
+                    d = Director(link, root, n, page.web)
+                    if "feeds" not in s:
+                        print("세로 방송 화면에 게임 그림이 나오려면 새 에뮬레이터가 필요합니다: 에뮬레이터를 끄고 START_ALL.bat 을 다시 켜세요", flush=True)
+                if d.web is None and page.open():
+                    d.add_page(page.web)
                 try:
                     d.tick(s=s)
                     bad = 0
                     d.took += (time.monotonic() - t0 - d.took) * 0.1
                     note(lambda: d.report(s))
+                    if d.trouble:
+                        report(d.trouble)
+                        d.trouble = None
                 except (OSError, LinkError):
                     raise
                 except Exception as e:           # 그리기 오류 하나로 방송 화면이 꺼지지 않게: 새로 시작해 본다
@@ -679,5 +681,5 @@ def run(root: Path, port: int = 8887, stop_after: float | None = None, watcher=N
         if not over():
             if watcher is not None and watcher.due() and watcher.newer():
                 return RESTART
-            time.sleep(min(15.0, stop_after or 15.0) if link is None else 2.0)
+            time.sleep(min(5.0, stop_after or 5.0) if link is None else 2.0)
     return 0

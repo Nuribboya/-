@@ -28,6 +28,10 @@ static inline void set_nonblock(sock_t s) { fcntl(s, F_SETFL, fcntl(s, F_GETFL, 
 static inline bool would_block(void) { return errno == EAGAIN || errno == EWOULDBLOCK; }
 #endif
 
+#ifndef MSG_NOSIGNAL /* 리눅스: 끊긴 상대에게 보내도 프로그램이 죽지 않게 */
+#define MSG_NOSIGNAL 0
+#endif
+
 static inline sock_t listen_local(int port) {
 #ifdef _WIN32
     static bool wsa = false;
@@ -53,7 +57,7 @@ static inline sock_t listen_local(int port) {
 /* 짧은 응답을 다 보낼 때까지 조금 재시도. 상대가 바로 읽으므로 보통 한 번에 나간다 */
 static inline bool send_all(sock_t s, const char *p, size_t n) {
     for (int tries = 0; n && tries < 1000; tries++) {
-        long w = send(s, p, (int)n, 0);
+        long w = send(s, p, (int)n, MSG_NOSIGNAL);
         if (w > 0) { p += w; n -= (size_t)w; }
         else if (!would_block()) break;
     }

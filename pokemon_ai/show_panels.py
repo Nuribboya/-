@@ -92,7 +92,7 @@ def fit(text: str, kind: str, sizes, width: int, rows: int):
         f = font(kind, size)
         lines = wrap(text, f, width)
         if len(lines) <= rows:
-            return f, lines
+            return f, lines or [""]
     lines = lines[:rows]
     while lines[-1] and text_w(lines[-1] + "...", f) > width:
         lines[-1] = lines[-1][:-1].rstrip()

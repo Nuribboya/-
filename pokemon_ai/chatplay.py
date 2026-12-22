@@ -8,6 +8,7 @@
 
 - listen(): START_ALL 이 띄우는 별도 프로세스. 공식 YouTube Data API 로 공개 채팅을 읽어 명령만 commands.jsonl 에 적는다.
   (문서: liveChatMessages.streamList - 새 채팅을 서버가 밀어 준다. 공개 채팅은 API 키만으로 읽을 수 있다)
+  가로와 세로를 같이 내보내면 유튜브에는 방송이 둘, 채팅도 둘이 된다: 둘 다 읽어 한 표로 모은다.
 - ChatPilot: AI 프로세스 안. 명령이 있으면 몇 초씩 모아 가장 많이 나온 것을 누른다.
 - 채팅 글과 시청자 이름은 저장하지도 화면에 띄우지도 않는다 (사람 구분은 되돌릴 수 없는 짧은 해시로만).
 - API 키는 비밀번호와 같다: pokemon_ai_run/youtube_api_key.txt 에만 두고, 주소가 아니라 헤더로 보내 기록에 남지 않게 한다.
@@ -18,8 +19,8 @@ from __future__ import annotations
 import hashlib
 import http.client
 import json
-import os
 import re
+import threading
 import time
 import urllib.error
 import urllib.parse
@@ -40,6 +41,10 @@ FRESH = 25.0               # 초: 이보다 오래된 채팅은 무시 (다시 �
 WINDOW = 2.5               # 초: 이만큼 모아서 투표
 IDLE = 40.0                # 초: 채팅이 이만큼 조용하면 AI 가 이어받는다
 DAILY_UNITS = 9000         # 유튜브 무료 한도 하루 10,000 중 이만큼만 쓴다
+CONNECT_UNITS = 5          # 채팅에 한 번 접속하는 데 드는 한도
+MOST_CHATS = 2             # 가로 방송 + 세로 방송
+LOOK_SOON, LOOK = 60.0, 600.0   # 초: 다른 방송(세로)이 조금 늦게 켜질 수 있어 처음 몇 번은 자주, 그다음엔 가끔 찾아본다
+_LOCK = threading.RLock()  # 채팅 둘을 함께 읽을 때 표, 부탁, 한도 파일을 한 번에 하나씩만 고치게
 HELP = "CHAT IS PLAYING! Type: up, down, left, right, a, b, start (or up 3). Most votes wins."
 
 
@@ -277,18 +282,30 @@ class ChatOver(Exception):
 class Api:
     def __init__(self, root: Path, key: str, opener=urllib.request.urlopen, now=time.time):
         self.path, self.key, self.opener, self.now = folder(root) / "quota.json", key, opener, now
+        self.uploads: dict[str, str] = {}      # 채널 -> 올린 영상 목록 번호 (바뀌지 않으므로 한 번만 묻는다)
 
-    def _spend(self, units: int) -> None:
-        day = time.strftime("%Y-%m-%d", time.gmtime(self.now() - 8 * 3600))   # 한도는 태평양 시간 자정에 초기화
+    def _today(self) -> tuple[str, int]:
+        """(오늘 날짜, 오늘 쓴 한도). 한도는 태평양 시간 자정에 초기화"""
+        day = time.strftime("%Y-%m-%d", time.gmtime(self.now() - 8 * 3600))
         try:
             q = json.loads(self.path.read_text(encoding="utf-8"))
         except (OSError, ValueError):
             q = {}
-        used = q.get("used", 0) if q.get("day") == day else 0
-        if used + units > DAILY_UNITS:
-            raise QuotaDone()
-        self.path.parent.mkdir(parents=True, exist_ok=True)
-        self.path.write_text(json.dumps({"day": day, "used": used + units}), encoding="utf-8")
+        return day, q.get("used", 0) if q.get("day") == day else 0
+
+    def _spend(self, units: int) -> None:
+        with _LOCK:
+            day, used = self._today()
+            if used + units > DAILY_UNITS:
+                raise QuotaDone()
+            put_json(self.path, {"day": day, "used": used + units})
+
+    def pace(self, chats: int) -> float:
+        """초: 남은 한도로 오늘을 끝까지 버티려면 접속 한 번이 이만큼은 가야 한다 (채팅 하나면 48초, 둘이면 96초쯤에서 시작)"""
+        with _LOCK:
+            left = DAILY_UNITS - self._today()[1]
+        rest = 86400 - (self.now() - 8 * 3600) % 86400
+        return rest * CONNECT_UNITS * chats / max(left, CONNECT_UNITS)
 
     def open(self, what: str, units: int, timeout: float = 20, **params):
         self._spend(units)
@@ -321,32 +338,41 @@ def video_id(source: str) -> str:
     return m.group(1) if m else ""
 
 
-def find_chat(api: Api, source: str) -> str:
-    """방송 링크 또는 채널(@이름, UC... 번호)에서 지금 라이브의 채팅 번호. 없으면 ''"""
-    ids = [video_id(source)] if video_id(source) else []
+def _uploads(api: Api, source: str) -> str:
+    """방송 링크 또는 채널(@이름, UC... 번호)에서 그 채널이 올린 영상 목록의 번호"""
+    if source in api.uploads:
+        return api.uploads[source]
+    ch = re.search(r"UC[A-Za-z0-9_-]{22}", source)
+    handle = re.search(r"@[^/?\s]+", source)
+    if video_id(source):          # 세로 방송은 링크가 따로다: 영상 하나가 아니라 그 채널에서 찾는다
+        found = api.get("videos", part="snippet", id=video_id(source)).get("items") or []
+        if not found:
+            raise ValueError("방송 링크의 영상을 찾지 못했습니다. CHAT_SETUP.bat 에서 @이름을 넣어 주세요")
+        who = {"id": found[0]["snippet"]["channelId"]}
+    elif ch:
+        who = {"id": ch.group(0)}
+    elif handle:
+        who = {"forHandle": urllib.parse.unquote(handle.group(0))}
+    else:
+        raise ValueError("채널(@이름) 또는 방송 링크를 알 수 없습니다. CHAT_SETUP.bat 을 다시 실행하세요")
+    items = api.get("channels", part="contentDetails", **who).get("items") or []
+    if not items:
+        raise ValueError("채널을 찾지 못했습니다. CHAT_SETUP.bat 에서 @이름을 확인하세요")
+    api.uploads[source] = items[0]["contentDetails"]["relatedPlaylists"]["uploads"]
+    return api.uploads[source]
+
+
+def find_chats(api: Api, source: str) -> list[str]:
+    """그 채널에서 지금 켜진 방송들의 채팅 번호 (가로와 세로를 같이 내보내면 둘)"""
+    lst = api.get("playlistItems", part="contentDetails", playlistId=_uploads(api, source), maxResults=15)
+    ids = [i["contentDetails"]["videoId"] for i in lst.get("items", [])]
+    if video_id(source):          # 일부 공개 방송은 목록에 없지만 링크를 알면 읽을 수 있다
+        ids.insert(0, video_id(source))
     if not ids:
-        ch = re.search(r"UC[A-Za-z0-9_-]{22}", source)
-        handle = re.search(r"@[^/?\s]+", source)
-        if ch:
-            chan = api.get("channels", part="contentDetails", id=ch.group(0))
-        elif handle:
-            chan = api.get("channels", part="contentDetails", forHandle=urllib.parse.unquote(handle.group(0)))
-        else:
-            raise ValueError("채널(@이름) 또는 방송 링크를 알 수 없습니다. CHAT_SETUP.bat 을 다시 실행하세요")
-        items = chan.get("items") or []
-        if not items:
-            raise ValueError("채널을 찾지 못했습니다. CHAT_SETUP.bat 에서 @이름을 확인하세요")
-        uploads = items[0]["contentDetails"]["relatedPlaylists"]["uploads"]
-        lst = api.get("playlistItems", part="contentDetails", playlistId=uploads, maxResults=15)
-        ids = [i["contentDetails"]["videoId"] for i in lst.get("items", [])]
-    if not ids:
-        return ""
-    vids = api.get("videos", part="liveStreamingDetails", id=",".join(ids))
-    for v in vids.get("items", []):
-        chat = (v.get("liveStreamingDetails") or {}).get("activeLiveChatId")
-        if chat:
-            return chat
-    return ""
+        return []
+    vids = api.get("videos", part="liveStreamingDetails", id=",".join(dict.fromkeys(ids)))
+    chats = [(v.get("liveStreamingDetails") or {}).get("activeLiveChatId") for v in vids.get("items", [])]
+    return list(dict.fromkeys(c for c in chats if c))[:MOST_CHATS]
 
 
 def json_stream(chunks):
@@ -381,8 +407,8 @@ def _chunks(resp):
         yield dec.decode(b)
 
 
-def handle_page(root: Path, page: dict, now: float, ahead: float = 0.0, ballot: Ballot | None = None) -> int:
-    """채팅 묶음 하나에서 명령만 골라 적는다. 적은 개수. ahead: 유튜브 시계가 이 PC 보다 앞선 초"""
+def handle_page(root: Path, page: dict, now: float, ahead: float = 0.0, ballot: Ballot | None = None, gap: float = 0.0) -> int:
+    """채팅 묶음 하나에서 명령만 골라 적는다. 적은 개수. ahead: 유튜브 시계가 이 PC 보다 앞선 초. gap: 다시 접속하느라 못 받고 있던 초"""
     n = 0
     for it in page.get("items", []):
         sn = it.get("snippet") or {}
@@ -395,7 +421,7 @@ def handle_page(root: Path, page: dict, now: float, ahead: float = 0.0, ballot: 
             at = now + ahead
         text = sn.get("displayMessage") or ""
         who = (it.get("authorDetails") or {}).get("channelId") or it.get("id", "")
-        if now + ahead - at >= FRESH:
+        if now + ahead - at >= FRESH + gap:
             continue
         ask = parse_request(text)
         if ask:
@@ -418,28 +444,69 @@ def handle_page(root: Path, page: dict, now: float, ahead: float = 0.0, ballot: 
     return n
 
 
-def follow(root: Path, api: Api, chat: str, sleep=time.sleep) -> None:
-    """방송이 끝날 때까지 채팅을 받는다"""
-    token, wait, ballot = "", 5.0, Ballot(root)
+def follow(root: Path, api: Api, chat: str, sleep=time.sleep, ballot: Ballot | None = None, chats=lambda: 1) -> None:
+    """방송이 끝날 때까지 채팅을 받는다. chats() = 지금 함께 읽는 채팅 수 (한도를 나눠 쓴다)"""
+    token, wait, ballot, heard = "", 5.0, ballot or Ballot(root), 0.0
+    alive = folder(root) / "alive.json"      # 방송 화면이 이걸 보고 '채팅으로 고르세요' 안내를 켠다
     while True:
         params = dict(part="snippet,authorDetails", liveChatId=chat, maxResults=500)
         if token:
             params["pageToken"] = token
         t0 = api.now()
-        with api.open("liveChat/messages/stream", 5, timeout=120, **params) as r:
+        with api.open("liveChat/messages/stream", CONNECT_UNITS, timeout=120, **params) as r:
             try:        # PC 시계가 틀려도 새 채팅을 오래된 것으로 버리지 않게
                 ahead = parsedate_to_datetime(r.headers["Date"]).timestamp() - t0
             except (TypeError, ValueError, KeyError, AttributeError):
                 ahead = 0.0
-            alive = folder(root) / "alive.json"      # 방송 화면이 이걸 보고 '채팅으로 고르세요' 안내를 켠다
-            put_json(alive, {"t": api.now()})
+            with _LOCK:
+                put_json(alive, {"t": api.now()})
+            gap = min(120.0, max(0.0, t0 - heard)) if token else 0.0       # 이어서 받을 때: 쉬는 동안 온 채팅도 살린다
             for page in json_stream(_chunks(r)):
                 token = page.get("nextPageToken") or token
-                handle_page(root, page, api.now(), ahead, ballot)
-                put_json(alive, {"t": api.now()})
-        # 접속마다 한도 5 를 쓴다. 금방 끊기면 간격을 늘려 하루를 버틴다 (45초 간격 = 하루 9,600)
-        wait = 5.0 if api.now() - t0 > 60 else min(45.0, wait * 1.5)
+                with _LOCK:
+                    put_json(alive, {"t": api.now()})
+                    handle_page(root, page, api.now(), ahead, ballot, gap)
+                gap = 0.0
+        heard = api.now()
+        # 접속마다 한도를 쓴다. 처음 몇 번은 바로 다시 붙고, 자꾸 금방 끊기면 하루를 버틸 만큼 간격을 벌린다
+        need = max(5.0, api.pace(chats()) - (heard - t0))
+        wait = min(need, wait * 1.5)
         sleep(wait)
+
+
+class Listener:
+    """지금 켜진 방송의 채팅을 모두 받는다"""
+
+    def __init__(self, root: Path, api: Api, say=print, sleep=time.sleep):
+        self.root, self.api, self.say, self.sleep = Path(root), api, say, sleep
+        self.ballot = Ballot(root)               # 같은 사람이 두 방송에서 투표해도 한 표
+        self.on: dict[str, threading.Thread] = {}
+
+    def alive(self) -> int:
+        return sum(t.is_alive() for t in list(self.on.values()))
+
+    def _read(self, chat: str) -> None:
+        bad = 0
+        while bad < 5:                           # 잠깐 끊긴 것은 이어서. 계속 안 되면 방송부터 다시 찾는다
+            t0 = self.api.now()
+            try:
+                follow(self.root, self.api, chat, self.sleep, self.ballot, lambda: max(1, self.alive()))
+            except (ChatOver, QuotaDone):
+                return
+            except (OSError, ValueError, KeyError, RuntimeError, http.client.HTTPException) as e:
+                bad = 1 if self.api.now() - t0 > 600 else bad + 1
+                self.say(f"유튜브 채팅 오류: {str(e).replace(self.api.key, '[key]')[:200]}")
+                self.sleep(60)
+
+    def look(self, source: str) -> int:
+        """켜진 방송을 찾아 아직 안 읽는 채팅을 읽기 시작한다. 지금 읽는 채팅 수를 돌려준다"""
+        chats = find_chats(self.api, source)
+        self.on = {c: t for c, t in self.on.items() if t.is_alive()}
+        for chat in chats:
+            if chat not in self.on and len(self.on) < MOST_CHATS:
+                self.on[chat] = threading.Thread(target=self._read, args=(chat,), daemon=True)
+                self.on[chat].start()
+        return len(self.on)
 
 
 def listen(root: Path) -> int:
@@ -447,7 +514,7 @@ def listen(root: Path) -> int:
     if not key:
         print("유튜브 API 키가 없습니다. windows\\CHAT_SETUP.bat 을 한 번 실행하세요.")
         return 1
-    api, told = Api(root, key), ""
+    told = ""
 
     def say(msg: str) -> None:
         nonlocal told
@@ -455,21 +522,29 @@ def listen(root: Path) -> int:
             print(msg, flush=True)
         told = msg
 
+    ear, looks = Listener(root, Api(root, key), say), 0
     while True:
         cfg = load_config(root)
         try:
-            chat = find_chat(api, str(cfg["source"]))
-            if chat:
-                say(f"채팅 연결됨: 시청자 부탁을 받습니다 (예: game 1 leave out Charmander / 번호가 없으면 게임{cfg['game']})")
-                follow(root, api, chat)
+            had, n = ear.alive(), ear.look(str(cfg["source"]))
+            if n:
+                looks = looks + 1 if n == had else 0
+                say(f"채팅 {n}개 연결됨{' (가로와 세로 방송)' if n > 1 else ''}: 시청자 부탁을 받습니다 "
+                    f"(예: game 1 leave out Charmander / 번호가 없으면 게임{cfg['game']})")
+                until = time.monotonic() + (LOOK_SOON if looks < 5 else LOOK)
+                while time.monotonic() < until and ear.alive() == n:
+                    time.sleep(min(2.0, LOOK_SOON))
+                if ear.alive() < n:
+                    if not ear.alive():
+                        say("방송이 끝났거나 채팅이 꺼져 있습니다. 다시 켜지면 이어집니다")
+                    time.sleep(LOOK_SOON)
+                continue
+            looks = 0
             say("지금 켜진 라이브를 찾는 중입니다 (방송이 공개 상태여야 합니다)")
-            time.sleep(120)
-        except ChatOver:
-            say("방송이 끝났거나 채팅이 꺼져 있습니다. 다시 켜지면 이어집니다")
-            time.sleep(60)
+            time.sleep(2 * LOOK_SOON)
         except QuotaDone:
             say("유튜브 무료 한도를 오늘치 다 썼습니다. 한국 시간 오후 4~5시쯤 풀립니다")
-            time.sleep(900)
+            time.sleep(15 * LOOK_SOON)
         except (OSError, ValueError, KeyError, RuntimeError, http.client.HTTPException) as e:
             say(f"유튜브 채팅 오류: {str(e).replace(key, '[key]')[:200]}")
-            time.sleep(60)
+            time.sleep(LOOK_SOON)

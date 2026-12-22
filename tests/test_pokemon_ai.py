@@ -7904,7 +7904,7 @@ def test_youtube_chat_stream_end_to_end(tmp_path, monkeypatch):
     monkeypatch.setattr(c, "API", f"http://127.0.0.1:{srv.server_port}/")
     try:
         api = c.Api(tmp_path, "SECRET")
-        assert c.find_chat(api, "https://www.youtube.com/@mychannel") == "CHAT"
+        assert c.find_chats(api, "https://www.youtube.com/@mychannel") == ["CHAT"]
         with pytest.raises(c.ChatOver):
             c.follow(tmp_path, api, "CHAT", sleep=lambda s: None)
     finally:
@@ -7917,6 +7917,111 @@ def test_youtube_chat_stream_end_to_end(tmp_path, monkeypatch):
     monkeypatch.setattr(c, "DAILY_UNITS", 8)
     with pytest.raises(c.QuotaDone):
         api.get("videos")
+
+
+class _TwoStreams:
+    """가짜 유튜브: 한 채널이 가로와 세로 방송을 같이 켠다. 채팅마다 따로 이어지고 따로 끝난다"""
+
+    def __init__(self):
+        self.live, self.asked, self.text = {"aaaaaaaaaaa": "WIDE"}, [], {}
+        self.stop = set()
+
+    def __call__(self, req, timeout=0):
+        import io
+        import urllib.parse
+        url = urllib.parse.urlparse(req.full_url)
+        q = {k: v[0] for k, v in urllib.parse.parse_qs(url.query).items()}
+        what = url.path.split("/v3/")[-1]
+        self.asked.append((what, q))
+        if what == "liveChat/messages/stream":
+            chat = q["liveChatId"]
+            if chat in self.stop:
+                out = [{"offlineAt": "x", "items": []}]
+            else:
+                out = [{"nextPageToken": f"{chat}{len(self.asked)}", "items": self.text.pop(chat, [])}]
+        elif what == "channels":
+            assert q.get("id") == "UCowner" or q.get("forHandle") == "@mychannel"
+            out = {"items": [{"contentDetails": {"relatedPlaylists": {"uploads": "UU1"}}}]}
+        elif what == "playlistItems":
+            out = {"items": [{"contentDetails": {"videoId": v}} for v in [*self.live, "oldoldoldol"]]}
+        elif q["part"] == "snippet":
+            out = {"items": [{"snippet": {"channelId": "UCowner"}}]}
+        else:
+            out = {"items": [{"liveStreamingDetails": {"activeLiveChatId": self.live[v]} if v in self.live else {}}
+                             for v in q["id"].split(",")]}
+        r = io.BytesIO(json.dumps(out).encode())
+        r.headers = {}
+        return r
+
+
+def _chat_line(text, who, ago=0.0):
+    from datetime import datetime, timezone
+    return {"id": text, "snippet": {"type": "textMessageEvent", "displayMessage": text,
+                                    "publishedAt": datetime.fromtimestamp(time.time() - ago, timezone.utc).isoformat()},
+            "authorDetails": {"channelId": who}}
+
+
+def test_chat_reads_the_wide_and_the_tall_stream_together(tmp_path):
+    """Streamlabs 에서 유튜브를 '둘 다'로 내보내면 방송도 채팅도 둘: 표를 합치고, 같은 사람은 한 표"""
+    from pokemon_ai import chatplay as c
+    yt = _TwoStreams()
+    api = c.Api(tmp_path, "SECRET", opener=yt)
+    said, naps = [], []
+    ear = c.Listener(tmp_path, api, said.append, sleep=lambda s: (naps.append(s), time.sleep(0.005)))
+    yt.text = {"WIDE": [_chat_line("2", "ann"), _chat_line("sage", "bob")],
+               "TALL": [_chat_line("turbo", "cat"), _chat_line("2", "bob"), _chat_line("nice stream", "dan")]}
+
+    def until(check):
+        end = time.time() + 5
+        while time.time() < end and not check():
+            time.sleep(0.005)
+        assert check()
+    votes = lambda: json.loads((tmp_path / "chat" / "votes.json").read_text())["camera"]
+    link = "https://www.youtube.com/watch?v=aaaaaaaaaaa"          # 가로 방송 링크만 알려 줘도 세로 방송을 찾는다
+    assert ear.look(link) == 1                                    # 세로 방송은 아직 안 켜졌다
+    until(lambda: not yt.text.get("WIDE"))
+    until(lambda: (tmp_path / "chat" / "votes.json").exists() and votes() == [0, 1, 1, 0])
+    yt.live["bbbbbbbbbbb"] = "TALL"
+    assert ear.look(link) == 2 and ear.alive() == 2
+    until(lambda: votes() == [0, 3, 0, 0])                         # ann, cat, 그리고 마음을 바꾼 bob
+    assert ear.look(link) == 2                                    # 이미 읽는 채팅은 또 열지 않는다
+    assert json.loads((tmp_path / "chat" / "alive.json").read_text())["t"] > 0
+    used = json.loads((tmp_path / "chat" / "quota.json").read_text())["used"]
+    yt.stop.add("TALL")
+    until(lambda: ear.alive() == 1)                               # 세로만 끝나도 가로는 계속 읽는다
+    yt.stop.add("WIDE")
+    until(lambda: ear.alive() == 0)
+    assert used >= 2 + 3 * 2 + 5 * 2 and not said
+    assert sum(w == "channels" for w, _ in yt.asked) == 1         # 채널 번호는 한 번만 묻는다
+    assert all(5 <= s <= 60 for s in naps)
+
+
+def test_chat_quota_lasts_the_whole_day(tmp_path):
+    from pokemon_ai import chatplay as c
+    clock = [8 * 3600 + 86400 * 20000 + 1.0]                       # 태평양 시간 자정 직후
+    api = c.Api(tmp_path, "SECRET", opener=None, now=lambda: clock[0])
+    assert round(api.pace(1)) == 48 and round(api.pace(2)) == 96
+    for chats in (1, 2):                                          # 접속이 늘 금방 끊겨도 하루가 끝날 때까지 읽는다
+        clock[0] = 8 * 3600 + 86400 * (20000 + chats) + 1.0
+        end, wait = clock[0] + 86390, 5.0
+        while clock[0] < end:
+            for _ in range(chats):
+                api._spend(c.CONNECT_UNITS)                        # 한도를 넘기면 여기서 QuotaDone
+            used = api._today()[1]
+            wait = min(max(5.0, api.pace(chats) - 2), wait * 1.5)
+            clock[0] += 2 + wait
+        assert used > 0.95 * c.DAILY_UNITS
+    api._spend(c.DAILY_UNITS - api._today()[1])
+    with pytest.raises(c.QuotaDone):
+        api._spend(1)
+
+
+def test_chat_said_while_reconnecting_still_counts(tmp_path):
+    from pokemon_ai import chatplay as c
+    b, now = c.Ballot(tmp_path), time.time()
+    page = {"items": [_chat_line("4", "ann", ago=50)]}
+    assert c.handle_page(tmp_path, page, now, ballot=b) == 0       # 처음 접속할 때 딸려 온 지난 채팅
+    assert c.handle_page(tmp_path, page, now, ballot=b, gap=40) == 1
 
 
 # ---- 시청자 부탁 (viewer_requests.py) ------------------------------------------------
@@ -8303,6 +8408,9 @@ class _FakeScreen:
     def read_many(self, wants):
         return [self.worlds[g].read(a, n) for g, a, n in wants]
 
+    def orders(self, commands):
+        self.batch(commands)
+
     def batch(self, commands):
         for c in commands:
             head, _, blob = c.partition(b"\n")
@@ -8324,6 +8432,10 @@ class _FakeScreen:
                 else:
                     assert w[0] == "CANVAS"
         return ["OK"] * len(commands)
+
+
+def _no_page(*a):
+    raise OSError("tests do not open the real port")
 
 
 def _director(tmp_path, monkeypatch, worlds=None):
@@ -8368,11 +8480,11 @@ def test_director_draws_the_race_and_a_boss_fight(tmp_path, monkeypatch):
     assert json.loads((tmp_path / "chat" / "poll.json").read_text())["id"] == ask["id"]        # 투표를 다시 열지 않는다
     link.worlds[1] = _show_world("CeruleanCity_Gym", _KO, trainer=415, foes=_MISTY)
     play(2)
-    assert d.banner[0].title == "MISTY WINS!" and "banner" in link.images
+    assert d.alerts.banner[0].title == "MISTY WINS!" and "banner" in link.images
     assert json.loads((tmp_path / "chat" / "poll.json").read_text())["open"] is False
     assert d.store.d["chat"] == [1, 1]                                    # 채팅이 NO 라고 했고 맞았다
     play(30)
-    assert "banner" not in link.images and not d.waiting
+    assert "banner" not in link.images and not d.alerts.waiting
     ideas = (tmp_path / "show" / "title_ideas.txt").read_text(encoding="utf-8")     # 네 게임을 다 읽은 뒤에 쓴 제목 후보
     assert "Which AI Becomes Champion First?" in ideas and "You Pick the Camera" in ideas
     # 낮은 창에서도 안내 칸이 남는다
@@ -8397,7 +8509,7 @@ def test_director_follows_people_and_recovers(tmp_path, monkeypatch):
     # 시청자 부탁과 후원은 띠로 알린다
     link.s["games"][d.hero]["say"] = "Viewer request: OK, going on without RATTATA!"
     play(1)
-    assert d.banner[0].title.startswith("CHAT ASKED") and d.tracks[d.hero].say == "OK, going on without RATTATA!"
+    assert d.alerts.banner[0].title.startswith("CHAT ASKED") and d.tracks[d.hero].say == "OK, going on without RATTATA!"
     # V 키로 예전 화면을 보는 동안은 그리지 않고, 돌아오면 처음부터 다시 보낸다
     link.s["show"] = 0
     n = len(link.sent)
@@ -8421,9 +8533,9 @@ def test_director_drops_old_banners_and_survives_junk_memory(tmp_path, monkeypat
     for i in range(6):
         d._wait(ss.Event("catch", hero, f"GOT NUMBER {i}!", "", 2), 1.0)
     play(6)
-    assert d.banner and d.waiting
+    assert d.alerts.banner and d.alerts.waiting
     play(30)
-    assert not d.waiting and d.banner is None                             # 20초 넘게 밀린 알림은 버린다
+    assert not d.alerts.waiting and d.alerts.banner is None                             # 20초 넘게 밀린 알림은 버린다
     # 세이브 블록이 옮겨지는 순간의 엉터리 주소, 파이어레드가 아닌 롬: 화면은 계속된다
     link.worlds[0].write(fr.G_SAVE_BLOCK1_PTR, struct.pack("<I", 0x12))
     other = _show_world("Route3", _TURBO)
@@ -8439,6 +8551,7 @@ def test_screen_program_reports_a_drawing_error_once(tmp_path, monkeypatch):
     link = _FakeScreen([_show_world("Route3", _TURBO)])
     link.close = lambda: None
     monkeypatch.setattr(show, "Link", lambda port: link)
+    monkeypatch.setattr(show, "Web", _no_page)
     monkeypatch.setattr(show.Director, "tick", lambda self, t=None, s=None: 1 / 0)
     real = time.sleep
     monkeypatch.setattr(show.time, "sleep", lambda s: real(0.001))
@@ -8452,15 +8565,257 @@ def test_screen_program_shows_up_in_the_feedback_table(tmp_path, monkeypatch):
     link = _FakeScreen([_show_world("Route3", _TURBO)])
     link.close = lambda: None
     monkeypatch.setattr(show, "Link", lambda port: link)
+    monkeypatch.setattr(show, "Web", _no_page)
     fb.write_status(tmp_path, "game1", location="Route3", x=5, y=9)
     table = lambda: fb.render([], fb.Poster(tmp_path, post=None)._statuses(), True, tmp_path)
     assert "Broadcast screen" not in table()                              # 예전 버전이거나 켠 적이 없다
     assert show.run(tmp_path, stop_after=0.1) == 0
-    assert "Broadcast screen: on, 1920x1080, new screen, big game 1, games read 1, " in table() and "chat off" in table()
+    assert "Broadcast screen: on, 1920x1080, new screen, big game 1, games read 1, " in table() and "chat off, vertical off" in table()
     p = tmp_path / "feedback" / "beat_screen.json"
     old = json.loads(p.read_text(encoding="utf-8"))
     p.write_text(json.dumps({**old, "t": time.time() - 900}), encoding="utf-8")
     assert "Broadcast screen: stopped at " in table()
+
+
+# ---- 세로 방송 화면 (show_tall.py, show_web.py) ----------------------------------------
+class _FakePage:
+    """vertical.html 흉내: 받은 묶음을 풀어 화면에 무엇이 어디 있는지 기억한다"""
+
+    def __init__(self):
+        self.pages, self.joined, self.images, self.views, self.sent, self.beats = 1, 1, {}, {}, [], 0
+
+    def report(self):
+        return "720x1280 30 fps"
+
+    def push(self, commands, blob=b""):
+        at, self.beats = 0, self.beats + (not commands)
+        for op, _, *a in json.loads(json.dumps([[c[0], 0, *c[1:]] for c in commands])):
+            self.sent.append((op, *a))
+            if op == "IMAGE":
+                name, x, y, w, h, z, ms = a
+                at += w * h * 4
+                self.images[name] = (x, y, w, h)
+            elif op == "MOVE":
+                assert a[0] in self.images
+                self.images[a[0]] = tuple(a[1:5])
+            elif op == "DROP":
+                self.images = {} if a[0] == "*" else {k: v for k, v in self.images.items() if k != a[0]}
+            elif op == "VIEW":
+                self.views[a[0]] = tuple(a[1:5])
+            else:
+                assert op == "CANVAS" and a[:2] == [1080, 1920]
+        assert at == len(blob)
+        for name, (x, y, w, h) in self.images.items():
+            assert 0 <= x and 0 <= y and x + w <= 1080 and y + h <= 1920, (name, x, y, w, h)
+
+
+def _tall_director(tmp_path, monkeypatch, worlds=None):
+    d, link, play, clock = _director(tmp_path, monkeypatch, worlds)
+    d.add_page(_FakePage())
+    return d, link, play, clock, d.web
+
+
+def test_tall_screen_shows_the_same_story_as_the_wide_one(tmp_path, monkeypatch):
+    from pokemon_ai import chatplay
+    d, link, play, clock, page = _tall_director(tmp_path, monkeypatch)
+    heads = []
+    real = d.tall._headline
+    d.tall._headline = lambda t, meter: heads.append(real(t, meter)) or heads[-1]
+    play(2)
+    assert {"race", "run0", "run3", "head", "mind", "face", "team", "foot"} <= set(page.images)
+    assert page.views[d.hero] == (0, 600, 1080, 720)                      # 주인공 게임은 가로 꽉 차게, 나머지는 셋 나란히
+    assert sorted(v for g, v in page.views.items() if g != d.hero) == [(0, 1320, 360, 240), (360, 1320, 360, 240), (720, 1320, 360, 240)]
+    n = len(page.sent)
+    play(2)
+    assert len(page.sent) - n < 12                                        # 바뀐 것만 보낸다
+    link.worlds[1] = _show_world("CeruleanCity_Gym", _TURBO, trainer=415, foes=_MISTY)
+    chatplay.put_json(tmp_path / "chat" / "alive.json", {"t": clock[0] + 10})
+    play(12)
+    assert d.hero == 1 and page.views[1] == (0, 600, 1080, 720) and link.views[1] == (240, 0, 1200, 800)
+    assert heads[-1].title == "WILL TURBO BEAT MISTY?" and "YES OR NO" in heads[-1].top and heads[-1].votes == (0, 0)
+    ask = json.loads((tmp_path / "chat" / "poll.json").read_text())
+    b = chatplay.Ballot(tmp_path)
+    assert b.hear("a", "yes", clock[0]) and b.hear("b", "no", clock[0]) and b.hear("c", "no", clock[0])
+    play(1)
+    assert heads[-1].votes == (1, 2) and ask["open"]
+    link.worlds[1] = _show_world("CeruleanCity_Gym", _KO, trainer=415, foes=_MISTY)
+    play(2)
+    assert d.tall.alerts.banner[0].title == d.alerts.banner[0].title == "MISTY WINS!"        # 두 화면이 같은 순간에
+    assert page.images["banner"][2] == 1080 and "banner" in link.images
+    link.worlds[1] = _show_world("CeruleanCity_PokemonCenter_1F", _TURBO)
+    play(60)
+    assert "banner" not in page.images and not d.tall.alerts.waiting
+    seen = {h.title for h in heads}
+    assert any("BEAT MISTY" in x for x in seen) and len(seen) > 4         # 큰 글씨가 계속 바뀐다
+    # 채팅이 다른 게임을 고르면 두 화면이 같이 옮겨 가고, 고른 결과를 크게 알린다
+    b.hear("a", "4", clock[0])
+    play(1)
+    assert d.hero == 3 and page.views[3] == (0, 600, 1080, 720) and heads[-1].title.startswith("CHAT PICKED GLITCH")
+
+
+def test_tall_headline_shows_every_note_even_when_the_camera_moves(tmp_path, monkeypatch):
+    from pokemon_ai import chatplay
+    d, link, play, clock, page = _tall_director(tmp_path, monkeypatch)
+    heads = []
+    real = d.tall._headline
+    d.tall._headline = lambda t, meter: heads.append(real(t, meter)) or heads[-1]
+    b = chatplay.Ballot(tmp_path)
+    for i in range(12):                                                   # 채팅이 20초마다 카메라를 옮긴다
+        b.hear("a", str(i % 4 + 1), clock[0])
+        chatplay.put_json(tmp_path / "chat" / "alive.json", {"t": clock[0]})
+        play(20)
+    seen = {h.title for h in heads}
+    assert "PICK THE CAMERA!" in seen and any(x.endswith("WHAT TO DO") for x in seen) and "WHICH AI IS THIS?" in seen
+    assert any(x.startswith("CHAT PICKED") for x in seen)
+    link.s["meter"] = 0                                                   # F7: 후원 안내는 두 화면에서 같이 빠진다
+    d.tips = (5.0, "Alice $5", "Tips keep 4 AIs running.")
+    heads.clear()
+    play(200)
+    assert not any("SUPPORT" in h.title for h in heads)
+    link.s["meter"] = 1
+    play(200)
+    assert any("SUPPORT" in h.title for h in heads)
+
+
+def test_tall_screen_draws_only_while_someone_watches(tmp_path, monkeypatch):
+    d, link, play, clock, page = _tall_director(tmp_path, monkeypatch)
+    page.pages = 0
+    play(2)
+    assert not page.sent and "tower" in link.images                       # 세로 방송을 안 쓰면 아무것도 안 그린다
+    page.pages = 1
+    play(1)
+    assert page.sent[0] == ("DROP", "*", 0) and "head" in page.images
+    page.images, page.views, page.joined, n = {}, {}, page.joined + 1, len(page.sent)
+    play(1)                                                               # 페이지를 새로 고치면 처음부터 다시 받는다
+    assert page.sent[n] == ("DROP", "*", 0) and {"race", "head", "mind", "team", "foot"} <= set(page.images) and len(page.views) == 4
+    link.s["show"] = 0                                                    # V 키는 에뮬레이터 창에만
+    n, wide = len(page.sent), len(link.sent)
+    link.s["games"][d.hero]["say"] = "Something new to say!"
+    play(1)
+    assert len(page.sent) > n and len(link.sent) == wide
+
+
+def test_tall_screen_trouble_does_not_stop_the_wide_one(tmp_path, monkeypatch):
+    d, link, play, clock, page = _tall_director(tmp_path, monkeypatch)
+    calls = []
+    monkeypatch.setattr(d.tall, "tick", lambda *a: calls.append(a) or 1 / 0)
+    play(20)
+    assert "tower" in link.images and len(calls) == 1 and isinstance(d.trouble, ZeroDivisionError)
+    assert page.beats > 30                                                # 그동안에도 '방송 중' 신호는 간다
+    play(60)
+    assert len(calls) == 2                                                # 1분 쉬었다가 다시 해 본다
+
+
+def test_tall_pictures_fit_whatever_the_words_are():
+    from pokemon_ai import show_panels as panels, show_tall as T
+    slots = tuple(panels.Slot(6, "Charizard" * n, 100, n, 3, n == 1, n == 2) for n in range(6))
+    long = "Patience is a virtue and " * 30
+    for word in ("", "Go!", "W" * 300, long):
+        for votes in ((), (0, 0), (7, 0), (123456, 654321)):
+            assert T.head(T.Head(word or "?", word, game=3, votes=votes)).size == (1080, T.HEAD_H)
+        hero = panels.Hero(2, "SAGE", "", "", False, word, word, word, "", word, slots)
+        assert T.mind(hero, True).size == (1080, T.MIND_H)
+        assert T.label(word or "?", True).size == (357, 42)
+    assert T.team(1, slots).size == (1080, T.TEAM_H) and T.tag(1, "SPEEDRUNNER", 8, True).size == (357, 45)
+    for sizes in (range(66, 41, -3),):
+        f, lines, step = T.fit_box(long, "text", sizes, 780, 171)
+        assert len(lines) * step <= 171 and all(panels.text_w(x, f) <= 780 for x in lines) and lines[-1].endswith("...")
+        f, lines, step = T.fit_box("Store has so many floors, let's look around Celadon City Dept. Store 2F.", "text", sizes, 780, 171)
+        wide = [panels.text_w(x, f) for x in lines]
+        assert min(wide) > 0.6 * max(wide)                                # 마지막 줄에 한 단어만 남지 않는다
+    # 진행도가 같아도 로봇이 서로 가리지 않고, 앞선 쪽이 오른쪽에 선다
+    for p in ([0, 0, 0, 0], [9, 9, 9, 9], [4, 1, 4, 2], [4.2, 4.1, 4, 4.3], [0], [8.9, 0.1]):
+        x = T.line_up(p)
+        order = sorted(range(len(p)), key=lambda i: (p[i], i))
+        assert all(x[b] - x[a] >= 48 for a, b in zip(order, order[1:])) and min(x) >= 24 and max(x) <= 1056, (p, x)
+
+
+def test_tall_page_serves_only_this_computer(monkeypatch):
+    import http.client
+    from pokemon_ai import show_web
+    web = show_web.Web(0, 8887)
+
+    def ask(path, **headers):
+        c = http.client.HTTPConnection("127.0.0.1", web.port, timeout=5)
+        c.putrequest("GET", path, skip_host=True)
+        for k, v in {"Host": f"127.0.0.1:{web.port}", **{k.replace("_", "-"): v for k, v in headers.items()}}.items():
+            c.putheader(k, v)
+        c.endheaders()
+        return c, c.getresponse()
+
+    def packet(r):
+        import struct as st
+        a, b = st.unpack("<II", r.read(8))
+        return json.loads(r.read(a)), r.read(b)
+    try:
+        html = ask("/")[1].read().decode("utf-8")
+        assert "'8887'" in html and web.version in html and "__" not in html.split("<script>")[1]
+        assert html.count("http") == 1 and "http://${location.hostname}" in html        # 바깥에서 아무것도 불러오지 않는다
+        assert ask("/sw.js")[1].status == 200 and ask("/etc/passwd")[1].status == 404
+        good = f"http://127.0.0.1:{web.port}"
+        first = ask("/stream", Origin=good, Sec_Fetch_Site="same-origin")
+        assert first[1].status == 200
+        for bad in (dict(Host="evil.example"), dict(Origin="https://evil.example"), dict(Sec_Fetch_Site="cross-site"),
+                    dict(Origin="null"), dict(Host=f"evil.example:{web.port}", Sec_Fetch_Dest="document"),
+                    dict(Sec_Fetch_Site="cross-site", Sec_Fetch_Dest="iframe")):
+            for path in ("/", "/stream", "/beat?w=1&h=1&fps=1"):
+                assert ask(path, **bad)[1].status == 403, (path, bad)
+        link = dict(Sec_Fetch_Site="cross-site", Sec_Fetch_Dest="document")              # 채팅에 적힌 주소를 눌러도 열린다
+        assert ask("/", **link)[1].status == 200 and ask("/stream", **link)[1].status == 403
+        c, r = ask("/stream")
+        assert packet(r) == ([["HELLO", web.version]], b"") and web.joined == 2
+        web.push([["DROP", "x", 0]], b"abcd")
+        assert packet(r) == ([["DROP", "x", 0]], b"abcd")
+        assert web.report() == "page open"
+        assert ask("/beat?w=720&h=1280&fps=30")[1].status == 204 and web.report() == "720x1280 30 fps"
+        ask("/beat?w=<b>&h=&fps=x")
+        assert web.report() == "720x1280 30 fps"
+        more = [ask("/stream") for _ in range(3)]
+        assert [m[1].status for m in more] == [200, 503, 503] and web.pages == show_web.MOST_PAGES
+        feed = (Path(show_web.__file__).resolve().parent.parent / "gba_emu" / "src" / "feed.c").read_text(encoding="utf-8")
+        assert f"#define FEEDS {show_web.MOST_PAGES} " in feed
+        # 멈춘 페이지는 메모리를 끝없이 먹지 않게 끊는다
+        stuck = show_web.queue.Queue()
+        web.lines[0] = stuck
+        for _ in range(show_web.MOST_WAITING + 3):
+            web.push([["DROP", "x", 0]])
+        assert stuck not in web.lines and stuck.qsize() <= show_web.MOST_WAITING + 2
+    finally:
+        web.close()
+    assert web.pages == 0
+    with pytest.raises(OSError):
+        ask("/")
+
+
+def test_screen_program_opens_the_tall_page_and_goes_on_without_it(tmp_path, monkeypatch, capsys):
+    from pokemon_ai import show
+    link = _FakeScreen([_show_world("Route3", _TURBO)])
+    link.close = lambda: None
+    monkeypatch.setattr(show, "Link", lambda port: link)
+    made = []
+
+    class Page(_FakePage):
+        def __init__(self, port, frames):
+            super().__init__()
+            made.append((port, frames))
+            if len(made) == 1:
+                raise OSError("busy")
+
+        def close(self):
+            made.append("closed")
+    monkeypatch.setattr(show, "Web", Page)
+    assert show.run(tmp_path, stop_after=0.1) == 0
+    out = capsys.readouterr().out
+    assert made == [(8886, 8887)] and out.count("8886") == 1 and "tower" in link.images       # 번호를 못 써도 가로 화면은 나간다
+    assert show.run(tmp_path, stop_after=0.1) == 0
+    out = capsys.readouterr().out
+    assert "http://127.0.0.1:8886/" in out and made[1:] == [(8886, 8887), "closed"]
+    # 그림 통로가 없는 예전 gbaemu.exe 면 무엇을 해야 하는지 알린다
+    beat = tmp_path / "feedback" / "beat_screen.json"
+    assert "새 에뮬레이터가 필요" in out and "vertical 720x1280 30 fps (old gbaemu.exe" in beat.read_text(encoding="utf-8")
+    link.s["feeds"] = 1
+    assert show.run(tmp_path, stop_after=0.1) == 0
+    assert "새 에뮬레이터가 필요" not in capsys.readouterr().out and "old gbaemu.exe" not in beat.read_text(encoding="utf-8")
 
 
 def test_chat_votes_move_the_camera_and_keep_no_names(tmp_path):

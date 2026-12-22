@@ -1,6 +1,7 @@
 /* 방송 화면 합성기 (screen.h 참고) */
 #include "net.h"
 
+#include "feed.h"
 #include "screen.h"
 
 #include <stdio.h>
@@ -47,6 +48,12 @@ static bool had_client, greeted, broken; /* broken: 응답을 다 못 보내 줄
 static unsigned epoch; /* 그래픽 장치가 초기화돼 그림이 사라질 때마다 +1 -> 파이썬이 다시 보낸다 */
 static char shot_path[1024];
 static int shot_screen = -1;
+
+/* 방금 접속해서 무엇을 하러 왔는지 아직 모르는 손님. 첫 줄을 보고 감독(HELLO)이나 그림 받아 가는 페이지(GET /frames)로 보낸다 */
+#define GUESTS 4
+#define GUEST_WAIT 10000 /* ms */
+typedef struct { bool on; sock_t s; uint32_t t0; size_t n; char text[4096]; } Guest;
+static Guest guests[GUESTS];
 
 /* ---- 응답 ----------------------------------------------------------------- */
 static void reply(const char *msg) {
@@ -156,9 +163,9 @@ static void send_state(const ScreenState *st) {
     if (cv[0].ren) SDL_GetRendererOutputSize(cv[0].ren, &ww, &wh);
     j += (size_t)snprintf(out + j, n - j,
                           "OK {\"epoch\":%u,\"focus\":%d,\"fixed\":%d,\"show\":%d,\"meter\":%d,\"captions\":%d,"
-                          "\"speed\":%d,\"window\":[%d,%d],\"second\":%d,\"games\":[",
+                          "\"speed\":%d,\"window\":[%d,%d],\"second\":%d,\"feeds\":%d,\"games\":[",
                           epoch, st->focus + 1, st->fixed, st->show, st->meter, st->captions, st->speed, ww, wh,
-                          cv[1].win != NULL);
+                          cv[1].win != NULL, feed_count());
     for (int i = 0; i < st->ngames; i++) {
         char who[128], say[900], act[220];
         const AiCaption *c = st->cap[i];
@@ -385,7 +392,7 @@ static bool step(const ScreenState *st) {
     len -= n + 1;
     size_t end = strlen(line);
     if (end && line[end - 1] == '\r') line[end - 1] = 0;
-    if (!greeted && strcmp(line, "HELLO")) { drop_client(); return false; } /* 웹 페이지 등 엉뚱한 상대의 요청은 듣지 않는다 */
+    if (!greeted && strcmp(line, "HELLO")) { drop_client(); return false; }
     greeted = true;
     size_t need = blob_size(line);
     if (need) {
@@ -407,21 +414,76 @@ static bool step(const ScreenState *st) {
     return client != BAD_SOCK;
 }
 
+static void leave(Guest *g) {
+    close_sock(g->s);
+    g->on = false;
+}
+
+/* 감독 자리는 하나. 앞사람이 나갈 때까지 다음 감독은 손님 자리에서 기다린다 */
+static void welcome(Guest *g) {
+    int big = 4 << 20;
+    setsockopt(g->s, SOL_SOCKET, SO_RCVBUF, (const char *)&big, sizeof big);
+    setsockopt(g->s, SOL_SOCKET, SO_SNDBUF, (const char *)&big, sizeof big); /* READ 묶음의 긴 답이 한 번에 나가게 */
+    client = g->s;
+    had_client = true;
+    greeted = false;
+    memcpy(buf, g->text, g->n); /* HELLO 줄부터 그대로 넘긴다 */
+    len = g->n;
+    g->on = false;
+    printf("[화면] 방송 화면 프로그램 접속\n");
+}
+
+static void meet_guests(void) {
+    sock_t s;
+    while ((s = accept(server, NULL, NULL)) != BAD_SOCK) {
+        set_nonblock(s);
+        Guest *g = NULL; /* 빈자리, 없으면 말없이 가장 오래 앉아 있던 손님의 자리 */
+        for (int i = 0; i < GUESTS; i++) {
+            Guest *q = &guests[i];
+            if (!q->on) { g = q; break; }
+            if (memcmp(q->text, "HELLO", 5) && (!g || q->t0 - g->t0 > UINT32_MAX / 2)) g = q;
+        }
+        if (!g) { close_sock(s); continue; }
+        if (g->on) leave(g);
+        g->on = true;
+        g->s = s;
+        g->t0 = SDL_GetTicks();
+        g->n = 0;
+        g->text[0] = 0;
+    }
+    for (int i = 0; i < GUESTS; i++) {
+        Guest *g = &guests[i];
+        if (!g->on) continue;
+        size_t room = sizeof g->text - 1 - g->n;
+        long r = room ? recv(g->s, g->text + g->n, (int)room, 0) : 0;
+        if (r == 0 || (r < 0 && !would_block())) { leave(g); continue; }
+        if (r > 0) g->n += (size_t)r;
+        g->text[g->n] = 0;
+        size_t line = strcspn(g->text, "\r\n");
+        bool whole = g->text[line] != 0;
+        if (whole && line == 5 && !memcmp(g->text, "HELLO", 5)) {
+            if (client == BAD_SOCK) welcome(g);
+            continue;
+        }
+        bool page = !strncmp(g->text, "GET /frames", line < 11 ? line : 11);
+        if (page && strstr(g->text, "\r\n\r\n")) {
+            if (feed_start(g->s, g->text)) g->on = false;
+            else {
+                static const char no[] = "HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
+                send(g->s, no, sizeof no - 1, MSG_NOSIGNAL);
+                leave(g);
+            }
+            continue;
+        }
+        if ((whole && !page) || SDL_GetTicks() - g->t0 > GUEST_WAIT) leave(g); /* 웹 페이지 등 엉뚱한 상대의 요청은 듣지 않는다 */
+    }
+}
+
 void screen_poll(const ScreenState *st) {
     if (server == BAD_SOCK) return;
-    if (client == BAD_SOCK) {
-        sock_t c = accept(server, NULL, NULL);
-        if (c == BAD_SOCK) return;
-        set_nonblock(c);
-        int big = 4 << 20;
-        setsockopt(c, SOL_SOCKET, SO_RCVBUF, (const char *)&big, sizeof big);
-        setsockopt(c, SOL_SOCKET, SO_SNDBUF, (const char *)&big, sizeof big); /* READ 묶음의 긴 답이 한 번에 나가게 */
-        client = c;
-        had_client = true;
-        greeted = false;
-        len = 0;
-        printf("[화면] 방송 화면 프로그램 접속\n");
-    }
+    meet_guests();
+    feed_poll(st);
+    if (client == BAD_SOCK) return;
     for (size_t total = 0; total < (64u << 20);) { /* 한 프레임에 너무 오래 붙잡혀 있지 않게 */
         while (!broken && step(st)) {}
         if (broken) drop_client();
@@ -596,6 +658,9 @@ bool screen_event(const SDL_Event *e) {
 }
 
 void screen_shutdown(void) {
+    feed_shutdown();
+    for (int i = 0; i < GUESTS; i++)
+        if (guests[i].on) leave(&guests[i]);
     if (client != BAD_SOCK) close_sock(client);
     if (server != BAD_SOCK) close_sock(server);
     client = server = BAD_SOCK;
