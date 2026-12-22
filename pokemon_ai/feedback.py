@@ -137,6 +137,16 @@ def _stale_note(root: Path, game: str) -> str:
     return f" **(stuck for {mins:.0f} min while: {scrub(str(b.get('doing', '?')))[:80]}{scrub(extra)[:120]})**"
 
 
+def _screen_note(root: Path) -> str:
+    """방송 화면 프로그램(show.py)이 붙어서 도는지 한 줄. 한 번도 안 켰으면 빈 글"""
+    try:
+        b = json.loads((fdir(root) / "beat_screen.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return ""
+    doing = scrub(str(b.get("doing", "?")))[:200]
+    return doing if time.time() - b.get("t", 0) < 300 else f"stopped at {_fmt_time(b.get('t', 0))} (last: {doing})"
+
+
 def write_status(root: Path, game: str, **data) -> None:
     try:
         p = fdir(root) / f"status_{game}.json"
@@ -184,6 +194,9 @@ def render(items: list[dict], statuses: dict[str, dict], with_status: bool, root
                          f"{scrub(str(s.get('party', ''))).replace('|', '/')[:80]} | {s.get('actions', '')} | "
                          f"{s.get('stuck_alerts', '')} | {s.get('reply_s', '')}s | "
                          f"{'(battle) ' if s.get('battle') else ''}{scrub(str(s.get('last', ''))).replace('|', '/')[:60]} |")
+        screen = _screen_note(root) if root else ""
+        if screen:
+            lines += ["", f"Broadcast screen: {screen}"]
         nows = [(g, s.get("now")) for g, s in sorted(statuses.items()) if s.get("now")]
         if nows:
             lines += ["", "<details><summary>guide RIGHT NOW per game</summary>", ""]

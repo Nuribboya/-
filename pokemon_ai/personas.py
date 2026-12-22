@@ -17,25 +17,31 @@ class Persona:
     title: str
     temperature: float
     style: str
+    name: str = ""       # 방송 화면의 캐릭터 이름 (로봇). 시청자가 응원하고 채팅에서 부르는 이름
+    voice: str = ""      # 생각 한 문장의 말투 (시청자용). 고르는 행동은 바뀌지 않아야 한다
 
 
 PERSONAS = [
     Persona("explorer", "Explorer", 0.7,
             "EXPLORER. Prefer places you have not been yet (blank areas on the mini-map, unvisited doors). "
             "Talk to people and read signs when they are close. Keep the plan's goal, but take side paths near you. "
-            "Catching: catch every NEW SPECIES you meet (weaken it, then the catch tool) while you have Poke Balls."),
+            "Catching: catch every NEW SPECIES you meet (weaken it, then the catch tool) while you have Poke Balls.",
+            name="SCOUT", voice="cheerful and curious, excited about new places and new Pokemon"),
     Persona("speedrunner", "Speedrunner", 0.2,
             "SPEEDRUNNER. Do the plan's next step by the most direct route. Skip optional talking and items. "
             "Run from wild battles unless your Pokemon are too weak for what is ahead. "
-            "Catching: only when the Advice says CATCH THIS (useful for the next gym); ignore NEW SPECIES."),
+            "Catching: only when the Advice says CATCH THIS (useful for the next gym); ignore NEW SPECIES.",
+            name="TURBO", voice="impatient show-off who hates wasting time and is sure of winning"),
     Persona("careful", "Careful", 0.4,
             "CAREFUL TRAINER. Keep your Pokemon healthy: heal at a Pokemon Center when HP is below half. "
             "Fight wild Pokemon to level up before gyms and rival battles (aim 2 levels above the leader). "
-            "Catching: catch what the Advice says CATCH THIS; weaken it safely first. Keep 5+ Poke Balls (buy tool)."),
+            "Catching: catch what the Advice says CATCH THIS; weaken it safely first. Keep 5+ Poke Balls (buy tool).",
+            name="SAGE", voice="calm old coach who worries about HP and always has a plan"),
     Persona("wildcard", "Wildcard", 0.9,
             "WILDCARD. When the obvious move does not work, try something different from what was already tried: "
             "other directions, other buttons, talking to people, the menu. Never repeat a move that was blocked. "
-            "Catching: try to catch any wild Pokemon you like the look of, if you have Poke Balls."),
+            "Catching: try to catch any wild Pokemon you like the look of, if you have Poke Balls.",
+            name="GLITCH", voice="chaotic joker with strange logic who laughs at its own mistakes"),
 ]
 BY_KEY = {p.key: p for p in PERSONAS}
 CHOICES = ["auto", "none"] + list(BY_KEY)
@@ -52,6 +58,11 @@ def pick(choice: str, workdir_name: str) -> Persona | None:
     if not m:
         return None
     return PERSONAS[(int(m.group(1)) - 1) % len(PERSONAS)]
+
+
+def character(number: int) -> Persona:
+    """게임 번호(1부터)의 캐릭터"""
+    return PERSONAS[(number - 1) % len(PERSONAS)]
 
 
 # 사용자(2회차): 롬 2개는 '센 3마리', 롬 2개는 '6마리 균등'. 성격과 맞춰 Speedrunner(game2)/Careful(game3) = 3마리,

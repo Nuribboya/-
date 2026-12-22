@@ -52,6 +52,9 @@ def main(argv: list[str] | None = None) -> int:
     ch.add_argument("--source", default=None, help="채널 @이름 또는 방송 링크")
     ch.add_argument("--game", type=int, default=None, help="번호 없는 부탁을 받을 게임 (기본 4)")
     ch.add_argument("--say", default=None, help="시험: 채팅에 이 말이 올라온 것처럼 (예: --say \"game 1 leave out Charmander\")")
+    sh = sub.add_parser("show", help="방송 화면 꾸미기: 큰 화면 + 순위판 + AI 생각 (켜 두기, 새 gbaemu 필요)")
+    sh.add_argument("--root", default="pokemon_ai_run")
+    sh.add_argument("--screen-port", type=int, default=8887, help="에뮬레이터 화면 포트 (AI 포트 시작 번호 - 1)")
     hl = sub.add_parser("highlights", help="저장된 하이라이트 장면을 세로 영상(mp4)으로 만들기 (켜 두기)")
     hl.add_argument("--root", default="pokemon_ai_run")
     hl.add_argument("--once", action="store_true", help="지금 있는 것만 만들고 끝내기")
@@ -137,6 +140,11 @@ def main(argv: list[str] | None = None) -> int:
         if rc == feedback.RESTART:  # 피드백 창도 새 코드로 다시 시작 (예전 코드로 계속 돌지 않게)
             return restart_with_new_code(argv)
         return rc
+    if args.cmd == "show":
+        from . import show
+        from .updater import Watcher
+        rc = show.run(Path(args.root), args.screen_port, watcher=Watcher())
+        return restart_with_new_code(argv) if rc == show.RESTART else rc
     if args.cmd == "update":
         from .updater import update
         update()
@@ -157,8 +165,12 @@ def main(argv: list[str] | None = None) -> int:
                 return 0
             cmd = chatplay.parse_command(args.say) if chatplay.load_config(root).get("direct") is True else None
             if cmd is None:
-                print("Not a request. Try: game 1 leave out Charmander / game 1 bring back Charmander / "
-                      "game 1 Pidgey first / game 1 catch Pikachu")
+                import time
+                if chatplay.Ballot(root).hear("test", args.say, time.time()):
+                    print("Vote counted. Watch the big screen (camera) or the bottom right panel (yes / no).")
+                    return 0
+                print("Not a request. Try: 2 / turbo / game 1 leave out Charmander / game 1 bring back Charmander / "
+                      "game 1 Pidgey first / game 1 catch Pikachu  (yes / no works only during a boss battle)")
                 return 1
             chatplay.push(root, *cmd, who="test")
             print(f"보냄: {cmd[0]} x{cmd[1]} -> 게임{chatplay.load_config(root)['game']}")

@@ -5,7 +5,7 @@
   새 코드로 스스로 다시 시작한다. 게임(에뮬레이터)은 그대로 계속된다.
 - 4개 AI 가 동시에 받지 않도록 잠금 파일을 쓰고, 한 AI 가 받으면 나머지는 VERSION 파일이 바뀐 걸 보고 다시 시작한다.
 - windows\\START_ALL.bat 은 사용자가 고친 설정이 들어 있고 실행 중일 수 있어서 덮어쓰지 않는다.
-- 에뮬레이터(gbaemu.exe)는 여기서 바꾸지 않는다.
+- 에뮬레이터(gbaemu.exe)는 START_ALL 을 켤 때만 바꾼다 (autostart.refresh_emulator). 돌아가는 중에는 건드리지 않는다.
 """
 
 from __future__ import annotations

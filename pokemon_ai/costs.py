@@ -22,7 +22,7 @@ PRICES = {
     "claude-sonnet-5-5": (2.00, 2.50, 0.10, 10.00),
     "claude-haiku-5-5": (0.10, 0.125, 0.01, 0.50),  # 프롬프트 10만 토큰 이하 기준 (이 프로그램은 항상 그 이하)
 }
-DEFAULT_MESSAGE = "These AIs run on paid API calls - your support keeps them playing!"
+DEFAULT_MESSAGE = "Enjoying the race? Tips are welcome!"   # 무료 모드에서도 사실인 말만 (예전: 'paid API calls')
 
 
 def price_for(model: str) -> tuple[float, float, float, float]:

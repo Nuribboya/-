@@ -13,7 +13,8 @@
  *     --scale N           창 배율 (방송 모드가 아닐 때)
  *     --bios FILE         실제 BIOS 사용
  *     --ai                AI 연결 켜기: 1번 게임은 포트 8888, 2번은 8889 ... (pokemon_ai 가 접속)
- *     --ai-port N         AI 연결 시작 포트 (기본 8888)
+ *     --ai-port N         AI 연결 시작 포트 (기본 8888). 바로 앞 번호(8887)는 방송 화면 프로그램이 쓴다 (screen.h)
+ *     --old-screen        새 방송 화면 대신 예전 바둑판 화면으로 시작 (실행 중 V 로 전환)
  *
  * 키보드 (key_map 표를 고치면 바꿀 수 있다)
  *   방향키 = 십자키   Z = A   X = B   Enter = START   Backspace = SELECT   A = L   S = R
@@ -23,6 +24,7 @@
  *   F9 = 선택한 게임을 처음부터 (리셋)
  *   F7 = 맨 위 비용 계기판 보이기/숨기기 (AI 비용 vs 후원, --no-meter 로 끄고 시작)
  *   F1 = 비용 계기판 글자 크기 바꾸기 (보통 -> 크게 -> 아주 크게 -> 보통, --meter-size 0~2 로 시작 크기)
+ *   V = 새 방송 화면 / 예전 바둑판 화면 전환   C = 새 화면에서 큰 화면을 고른 게임에 고정 / 자동
  *   F6 = AI 자막 줄 보이기/숨기기 (--ai 일 때 게임 아래에 AI 의 생각을 영문으로 표시, --no-captions 로 끄고 시작)
  *   - / + (=) = 배속 내리기/올리기 (1~8배, --speed N 으로 시작 배속 지정)
  * 이어하기: 종료할 때와 1분마다 게임마다 지금 상태를 "게임이름.resume.state" 에 자동 저장하고,
@@ -37,6 +39,7 @@
 #include "ai_link.h"
 #include "font7x13.h"
 #include "gba.h"
+#include "screen.h"
 
 #include <SDL.h>
 #ifdef _WIN32
@@ -76,6 +79,7 @@ static const struct { SDL_GameControllerButton btn; int gba; } pad_map[] = {
 #define CURSOR_HIDE_MS 2000
 #define CAPTION_BAND 44       /* 자막 줄 높이 (GBA 화면 픽셀 단위, 게임 화면 160 기준) */
 #define MAX_SPEED 8
+#define FOCUS_FRAME_MS 3000   /* 새 방송 화면: 게임을 고르면 이만큼만 노란 테두리를 보여 준다 */
 
 typedef struct {
     GBA g;
@@ -628,6 +632,7 @@ int main(int argc, char **argv) {
     int scale = 0, win_w = 0, win_h = 0, gap = 8, ai_port = 0;
     long max_frames = -1;
     bool start_empty = false, show_captions = true, show_meter = true;
+    bool show_screen = true, camera_fixed = false, want_shot = false;
     bool stream = false, borderless = false, show_border = true, pad_each = false, integer = false, no_integer = false;
     SDL_Color bg = {24, 24, 24, 255};
     char *roms[MAX_GAMES];
@@ -644,6 +649,7 @@ int main(int argc, char **argv) {
         else if (!strcmp(a, "--empty")) start_empty = true;
         else if (!strcmp(a, "--no-captions")) show_captions = false;
         else if (!strcmp(a, "--no-meter")) show_meter = false;
+        else if (!strcmp(a, "--old-screen")) show_screen = false;
         else if (!strcmp(a, "--meter-size") && i + 1 < argc) { meter_boost = atoi(argv[++i]); if (meter_boost < 0 || meter_boost > 2) meter_boost = 1; }
         else if (!strcmp(a, "--speed") && more) {
             g_speed = atoi(argv[++i]);
@@ -715,6 +721,10 @@ int main(int argc, char **argv) {
     if (!ren && win) ren = SDL_CreateRenderer(win, -1, 0);
     if (!ren) { fprintf(stderr, "창 생성 실패: %s\n", SDL_GetError()); return 1; }
     g_ren = ren;
+    if (ai_port) {
+        screen_attach(win, ren);
+        if (!screen_listen(ai_port - 1)) fprintf(stderr, "방송 화면 포트 %d 를 열 수 없어 예전 화면을 씁니다\n", ai_port - 1);
+    }
     SDL_EventState(SDL_DROPFILE, SDL_ENABLE);
     for (int i = 0; i < ngames; i++)
         games[i]->tex = SDL_CreateTexture(ren, SDL_PIXELFORMAT_RGB888, SDL_TEXTUREACCESS_STREAMING, SCREEN_W, SCREEN_H);
@@ -727,6 +737,8 @@ int main(int argc, char **argv) {
     uint64_t freq = SDL_GetPerformanceFrequency(), next = SDL_GetPerformanceCounter();
     uint64_t frame_ticks = (uint64_t)(freq / FRAME_RATE), next_clip = next;
     uint32_t last_autosave = SDL_GetTicks(), last_mouse = SDL_GetTicks(), last_resume = SDL_GetTicks();
+    uint32_t focus_at = SDL_GetTicks() - FOCUS_FRAME_MS;
+    ScreenState ss = {0};
     update_title(win, focus, broadcast, all_paused);
 
     while (running) {
@@ -741,7 +753,8 @@ int main(int argc, char **argv) {
 
         SDL_Event e;
         while (SDL_PollEvent(&e)) {
-            if (e.type == SDL_QUIT) running = false;
+            if (screen_event(&e)) continue; /* 두 번째(세로 방송) 창 */
+            if (e.type == SDL_QUIT || (e.type == SDL_WINDOWEVENT && e.window.event == SDL_WINDOWEVENT_CLOSE)) running = false;
             if (e.type == SDL_DROPFILE) { /* 창에 끌어다 놓은 ROM/폴더 추가 */
                 char *dropped[MAX_GAMES];
                 int nd = 0;
@@ -756,8 +769,12 @@ int main(int argc, char **argv) {
             if (e.type == SDL_MOUSEMOTION) { last_mouse = SDL_GetTicks(); SDL_ShowCursor(SDL_ENABLE); }
             if (e.type == SDL_MOUSEBUTTONDOWN) { /* 클릭한 화면으로 조작 대상 변경 (HiDPI 좌표 보정) */
                 SDL_Point p = {e.button.x * out_w / (win_cw ? win_cw : 1), e.button.y * out_h / (win_ch ? win_ch : 1)};
-                for (int i = 0; i < ngames; i++)
-                    if (SDL_PointInRect(&p, &games[i]->rect)) { focus = i; update_title(win, focus, broadcast, all_paused); }
+                int hit = -1;
+                if (screen_ready(&ss)) hit = screen_game_at(p.x, p.y);
+                else
+                    for (int i = 0; i < ngames; i++)
+                        if (SDL_PointInRect(&p, &games[i]->rect)) hit = i;
+                if (hit >= 0 && hit < ngames) { focus = hit; focus_at = SDL_GetTicks(); update_title(win, focus, broadcast, all_paused); }
             }
             if (e.type != SDL_KEYDOWN && e.type != SDL_KEYUP) continue;
             bool down = e.type == SDL_KEYDOWN;
@@ -767,7 +784,7 @@ int main(int argc, char **argv) {
             if (k == SDLK_TAB) fast = down;
             if (!down || e.key.repeat) continue;
             Game *fg = ngames ? games[focus] : NULL;
-            if (k >= SDLK_1 && k <= SDLK_9 && k - SDLK_1 < ngames) focus = k - SDLK_1;
+            if (k >= SDLK_1 && k <= SDLK_9 && k - SDLK_1 < ngames) { focus = k - SDLK_1; focus_at = SDL_GetTicks(); }
             switch (k) {
             case SDLK_ESCAPE: running = false; break;
             case SDLK_F2: broadcast = !broadcast; break;
@@ -775,6 +792,8 @@ int main(int argc, char **argv) {
             case SDLK_F4: show_border = !show_border; break;
             case SDLK_F6: show_captions = !show_captions; break;
             case SDLK_F7: show_meter = !show_meter; break;
+            case SDLK_v: show_screen = !show_screen; printf("방송 화면: %s\n", show_screen ? "새 화면" : "예전 화면"); break;
+            case SDLK_c: camera_fixed = !camera_fixed; focus_at = SDL_GetTicks(); printf("큰 화면: %s\n", camera_fixed ? "고른 게임에 고정" : "자동"); break;
             case SDLK_F1: meter_boost = (meter_boost + 1) % 3; meter_w = 0; break;
             case SDLK_EQUALS: case SDLK_PLUS: case SDLK_KP_PLUS:
                 if (g_speed < MAX_SPEED) g_speed++;
@@ -794,12 +813,7 @@ int main(int argc, char **argv) {
                 fullscreen = !fullscreen;
                 SDL_SetWindowFullscreen(win, fullscreen ? SDL_WINDOW_FULLSCREEN_DESKTOP : 0);
                 break;
-            case SDLK_F10: {
-                char path[64];
-                snprintf(path, sizeof path, "screenshot_all_%03d.png", shot_no++);
-                save_window_shot(ren, path);
-                break;
-            }
+            case SDLK_F10: want_shot = true; break; /* 이번 장면을 다 그린 뒤 저장 */
             case SDLK_F12: {
                 if (!fg) break;
                 char path[64];
@@ -849,6 +863,16 @@ int main(int argc, char **argv) {
             for (int i = 0; i < ngames; i++) ai_link_poll(games[i]->ai, &games[i]->g, &games[i]->ai_in, &games[i]->cap, games[i]->clip, games[i]->base_path);
             for (int i = 0; i < ngames; i++) after += ai_link_connected(games[i]->ai);
             if (before != after) update_title(win, focus, broadcast, all_paused);
+            ss = (ScreenState){.ngames = ngames, .focus = focus, .focus_frame = SDL_GetTicks() - focus_at < FOCUS_FRAME_MS,
+                               .fixed = camera_fixed, .show = show_screen, .meter = show_meter, .captions = show_captions,
+                               .speed = g_speed};
+            for (int i = 0; i < ngames; i++) {
+                ss.gba[i] = &games[i]->g;
+                ss.cap[i] = &games[i]->cap;
+                ss.connected[i] = ai_link_connected(games[i]->ai);
+                ss.paused[i] = all_paused || games[i]->paused;
+            }
+            screen_poll(&ss);
         }
 
         /* 장시간 방송 대비 자동 세이브 (게임 스레드가 쉬는 지금 안전하게) */
@@ -862,32 +886,43 @@ int main(int argc, char **argv) {
             last_autosave = SDL_GetTicks();
         }
 
-        SDL_SetRenderDrawColor(ren, bg.r, bg.g, bg.b, 255);
-        SDL_RenderClear(ren);
-        if (top) draw_meter(ren, out_w, top);
-        for (int i = 0; i < ngames; i++) {
-            SDL_Rect r = games[i]->rect;
-            if (show_border && i == focus && ngames > 1) { /* 선택한 게임은 노란 테두리 */
-                int t = gap >= 6 ? 3 : (gap > 0 ? gap / 2 : 0);
-                int bh = captions ? games[i]->band_rect.h : 0;
-                SDL_Rect b = {r.x - t, r.y - t, r.w + 2 * t, r.h + bh + 2 * t};
-                SDL_SetRenderDrawColor(ren, 255, 210, 0, 255);
-                SDL_RenderFillRect(ren, &b);
-            }
-            SDL_UpdateTexture(games[i]->tex, NULL, games[i]->g.framebuffer, SCREEN_W * 4);
-            SDL_RenderCopy(ren, games[i]->tex, NULL, &r);
-            if (captions) draw_band(ren, games[i], i, ai_link_connected(games[i]->ai));
-            if (all_paused || games[i]->paused) { /* 정지한 화면은 어둡게 */
-                SDL_SetRenderDrawBlendMode(ren, SDL_BLENDMODE_BLEND);
-                SDL_SetRenderDrawColor(ren, 0, 0, 0, 120);
-                SDL_RenderFillRect(ren, &r);
+        if (ai_port && screen_ready(&ss)) {
+            screen_draw(&ss);
+        } else {
+            SDL_SetRenderDrawColor(ren, bg.r, bg.g, bg.b, 255);
+            SDL_RenderClear(ren);
+            if (top) draw_meter(ren, out_w, top);
+            for (int i = 0; i < ngames; i++) {
+                SDL_Rect r = games[i]->rect;
+                if (show_border && i == focus && ngames > 1) { /* 선택한 게임은 노란 테두리 */
+                    int t = gap >= 6 ? 3 : (gap > 0 ? gap / 2 : 0);
+                    int bh = captions ? games[i]->band_rect.h : 0;
+                    SDL_Rect b = {r.x - t, r.y - t, r.w + 2 * t, r.h + bh + 2 * t};
+                    SDL_SetRenderDrawColor(ren, 255, 210, 0, 255);
+                    SDL_RenderFillRect(ren, &b);
+                }
+                SDL_UpdateTexture(games[i]->tex, NULL, games[i]->g.framebuffer, SCREEN_W * 4);
+                SDL_RenderCopy(ren, games[i]->tex, NULL, &r);
+                if (captions) draw_band(ren, games[i], i, ai_link_connected(games[i]->ai));
+                if (all_paused || games[i]->paused) { /* 정지한 화면은 어둡게 */
+                    SDL_SetRenderDrawBlendMode(ren, SDL_BLENDMODE_BLEND);
+                    SDL_SetRenderDrawColor(ren, 0, 0, 0, 120);
+                    SDL_RenderFillRect(ren, &r);
+                }
             }
         }
         if (max_frames >= 0 && ngames && (long)games[0]->g.frame >= max_frames) {
             running = false;
             if (exit_shot) save_window_shot(ren, exit_shot);
         }
+        if (want_shot) {
+            char path[64];
+            snprintf(path, sizeof path, "screenshot_all_%03d.png", shot_no++);
+            save_window_shot(ren, path);
+            want_shot = false;
+        }
         SDL_RenderPresent(ren);
+        if (ai_port) screen_draw_others(&ss);
 
         /* 실제 속도(약 59.73fps)에 맞춰 대기 */
         next += frame_ticks;
@@ -896,6 +931,7 @@ int main(int argc, char **argv) {
         else next = now;
     }
 
+    screen_shutdown();
     save_session();
     for (int i = 0; i < ngames; i++) {
         Game *gm = games[i];

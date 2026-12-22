@@ -50,6 +50,53 @@ def _times(n: int) -> str:
     return "1 loss" if n == 1 else f"{n} losses"
 
 
+class Moments:
+    """이어지는 두 상태를 비교해 볼만한 순간을 알아챈다 (하이라이트와 방송 화면이 같이 쓴다).
+
+    kind: champion, badge(leader, count), down(gym 또는 "", foe), evolution(before, species), catch(species, count),
+    clutch(hp). rank 가 클수록 중요."""
+
+    def __init__(self):
+        self.prev = None
+
+    def look(self, st) -> dict | None:
+        party = list(st.party or [])
+        owned = sum(bin(b).count("1") for b in (st.dex_owned or b""))
+        now = {"badges": set(st.badges or []), "owned": owned, "clear": bool(st.game_clear),
+               "party": [(m.species_id, m.nickname, m.level, m.species) for m in party],
+               "down": bool(party) and all(m.hp == 0 for m in party), "battle": bool(st.in_battle),
+               "kind": st.battle_kind if st.in_battle else "",
+               "foe": st.battle_enemy.species if st.in_battle and st.battle_enemy else "",
+               "up": sum(m.hp > 0 for m in party), "hp": sum(m.hp for m in party), "max": sum(m.max_hp for m in party)}
+        old, self.prev = self.prev, now
+        if old is None:
+            return None
+        if now["clear"] and not old["clear"]:
+            return dict(kind="champion", rank=9)
+        new = now["badges"] - old["badges"]
+        if new:
+            return dict(kind="badge", rank=8, leader=LEADERS.get(sorted(new)[0], "THE GYM"), gym=st.map_name,
+                        count=len(now["badges"]))
+        if now["down"] and not old["down"]:
+            town = str(st.map_name).replace("_Gym", "")
+            gym = str(st.map_name) if str(st.map_name).endswith("_Gym") and town in GYMS else ""
+            return dict(kind="down", rank=6 if gym else 4, gym=gym, leader=GYMS.get(town, "") if gym else "",
+                        foe=now["foe"] or old["foe"])
+        if owned == old["owned"] + 1 and len(old["party"]) == len(now["party"]):
+            for a, b in zip(old["party"], now["party"]):
+                if a[0] != b[0] and b[2] >= a[2] and a[0]:
+                    return dict(kind="evolution", rank=5, before=a[3], species=b[3], species_id=b[0])
+        if owned == old["owned"] + 1:
+            joined = now["party"][-1] if len(now["party"]) == len(old["party"]) + 1 else None
+            name = joined[3] if joined else old["foe"]
+            if name:
+                return dict(kind="catch", rank=2, species=name, species_id=joined[0] if joined else 0, count=owned)
+        if (old["battle"] and not now["battle"] and "trainer" in str(old["kind"]).lower() and len(party) >= 3
+                and now["up"] == 1 and 0 < now["hp"] <= 0.12 * now["max"]):
+            return dict(kind="clutch", rank=5, hp=now["hp"])
+        return None
+
+
 class Recorder:
     """after_action 뒤마다 observe(state). 어떤 오류도 게임 진행을 막지 않는다."""
 
@@ -59,7 +106,7 @@ class Recorder:
         m = re.search(r"(\d+)$", self.game)
         self.number = int(m.group(1)) if m else 1
         self.on = True
-        self.prev = None
+        self.moments = Moments()
         self.pending: dict | None = None
         self.last_at = 0.0
 
@@ -84,46 +131,28 @@ class Recorder:
             print(f"  [하이라이트] 건너뜀: {type(e).__name__}: {e}")
 
     def _detect(self, st) -> dict | None:
-        party = list(st.party or [])
-        owned = sum(bin(b).count("1") for b in (st.dex_owned or b""))
-        now = {"badges": set(st.badges or []), "owned": owned, "clear": bool(st.game_clear),
-               "party": [(m.species_id, m.nickname, m.level, m.species) for m in party],
-               "down": bool(party) and all(m.hp == 0 for m in party), "battle": bool(st.in_battle),
-               "kind": st.battle_kind if st.in_battle else "",
-               "foe": st.battle_enemy.species if st.in_battle and st.battle_enemy else "",
-               "up": sum(m.hp > 0 for m in party), "hp": sum(m.hp for m in party), "max": sum(m.max_hp for m in party)}
-        old, self.prev = self.prev, now
-        if old is None:
+        ev = self.moments.look(st)
+        if ev is None:
             return None
-        me = f"AI {self.number}"
-        if now["clear"] and not old["clear"]:
-            return dict(kind="champion", rank=9, title="NEW CHAMPION!", sub=f"{me} beat the game")
-        new = now["badges"] - old["badges"]
-        if new:
-            who = LEADERS.get(sorted(new)[0], "THE GYM")
+        me, kind, rank = f"AI {self.number}", ev["kind"], ev["rank"]
+        if kind == "champion":
+            return dict(kind=kind, rank=rank, title="NEW CHAMPION!", sub=f"{me} beat the game")
+        if kind == "badge":
             lost = _gym_losses(st.map_name)
-            return dict(kind="badge", rank=8, title=f"{me} BEAT {who}!",
-                        sub=f"after {_times(lost)}" if lost else f"badge number {len(now['badges'])}")
-        if now["down"] and not old["down"]:
-            town = str(st.map_name).replace("_Gym", "")
-            if str(st.map_name).endswith("_Gym") and town in GYMS:
-                # 진 횟수는 전멸 대사 동안 기록되므로 저장할 때 다시 읽는다
-                return dict(kind="gymloss", rank=6, title=f"{GYMS[town]} WINS", sub=f"{me} lost the gym battle", gym=st.map_name)
-            foe = now["foe"] or old["foe"]
-            return dict(kind="wipeout", rank=4, title="TOTAL WIPEOUT",
-                        sub=f"{me} lost its whole team" + (f" to {foe.title()}" if foe else ""))
-        if owned == old["owned"] + 1 and len(old["party"]) == len(now["party"]):
-            for a, b in zip(old["party"], now["party"]):
-                if a[0] != b[0] and b[2] >= a[2] and a[0]:
-                    return dict(kind="evolution", rank=5, title=f"{b[3].upper()}!", sub=f"{me}'s {a[3].title()} evolved")
-        if owned == old["owned"] + 1:
-            name = now["party"][-1][3] if len(now["party"]) == len(old["party"]) + 1 else old["foe"]
-            if name:
-                return dict(kind="catch", rank=2, title=f"GOT {name.upper()}!", sub=f"{me} caught species number {owned}")
-        if (old["battle"] and not now["battle"] and "trainer" in str(old["kind"]).lower() and len(party) >= 3
-                and now["up"] == 1 and 0 < now["hp"] <= 0.12 * now["max"]):
-            return dict(kind="clutch", rank=5, title="SO CLOSE!", sub=f"{me} won with {now['hp']} HP left")
-        return None
+            return dict(kind=kind, rank=rank, title=f"{me} BEAT {ev['leader']}!",
+                        sub=f"after {_times(lost)}" if lost else f"badge number {ev['count']}")
+        if kind == "down" and ev["gym"]:
+            # 진 횟수는 전멸 대사 동안 기록되므로 저장할 때 다시 읽는다
+            return dict(kind="gymloss", rank=rank, title=f"{ev['leader']} WINS", sub=f"{me} lost the gym battle", gym=ev["gym"])
+        if kind == "down":
+            return dict(kind="wipeout", rank=rank, title="TOTAL WIPEOUT",
+                        sub=f"{me} lost its whole team" + (f" to {ev['foe'].title()}" if ev["foe"] else ""))
+        if kind == "evolution":
+            return dict(kind=kind, rank=rank, title=f"{ev['species'].upper()}!", sub=f"{me}'s {ev['before'].title()} evolved")
+        if kind == "catch":
+            return dict(kind=kind, rank=rank, title=f"GOT {ev['species'].upper()}!",
+                        sub=f"{me} caught species number {ev['count']}")
+        return dict(kind=kind, rank=rank, title="SO CLOSE!", sub=f"{me} won with {ev['hp']} HP left")
 
     def _save(self) -> None:
         ev, self.pending = self.pending, None

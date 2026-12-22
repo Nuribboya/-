@@ -186,6 +186,22 @@ python -m pokemon_ai multi --rom firered.gba --count 2 -- --local-model qwen3-vl
 - 그래픽 카드는 하나라서 여러 판의 로컬 모델 요청은 차례로 처리됩니다. 판 수를 늘리면 판마다 행동이 느려집니다.
 - thinking 버전 모델을 쓰면 `--local-think off` 로 생각을 꺼서 빠르게 할 수 있습니다.
 
+## 방송 화면 (show.py)
+
+`autostart` 가 같이 띄우는 `Screen` 프로세스가 에뮬레이터 창을 방송용 화면으로 꾸밉니다 (새 gbaemu 필요, 창에서 V = 예전 화면).
+
+- **큰 화면 하나 + 작은 화면 셋.** 보스전, 이로치, 트레이너전, 처음 보는 포켓몬 순으로 볼만한 게임을 크게 보여 주고,
+  조용하거나 2분 넘게 가만히 있는 게임은 다른 게임에 양보합니다. 사람이 고정하려면 숫자키로 고르고 C.
+- **캐릭터 넷.** 게임마다 로봇과 이름이 있습니다: 1 SCOUT, 2 TURBO, 3 SAGE, 4 GLITCH (`personas.py`). 말풍선에는 AI 가 실제로
+  한 말만 나오고(맵 이름만 읽기 쉽게 바꿈), 알림 띠와 안내 칸의 문구는 `show_story.py` 가 정합니다.
+- **이야기.** 보스마다 몇 번째 도전인지 세고(이긴 횟수, 진 횟수), 배지/포획/진화/전멸/이로치를 띠로 알립니다.
+  기록은 `pokemon_ai_run/show/state.json`, 지금 상황에 맞는 유튜브 제목 후보는 `pokemon_ai_run/show/title_ideas.txt`.
+- **채팅.** 채팅 연결(`chat --set-key`)이 돼 있으면 시청자가 `2` 나 `turbo` 로 카메라를 고르고, 보스전마다 `yes` / `no` 로
+  결과를 맞히고, `turbo leave out charmander` 처럼 부탁합니다. 낱말 규칙으로만 알아듣고 AI 모델에게 넘기지 않습니다.
+  파일에는 표의 합계만 남고 누가 골랐는지는 남지 않습니다.
+
+포켓몬과 트레이너 그림은 켜져 있는 ROM 에서 그때그때 읽습니다. 저장소에는 게임 그림이 없습니다.
+
 ## 방송 비용 계기판 (AI 비용 vs 후원)
 
 에뮬레이터를 `--ai` 로 켜면 화면 맨 위에 오늘/이번 달 **AI API 비용**과 **후원 합계**, 오늘 비용 중 후원이 채운 비율 막대,
@@ -245,6 +261,8 @@ Claude 를 쓸 수 있으면 판 끝에 Claude 가 보고서를 읽고 한국어
 | `autostart.py` | 한 번에 시작 (Ollama, 에뮬레이터, 게임마다 AI) |
 | `streamlabs.py` | Streamlabs 후원/슈퍼챗 자동 기록 (Socket API) |
 | `costs.py` | API 비용 계산(공식 단가), 날짜별 비용/후원 기록, 계기판 문구 |
+| `show.py`, `show_story.py`, `show_panels.py`, `show_art.py` | 방송 화면: 연결과 진행 / 판단과 문구 / 판 그리기 / 로봇·배지·ROM 그림 |
+| `chatplay.py`, `viewer_requests.py` | 유튜브 채팅 읽기(투표, 예상) / 시청자 부탁 들어주기 |
 | `multi.py` | 직접 만든 에뮬레이터에 여러 판 + 판마다 AI |
 | `learning.py` | 경험 학습 (교훈, 지도 기억, 막힘 감지, 판별 성적) |
 | `__main__.py` | 명령줄 진입점 (`check` / `press` / `play`) |

@@ -761,8 +761,9 @@ def test_autostart_counts_games_and_opens_agents(tmp_path, monkeypatch):
     monkeypatch.setattr(au, "open_agent_window", lambda cmd, title: opened.append((title, cmd)))
     monkeypatch.setattr(au, "ensure_ollama", lambda url: True)
     assert au.run_autostart(mode="free", base_port=base, workdir_root=str(tmp_path), one_window=False) == 0
-    assert [t for t, _ in opened] == ["AI 1", "AI 2", "AI 3", "Highlights"]   # 하이라이트 영상 만들기도 같이
-    cmd = opened[2][1]
+    assert [t for t, _ in opened] == ["Screen", "AI 1", "AI 2", "AI 3", "Highlights"]   # 방송 화면과 하이라이트 만들기도 같이
+    assert opened[0][1][-2:] == ["--screen-port", str(base - 1)]
+    cmd = opened[3][1]
     assert cmd[cmd.index("--port") + 1] == str(base + 2) and "--local-only" in cmd
     assert cmd[cmd.index("--workdir") + 1].endswith("game3")
     for s in socks:
@@ -830,7 +831,7 @@ def test_ledger_totals_donations_and_meter_line(tmp_path):
     costs.add_donation(tmp_path, 1.5, "Alice")
     assert a.cost_totals() == (pytest.approx(2.0), pytest.approx(2.0))
     assert a.donation_totals() == (pytest.approx(1.5), pytest.approx(1.5), "Alice $1.50")
-    assert a.meter_line().startswith("2.00 2.00 1.50 1.50 |Alice $1.50|These AIs run on paid API calls")
+    assert a.meter_line().startswith("2.00 2.00 1.50 1.50 |Alice $1.50|Enjoying the race?")
     (tmp_path / "meter_message.txt").write_text("Tips keep the AIs alive!")
     assert a.meter_line().endswith("|Tips keep the AIs alive!")
 
@@ -8034,3 +8035,498 @@ def test_chat_listener_writes_requests_once_a_minute_per_viewer(tmp_path):
     got = [json.loads(x) for x in (tmp_path / "chat" / "requests.jsonl").read_text().splitlines()]
     assert [(g["game"], g["act"], g["species"]) for g in got] == [(1, "bench", 41), (4, "catch", 25)]
     assert not (tmp_path / "chat" / "commands.jsonl").exists()               # 직접 조종은 꺼져 있다
+
+
+# ---- 방송 화면 (show.py, show_story.py, show_panels.py) --------------------------------
+def _show_world(map_name, team, badges=1, trainer=0, foes=(), flags=(), shiny=False, clear=False):
+    """team/foes: [(종, 레벨, hp, 최대 hp)]. trainer: 트레이너 번호, foes 만 있으면 야생"""
+    from pokemon_ai.gamedata import SPECIES
+    from pokemon_ai.maps import MAP_NAMES
+    m, sb1 = build_world()
+    m.region(0x08000000, 0x100)
+    m.write(0x080000AC, b"BPRE")
+    m.write(sb1, struct.pack("<hhbb", 9, 9, *{v: k for k, v in MAP_NAMES.items()}[map_name]))
+    bits = bytearray(fr.FLAGS_BYTES)
+    for f in [0x820 + i for i in range(badges)] + [fr.STORY_FLAGS[f] for f in flags] + ([fr.FLAG_SYS_GAME_CLEAR] if clear else []):
+        bits[f // 8] |= 1 << f % 8
+    m.write(sb1 + fr.SB1_FLAGS, bytes(bits))
+    own = bytearray(52)
+    for t in team:
+        own[(t[0] - 1) // 8] |= 1 << (t[0] - 1) % 8
+    m.write(0x02027000 + fr.SB2_DEX_OWNED, bytes(own))
+    m.write(0x02027000 + fr.SB2_PLAY_TIME, struct.pack("<HBB", 35, 12, 5))
+    name = lambda s: "".join(c for c in SPECIES[s][0].upper()[:10] if c in ENC)
+    for s in {t[0] for t in (*team, *foes)}:
+        m.write(fr.G_SPECIES_NAMES + 11 * s, enc_text(name(s), 11))
+    m.write(fr.G_PLAYER_PARTY_COUNT, bytes([len(team)]))
+    for i, (s, lv, hp, most) in enumerate(team):
+        m.write(fr.G_PLAYER_PARTY + 100 * i, make_party_mon(0x1000 + 7 * s + i, 0xABCD0000, s, (33, 0, 0, 0), (30, 0, 0, 0), lv, hp, most, name(s)))
+    if foes:
+        m.write(fr.G_MAIN_IN_BATTLE_BYTE, bytes([2]))
+        m.write(fr.G_BATTLE_TYPE_FLAGS, struct.pack("<I", fr.BATTLE_TYPE_TRAINER if trainer else 0))
+        m.write(fr.G_TRAINER_OPPONENT, struct.pack("<H", trainer or 415))       # 야생전에서는 지난 트레이너 번호가 남아 있다
+        for i, (s, lv, hp, most) in enumerate(foes):
+            pid, ot = (0x10001, 0x10001) if shiny else (0x5000 + i, 0x99990000)
+            m.write(fr.G_ENEMY_PARTY + 100 * i, make_party_mon(pid, ot, s, (33, 0, 0, 0), (30, 0, 0, 0), lv, hp, most, name(s)))
+        out = b""
+        for s, lv, hp, most in (next((t for t in team if t[2]), team[0]), next((t for t in foes if t[2]), foes[0])):
+            b = bytearray(fr.BATTLE_MON_SIZE)
+            struct.pack_into("<HHHHH", b, 0x0A, 0, 33, 0, 0, 0)
+            struct.pack_into("<H", b, 0, s)
+            struct.pack_into("<HBBH", b, 0x28, hp, lv, 70, most)
+            b[0x30:0x3B] = enc_text(name(s), 11)
+            out += bytes(b)
+        m.write(fr.G_BATTLE_MONS, out)
+    return m
+
+
+def _snap(*a, **kw):
+    return fr.FireRedMemory(_show_world(*a, **kw)).snapshot()
+
+
+_TURBO = [(5, 32, 88, 88), (46, 15, 38, 38), (19, 14, 33, 33)]
+_KO = [(s, lv, 0, most) for s, lv, _, most in _TURBO]
+_MISTY = [(120, 18, 50, 50), (121, 21, 62, 62)]
+
+
+def _feed(track, st, t=0.0):
+    """감독은 두 번 연달아 같은 상태만 믿는다"""
+    return track.feed(st, t) + track.feed(st, t + 0.35)
+
+
+def test_snapshot_reads_the_opponent():
+    st = _snap("CeruleanCity_Gym", _TURBO, trainer=415, foes=[(120, 18, 0, 50), (121, 21, 62, 62)])
+    assert (st.foe_trainer, st.foe_left, st.foe_shiny) == (415, (1, 2), False)
+    assert st.battle_enemy.species == "STARMIE" and st.play_time == "35:12:05"
+    wild = _snap("Route16", _TURBO, foes=[(25, 20, 44, 44)], shiny=True)
+    assert (wild.foe_trainer, wild.foe_left, wild.foe_shiny) == (0, (), True)      # 야생전에 남은 트레이너 번호를 믿지 않는다
+
+
+def test_screen_tells_the_story_of_a_boss(tmp_path):
+    from pokemon_ai import show_story as ss
+    store = ss.Store(tmp_path)
+    k = ss.Track(1, store)
+    k.gyms = {"CeruleanCity_Gym": 7}                                     # AI 가 적어 둔 진 횟수에서 이어진다
+    assert _feed(k, _snap("CeruleanCity_Gym", _TURBO)) == []
+    fight = _snap("CeruleanCity_Gym", _TURBO, trainer=415, foes=_MISTY)
+    assert k.feed(fight, 1) == [] and k.boss is None                     # 한 번 보인 값은 아직 믿지 않는다
+    ev, = k.feed(fight, 2)
+    assert (ev.kind, ev.title, ev.sub, ev.picture) == ("boss", "TURBO vs MISTY", "Try 8. 0 for 7 so far.", ("trainer", 415))
+    assert k.status() == ("BOSS: MISTY   TRY 8   3 VS 2 LEFT", True) and k.note() == ("AI OFFLINE", False)
+    ev, = _feed(k, _snap("CeruleanCity_Gym", _KO, trainer=415, foes=_MISTY), 3)
+    assert (ev.kind, ev.title) == ("loss", "MISTY WINS!") and "0 for 8" in ev.sub
+    assert _feed(k, _snap("CeruleanCity_PokemonCenter_1F", _TURBO), 5) == []      # 져서 끝난 싸움을 이겼다고 하지 않는다
+    ev, = _feed(k, fight, 7)
+    assert ev.sub == "Try 9. 0 for 8 so far."
+    assert [e.kind for e in _feed(k, _snap("CeruleanCity_Gym", _TURBO), 9)] == ["won"]
+    ev, = _feed(k, _snap("CeruleanCity_Gym", _TURBO, badges=2), 11)
+    assert (ev.kind, ev.title, ev.sub) == ("badge", "TURBO BEAT MISTY!", "after 8 losses")
+    again = ss.Store(tmp_path)                                           # 다시 켜도 이어진다
+    assert again.losses(1, "MISTY") == 8 and [n["kind"] for n in again.d["news"]] == ["loss", "badge"]
+    assert ss.nemesis([k], again) is None                                # 이미 이긴 보스는 숙적이 아니다
+
+
+def test_screen_counts_losses_and_wins_it_did_not_see(tmp_path):
+    from pokemon_ai import show_story as ss
+    k = ss.Track(2, ss.Store(tmp_path))
+    team = [(9, 50, 120, 120)]
+    assert _feed(k, _snap("PalletTown_PlayersHouse_2F", [], 0)) == []      # 새 게임부터 본 판이라 횟수를 전부 안다
+    lorelei = _snap("PokemonLeague_LoreleisRoom", team, 8, trainer=410, foes=[(87, 52, 90, 90)])
+    ev = next(e for e in _feed(k, lorelei) if e.kind == "boss")
+    assert ev.sub == "First try!"
+    ev, = _feed(k, _snap("PokemonLeague_LoreleisRoom", team, 8), 2)
+    assert (ev.title, ev.sub) == ("SAGE BEAT LORELEI!", "4 more to become Champion")      # 셋 + 챔피언
+    ev, = _feed(k, lorelei, 4)
+    assert ev.sub == "1 win and 0 losses so far"
+    # 전멸 장면을 놓치고 센터에서 다시 보여도 진 것으로 센다
+    ev, = _feed(k, _snap("IndigoPlateau_PokemonCenter_1F", team, 8), 6)
+    assert (ev.kind, ev.title, ev.sub) == ("loss", "LORELEI WINS!", "SAGE has 1 win and 1 loss now")
+    ev, = _feed(k, _snap("SilphCo_11F", team, 8, trainer=349, foes=[(112, 40, 90, 90)]), 8)
+    ev, = _feed(k, _snap("SilphCo_11F", team, 8), 10)
+    assert (ev.title, ev.sub) == ("SAGE BEAT GIOVANNI!", "On the first try")
+    ev, = _feed(k, _snap("Route12", team, 8, foes=[(143, 30, 150, 150)]), 12)
+    assert ev.title == "SAGE vs SNORLAX" and ev.picture == ("mon", 143)
+
+
+def test_screen_claims_only_the_tries_it_knows_about(tmp_path):
+    from pokemon_ai import show_story as ss
+    store = ss.Store(tmp_path)
+    k = ss.Track(1, store)
+    k.gyms = {"CeruleanCity_Gym": 7}
+    _feed(k, _snap("Route6", _TURBO, 2))                                  # 배지 2개일 때부터 봤다: 그전에 라이벌에게 졌는지 모른다
+    rival = _snap("SSAnne_2F_Corridor", _TURBO, 2, trainer=426, foes=[(17, 19, 50, 50)])
+    ev, = _feed(k, rival, 2)
+    assert (ev.title, ev.sub) == ("TURBO vs THE RIVAL", "Can it win?")
+    assert k.status() == ("BOSS: THE RIVAL   3 VS 1 LEFT", True)
+    for t in (4, 8):
+        ev, = _feed(k, _snap("VermilionCity_PokemonCenter_1F", _TURBO, 2), t)
+        assert (ev.kind, ev.sub, ev.news) == ("loss", "TURBO will be back", "TURBO lost to THE RIVAL")
+        ev, = _feed(k, rival, t + 2)
+        assert ev.sub == "It lost the last one. Rematch!"
+    assert store.losses(1, "THE RIVAL") == 2 and ss.nemesis([k], store) is None      # '0-2' 라고 내걸지도 않는다
+    hurt = [(5, 32, 9, 88), (46, 15, 0, 38), (19, 14, 0, 33)]
+    ev = next(e for e in _feed(k, _snap("SSAnne_2F_Corridor", hurt, 2), 14) if e.kind == "beat")
+    assert (ev.title, ev.sub) == ("TURBO BEAT THE RIVAL!", "With 1 of 3 Pokémon standing")
+    last = _snap("PokemonLeague_LoreleisRoom", _TURBO, 8, trainer=410, foes=[(87, 52, 90, 90)])
+    ev = next(e for e in _feed(k, last, 16) if e.kind == "boss")
+    assert ev.sub == "First try!"                                         # 배지 8개 전부터 봤으니 사천왕은 확실히 처음이다
+
+
+def test_screen_starts_counting_again_in_a_new_game(tmp_path):
+    from pokemon_ai import show_story as ss
+    store = ss.Store(tmp_path)
+    old = ss.Track(1, store)
+    old.gyms = {"CeruleanCity_Gym": 7}
+    _feed(old, _snap("CeruleanCity", _TURBO))
+    store.lost(1, "THE RIVAL", 3)
+    store.lost(0, "THE RIVAL", 2)
+    k = ss.Track(1, ss.Store(tmp_path))
+    k.gyms = dict(old.gyms)                                               # AI 는 교훈으로 계속 들고 있다
+    _feed(k, _snap("PalletTown_PlayersHouse_2F", [], 0))
+    k.store = ss.Store(tmp_path)                                          # 다시 켜도 그대로
+    assert (k.store.losses(1, "THE RIVAL"), k.store.losses(0, "THE RIVAL")) == (0, 2)
+    ev = next(e for e in _feed(k, _snap("CeruleanCity_Gym", _TURBO, trainer=415, foes=_MISTY), 3) if e.kind == "boss")
+    assert ev.sub == "First try!"
+    k.gyms["CeruleanCity_Gym"] = 8
+    assert k.store.losses(1, "MISTY", k.gyms) == 1
+    seen = (tmp_path / "show" / "state.json").stat().st_mtime_ns
+    k.store.meet(1, _snap("PalletTown", [], 0), k.gyms)                   # 집을 나서는 동안 계속 새로 쓰지 않는다
+    k.store.meet(1, _snap("PalletTown", [], 0), k.gyms)
+    assert (tmp_path / "show" / "state.json").stat().st_mtime_ns == seen
+
+
+def test_screen_progress_and_goal_follow_the_guide(tmp_path):
+    from pokemon_ai import guide, show_story as ss
+    story = ("starter", "pokedex", "ss_ticket", "hm01")
+    a, b = _snap("CeladonCity", _TURBO, 4, flags=story), _snap("CeruleanCity", _TURBO, 1, flags=("starter", "pokedex"))
+    assert ss.progress(a) >= 4 > 2 > ss.progress(b) >= 1
+    assert ss.progress(_snap("Route3", _TURBO, 8, clear=True)) == 9.0
+    assert ss.goal(b, {}) == "Beat Misty"
+    assert [ss.nice_name(x) for x in ("LT. SURGE", "FARFETCH'D", "MR. MIME")] == ["Lt. Surge", "Farfetch'd", "Mr. Mime"]
+    keep = dict(guide.GYM_LOSSES)
+    ss.goal(b, {"CeruleanCity_Gym": 9})                                  # 게임마다 진 기록이 달라서 목표도 다르다
+    assert guide.GYM_LOSSES == {"CeruleanCity_Gym": 9}
+    guide.GYM_LOSSES.clear()
+    guide.GYM_LOSSES.update(keep)
+    ks = [ss.Track(i, ss.Store(tmp_path)) for i in range(2)]
+    ks[0].st, ks[1].st = a, a
+    assert ss.leader(ks) is None                                         # 비기면 선두가 없다
+    ks[1].st = b
+    assert ss.leader(ks) == 0
+
+
+def test_screen_camera_goes_where_the_action_is(tmp_path):
+    from pokemon_ai import show_story as ss
+    ks = [ss.Track(i, ss.Store(tmp_path)) for i in range(4)]
+    for k in ks:
+        k.on = True
+        _feed(k, _snap("Route3", _TURBO))
+    cam = ss.Camera(4)
+    first = cam.choose(ks, 0)
+    other = (first + 1) % 4
+    _feed(ks[other], _snap("CeruleanCity_Gym", _TURBO, trainer=415, foes=_MISTY), 3)
+    assert cam.choose(ks, 4) == first and cam.choose(ks, 9) == other     # 보스전으로 넘어가되 8초는 보여 준 뒤에
+    third = (first + 2) % 4
+    _feed(ks[third], _snap("Route3", _TURBO, foes=[(19, 5, 20, 20)]), 10)
+    assert all(cam.choose(ks, t) == other for t in range(20, 100, 10))   # 보스전 도중에는 안 떠난다
+    assert cam.choose(ks, 101, forced=third) == third                    # 사람이나 채팅이 고르면 바로
+    ks[third].on = False
+    assert cam.choose(ks, 102) == other                                  # 꺼진 게임에는 머물지 않는다
+    ks[third].on = True
+
+    def watch(sec, move, t0):
+        """초마다 살펴보며 각 게임이 큰 화면에 나온 시간. move = 계속 움직이는 게임들"""
+        time_on = [0] * 4
+        for t in range(t0, t0 + sec):
+            for i in move:
+                ks[i].st.x = t
+                ks[i].feed(ks[i].st, t)
+            time_on[cam.choose(ks, t)] += 1
+        return time_on
+    _feed(ks[other], _snap("Route3", _TURBO), 200)
+    calm = watch(1800, (0, 1, 2, 3), 300)
+    assert min(calm) > 200                                               # 조용할 때는 돌아가며 보여 준다
+    _feed(ks[third], _snap("Route6", _TURBO, trainer=102, foes=_MISTY), 3000)
+    stuck = watch(1800, {0, 1, 2, 3} - {third}, 3100)
+    assert stuck[third] < 0.25 * 1800                                    # 싸움 도중에 막힌 게임이 화면을 독차지하지 않는다
+
+
+def test_screen_notes_only_promise_what_works(tmp_path):
+    from pokemon_ai import show_story as ss
+    from pokemon_ai.viewer_requests import parse_request
+    store = ss.Store(tmp_path)
+    ks = [ss.Track(i, store) for i in range(4)]
+    for k in ks:
+        _feed(k, _snap("Route6", _TURBO))
+    ks[1].gyms = {"CeruleanCity_Gym": 7}
+    quiet, chat = (ss.notes(ks, store, 0, c, None, 1) for c in (False, True))
+    text = lambda pages: " ".join(p.title + " " + " ".join(p.lines) for p in pages)
+    assert "Type" not in text(quiet) and "PICK THE CAMERA" in text(chat)     # 채팅이 연결됐을 때만 투표하라고 한다
+    assert "TURBO vs Misty: 0-7" in [p.title for p in quiet]
+    asks = ss.examples(ks[1])
+    assert len(asks) == 2 and [parse_request(a)[:2] for a in asks] == [(2, "bench"), (2, "catch")]
+    assert parse_request(asks[0])[2] == 19                                   # 제일 약한 꼬렛. 팀에 없는 이름을 예로 들지 않는다
+    full = ss.Track(0, store)
+    _feed(full, _snap("Route6", [(s, 20, 30, 30) for s in (3, 19, 41, 74, 46, 25)]))
+    assert parse_request(ss.examples(full)[1]) == (1, "lead", 19)            # 여섯 마리면 잡으라는 예시는 안 통한다
+    tips = ss.notes(ks, store, 0, True, (5.0, "Alice $5.00", "Tips are welcome!"), 1)
+    where = [i for i, p in enumerate(tips) if p.title == "SUPPORT THE RACE"]
+    assert where[0] == 3 and len(where) >= 2 and "Alice $5.00" in " ".join(tips[3].lines)
+    names = ss.titles(ks, store)
+    assert names[0].startswith("TURBO Can't Beat Misty (7 Losses)") and all(len(t) <= 100 for t in names)
+    assert not any("Chat" in t for t in names) and any("Chat" in t for t in ss.titles(ks, store, chat=True))
+
+
+def test_screen_text_is_readable():
+    from pokemon_ai import show_story as ss
+    from pokemon_ai.maps import MAP_NAMES
+    assert ss.place("CeladonCity_DepartmentStore_2F") == "Celadon City Dept. Store 2F"
+    assert ss.place("CeladonCity_DepartmentStore_2F", short=True) == "Dept. Store 2F"
+    assert ss.place("CeruleanCity_Gym", short=True) == "Cerulean Gym"
+    assert ss.pretty("go to MtMoon_B1F, then use VINE WHIP") == "go to Mt. Moon B1F, then use VINE WHIP"
+    assert ss.pretty("McDonald says iPhone") == "McDonald says iPhone"       # AI 가 한 말은 맵 이름 말고는 안 바꾼다
+    assert all("_" not in ss.place(n) for n in MAP_NAMES.values())
+
+
+class _FakeScreen:
+    """에뮬레이터의 화면 포트 흉내: 명령 모양을 screen.c 와 같은 규칙으로 따지고, 화면에 남아 있는 그림을 기억한다"""
+
+    def __init__(self, worlds):
+        self.worlds, self.images, self.views, self.sent = worlds, {}, {}, []
+        self.s = dict(epoch=0, focus=1, fixed=0, show=1, meter=1, captions=1, speed=1, window=[1920, 1080], second=0,
+                      games=[dict(on=1, paused=0, think=0, v=1, who="[1:00] X | Local qwen3-vl:4b-instruct", say="", act="")
+                             for _ in worlds])
+
+    def state(self):
+        return json.loads(json.dumps(self.s))
+
+    def read_many(self, wants):
+        return [self.worlds[g].read(a, n) for g, a, n in wants]
+
+    def batch(self, commands):
+        for c in commands:
+            head, _, blob = c.partition(b"\n")
+            w = head.decode("ascii").split()
+            self.sent.append(" ".join(w))
+            if w[0] == "IMAGE":
+                x, y, iw, ih, z, ms, n = map(int, w[3:])
+                assert len(blob) == n == iw * ih * 4 and len(w[2]) < 24 and iw > 0 and ih > 0
+                self.images[w[2]] = (x, y, iw, ih)
+            else:
+                assert not blob and len(head) < 2048
+                if w[0] == "MOVE":
+                    assert w[2] in self.images
+                    self.images[w[2]] = tuple(map(int, w[3:7]))
+                elif w[0] == "DROP":
+                    self.images = {} if w[2] == "*" else {k: v for k, v in self.images.items() if k != w[2]}
+                elif w[0] == "VIEW":
+                    self.views[int(w[2])] = tuple(map(int, w[3:7]))
+                else:
+                    assert w[0] == "CANVAS"
+        return ["OK"] * len(commands)
+
+
+def _director(tmp_path, monkeypatch, worlds=None):
+    from pokemon_ai import show
+    clock = [1_800_000_000.0]
+    monkeypatch.setattr(show.time, "time", lambda: clock[0])
+    worlds = worlds or [_show_world("Route3", _TURBO) for _ in range(4)]
+    link = _FakeScreen(worlds)
+    d = show.Director(link, tmp_path, len(worlds))
+
+    def play(sec, start=[0.0]):
+        for _ in range(round(sec / 0.5)):
+            start[0] += 0.5
+            clock[0] += 0.5
+            d.tick(start[0])
+    return d, link, play, clock
+
+
+def test_director_draws_the_race_and_a_boss_fight(tmp_path, monkeypatch):
+    from pokemon_ai import chatplay, show_panels as panels
+    d, link, play, clock = _director(tmp_path, monkeypatch)
+    play(2)
+    assert {"tower", "hero", "face", "note", "bot0", "bot3", "pill2"} <= set(link.images)
+    hero = d.hero
+    assert link.views[hero] == (240, 0, 1200, 800) and sorted(v[2:] for v in link.views.values())[0] == (480, 320)
+    for name, (x, y, w, h) in link.images.items():
+        assert x >= 0 and y >= 0 and x + w <= 1920 and y + h <= 1080, name
+    before = len(link.sent)
+    play(2)
+    assert len(link.sent) - before < 12                                   # 바뀐 것만 보낸다
+    # 게임 2 가 이슬과 싸운다: 카메라, 알림, 예상 투표
+    link.worlds[1] = _show_world("CeruleanCity_Gym", _TURBO, trainer=415, foes=_MISTY)
+    play(12)
+    assert d.hero == 1 and link.views[1] == (240, 0, 1200, 800)
+    ask = json.loads((tmp_path / "chat" / "poll.json").read_text())
+    assert ask["open"] is True and ask["id"].startswith("2-415-")
+    b = chatplay.Ballot(tmp_path)
+    chatplay.put_json(tmp_path / "chat" / "alive.json", {"t": clock[0]})
+    assert b.hear("a", "YES!", clock[0]) and b.hear("b", "no", clock[0]) and b.hear("a", "no", clock[0])
+    play(1)
+    assert d.chat.tally(ask["id"]) == (0, 2)
+    assert json.loads((tmp_path / "chat" / "poll.json").read_text())["id"] == ask["id"]        # 투표를 다시 열지 않는다
+    link.worlds[1] = _show_world("CeruleanCity_Gym", _KO, trainer=415, foes=_MISTY)
+    play(2)
+    assert d.banner[0].title == "MISTY WINS!" and "banner" in link.images
+    assert json.loads((tmp_path / "chat" / "poll.json").read_text())["open"] is False
+    assert d.store.d["chat"] == [1, 1]                                    # 채팅이 NO 라고 했고 맞았다
+    play(30)
+    assert "banner" not in link.images and not d.waiting
+    ideas = (tmp_path / "show" / "title_ideas.txt").read_text(encoding="utf-8")     # 네 게임을 다 읽은 뒤에 쓴 제목 후보
+    assert "Which AI Becomes Champion First?" in ideas and "You Pick the Camera" in ideas
+    # 낮은 창에서도 안내 칸이 남는다
+    link.s["window"] = [1920, 1005]
+    play(1)
+    x, y, w, h = link.images["note"]
+    assert y + h == 1005 and h >= 115 and panels.small_h(1080, 3) == 320
+
+
+def test_director_follows_people_and_recovers(tmp_path, monkeypatch):
+    from pokemon_ai import chatplay
+    d, link, play, clock = _director(tmp_path, monkeypatch)
+    play(1)
+    b = chatplay.Ballot(tmp_path)
+    pick = (d.hero + 2) % 4
+    b.hear("a", str(pick + 1), clock[0])
+    play(1)
+    assert d.hero == pick and d.picked[0].title.startswith("CHAT PICKED")
+    link.s.update(fixed=1, focus=(pick + 1) % 4 + 1)                       # C 키로 고정하면 채팅보다 먼저
+    play(1)
+    assert d.hero == (pick + 1) % 4
+    # 시청자 부탁과 후원은 띠로 알린다
+    link.s["games"][d.hero]["say"] = "Viewer request: OK, going on without RATTATA!"
+    play(1)
+    assert d.banner[0].title.startswith("CHAT ASKED") and d.tracks[d.hero].say == "OK, going on without RATTATA!"
+    # V 키로 예전 화면을 보는 동안은 그리지 않고, 돌아오면 처음부터 다시 보낸다
+    link.s["show"] = 0
+    n = len(link.sent)
+    play(2)
+    assert len(link.sent) == n
+    link.s["show"] = 1
+    play(1)
+    assert "tower" in link.images and link.sent[n].startswith("DROP 0 *")
+    # 그래픽 장치가 초기화되면 (epoch) 전부 다시 보낸다
+    link.images.clear()
+    link.s["epoch"] = 1
+    play(1)
+    assert {"tower", "hero", "bot0"} <= set(link.images)
+
+
+def test_director_drops_old_banners_and_survives_junk_memory(tmp_path, monkeypatch):
+    from pokemon_ai import show_story as ss
+    d, link, play, clock = _director(tmp_path, monkeypatch)
+    play(1)
+    hero = d.hero
+    for i in range(6):
+        d._wait(ss.Event("catch", hero, f"GOT NUMBER {i}!", "", 2), 1.0)
+    play(6)
+    assert d.banner and d.waiting
+    play(30)
+    assert not d.waiting and d.banner is None                             # 20초 넘게 밀린 알림은 버린다
+    # 세이브 블록이 옮겨지는 순간의 엉터리 주소, 파이어레드가 아닌 롬: 화면은 계속된다
+    link.worlds[0].write(fr.G_SAVE_BLOCK1_PTR, struct.pack("<I", 0x12))
+    other = _show_world("Route3", _TURBO)
+    other.write(0x080000AC, b"BPEE")
+    link.worlds[3] = other
+    d.mems[3].rom = []
+    play(2)
+    assert d.tracks[0].st is not None and d.mems[3].ok is False
+
+
+def test_screen_program_reports_a_drawing_error_once(tmp_path, monkeypatch):
+    from pokemon_ai import show
+    link = _FakeScreen([_show_world("Route3", _TURBO)])
+    link.close = lambda: None
+    monkeypatch.setattr(show, "Link", lambda port: link)
+    monkeypatch.setattr(show.Director, "tick", lambda self, t=None, s=None: 1 / 0)
+    real = time.sleep
+    monkeypatch.setattr(show.time, "sleep", lambda s: real(0.001))
+    assert show.run(tmp_path, stop_after=0.2) == 0
+    items = [json.loads(x) for x in (tmp_path / "feedback" / "queue.jsonl").read_text().splitlines()]
+    assert [(x["kind"], x["game"]) for x in items] == [("crash", "screen")] and "ZeroDivisionError" in items[0]["error"]
+
+
+def test_screen_program_shows_up_in_the_feedback_table(tmp_path, monkeypatch):
+    from pokemon_ai import feedback as fb, show
+    link = _FakeScreen([_show_world("Route3", _TURBO)])
+    link.close = lambda: None
+    monkeypatch.setattr(show, "Link", lambda port: link)
+    fb.write_status(tmp_path, "game1", location="Route3", x=5, y=9)
+    table = lambda: fb.render([], fb.Poster(tmp_path, post=None)._statuses(), True, tmp_path)
+    assert "Broadcast screen" not in table()                              # 예전 버전이거나 켠 적이 없다
+    assert show.run(tmp_path, stop_after=0.1) == 0
+    assert "Broadcast screen: on, 1920x1080, new screen, big game 1, games read 1, " in table() and "chat off" in table()
+    p = tmp_path / "feedback" / "beat_screen.json"
+    old = json.loads(p.read_text(encoding="utf-8"))
+    p.write_text(json.dumps({**old, "t": time.time() - 900}), encoding="utf-8")
+    assert "Broadcast screen: stopped at " in table()
+
+
+def test_chat_votes_move_the_camera_and_keep_no_names(tmp_path):
+    from pokemon_ai import chatplay as c
+    votes = {"2": ("camera", 1), "Go TURBO!!": ("camera", 1), "game 3": ("camera", 2), "#4": ("camera", 3), "YESSS": ("poll", 1),
+             "nooo": ("poll", 0), "turbo leave out charmander": None, "turbo is bad lol": None, "12": None, "go 2 pokemon center": None}
+    assert {t: c.parse_vote(t) for t in votes} == votes
+    t0 = time.time()
+    c.parse_vote("go " * 19 + "x")
+    assert time.time() - t0 < 0.1                                         # 이상한 글로 채팅 읽기가 멈추지 않는다
+    b = c.Ballot(tmp_path)
+    assert b.hear("viewer-one", "2", 100) and b.hear("viewer-one", "3", 101) and b.hear("viewer-two", "sage", 102)
+    assert not b.hear("viewer-one", "yes", 103)                           # 묻는 게 없을 때의 yes 는 표가 아니다
+    d = json.loads((tmp_path / "chat" / "votes.json").read_text())
+    assert d["camera"] == [0, 0, 2, 0] and d["t"] == 102                  # 한 사람은 마지막 표 하나
+    assert "viewer" not in (tmp_path / "chat" / "votes.json").read_text()
+    b.hear("viewer-three", "1", 102 + c.VOTE_FOR)
+    assert json.loads((tmp_path / "chat" / "votes.json").read_text())["camera"] == [1, 0, 0, 0]      # 오래된 표는 빠진다
+
+
+def test_viewer_requests_accept_robot_names():
+    from pokemon_ai.viewer_requests import parse_request
+    assert parse_request("Turbo, leave out charmander") == (2, "bench", 4)
+    assert parse_request("glitch bring back zubat please") == (4, "back", 41)
+    assert parse_request("turbotax leave out charmander")[0] is None
+
+
+def test_new_emulator_is_installed_only_when_its_fingerprint_matches(tmp_path, monkeypatch, capsys):
+    import hashlib
+    import io
+    import zipfile
+    exe = tmp_path / "gbaemu.exe"
+    exe.write_bytes(b"old")
+    info = tmp_path / "emulator.json"
+    monkeypatch.setattr(au, "EMU_INFO", info)
+
+    def pack(data):
+        buf = io.BytesIO()
+        with zipfile.ZipFile(buf, "w") as z:
+            z.writestr("GBA_Emulator/gbaemu.exe", data)
+        return lambda url, timeout: buf.getvalue()
+    info.write_text(json.dumps({"sha256": hashlib.sha256(b"new").hexdigest()}))
+    assert au.refresh_emulator(exe, pack(b"evil")) is False and exe.read_bytes() == b"old"      # 지문이 다르면 쓰지 않는다
+    assert au.refresh_emulator(exe, lambda url, timeout: 1 / 0) is False and exe.read_bytes() == b"old"
+    assert au.refresh_emulator(exe, pack(b"new")) is True
+    assert exe.read_bytes() == b"new" and (tmp_path / "gbaemu_old.exe").read_bytes() == b"old"
+    assert au.refresh_emulator(exe, lambda url, timeout: 1 / 0) is False                        # 이미 새 것이면 받지 않는다
+    assert "gbaemu_old.exe" in capsys.readouterr().out
+    # 바꿔치기가 도중에 실패하면 예전 것을 제자리로
+    exe.write_bytes(b"old2")
+    real = au._swap
+    monkeypatch.setattr(au, "_swap", lambda a, b: (_ for _ in ()).throw(PermissionError("busy")) if a.name == "gbaemu_new.exe" else real(a, b))
+    assert au.refresh_emulator(exe, pack(b"new")) is False and exe.read_bytes() == b"old2"
+
+
+def test_packed_emulator_matches_its_fingerprint():
+    """exe 를 새로 만들고 emulator.json 을 안 고치면 방송 PC 가 새 exe 를 거부한다"""
+    import hashlib
+    import zipfile
+    root = Path(au.__file__).resolve().parent.parent
+    with zipfile.ZipFile(root / "gba_emu" / "dist" / "GBA_Emulator_Windows.zip") as z:
+        exe = z.read("GBA_Emulator/gbaemu.exe")
+    assert json.loads(au.EMU_INFO.read_text(encoding="utf-8"))["sha256"] == hashlib.sha256(exe).hexdigest()
+
+
+def test_characters_have_names_voices_and_stay_in_the_prompt():
+    from pokemon_ai.personas import PERSONAS, character
+    assert [character(i).name for i in (1, 2, 3, 4, 5)] == ["SCOUT", "TURBO", "SAGE", "GLITCH", "SCOUT"]
+    assert all(p.voice for p in PERSONAS)

@@ -1,5 +1,5 @@
 @echo off
-rem Test without YouTube: type a chat message here and the AI answers under that game (START_ALL.bat must be running).
+rem Test without YouTube: type a chat message here (START_ALL.bat must be running). 2 = big screen to game 2.
 rem Find the folder that contains the pokemon_ai folder (works next to it, inside it, or in pokemon_ai\windows)
 set "BASE="
 rem 1) this file is in pokemon_ai\windows  2) inside pokemon_ai  3) next to pokemon_ai
@@ -14,7 +14,7 @@ if not defined BASE (
 cd /d "%BASE%"
 :again
 set "MSG="
-set /p MSG=Type a chat message (game 1 leave out Charmander), or just Enter to quit: 
+set /p MSG=Type a chat message (2, or turbo leave out charmander), or just Enter to quit: 
 if not defined MSG exit /b 0
 py -m pokemon_ai chat --say "%MSG%"
 goto again

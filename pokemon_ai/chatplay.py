@@ -1,4 +1,7 @@
-"""유튜브 채팅 읽기. 기본은 시청자 부탁만 받아 적는다 (viewer_requests.py: '게임1 파이리 빼고 가줘').
+"""유튜브 채팅 읽기. 시청자가 할 수 있는 것 (전부 낱말 규칙으로만 알아듣는다):
+- 카메라 고르기: '2', 'turbo', 'go sage' -> 방송 화면이 표가 많은 게임을 크게 보여 준다 (Ballot, show.py)
+- 보스전 예상: 'yes' / 'no' -> 이길지 질지 투표
+- 부탁: 'turbo leave out charmander', '게임1 파이리 빼고 가줘' (viewer_requests.py)
 
 직접 조종 (config.json 의 "direct": true 일 때만, 기본 꺼짐): 유튜브 라이브 채팅에 'up', 'left 3', 'a' 같은 말을 치면 정해진 게임 하나가 그대로 움직인다.
 채팅이 조용해지면 AI 가 이어서 한다.
@@ -26,7 +29,7 @@ from datetime import datetime, timezone
 from email.utils import parsedate_to_datetime
 from pathlib import Path
 
-from .viewer_requests import parse_request
+from .viewer_requests import NAMES, parse_request
 
 API = "https://www.googleapis.com/youtube/v3/"
 WORDS = {"up": "UP", "u": "UP", "down": "DOWN", "d": "DOWN", "left": "LEFT", "l": "LEFT", "right": "RIGHT", "r": "RIGHT",
@@ -95,6 +98,74 @@ def push_request(root: Path, game: int, act: str, species: int) -> None:
     big = path.exists() and path.stat().st_size > 200_000
     with open(path, "w" if big else "a", encoding="utf-8") as f:
         f.write(json.dumps({"t": time.time(), "game": game, "act": act, "species": species}) + "\n")
+
+
+VOTE_FOR = 60.0            # 초: 카메라 표 하나가 살아 있는 시간
+_CAMERA = re.compile(r"\W*(?:(?:go|show|watch|cam|camera|game|ai|team|let'?s go|게임|겜)[\s#]*)*([1-4]|" + "|".join(NAMES)
+                     + r")(?:\s*번)?\W*", re.I)
+_YES = re.compile(r"\W*(?:y+e+s+|y+|yeah|yea|yep|yup|w|이긴다|이김)\W*", re.I)
+_NO = re.compile(r"\W*(?:n+o+|n+|nope|nah|l|진다|짐)\W*", re.I)
+
+
+def parse_vote(text: str) -> tuple[str, int] | None:
+    """채팅 한 줄 전체가 표일 때만: ('camera', 게임 0부터) 또는 ('poll', 1/0)"""
+    m = _CAMERA.fullmatch(str(text)[:60])
+    if m:
+        pick = m.group(1).lower()
+        return "camera", int(pick) - 1 if pick.isdigit() else NAMES.index(pick)
+    return ("poll", 1) if _YES.fullmatch(str(text)[:60]) else ("poll", 0) if _NO.fullmatch(str(text)[:60]) else None
+
+
+class Ballot:
+    """표를 모은다. 파일에는 합계만 적고, 누가 무엇을 골랐는지는 해시로 바꿔 메모리에만 둔다"""
+
+    def __init__(self, root: Path):
+        self.dir = folder(root)
+        self.camera: dict[str, tuple[int, float]] = {}
+        self.answers: dict[str, int] = {}
+        self.poll = ""
+
+    def hear(self, who: str, text: str, now: float) -> bool:
+        vote = parse_vote(text)
+        if vote is None:
+            return False
+        me = hashlib.sha256(who.encode()).hexdigest()[:16]
+        if vote[0] == "camera":
+            self.camera[me] = (vote[1], now)
+            self.camera = {k: v for k, v in self.camera.items() if now - v[1] < VOTE_FOR}
+        else:
+            try:
+                ask = json.loads((self.dir / "poll.json").read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                ask = {}
+            if ask.get("open") is not True:
+                return False                       # 지금은 묻는 것이 없다
+            if ask.get("id") != self.poll:
+                self.poll, self.answers = str(ask.get("id")), {}
+            self.answers[me] = vote[1]
+        self.save(now)
+        return True
+
+    def save(self, now: float) -> None:
+        count = [sum(v[0] == i for v in self.camera.values()) for i in range(4)]
+        at = max((v[1] for v in self.camera.values()), default=0.0)
+        yes = sum(self.answers.values())
+        put_json(self.dir / "votes.json", {"t": at, "camera": count,
+                                           "poll": {"id": self.poll, "yes": yes, "no": len(self.answers) - yes}})
+
+
+def put_json(path: Path, data: dict) -> bool:
+    """채팅 프로세스와 방송 화면이 주고받는 파일. 쓰다 만 것을 읽지 않게 바꿔치기로 쓴다"""
+    for attempt in range(5):
+        try:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            tmp = path.with_suffix(".tmp")
+            tmp.write_text(json.dumps(data), encoding="utf-8")
+            tmp.replace(path)
+            return True
+        except OSError:                   # 윈도우: 저쪽이 막 읽는 중이면 잠깐 막힌다
+            time.sleep(0.02)
+    return False
 
 
 ASK_EVERY = 60.0           # 초: 한 사람은 1분에 한 번만 부탁할 수 있다
@@ -310,7 +381,7 @@ def _chunks(resp):
         yield dec.decode(b)
 
 
-def handle_page(root: Path, page: dict, now: float, ahead: float = 0.0) -> int:
+def handle_page(root: Path, page: dict, now: float, ahead: float = 0.0, ballot: Ballot | None = None) -> int:
     """채팅 묶음 하나에서 명령만 골라 적는다. 적은 개수. ahead: 유튜브 시계가 이 PC 보다 앞선 초"""
     n = 0
     for it in page.get("items", []):
@@ -340,6 +411,8 @@ def handle_page(root: Path, page: dict, now: float, ahead: float = 0.0) -> int:
         if cmd:
             push(root, *cmd, who=who, at=now)
             n += 1
+        elif ballot is not None and ballot.hear(who, text, now):
+            n += 1
     if page.get("offlineAt"):
         raise ChatOver("offline")
     return n
@@ -347,7 +420,7 @@ def handle_page(root: Path, page: dict, now: float, ahead: float = 0.0) -> int:
 
 def follow(root: Path, api: Api, chat: str, sleep=time.sleep) -> None:
     """방송이 끝날 때까지 채팅을 받는다"""
-    token, wait = "", 5.0
+    token, wait, ballot = "", 5.0, Ballot(root)
     while True:
         params = dict(part="snippet,authorDetails", liveChatId=chat, maxResults=500)
         if token:
@@ -358,9 +431,12 @@ def follow(root: Path, api: Api, chat: str, sleep=time.sleep) -> None:
                 ahead = parsedate_to_datetime(r.headers["Date"]).timestamp() - t0
             except (TypeError, ValueError, KeyError, AttributeError):
                 ahead = 0.0
+            alive = folder(root) / "alive.json"      # 방송 화면이 이걸 보고 '채팅으로 고르세요' 안내를 켠다
+            put_json(alive, {"t": api.now()})
             for page in json_stream(_chunks(r)):
                 token = page.get("nextPageToken") or token
-                handle_page(root, page, api.now(), ahead)
+                handle_page(root, page, api.now(), ahead, ballot)
+                put_json(alive, {"t": api.now()})
         # 접속마다 한도 5 를 쓴다. 금방 끊기면 간격을 늘려 하루를 버틴다 (45초 간격 = 하루 9,600)
         wait = 5.0 if api.now() - t0 > 60 else min(45.0, wait * 1.5)
         sleep(wait)

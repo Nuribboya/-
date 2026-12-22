@@ -9,6 +9,8 @@
 
 from __future__ import annotations
 
+import hashlib
+import io
 import json
 import os
 import shlex
@@ -17,6 +19,7 @@ import subprocess
 import sys
 import time
 import urllib.request
+import zipfile
 from pathlib import Path
 
 BASE = Path(__file__).resolve().parent.parent  # pokemon_ai 폴더가 들어 있는 폴더
@@ -71,6 +74,53 @@ def find_emulator(extra_roots: list[Path] | None = None) -> Path | None:
         for i, h in enumerate(hits[:5]):
             print(f"  {'*' if i == 0 else ' '} {h}" + ("  [지난 게임 목록 있음]" if _session_size(h) else ""))
     return hits[0]
+
+
+# ---- 에뮬레이터 새 버전 --------------------------------------------------------
+EMU_INFO = Path(__file__).with_name("emulator.json")     # 새 gbaemu.exe 의 지문 {"sha256": ...}
+EMU_ZIP = "https://raw.githubusercontent.com/{repo}/{ref}/gba_emu/dist/GBA_Emulator_Windows.zip"
+
+
+def refresh_emulator(exe: Path, fetch=None) -> bool:
+    """에뮬레이터가 꺼져 있는 동안 gbaemu.exe 를 새 버전으로 바꾼다. 받은 파일의 지문이 이 프로그램에 적힌 것과 같을 때만 쓰고,
+    예전 것은 gbaemu_old.exe 로 남긴다. 무엇이든 안 되면 지금 exe 를 그대로 쓴다. 바꿨으면 True"""
+    from .updater import BRANCH, REPO, _get, local_version
+    if exe.name.lower() != "gbaemu.exe":
+        return False
+    try:
+        want = json.loads(EMU_INFO.read_text(encoding="utf-8"))["sha256"]
+        if hashlib.sha256(exe.read_bytes()).hexdigest() == want:
+            return False
+        print("[업데이트] 에뮬레이터 새 버전을 받는 중입니다...", flush=True)
+        data = (fetch or _get)(EMU_ZIP.format(repo=REPO, ref=local_version() or BRANCH), timeout=60)
+        with zipfile.ZipFile(io.BytesIO(data)) as z:
+            new = z.read(next(n for n in z.namelist() if n.split("/")[-1] == "gbaemu.exe"))
+        if hashlib.sha256(new).hexdigest() != want:
+            raise ValueError("받은 파일이 기대한 것과 다릅니다")
+        fresh, old = exe.with_name("gbaemu_new.exe"), exe.with_name("gbaemu_old.exe")
+        fresh.write_bytes(new)
+        _swap(exe, old)
+        try:
+            _swap(fresh, exe)
+        except OSError:
+            _swap(old, exe)
+            raise
+    except Exception as e:
+        print(f"[업데이트] 에뮬레이터는 지금 버전으로 계속합니다: {e}")
+        return False
+    print("[업데이트] 에뮬레이터를 새 버전으로 바꿨습니다 (예전 것은 gbaemu_old.exe 로 남겨 둠)")
+    return True
+
+
+def _swap(a: Path, b: Path) -> None:
+    for attempt in range(20):          # 백신이 새 파일을 검사하느라 잠깐 잡고 있을 수 있다
+        try:
+            a.replace(b)
+            return
+        except PermissionError:
+            if attempt == 19:
+                raise
+            time.sleep(0.25)
 
 
 def load_config() -> dict:
@@ -310,6 +360,8 @@ def run_autostart(mode: str = "free", count: int = 0, base_port: int = 8888, emu
         path = path.resolve()  # 에뮬레이터 폴더에서 실행하므로 절대 경로로
         cfg["emulator"] = str(path)
         save_config(cfg)
+        if "--auto-update" in extra:
+            refresh_emulator(path)
         print(f"에뮬레이터 실행: {path}")
         emu_cmd = [str(path)] + shlex.split(emu_args, posix=sys.platform != "win32")
         if one_window:  # 에뮬레이터는 게임 창만 (검은 콘솔 창 없이). 출력은 기록 파일로
@@ -338,6 +390,7 @@ def run_autostart(mode: str = "free", count: int = 0, base_port: int = 8888, emu
     margs = mode_args(mode, local_model, local_ctx, coach_model) + extra
     box = OneWindow() if one_window else None
     launch = (lambda cmd, title: box.start(title.replace(" ", ""), cmd)) if box else open_agent_window
+    launch([sys.executable, "-m", "pokemon_ai", "show", "--root", str(workdir_root), "--screen-port", str(base_port - 1)], "Screen")
     for i in range(n):
         cmd = agent_command(base_port + i, i + 1, workdir_root, max_actions, margs)
         launch(cmd, f"AI {i + 1}")

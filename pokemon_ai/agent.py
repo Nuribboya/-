@@ -139,7 +139,10 @@ class Agent(WalkMixin, BattleMixin, ItemsMixin, MovesMixin, EventsMixin, ViewerM
             team += f"\nStarter: take {self.starter} in Oak's lab (not the others)."
         if not self.persona:
             return f"{team}\n\n" if team else ""
-        return f"[Your play style: {self.persona.title}]\n{self.persona.style}\n{team}\n\n"
+        voice = (f"\nStream viewers know you as {self.persona.name}. Say each thought in that character's voice "
+                 f"({self.persona.voice}), but still name the real reason for your action. "
+                 "The voice changes only your words, never what you choose." if self.persona.voice else "")
+        return f"[Your play style: {self.persona.title}]\n{self.persona.style}{voice}\n{team}\n\n"
 
     def goal_block(self) -> str:
         from .guide import goal_text

@@ -34,6 +34,7 @@ G_PLAYER_PARTY = 0x02024284
 G_ENEMY_PARTY = 0x0202402C
 G_BATTLE_TYPE_FLAGS = 0x02022B4C
 G_BATTLE_MONS = 0x02023BE4
+G_TRAINER_OPPONENT = 0x020386AE   # gTrainerBattleOpponent_A (u16): opponents.h 트레이너 번호
 G_SPECIES_NAMES = 0x08245EE0  # 11바이트씩
 G_MOVE_NAMES = 0x08247094     # 13바이트씩
 G_TYPE_NAMES = 0x0824F1A0     # 7바이트씩
@@ -328,6 +329,9 @@ class GameState:
     # 2:2 배틀 (pret gBattleMons: 0 우리 왼쪽, 1 상대 왼쪽, 2 우리 오른쪽, 3 상대 오른쪽)
     battle_partner: Mon | None = None
     battle_enemy2: Mon | None = None
+    foe_trainer: int = 0    # 트레이너 배틀 상대 번호 (pret opponents.h, 0 = 야생)
+    foe_left: tuple = ()    # snapshot() 만: 트레이너 상대의 (남은 마리 수, 전체 마리 수)
+    foe_shiny: bool = False  # snapshot() 만: 야생 상대가 이로치인지
     in_intro: bool = False  # 아직 게임 세계에 들어가기 전 (타이틀 / 오프닝 / 메뉴)
     intro_why: str = ""     # 왜 오프닝으로 봤는지 (피드백 진단용)
     story: dict = field(default_factory=dict)  # STORY_FLAGS 이름 -> 설정 여부
@@ -819,6 +823,10 @@ class FireRedMemory:
     # --- 전체 상태 ---
     MISREAD_RETRIES = 3  # 오프닝/이상한 위치로 읽히면 몇 번 더 읽어 보나
 
+    def snapshot(self) -> GameState:
+        """방송 화면용 (show.py): 지금 메모리 그대로 한 번만. 길 찾기, 가방, 조언처럼 무거운 부분은 건너뛴다"""
+        return self._read_state(light=True)
+
     def state(self) -> GameState:
         """게임은 에뮬레이터에서 계속 돌아가고, 문을 지나 맵이 바뀌는 순간에는 세이브 블록이 다른 메모리로
         옮겨진다. 그 순간에 읽으면 'Unknown(-1,-1) (772,0)' 같은 엉터리가 나온다 (피드백 game1/game4).
@@ -838,7 +846,7 @@ class FireRedMemory:
                 return st
         return st
 
-    def _read_state(self) -> GameState:
+    def _read_state(self, light: bool = False) -> GameState:
         sb1 = self.u32(G_SAVE_BLOCK1_PTR)
         sb2 = self.u32(G_SAVE_BLOCK2_PTR)
         x, y = struct.unpack("<hh", self.r.read(sb1 + SB1_POS, 4))
@@ -985,14 +993,14 @@ class FireRedMemory:
                 st.puzzle = dict(st.puzzle or {}, elevator_to=map_name(g, n))
             except Exception:
                 pass
-        if not in_intro and not in_battle:
+        if not in_intro and not in_battle and not light:
             try:
                 # pret field_control_avatar.c / fldeff: 파도타기는 SURF 를 아는 포켓몬 + 핑크배지(Soul) 가 있어야 한다
                 self.can_surf = "Soul" in badges and any(mv.id == SURF_ID for m in party for mv in m.moves)
                 st.facing, st.nearby = self.surroundings(group, num, x, y)
             except Exception:  # 맵 정보를 못 읽어도 나머지 상태는 쓸 수 있게
                 pass
-        if not in_intro:
+        if not in_intro and not light:
             try:
                 st.bag = self.bag(sb1, self.u32(sb2 + SB2_ENCRYPTION_KEY))
             except Exception:
@@ -1012,7 +1020,22 @@ class FireRedMemory:
             mons = self.r.read(G_BATTLE_MONS, BATTLE_MON_SIZE * 2)
             st.battle_player = self.decode_battle_mon(mons[:BATTLE_MON_SIZE])
             st.battle_enemy = self.decode_battle_mon(mons[BATTLE_MON_SIZE:])
-        if not in_intro:
+            if flags & BATTLE_TYPE_TRAINER:
+                try:
+                    st.foe_trainer = struct.unpack("<H", self.r.read(G_TRAINER_OPPONENT, 2))[0]
+                except Exception:
+                    pass
+            if light:
+                # pret struct Pokemon: 0x00 personality, 0x04 otId, 0x56 hp, 0x58 maxHP (이 칸들은 암호화되지 않는다)
+                raw = self.r.read(G_ENEMY_PARTY, POKEMON_SIZE * 6)
+                foes = [struct.unpack_from("<HH", raw, i + 0x56) for i in range(0, POKEMON_SIZE * 6, POKEMON_SIZE)
+                        if any(raw[i:i + 8])]
+                foes = [f for f in foes if f[1]]
+                if flags & BATTLE_TYPE_TRAINER:
+                    st.foe_left = (sum(hp > 0 for hp, _ in foes), len(foes))
+                elif foes:
+                    st.foe_shiny = is_shiny(*struct.unpack_from("<II", raw, 0))
+        if not in_intro and not light:
             from .advisor import tips
             st.advice = tips(st)
         return st

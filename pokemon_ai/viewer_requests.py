@@ -13,6 +13,8 @@ import re
 import time
 from pathlib import Path
 
+from .personas import PERSONAS
+
 BENCH_FOR = 3600.0        # 초: 센 포켓몬을 뺀 채 영영 막히지 않게 1시간 뒤엔 돌아온다
 LEAD_FOR = 1200.0
 CATCH_FOR = 7200.0
@@ -56,7 +58,9 @@ def _names() -> list[tuple[re.Pattern, int]]:
 
 
 _NAMES: list = []
-_GAME = re.compile(r"(?:(?<![a-z])(?:game|ai|g)|게임|겜)\s*#?\s*([1-4])(?!\d)\s*번?|(?<!\d)([1-4])\s*번")
+NAMES = [p.name.lower() for p in PERSONAS]      # 로봇 이름으로도 부를 수 있다: 'turbo leave out charmander'
+_GAME = re.compile(r"(?:(?<![a-z])(?:game|ai|g)|게임|겜)\s*#?\s*([1-4])(?!\d)\s*번?|(?<!\d)([1-4])\s*번|"
+                   rf"(?<![a-z])({'|'.join(NAMES)})(?![a-z])[,:]?")
 _QUESTION = re.compile(r"^\W*(why|who|what|when|where|how|did|does|is|are|was|has|왜|누가|언제|어디|어떻게)(?![a-z])")
 _NOT = re.compile(r"(?:\bdon'?t|\bdo not|\bnever|\bstop)\s+(?:\w+\s+)?(?:drop|bench|box|remove|leave|kick|catch)|지\s*(?:마|말)")
 _ACTIONS = (
@@ -73,7 +77,7 @@ def parse_request(text: str) -> tuple[int | None, str, int] | None:
     """(게임 번호 또는 None, 부탁, 종 번호). 포켓몬 이름과 할 일이 둘 다 있을 때만"""
     t = str(text)[:200].lower().replace("’", "'")
     m = _GAME.search(t)
-    game = int(m.group(1) or m.group(2)) if m else None
+    game = (NAMES.index(m.group(3)) + 1 if m.group(3) else int(m.group(1) or m.group(2))) if m else None
     if m:
         t = t[:m.start()] + " " + t[m.end():]
     if _QUESTION.search(t) or _NOT.search(t):

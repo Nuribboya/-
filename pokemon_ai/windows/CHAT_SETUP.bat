@@ -1,5 +1,5 @@
 @echo off
-rem One time: let viewers ask the AIs for things in the YouTube chat (game 1 leave out Charmander).
+rem One time: let viewers pick the camera (2), guess boss battles (yes / no) and ask the AIs for things (turbo leave out charmander).
 rem Never show this window or the API key on stream.
 rem Find the folder that contains the pokemon_ai folder (works next to it, inside it, or in pokemon_ai\windows)
 set "BASE="
@@ -24,5 +24,5 @@ set /p GAME=Which game takes requests without a game number? 1-4 (Enter = 4):
 py -m pokemon_ai chat --set-key "%KEY%" --source "%SRC%" --game %GAME%
 set "KEY="
 cls
-echo Saved. Close and restart START_ALL.bat to turn on viewer requests.
+echo Saved. Close and restart START_ALL.bat to turn on the chat.
 pause
