@@ -503,7 +503,7 @@ class Agent(WalkMixin, BattleMixin, ItemsMixin, MovesMixin, EventsMixin):
         if t not in ("CERULEANCITY", "SOUTH", "CERULEANCITYGYM", "MISTY") or not guide.GYM_LOSSES.get("CeruleanCity_Gym"):
             return ""
         st = self.mem.state()
-        if st.map_name != "Route24" or not guide.gym_train_level(st, "CeruleanCity_Gym") or guide._hurt(st):
+        if st.map_name != "Route24" or guide._misty_later(st) or not guide.gym_train_level(st, "CeruleanCity_Gym") or guide._hurt(st):
             return ""
         need = guide.gym_train_level(st, "CeruleanCity_Gym")
         return (f"(not back to Cerulean yet: train until your strongest Pokemon is Lv{need}, so went up the bridge "

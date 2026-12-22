@@ -7096,7 +7096,8 @@ def test_misty_training_does_not_bounce_back_to_cerulean(tmp_path, monkeypatch):
     from pokemon_ai import guide
     guide.GYM_LOSSES.clear()
     guide.GYM_LOSSES["CeruleanCity_Gym"] = 1
-    st = _overworld([_mon(5, 21, [10, 52], hp=60, max_hp=60)], map_name="Route24")
+    st = _overworld([_mon(5, 21, [10, 52], hp=60, max_hp=60)], map_name="Route24",
+                    story={"starter": True, "hm01": True})
     agent, _ = _scripted_agent(tmp_path, monkeypatch, [st])
     monkeypatch.setattr(agent, "do_go_to", lambda t: f"go_to {t}: arrived")
     out = agent.execute("go_to", {"target": "CeruleanCity"})
@@ -7368,3 +7369,31 @@ def test_after_surge_heals_and_buys_potions_before_rock_tunnel():
         assert "use buy" in now[f"{town}_Mart"](st)
         st.map_name, st.bag = town, {"Items": [("SUPER POTION", 20)]}
         assert f"go_to {edge}" in now[town](st)
+
+
+
+def test_after_losing_to_misty_do_ticket_and_hm01_first(monkeypatch):
+    """피드백(game2/4): 25번도로 야생만으로는 레벨이 안 오름 -> 배표, S.S.안느호 먼저, 그 뒤 이슬"""
+    from pokemon_ai import guide
+    monkeypatch.setitem(guide.GYM_LOSSES, "CeruleanCity_Gym", 0)
+    story = {"starter": True, "pokedex": True}
+    st = _overworld([_mon(5, 28, [10, 52], hp=60, max_hp=60)], badges=("Boulder",), story=story, map_name="Route25")
+    key = lambda: guide.current(st)[1].key
+    assert key() == "misty"                               # 진 적이 없으면 원래 순서
+    guide.GYM_LOSSES["CeruleanCity_Gym"] = 3
+    assert key() == "bill" and "go_to Route25_SeaCottage" in guide.goal_text(st)
+    story["ss_ticket"] = True
+    assert key() == "ssanne"
+    story["hm01"] = True
+    assert key() == "misty"
+    now = guide.STAGE_NOW["misty"]
+    for m in ("SSAnne_CaptainsOffice", "SSAnne_2F_Corridor", "SSAnne_1F_Corridor", "SSAnne_Exterior", "Route6", "Route5"):
+        assert m in now
+    st.map_name, st.bag = "VermilionCity", {"Items": [("SUPER POTION", 20)]}
+    assert "go_to NORTH" in now["VermilionCity"](st)
+    st.map_name, st.x, st.y = "CeruleanCity", 16, 39
+    assert "CeruleanCity_House2 at x=31, y=8" in now["CeruleanCity"](st)
+    st.x, st.y = 30, 12
+    assert "House2" not in now["CeruleanCity"](st)
+    st.badges = ["Boulder", "Cascade"]
+    assert key() == "surge"

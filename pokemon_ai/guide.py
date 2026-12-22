@@ -473,10 +473,12 @@ STAGE_NOW.setdefault("bill", {})["Route25_SeaCottage"] = _sea_cottage
 # 피드백(game2): 24번도로 (11,15) 에서 'go_to Route25' no route 반복. pret Route24: 다리 끝 (10..11,15) 을 밟으면 로켓단
 # (12,15) 이 말을 걸고 배틀 (지면 다시 밟을 때 또). 다리 위에서 위로 y=9 까지 간 뒤 오른쪽 끝이 25번도로
 STAGE_NOW["bill"].update({
-    "CeruleanCity": "go_to NORTH (Route 24, the bridge above the city).",
+    "CeruleanCity": lambda st: (_supplies_stop(st, "CeruleanCity", "many trainers are ahead")
+                                or "go_to NORTH (Route 24, the bridge above the city)."),
+    "CeruleanCity_Gym": "leave the gym for now: go_to CeruleanCity.",
     "Route24": "walk north over the bridge (5 trainers). At the end a man (Team Rocket) talks to you: press A "
                "through his text and beat him. Then go UP to the wide path (y=9) and go_to EAST (Route 25).",
-    "Route25": "go_to EAST to the end of Route 25 and enter the Sea Cottage (Route25_SeaCottage).",
+    "Route25": "go_to Route25_SeaCottage (Bill's house at the far east end of Route 25).",
 })
 
 
@@ -693,13 +695,13 @@ def _rock_tunnel(floor: str):
     return now
 
 
-def _supplies_stop(st, town: str) -> str:
+def _supplies_stop(st, town: str, why: str = "Rock Tunnel is long and has no Pokemon Center inside") -> str:
     """피드백(game1): 서지를 이긴 뒤 2마리 기절, 상처약도 안 사고 ($16496) 바위터널 쪽으로 감 -> 마을에서 회복/상처약부터"""
     if _hurt(st):
         return f"your Pokemon are hurt: go_to {town}_PokemonCenter_1F and talk to the Nurse first."
     plan = _potion_plan(st, f"{town}_Mart")
     if plan:
-        return (f"Rock Tunnel is long and has no Pokemon Center inside: go_to {town}_Mart and use buy with item "
+        return (f"{why}: go_to {town}_Mart and use buy with item "
                 f"{plan[0]} and quantity {plan[1]} first.")
     return ""
 
@@ -836,6 +838,32 @@ STAGE_NOW.setdefault("erika", {}).update({
     "Route11_EastEntrance_2F": "go_to Route11_EastEntrance_1F (the stairs), then leave by the west door.",
     "DiglettsCave_SouthEntrance": "this cave is the wrong way: go_to Route11, then WEST to Vermilion City.",
 })
+
+
+def _cerulean_back_to_misty(st):
+    """갈색시티에서 돌아온 팀 (이슬 배지 전이라 Cut 나무 (26,32) 를 못 자름). pret CeruleanCity map.bin: 남쪽 줄 y=33 ->
+    동쪽 x=39~40 -> 뒷마당 -> House2 뒷문 (31,8) 이 걸어서 이어진다"""
+    if _behind_house(st) or getattr(st, "y", 0) >= 33:
+        return ("go_to CeruleanCity_House2 at x=31, y=8 (up the east side of the city, to the hole in the back wall of "
+                "the house) and walk through the house into the city.")
+    return _cerulean_misty(st)
+
+
+# 이슬을 미루고 배표/HM01 을 먼저 한 게임 (_misty_later): 배에서 블루시티까지 돌아가는 길 안내
+for _k in ("SSAnne_CaptainsOffice", "SSAnne_2F_Corridor", "SSAnne_1F_Corridor", "SSAnne_Exterior"):
+    STAGE_NOW["misty"][_k] = STAGE_NOW["surge"][_k]
+for _k in ("VermilionCity", "VermilionCity_Mart", "VermilionCity_PokemonCenter_1F", "Route6",
+           "UndergroundPath_SouthEntrance", "UndergroundPath_NorthSouthTunnel", "UndergroundPath_NorthEntrance", "Route5"):
+    STAGE_NOW["misty"][_k] = STAGE_NOW["erika"][_k]
+STAGE_NOW["misty"].update({
+    "VermilionCity": lambda st: (_supplies_stop(st, "VermilionCity", "Misty is next")
+                                 or "go_to NORTH (Route 6), then back to Cerulean City to battle Misty."),
+    "CeruleanCity": _cerulean_back_to_misty,
+    "CeruleanCity_House2": "go_to CeruleanCity at x=3, y=7 (the front door at the bottom).",
+})
+for _k in ("bill", "ssanne"):
+    STAGE_NOW[_k].setdefault("CeruleanCity_Mart", _mart_supplies("CeruleanCity"))
+    STAGE_NOW[_k].setdefault("CeruleanCity_PokemonCenter_1F", _center("CeruleanCity"))
 
 
 def _celadon_to(st, coords: str, dest: str, label: str) -> str:
@@ -1173,9 +1201,18 @@ def parcel_goal(state: GameState, has: bool) -> str:
 def current(state: GameState) -> tuple[int, Stage | None]:
     """아직 안 끝난 첫 단계. 다 끝났으면 (len, None)"""
     for i, stage in enumerate(STAGES):
+        if stage.key == "misty" and _misty_later(state):
+            continue
         if not stage.done(state):
             return i, stage
     return len(STAGES), None
+
+
+def _misty_later(st) -> bool:
+    """피드백(game2/4): 이슬에게 진 뒤 25번도로 야생 (Lv8~14) 으로는 몇 시간을 해도 레벨이 그대로. 배표와 HM01 은
+    이슬 배지 없이 갈 수 있고 어차피 해야 하며, 가는 길 트레이너가 경험치를 더 준다 -> 먼저 하고 돌아와 이슬에게 도전"""
+    return bool(GYM_LOSSES.get("CeruleanCity_Gym")) and "Cascade" not in (getattr(st, "badges", None) or []) \
+        and not _s(st, "hm01")
 
 
 def goal_text(state: GameState) -> str:
