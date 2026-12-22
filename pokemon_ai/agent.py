@@ -514,6 +514,8 @@ class Agent(WalkMixin, BattleMixin, ItemsMixin, MovesMixin, EventsMixin):
         evo = self._finish_evolution()
         if evo:
             return evo + "Continue with your plan."
+        if name != "go_to":
+            self._nav_in_battle = False
         last = getattr(self, "_last_state", None)
         if last is not None and name not in ("fight", "catch", "run_away", "switch", "heal", "learn"):
             self._last_state = None
@@ -563,8 +565,14 @@ class Agent(WalkMixin, BattleMixin, ItemsMixin, MovesMixin, EventsMixin):
             if not isinstance(args.get("target"), str) or not args["target"].strip():
                 raise ValueError("go_to needs a target name from the Nearby list")
             if self.mem.state().in_battle:  # 피드백: 배틀 중 'go to PalletTown' -> 방향키가 배틀 메뉴 커서만 움직임
+                # 피드백(game4 STUCK): 야생 ABRA 앞에서 'go_to PokeMart' 6번 (오류만 반복) -> 두 번째부터는 이 턴을 싸운다
+                if self.__dict__.get("_nav_in_battle"):
+                    return ("go_to does not work in a BATTLE, so you fight this turn first (go there after it): "
+                            + self.do_fight("BEST"))
+                self._nav_in_battle = True
                 raise ValueError("you are in a BATTLE: go_to does not work here. Use fight (move BEST) or, in a "
                                  "wild battle, run_away")
+            self._nav_in_battle = False
             # 피드백(4게임): 챔피언로드 안에선 바위 퍼즐이 먼저라 가방의 TM (썬더 SHOCK WAVE) 을 100번 넘게 못 가르침
             _, taught = self._teach_pending()
             if taught:

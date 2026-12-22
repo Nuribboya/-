@@ -7305,3 +7305,13 @@ def test_switch_outside_battle_sets_lead_and_follows_the_plan(tmp_path, monkeypa
     monkeypatch.setattr(agent, "do_go_to", lambda t: f"go_to {t}: arrived")
     out = agent.execute("switch", {"pokemon": "WARTORTLE"})
     assert "WARTORTLE now leads" in out and "go_to sign or machine at x=9, y=12: arrived" in out, out
+
+
+def test_repeated_go_to_in_battle_fights_instead(tmp_path, monkeypatch):
+    """피드백(game4 STUCK): 야생 ABRA 앞에서 'go_to PokeMart' 6번"""
+    st = _battle_state([_mon(43, 14, [71])], kind="wild", enemy=_mon(63, 11, [100], hp=29, max_hp=29))
+    agent, _ = _scripted_agent(tmp_path, monkeypatch, [st])
+    monkeypatch.setattr(agent, "do_fight", lambda m: f"FIGHT {m}")
+    with pytest.raises(ValueError, match="BATTLE"):
+        agent.execute("go_to", {"target": "PokeMart"})
+    assert agent.execute("go_to", {"target": "PokeMart"}).endswith("FIGHT BEST")
