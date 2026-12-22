@@ -227,6 +227,8 @@ def main(argv: list[str] | None = None) -> int:
         return Agent(bridge, **common)
 
     from .updater import UpdateAvailable, Watcher
+    from .feedback import emulator_back
+    emulator_back(Path(args.workdir).resolve().parent)  # 여기까지 왔으면 에뮬레이터에 연결된 상태
     watcher = Watcher() if args.auto_update else None
     restart = False
     crash_times: list[float] = []
@@ -244,8 +246,11 @@ def main(argv: list[str] | None = None) -> int:
         except Exception as e:  # 오류는 피드백으로 바로 올린다
             from . import feedback
             from .updater import local_version
-            feedback.record(Path(args.workdir).resolve().parent, "crash", Path(args.workdir).name,
-                            error=feedback.crash_text(e), version=local_version())
+            from .bridge import EmulatorGone
+            root = Path(args.workdir).resolve().parent
+            if not isinstance(e, EmulatorGone) or feedback.first_emulator_down(root):
+                feedback.record(root, "crash", Path(args.workdir).name,
+                                error=feedback.crash_text(e), version=local_version())
             if not args.keep_going:
                 raise
             # 방송용(--keep-going): 오류로 AI 가 꺼져 있지 않도록, 기록하고 잠깐 쉰 뒤 새 판으로 다시 시작
@@ -277,7 +282,8 @@ def main(argv: list[str] | None = None) -> int:
             break
         if crashed:
             try:
-                bridge.ping()  # 연결이 끊겼으면 여기서 다시 붙는다 (bridge 가 알아서 재연결)
+                if bridge.ping():  # 연결이 끊겼으면 여기서 다시 붙는다 (bridge 가 알아서 재연결)
+                    emulator_back(Path(args.workdir).resolve().parent)
             except Exception as e:
                 print(f"[자동 복구] 에뮬레이터 연결 확인 실패: {e}")
             continue

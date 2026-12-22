@@ -87,6 +87,32 @@ def record(root: Path, kind: str, game: str, **data) -> None:
         pass  # 피드백 기록 실패로 플레이가 멈추면 안 된다
 
 
+EMU_DOWN_AGAIN = 6 * 3600.0  # 초: 계속 꺼져 있으면 이만큼 지나서 한 번 더 알린다
+
+
+def first_emulator_down(root: Path) -> bool:
+    """피드백: 에뮬레이터가 꺼진 2시간 동안 네 게임이 같은 연결 오류를 10분마다 올림 -> 꺼질 때마다 한 번만.
+    네 프로세스가 같이 쓰는 표시 파일을 먼저 만든 쪽만 True."""
+    try:
+        p = fdir(root) / "emulator_down"
+        if p.exists() and time.time() - p.stat().st_mtime > EMU_DOWN_AGAIN:
+            p.unlink(missing_ok=True)
+        open(p, "x").close()
+        return True
+    except FileExistsError:
+        return False
+    except OSError:
+        return True  # 표시를 못 만들면 알리는 쪽이 안전
+
+
+def emulator_back(root: Path) -> None:
+    """다시 연결됨: 다음에 꺼지면 또 알린다"""
+    try:
+        (fdir(root) / "emulator_down").unlink(missing_ok=True)
+    except OSError:
+        pass
+
+
 def write_beat(root: Path, game: str, **data) -> None:
     """AI 프로세스의 심장 박동: 본 작업이 멈춰도 30초마다 '무엇을 하는 중' 인지 기록"""
     try:

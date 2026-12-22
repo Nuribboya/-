@@ -15,6 +15,10 @@ class BridgeError(RuntimeError):
     pass
 
 
+class EmulatorGone(BridgeError):
+    """RECONNECT_FOR 동안 다시 붙지 못함: 에뮬레이터 창이 닫혔거나 꺼짐"""
+
+
 def ascii_text(text: str) -> str:
     """방송 자막용: 영문 ASCII 한 줄로 정리 (악센트는 떼고, 그 외 비ASCII 는 버림)."""
     text = text.replace("\u2019", "'").replace("\u2018", "'").replace("\u201c", '"').replace("\u201d", '"')
@@ -57,7 +61,7 @@ class MGBABridge:
                 return
             except OSError as e:
                 if time.time() + wait > end:
-                    raise BridgeError(f"에뮬레이터(포트 {self.port})에 다시 연결하지 못했습니다: {e}") from e
+                    raise EmulatorGone(f"에뮬레이터(포트 {self.port})에 다시 연결하지 못했습니다: {e}") from e
                 time.sleep(wait)
                 wait = min(wait * 2, 30.0)
 

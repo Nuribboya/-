@@ -7644,3 +7644,55 @@ def test_heartbeat_stops_when_restarting_for_an_update(tmp_path, monkeypatch):
     monkeypatch.setattr(subprocess, "call", lambda cmd: seen.append(dict(Agent._beat_owner)) or 0)
     assert main_mod.restart_with_new_code(["play"]) == 0
     assert seen == [{}]
+
+
+def test_emulator_down_is_reported_once_until_it_is_back(tmp_path, monkeypatch):
+    """피드백: 에뮬레이터가 꺼져 있는 동안 네 게임이 같은 연결 오류를 계속 올림"""
+    import os
+    import time
+    from pokemon_ai import feedback
+    assert feedback.first_emulator_down(tmp_path)
+    assert not feedback.first_emulator_down(tmp_path)   # 다른 게임의 같은 오류
+    feedback.emulator_back(tmp_path)
+    feedback.emulator_back(tmp_path)                    # 네 게임이 모두 불러도 괜찮다
+    assert feedback.first_emulator_down(tmp_path)
+    old = time.time() - feedback.EMU_DOWN_AGAIN - 5
+    os.utime(tmp_path / "feedback" / "emulator_down", (old, old))
+    assert feedback.first_emulator_down(tmp_path)       # 오래 꺼져 있으면 한 번 더
+
+
+def test_keep_going_reports_a_closed_emulator_only_once(tmp_path, monkeypatch):
+    import pokemon_ai.__main__ as pm
+    from pokemon_ai import agent as agent_mod, feedback
+    from pokemon_ai.bridge import EmulatorGone
+    (tmp_path / "game1").mkdir()
+    kinds, runs = [], []
+
+    class Down:
+        def __init__(self, *a, **k): pass
+        def ping(self):
+            if runs:
+                raise EmulatorGone("closed")
+            return True
+        def save_state(self, slot): pass
+        def close(self): pass
+
+    class FakeAgent:
+        usage = ""
+        def __init__(self, *a, **k): pass
+        def run(self, max_actions=None):
+            runs.append(1)
+            if len(runs) == 4:
+                raise KeyboardInterrupt
+            raise ValueError("bug") if len(runs) == 3 else EmulatorGone("closed")
+        def finish_run(self): pass
+
+    monkeypatch.setattr(pm, "MGBABridge", Down)
+    monkeypatch.setattr(pm, "check_rom", lambda b: True)
+    monkeypatch.setattr(pm, "CRASH_WAIT", 0)
+    monkeypatch.setattr(pm, "_cleared", lambda a, b: False)
+    monkeypatch.setattr(agent_mod, "Agent", FakeAgent)
+    monkeypatch.setattr(feedback, "record", lambda root, kind, game, **d: kinds.append(d["error"]))
+    pm.main(["play", "--keep-going", "--workdir", str(tmp_path / "game1")])
+    assert len(runs) == 4 and len(kinds) == 2
+    assert "EmulatorGone" in kinds[0] and "ValueError" in kinds[1]   # 다른 오류는 그대로 알린다
