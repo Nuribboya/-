@@ -301,10 +301,11 @@ MART_GAVE_UP: set = set()
 
 def _potion_plan(st, mart: str):
     """(살 회복약 이름, 개수) 또는 None: 회복약이 적고 돈이 있을 때."""
-    from .advisor import HEAL_HP, MART_ITEMS, PRICES, bag_count
+    from .advisor import HEAL_HP, MART_ITEMS, MART_SECOND, PRICES, bag_count
     if mart in MART_GAVE_UP or not hasattr(st, "bag"):
         return None
-    item = next((n for n in ("HYPER POTION", "SUPER POTION", "POTION") if n in MART_ITEMS.get(mart, [])), None)
+    stock = MART_ITEMS.get(mart, []) + MART_SECOND.get(mart, ([], ""))[0]
+    item = next((n for n in ("HYPER POTION", "SUPER POTION", "POTION") if n in stock), None)
     if not item or bag_count(st, tuple(HEAL_HP)) >= POTIONS_BEFORE_GYM:
         return None
     n = min(POTIONS_TO_BUY, getattr(st, "money", 0) // PRICES[item])
@@ -1085,9 +1086,33 @@ def _hideout_elevator(st):
             "are done for you. Do not press buttons in the elevator.")
 
 
+CELADON_STORE = "CeladonCity_DepartmentStore_2F"
+
+
+def _celadon_hideout(st):
+    """피드백(game3): 민화를 이긴 뒤 상처약 0개 ($19172). 아지트는 네 층이고 센터가 없다 -> 백화점 2층에서 먼저 산다"""
+    plan = _potion_plan(st, CELADON_STORE)
+    if plan and not _hurt(st) and not _celadon_sw_closed(st):
+        return (f"the Rocket Hideout has no Pokemon Center inside, buy {plan[1]} {plan[0]} first: go_to "
+                "CeladonCity_DepartmentStore_1F at x=11, y=14 (the big store).")
+    return _celadon_to(st, "x=34, y=21", "CeladonCity_GameCorner", "the Game Corner")
+
+
+def _celadon_store(st):
+    plan = _potion_plan(st, CELADON_STORE)
+    if plan:
+        return f"use buy with item {plan[0]} and quantity {plan[1]} (the clerk at x=1, y=8 sells items)."
+    return "go_to CeladonCity_DepartmentStore_1F at x=3, y=2 (the stairs down), then leave the store."
+
+
 STAGE_NOW["hideout"] = {
     "CeladonCity_Gym": "you have the Rainbow Badge: leave with go_to CeladonCity.",
-    "CeladonCity": lambda st: _celadon_to(st, "x=34, y=21", "CeladonCity_GameCorner", "the Game Corner"),
+    "CeladonCity": _celadon_hideout,
+    "CeladonCity_PokemonCenter_1F": _center("CeladonCity"),
+    "CeladonCity_DepartmentStore_1F": lambda st: (
+        "go_to CeladonCity_DepartmentStore_2F at x=4, y=2 (the stairs up)." if _potion_plan(st, CELADON_STORE) else
+        "go_to CeladonCity (the door at the bottom)."),
+    "CeladonCity_DepartmentStore_2F": _celadon_store,
     "CeladonCity_GameCorner": _game_corner,
     "RocketHideout_B1F": _hideout("B1F"),
     "RocketHideout_B2F": _hideout("B2F"),

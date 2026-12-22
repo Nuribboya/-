@@ -545,7 +545,7 @@ class ItemsMixin:
         return out
 
     def _do_buy(self, quantity: int, item: str = "") -> str:
-        from .advisor import BALLS, MART_CLERK, MART_ITEMS, PRICES, bag_count
+        from .advisor import BALLS, MART_CLERK, MART_ITEMS, MART_SECOND, PRICES, bag_count
         st = self.mem.state()
         if st.in_battle or not (st.map_name.endswith("_Mart") or st.map_name in MART_ITEMS):
             raise ValueError("buy works inside a Poke Mart (a map ending in _Mart). go_to the town's Mart first.")
@@ -568,6 +568,10 @@ class ItemsMixin:
                 plan = guide._potion_plan(st, st.map_name)
             if plan:
                 want, quantity = simple(plan[0]), plan[1]
+        clerk = MART_CLERK.get(st.map_name, "shop clerk")
+        stock2, clerk2 = MART_SECOND.get(st.map_name, ([], ""))
+        if want and (want in ("BALL", "BALLS", "POKEBALLS") or any(simple(n) in (want, want.rstrip("S")) for n in stock2)):
+            stock, clerk = stock2 or stock, clerk2 or clerk      # 무지개 백화점 2층: 도구 점원은 TM 점원과 따로
         if not want or want in ("BALL", "BALLS", "POKEBALLS"):
             # 피드백: 연분홍 상점 목록 맨 위는 ULTRA BALL (1200). 공은 이 상점에서 가장 싼 공으로
             name = next((n for n in stock if n in BALLS), stock[0])
@@ -581,7 +585,7 @@ class ItemsMixin:
             raise ValueError(f"you have only ${st.money}: a {name} costs {price}. Win trainer battles first.")
         quantity = max(1, min(int(quantity or 5), st.money // price, 20))
         before = bag_count(st, (name,))
-        out = self.do_go_to(MART_CLERK.get(st.map_name, "shop clerk"))   # 점원에게 가서 A -> BUY / SELL / SEE YA
+        out = self.do_go_to(clerk)   # 점원에게 가서 A -> BUY / SELL / SEE YA
         if "pressed A" not in out:
             return "buy: could not reach the shop clerk: " + out
         ok = False
@@ -593,7 +597,7 @@ class ItemsMixin:
                 for _ in range(4):
                     self.bridge.press("B", hold=6, wait=40)
                 self._back_out()
-                out = self.do_go_to(MART_CLERK.get(st.map_name, "shop clerk"))
+                out = self.do_go_to(clerk)
                 if "pressed A" not in out:
                     break
             self._open_buy_list()

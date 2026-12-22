@@ -49,6 +49,10 @@ MART_ITEMS["IndigoPlateau_PokemonCenter_1F"] = ["ULTRA BALL", "GREAT BALL", "FUL
                                                 "FULL HEAL", "MAX REPEL"]
 MART_CLERK = {"CeladonCity_DepartmentStore_2F": "shop clerk at x=1, y=6",
               "IndigoPlateau_PokemonCenter_1F": "shop clerk at x=0, y=7"}   # 점원이 여럿인 가게: MART_ITEMS 를 파는 점원
+# 같은 가게의 둘째 점원 (물건 목록, 점원). pret CeladonCity_DepartmentStore_2F_Items / map.json 점원 (1,8)
+MART_SECOND = {"CeladonCity_DepartmentStore_2F": (
+    ["GREAT BALL", "SUPER POTION", "REVIVE", "ANTIDOTE", "PARLYZ HEAL", "AWAKENING", "BURN HEAL", "ICE HEAL",
+     "SUPER REPEL"], "shop clerk at x=1, y=8")}
 PRICES = {"TM05": 1000, "TM15": 7500, "TM28": 2000, "TM31": 3000, "TM43": 3000, "TM45": 3000,   # pret items.json
           "POKE BALL": 200, "GREAT BALL": 600, "ULTRA BALL": 1200, "POTION": 300, "SUPER POTION": 700,
           "HYPER POTION": 1200, "REVIVE": 1500, "FULL HEAL": 600, "ANTIDOTE": 100, "PARLYZ HEAL": 200,

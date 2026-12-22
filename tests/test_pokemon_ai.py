@@ -7535,3 +7535,30 @@ def test_lost_gym_battle_turns_reach_the_feedback(tmp_path, monkeypatch):
     assert "last lost gym battle" in body and "36/81" in body
     st.badges = ["Boulder", "Cascade"]                        # 이기면 더 안 보낸다
     assert agent._gym_loss_text(st) == ""
+
+
+def test_buys_potions_in_the_celadon_store_before_the_hideout(monkeypatch):
+    """피드백(game3): 민화를 이긴 뒤 상처약 0개 ($19172) 로 로켓단 아지트"""
+    from pokemon_ai import advisor, guide
+    from pokemon_ai.agent import Agent
+    monkeypatch.setattr(guide, "MART_GAVE_UP", set())
+    now = guide.STAGE_NOW["hideout"]
+    st = _overworld([_mon(9, 38, [55], hp=114, max_hp=114)], map_name="CeladonCity")
+    st.money, st.x, st.y = 19172, 48, 12
+    assert "CeladonCity_DepartmentStore_1F at x=11, y=14" in now["CeladonCity"](st)
+    assert "DepartmentStore_2F at x=4, y=2" in now["CeladonCity_DepartmentStore_1F"](st)
+    st.map_name = "CeladonCity_DepartmentStore_2F"
+    assert "buy with item SUPER POTION and quantity 5" in now[st.map_name](st)
+    a, seen = Agent.__new__(Agent), []
+    a.mem = type("M", (), {"state": lambda self: st})()
+    a.do_go_to = lambda t: seen.append(t) or "no route"
+    a.do_buy(5, "SUPER POTION")
+    a.do_buy(1, "TM43")
+    assert seen == ["shop clerk at x=1, y=8", "shop clerk at x=1, y=6"]    # 도구 점원과 TM 점원은 다르다
+    assert advisor.MART_SECOND[st.map_name][0].index("SUPER POTION") == 1
+    st.bag = {"Items": [("SUPER POTION", 5)]}
+    assert "CeladonCity_DepartmentStore_1F" in now[st.map_name](st)
+    assert "go_to CeladonCity (" in now["CeladonCity_DepartmentStore_1F"](st)
+    assert "GameCorner" in now["CeladonCity"](st)
+    st.bag, st.party[0].hp = {}, 10                                         # 다쳤으면 센터부터
+    assert "PokemonCenter" in now["CeladonCity"](st)
