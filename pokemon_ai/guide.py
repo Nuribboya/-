@@ -693,8 +693,31 @@ def _rock_tunnel(floor: str):
     return now
 
 
+def _supplies_stop(st, town: str) -> str:
+    """피드백(game1): 서지를 이긴 뒤 2마리 기절, 상처약도 안 사고 ($16496) 바위터널 쪽으로 감 -> 마을에서 회복/상처약부터"""
+    if _hurt(st):
+        return f"your Pokemon are hurt: go_to {town}_PokemonCenter_1F and talk to the Nurse first."
+    plan = _potion_plan(st, f"{town}_Mart")
+    if plan:
+        return (f"Rock Tunnel is long and has no Pokemon Center inside: go_to {town}_Mart and use buy with item "
+                f"{plan[0]} and quantity {plan[1]} first.")
+    return ""
+
+
+def _mart_supplies(town: str):
+    def now(st):
+        plan = _potion_plan(st, st.map_name)
+        return ((f"use buy with item {plan[0]} and quantity {plan[1]}, then " if plan else "you have potions: ")
+                + f"leave with go_to {town}.")
+    return now
+
+
 def _cerulean_east(st):
     # pret CeruleanCity: 남쪽 Cut 나무 (26,32), 동쪽 9번도로 입구 나무 (Route9 (2,8))
+    if getattr(st, "y", 0) < 30 and not _behind_house(st):
+        stop = _supplies_stop(st, "CeruleanCity")
+        if stop:
+            return stop
     if _edge_open(st, "EAST"):
         return "go_to EAST (Route 9). If a small tree blocks the way, go_to it, press A and answer YES to cut it."
     if getattr(st, "y", 0) >= 30:
@@ -709,7 +732,7 @@ def _cerulean_east(st):
 def _vermilion_north(st):
     # 피드백(game3): 체육관 앞 (14,27) 은 Cut 나무 (19,24) 로 막힌 구역. 맵에 다시 들어오면 나무가 다시 생긴다 (pret)
     if _edge_open(st, "NORTH"):
-        return "go_to NORTH (Route 6)."
+        return _supplies_stop(st, "VermilionCity") or "go_to NORTH (Route 6)."
     return ("the small tree at x=19, y=24 closes this area again: go_to small tree, press A and answer YES to cut "
             "it, then go_to NORTH (Route 6).")
 
@@ -780,6 +803,10 @@ def _route10(st):
 STAGE_NOW.setdefault("erika", {}).update({
     "VermilionCity_Gym": "you have the Thunder Badge: leave with go_to VermilionCity.",
     "VermilionCity": _vermilion_north,
+    "VermilionCity_Mart": _mart_supplies("VermilionCity"),
+    "VermilionCity_PokemonCenter_1F": _center("VermilionCity"),
+    "CeruleanCity_Mart": _mart_supplies("CeruleanCity"),
+    "CeruleanCity_PokemonCenter_1F": _center("CeruleanCity"),
     "Route6": "go_to UndergroundPath_SouthEntrance (the small building at x=19, y=13). The gate north is closed.",
     "UndergroundPath_SouthEntrance": "go_to UndergroundPath_NorthSouthTunnel (the stairs at x=7, y=4: stand on "
                                      "them and walk LEFT).",

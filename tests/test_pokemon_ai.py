@@ -7351,3 +7351,20 @@ def test_route25_beaten_trainers_are_read_from_flags():
     mem.write(sb1 + fr.SB1_FLAGS + f // 8, bytes([1 << (f % 8)]))
     st = fr.FireRedMemory(mem).state()
     assert st.map_name == "Route25" and st.puzzle["beaten"] == {(11, 4)}
+
+
+def test_after_surge_heals_and_buys_potions_before_rock_tunnel():
+    """피드백(game1): 2마리 기절, 상처약 없이 ($16496) 바위터널 쪽으로"""
+    from pokemon_ai import guide
+    now = guide.STAGE_NOW["erika"]
+    for town, edge in (("VermilionCity", "NORTH"), ("CeruleanCity", "EAST")):
+        st = _overworld([_mon(2, 27, [15, 75], hp=0, max_hp=80), _mon(74, 21, [88], hp=50, max_hp=50)], map_name=town)
+        st.x, st.y, st.money = 18, 12, 16496
+        st.nearby = [f"MAP EDGE {edge} -> next; walk: UP 9"]
+        assert f"{town}_PokemonCenter_1F" in now[town](st)
+        st.party[0].hp = 80
+        assert f"{town}_Mart" in now[town](st) and "SUPER POTION" in now[town](st)
+        st.map_name = f"{town}_Mart"
+        assert "use buy" in now[f"{town}_Mart"](st)
+        st.map_name, st.bag = town, {"Items": [("SUPER POTION", 20)]}
+        assert f"go_to {edge}" in now[town](st)
