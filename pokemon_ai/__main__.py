@@ -329,6 +329,11 @@ def restart_with_new_code(argv: list[str] | None) -> int:
     """새 버전을 받아(다른 AI 가 이미 받았으면 그대로) 같은 옵션으로 다시 실행한다."""
     import subprocess
     from .updater import update
+    try:   # 피드백: 'stuck for 314 min while: go to Route24'. 이 프로세스는 새 프로세스가 끝날 때까지 기다리는데, 박동 스레드가
+        from .agent import Agent       # 계속 돌며 업데이트 전의 '하는 일' 로 덮어씀 -> 멈춘다
+        Agent._beat_owner.clear()
+    except Exception:
+        pass
     update()
     args = list(argv) if argv is not None else sys.argv[1:]
     print("[업데이트] 새 코드로 다시 시작합니다...\n")

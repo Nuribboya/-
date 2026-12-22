@@ -7628,3 +7628,19 @@ def test_every_gym_and_mart_has_a_way_out():
     assert "go_to CeruleanCity." in guide.now_line("surge", st)
     st.map_name = "Route11"
     assert "WEST" in guide.now_line("surge", st)
+
+
+def test_heartbeat_stops_when_restarting_for_an_update(tmp_path, monkeypatch):
+    """피드백: 업데이트 전 프로세스가 새 프로세스를 기다리는 동안 옛 '하는 일' 을 계속 써서 'stuck for 314 min'"""
+    import subprocess
+    import pokemon_ai.__main__ as main_mod
+    from pokemon_ai import updater
+    from pokemon_ai.agent import Agent
+    a, _ = _scripted_agent(tmp_path, monkeypatch, [_overworld([_mon(3, 5, [33])])])
+    a.set_doing("old")
+    assert Agent._beat_owner.get(a.workdir.name) is a
+    monkeypatch.setattr(updater, "update", lambda *x, **k: None)
+    seen = []
+    monkeypatch.setattr(subprocess, "call", lambda cmd: seen.append(dict(Agent._beat_owner)) or 0)
+    assert main_mod.restart_with_new_code(["play"]) == 0
+    assert seen == [{}]
