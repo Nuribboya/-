@@ -532,6 +532,24 @@ def _vermilion_before_ship(st):
             "press A through the text).")
 
 
+def _rival_beaten(st) -> bool:
+    return bool((getattr(st, "puzzle", None) or {}).get("rival_beaten"))
+
+
+def _ship_retreat(st) -> bool:
+    return bool(getattr(st, "party", None)) and not _rival_beaten(st) and _badly_hurt(st)
+
+
+def _ship_2f(st):
+    """피드백(game2/4): 라이벌을 이기고 그 자리 (30,6) 에서 '다쳤으니 heal 부터' -> heal 은 배틀 밖에서 안 되고 센터는
+    이 맵에 없어 제자리. 이겼으면 다쳤어도 선장실 (30,2) 로, 싸우기 전에 많이 다쳤을 때만 배에서 내려 회복한다"""
+    if _ship_retreat(st):
+        return ("your team is badly hurt and your rival battles you in this corridor: go_to SSAnne_1F_Corridor at x=2, "
+                "y=2 (the stairs at the far left), then leave the ship and heal in Vermilion City.")
+    return ("go_to SSAnne_CaptainsOffice at x=30, y=2 (the door at the far right end)."
+            + ("" if _rival_beaten(st) else " Your rival may stop you for a battle first."))
+
+
 STAGE_NOW.setdefault("ssanne", {}).update({
     "CeruleanCity": _cerulean_south,
     "CeruleanCity_House2": "go_to CeruleanCity at x=4, y=1 (the hole in the back wall, at the top of the room).",
@@ -551,13 +569,13 @@ STAGE_NOW.setdefault("ssanne", {}).update({
     "VermilionCity": _vermilion_before_ship,
     "VermilionCity_Mart": _mart_before_gym("VermilionCity"),
     "VermilionCity_PokemonCenter_1F": _center("VermilionCity"),
-    "SSAnne_Exterior": "go_to SSAnne_1F_Corridor (the ship's door).",
-    "SSAnne_1F_Corridor": "go_to SSAnne_2F_Corridor at x=3, y=8 (the stairs on the left).",
-    "SSAnne_2F_Corridor": lambda st: (
-        "your Pokemon are hurt and your rival battles you in this corridor: use the heal tool with a potion first "
-        "(or go back to VermilionCity_PokemonCenter_1F)." if _hurt(st) else
-        "go_to SSAnne_CaptainsOffice at x=30, y=2 (the door at the far right end). Your rival may stop you for a "
-        "battle first."),
+    "SSAnne_Exterior": lambda st: ("your team is badly hurt: go_to VermilionCity and heal at the Pokemon Center first."
+                                   if _ship_retreat(st) else "go_to SSAnne_1F_Corridor (the ship's door)."),
+    "SSAnne_1F_Corridor": lambda st: (
+        "your team is badly hurt and your rival battles you upstairs: go_to SSAnne_Exterior (the door at the top "
+        "right), then heal in Vermilion City." if _ship_retreat(st) else
+        "go_to SSAnne_2F_Corridor at x=3, y=8 (the stairs on the left)."),
+    "SSAnne_2F_Corridor": _ship_2f,
     "SSAnne_CaptainsOffice": "go_to person at x=5, y=4 (the Captain) and press A through all the text: he gives "
                              "you HM01 CUT.",
 })

@@ -934,6 +934,13 @@ class FireRedMemory:
             # pret RocketHideout_B1F OnLoad: GRUNT_12 (21,27) 을 이기기 전까지 엘리베이터 쪽과 계단 쪽 사이 바리케이드
             f = 0x500 + 362
             st.puzzle = {"grunt_21_27": bool(all_flags[f // 8] >> (f % 8) & 1)}
+        if st.map_name.startswith("SSAnne_") and not in_intro:
+            # pret SSAnne_2F_Corridor/scripts.inc: 라이벌을 이기면 VAR_MAP_SCENE_S_S_ANNE_2F_CORRIDOR (0x405B) = 1
+            try:
+                v = struct.unpack("<H", self.r.read(sb1 + SB1_VARS + 2 * (0x405B - 0x4000), 2))[0]
+                st.puzzle = {"rival_beaten": v >= 1}
+            except Exception:
+                pass
         if st.map_name == "PalletTown_ProfessorOaksLab":
             # 피드백(game1/game4): 볼 앞에서 A 만 수십 번, 파티는 그대로. pret PalletTown_ProfessorOaksLab
             # EventScript_*Ball: VAR_MAP_SCENE_PALLET_TOWN_PROFESSOR_OAKS_LAB (0x4055) 가 2 가 아니면 'Those are POKe BALLS'

@@ -7425,3 +7425,30 @@ def test_lavender_heals_and_restocks_after_rock_tunnel():
     assert "use buy" in now["LavenderTown_Mart"](st)
     st.map_name, st.bag = "LavenderTown", {"Items": [("SUPER POTION", 20)]}
     assert now["LavenderTown"](st) == "go_to WEST (Route 8)."
+
+
+def test_ship_goes_on_to_the_captain_after_beating_the_rival():
+    """피드백(game2/4): 라이벌을 이긴 자리 (30,6) 에서 'heal' / 'go_to 센터' 만 반복"""
+    from pokemon_ai import guide
+    now = guide.STAGE_NOW["ssanne"]
+    st = _overworld([_mon(5, 30, [10, 52], hp=31, max_hp=100), _mon(19, 14, [33], hp=0, max_hp=33)],
+                    badges=("Boulder",), map_name="SSAnne_2F_Corridor")
+    st.puzzle = {"rival_beaten": True}
+    assert now["SSAnne_2F_Corridor"](st).startswith("go_to SSAnne_CaptainsOffice at x=30, y=2")
+    st.puzzle = {"rival_beaten": False}                    # 싸우기 전: 끊기지 않고 갈색시티까지 돌아간다
+    assert "go_to SSAnne_1F_Corridor at x=2, y=2" in now["SSAnne_2F_Corridor"](st)
+    assert "go_to SSAnne_Exterior" in now["SSAnne_1F_Corridor"](st)
+    assert "go_to VermilionCity" in now["SSAnne_Exterior"](st)
+    st.party[0].hp, st.party[1].hp = 65, 33                # 조금 다친 정도면 그대로 간다
+    assert "SSAnne_CaptainsOffice" in now["SSAnne_2F_Corridor"](st)
+    assert "SSAnne_2F_Corridor" in now["SSAnne_1F_Corridor"](st)
+
+
+def test_ship_rival_state_is_read_from_the_scene_var():
+    from pokemon_ai.maps import map_name
+    group, num = next((g, n) for g in range(44) for n in range(70) if map_name(g, n) == "SSAnne_2F_Corridor")
+    mem, sb1 = build_world()
+    mem.write(sb1, struct.pack("<hhbb", 30, 6, group, num))
+    assert fr.FireRedMemory(mem).state().puzzle == {"rival_beaten": False}
+    mem.write(sb1 + fr.SB1_VARS + 2 * 0x5B, struct.pack("<H", 1))
+    assert fr.FireRedMemory(mem).state().puzzle == {"rival_beaten": True}
