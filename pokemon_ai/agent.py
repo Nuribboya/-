@@ -273,9 +273,12 @@ class Agent(WalkMixin, BattleMixin, ItemsMixin, MovesMixin, EventsMixin):
     @staticmethod
     def _league_bag_note(state) -> str:
         try:
-            from .advisor import bag_count
-            names = ("REVIVE", "MAX REVIVE", "HYPER POTION", "MAX POTION", "FULL RESTORE")
-            return "bag: " + ", ".join(f"{n.title()} {bag_count(state, (n,))}" for n in names)
+            from .advisor import BALLS, HEAL_HP, bag_count
+            # 피드백: 상처약/볼 개수와 HP 가 안 나와 전멸/막힘 원인을 추측만 했다 -> 가진 것만, HP 와 함께
+            names = ("REVIVE", "MAX REVIVE") + tuple(HEAL_HP)
+            have = [f"{n.title()} {c}" for n in names for c in (bag_count(state, (n,)),) if c]
+            return ("bag: " + (", ".join(have) or "no healing items") + f", balls {bag_count(state, BALLS)}"
+                    + " | HP " + " ".join(f"{m.hp}/{m.max_hp}" for m in state.party))
         except Exception:
             return ""
 

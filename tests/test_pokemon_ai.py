@@ -7397,3 +7397,12 @@ def test_after_losing_to_misty_do_ticket_and_hm01_first(monkeypatch):
     assert "House2" not in now["CeruleanCity"](st)
     st.badges = ["Boulder", "Cascade"]
     assert key() == "surge"
+
+
+def test_feedback_bag_note_shows_potions_balls_and_hp():
+    from pokemon_ai.agent import Agent
+    st = _overworld([_mon(8, 35, [55], hp=12, max_hp=100)],
+                    bag={"Items": [("SUPER POTION", 4)], "Poke Balls": [("POKE BALL", 3)]})
+    assert Agent._league_bag_note(st) == "bag: Super Potion 4, balls 3 | HP 12/100"
+    st.bag = {}
+    assert "no healing items, balls 0" in Agent._league_bag_note(st)
