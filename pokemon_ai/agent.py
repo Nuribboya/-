@@ -12,9 +12,10 @@ from .agent_battle import BattleMixin
 from .agent_items import ItemsMixin
 from .agent_moves import MovesMixin
 from .agent_events import EventsMixin
+from .viewer_requests import ViewerMixin
 
 
-class Agent(WalkMixin, BattleMixin, ItemsMixin, MovesMixin, EventsMixin):
+class Agent(WalkMixin, BattleMixin, ItemsMixin, MovesMixin, EventsMixin, ViewerMixin):
     def __init__(
         self,
         bridge: MGBABridge,
@@ -266,14 +267,19 @@ class Agent(WalkMixin, BattleMixin, ItemsMixin, MovesMixin, EventsMixin):
     _chat_checked = 0.0
 
     def _viewer_chat(self) -> int:
-        """사용자 요청: 시청자가 채팅을 치면 그대로 움직이는 게임 (chatplay.py). CHAT_SETUP 에서 고른 게임만"""
+        """시청자가 채팅을 치면 그대로 움직이는 게임 (chatplay.py). 기본은 꺼짐: 사용자 결정으로 평소엔 AI 가 하고
+        부탁만 들어준다 (viewer_requests.py). config.json 에 "direct": true 인 경우에만"""
         from . import chatplay
+        num = re.fullmatch(r"game(\d+)", self.workdir.name)
+        if self._viewer is None and num:
+            from .viewer_requests import Requests
+            self._viewer = Requests(self.workdir, chatplay.folder(self.workdir.parent) / "requests.jsonl", int(num.group(1)))
         try:
             pilot = self.__dict__.get("_chat_pilot")
             if time.time() - self._chat_checked > 30:      # 켜 둔 채로 설정을 바꿔도 반영되게
                 self._chat_checked = time.time()
                 root = self.workdir.parent
-                mine = (chatplay.folder(root) / "config.json").exists() \
+                mine = chatplay.load_config(root).get("direct") is True \
                     and self.workdir.name == f"game{chatplay.load_config(root)['game']}"
                 if not mine:
                     pilot = self._chat_pilot = None
@@ -582,7 +588,7 @@ class Agent(WalkMixin, BattleMixin, ItemsMixin, MovesMixin, EventsMixin):
         last = getattr(self, "_last_state", None)
         if last is not None and name not in ("fight", "catch", "run_away", "switch", "heal", "learn"):
             self._last_state = None
-            pc = self._pc_hook(last)
+            pc = self._viewer_pc(last) or self._pc_hook(last)
             if pc:
                 return pc
         if name == "press_buttons":

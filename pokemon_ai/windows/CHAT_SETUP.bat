@@ -1,5 +1,5 @@
 @echo off
-rem One time: let viewers play one game by typing up / down / left / right / a / b in the YouTube chat.
+rem One time: let viewers ask the AIs for things in the YouTube chat (game 1 leave out Charmander).
 rem Never show this window or the API key on stream.
 rem Find the folder that contains the pokemon_ai folder (works next to it, inside it, or in pokemon_ai\windows)
 set "BASE="
@@ -20,9 +20,9 @@ set "SRC="
 set /p SRC=Your channel handle (example: @mychannel) and press Enter: 
 if not defined SRC exit /b 0
 set "GAME=4"
-set /p GAME=Which game should the chat play? 1-4 (Enter = 4): 
+set /p GAME=Which game takes requests without a game number? 1-4 (Enter = 4): 
 py -m pokemon_ai chat --set-key "%KEY%" --source "%SRC%" --game %GAME%
 set "KEY="
 cls
-echo Saved. Close and restart START_ALL.bat to turn on chat control.
+echo Saved. Close and restart START_ALL.bat to turn on viewer requests.
 pause

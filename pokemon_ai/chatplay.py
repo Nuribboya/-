@@ -1,4 +1,6 @@
-"""시청자 채팅으로 조종하기: 유튜브 라이브 채팅에 'up', 'left 3', 'a' 같은 말을 치면 정해진 게임 하나가 그대로 움직인다.
+"""유튜브 채팅 읽기. 기본은 시청자 부탁만 받아 적는다 (viewer_requests.py: '게임1 파이리 빼고 가줘').
+
+직접 조종 (config.json 의 "direct": true 일 때만, 기본 꺼짐): 유튜브 라이브 채팅에 'up', 'left 3', 'a' 같은 말을 치면 정해진 게임 하나가 그대로 움직인다.
 채팅이 조용해지면 AI 가 이어서 한다.
 
 - listen(): START_ALL 이 띄우는 별도 프로세스. 공식 YouTube Data API 로 공개 채팅을 읽어 명령만 commands.jsonl 에 적는다.
@@ -23,6 +25,8 @@ from collections import Counter
 from datetime import datetime, timezone
 from email.utils import parsedate_to_datetime
 from pathlib import Path
+
+from .viewer_requests import parse_request
 
 API = "https://www.googleapis.com/youtube/v3/"
 WORDS = {"up": "UP", "u": "UP", "down": "DOWN", "d": "DOWN", "left": "LEFT", "l": "LEFT", "right": "RIGHT", "r": "RIGHT",
@@ -83,6 +87,18 @@ def push(root: Path, key: str, n: int, who: str, at: float | None = None) -> Non
     big = path.exists() and path.stat().st_size > 1_000_000      # 너무 커지면 새로 시작
     with open(path, "w" if big else "a", encoding="utf-8") as f:
         f.write(line + "\n")
+
+
+def push_request(root: Path, game: int, act: str, species: int) -> None:
+    folder(root).mkdir(parents=True, exist_ok=True)
+    path = folder(root) / "requests.jsonl"
+    big = path.exists() and path.stat().st_size > 200_000
+    with open(path, "w" if big else "a", encoding="utf-8") as f:
+        f.write(json.dumps({"t": time.time(), "game": game, "act": act, "species": species}) + "\n")
+
+
+ASK_EVERY = 60.0           # 초: 한 사람은 1분에 한 번만 부탁할 수 있다
+_asked: dict[str, float] = {}
 
 
 # ---- 게임 쪽 ---------------------------------------------------------------------
@@ -306,9 +322,23 @@ def handle_page(root: Path, page: dict, now: float, ahead: float = 0.0) -> int:
             at = (at if at.tzinfo else at.replace(tzinfo=timezone.utc)).timestamp()
         except ValueError:
             at = now + ahead
-        cmd = parse_command(sn.get("displayMessage") or "")
-        if cmd and now + ahead - at < FRESH:
-            push(root, *cmd, who=(it.get("authorDetails") or {}).get("channelId") or it.get("id", ""), at=now)
+        text = sn.get("displayMessage") or ""
+        who = (it.get("authorDetails") or {}).get("channelId") or it.get("id", "")
+        if now + ahead - at >= FRESH:
+            continue
+        ask = parse_request(text)
+        if ask:
+            if now - _asked.get(who, 0) >= ASK_EVERY:
+                if len(_asked) > 5000:
+                    _asked.clear()
+                _asked[who] = now
+                push_request(root, ask[0] or load_config(root)["game"], ask[1], ask[2])
+                print(f"시청자 부탁: 게임{ask[0] or load_config(root)['game']} {ask[1]} #{ask[2]}", flush=True)
+                n += 1
+            continue
+        cmd = parse_command(text) if load_config(root).get("direct") is True else None
+        if cmd:
+            push(root, *cmd, who=who, at=now)
             n += 1
     if page.get("offlineAt"):
         raise ChatOver("offline")
@@ -354,7 +384,7 @@ def listen(root: Path) -> int:
         try:
             chat = find_chat(api, str(cfg["source"]))
             if chat:
-                say(f"채팅 연결됨: 시청자가 게임{cfg['game']} 을 조종할 수 있습니다 (up, down, left, right, a, b, start)")
+                say(f"채팅 연결됨: 시청자 부탁을 받습니다 (예: game 1 leave out Charmander / 번호가 없으면 게임{cfg['game']})")
                 follow(root, api, chat)
             say("지금 켜진 라이브를 찾는 중입니다 (방송이 공개 상태여야 합니다)")
             time.sleep(120)

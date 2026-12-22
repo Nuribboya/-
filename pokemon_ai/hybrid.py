@@ -417,6 +417,7 @@ class HybridAgent(Agent):
                 if state.game_clear:
                     self.bridge.save_state(self.save_slot)
                     return
+            notices = list(notices) + self._viewer_tick()
             # ---- 로컬 모델 한 턴 ----
             user_text, image = self._local_prompt(notices)
             self._who_base = f"Local {self.local.model}"

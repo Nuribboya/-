@@ -32,6 +32,9 @@ class BattleMixin:
             return False
         if foe.species_id in {m.species_id for m in st.party}:
             return False
+        if self._viewer is not None and self._viewer.wants_catch(foe.species_id):
+            me = st.battle_player
+            return not (me and me.max_hp and me.hp < me.max_hp * 0.25)      # 시청자 부탁
         from .guide import need_cut_catch
         if foe.species_id in self.CUT_SPECIES and need_cut_catch(st):
             return True    # 피드백(game3): 파티에 CUT 을 배울 포켓몬이 없다 -> 6번도로 뚜벅쵸/나옹은 꼭 잡는다
@@ -216,7 +219,8 @@ class BattleMixin:
         factor = self._learned_factor(st)
         top = max(m.level for m in st.party)
         if "trainee" in kinds and me.level <= top - self.STRONG_GAP and foe.level > me.level + 4:
-            strong = [m for m in st.party if m.hp > m.max_hp * 0.4 and m.level > top - self.STRONG_GAP]
+            strong = [m for m in st.party if m.hp > m.max_hp * 0.4 and m.level > top - self.STRONG_GAP
+                      and not self._viewer_benched(m)]
             if strong:
                 ftypes = self._types(foe)
                 def rank(m):
@@ -230,7 +234,7 @@ class BattleMixin:
         if ("matchup" in kinds and "trainer" in kind
                 and not str(me.status or "").startswith(("SLP", "FRZ"))):
             better = better_switch(st, factor)
-            if better:
+            if better and not self._viewer_benched(better[0]):
                 seen.add(key)
                 m, c_me, c_m = better
                 return (f"Bad matchup: {me.species} would lose about {min(c_me, 1) * 100:.0f}% of its HP"
@@ -285,6 +289,8 @@ class BattleMixin:
                                                im[1].level, -im[0]))[0] if strong else None
         else:
             slot = self._trainee_slot(st)
+        planned = slot
+        slot = self._viewer_lead(st, slot, strongest)
         if not slot:      # None 이거나 이미 맨 앞(0)
             return ""
         if self.actions < getattr(self, "_lead_retry_at", 0):
@@ -316,7 +322,7 @@ class BattleMixin:
         if not ok:
             self._lead_retry_at = self.actions + 50
             return ""
-        why = "for the leader battle" if strongest else "to share battle EXP"
+        why = "as a viewer asked" if slot != planned else "for the leader battle" if strongest else "to share battle EXP"
         return f"({mon.species} Lv{mon.level} was put first in the party {why}) "
 
     def _wild_plan(self, st, scores, moves):
@@ -1144,6 +1150,7 @@ class BattleMixin:
         same = [i for i, m in enumerate(st.party) if me and m.species_id == me.species_id and m.level == me.level]
         active = next((i for i in same if st.party[i].hp == me.hp), same[0] if same else 0)
         alive = [(i, m) for i, m in enumerate(st.party) if m.hp > 0 and not (same and i == active)]
+        alive = [im for im in alive if not self._viewer_benched(im[1])] or alive      # 시청자가 빼 달라고 함
         if not alive:
             if me and me.hp > 0:
                 return "No other Pokemon can fight, so you fight this turn: " + self.do_fight("BEST")

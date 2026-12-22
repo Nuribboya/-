@@ -990,6 +990,7 @@ class WalkMixin:
                 # 나무 앞에선 CUT 이 있어야 하니 먼저 가방에서 가르친다
                 return "Nobody knows CUT yet, so CUT was taught first: " + self.do_teach_cut("BEST")
             target = self._planned_tree(target)
+        target = self._viewer_center(target)
         shop = self._league_shop_first(target)
         if shop:
             return shop

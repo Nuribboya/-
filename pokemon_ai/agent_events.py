@@ -42,7 +42,9 @@ class EventsMixin:
             self._legend_quiet_until = time.time() + 600
             return ""
         have = {m.species_id for m in st.party}
-        pick = next(((b, i, sp) for want in self.LEGENDS for b, i, sp in mons if sp == want and sp not in have), None)
+        viewer = self.__dict__.get("_viewer")
+        pick = next(((b, i, sp) for want in self.LEGENDS for b, i, sp in mons if sp == want and sp not in have
+                     and not (viewer and viewer.benched(sp))), None)
         if pick is None:
             self._legend_quiet_until = time.time() + 600
             return ""
@@ -101,13 +103,15 @@ class EventsMixin:
                  if not any(mv.id in self.HM_MOVE_IDS for mv in m.moves) and m.level < top]
         return min(cands)[2] if cands else None
 
-    def do_pc_swap(self, pick) -> str:
+    def do_pc_swap(self, pick, drop: int | None = None, teach: bool = True) -> str:
+        """pick 을 꺼낸다 (파티가 꽉 찼으면 한 마리 맡기고). pick=None 이면 drop 칸만 맡긴다 (시청자 부탁)"""
         st = self.mem.state()
-        box, pos, species = pick
+        box, pos, species = pick or (0, 0, 0)
         press = lambda b, w, h=6: self.bridge.press(b, hold=h, wait=w)
-        name = self.mem.species_name(species)
-        need_room = len(st.party) >= 6
-        drop = self._deposit_slot(st) if need_room else None
+        name = self.mem.species_name(species) if pick else ""
+        need_room = pick is not None and len(st.party) >= 6
+        if need_room:
+            drop = self._deposit_slot(st)
         if need_room and drop is None:
             return "(no Pokemon can be left in the PC: every one knows an HM move)"
         # 1. PC 앞 (11,2) 까지 걷고 위를 본다. 센터 안 사람이 좌우로 걸어 다녀 길을 막으면 다시 길을 찾는다
@@ -162,7 +166,8 @@ class EventsMixin:
             dropped = st.party[drop]
             if not enter(1):                              # DEPOSIT
                 self._escape_menus()
-                return "(tried the PC to get a Pokemon that can SURF, but the storage menu did not open)"
+                return ("(tried the PC to get a Pokemon that can SURF, but the storage menu did not open)" if pick else
+                        "(tried the PC, but the storage menu did not open)")
             self.bridge.wait(60)
             for _ in range(drop):
                 press("DOWN", 14)
@@ -175,6 +180,12 @@ class EventsMixin:
             again = next(((b, i, sp) for b, i, sp in mons if sp == species), None)
             if again:
                 box, pos = again[0], again[1]
+        if pick is None:
+            for w in (90, 90, 30, 30):                    # 저장 메뉴 -> 'Which PC?' -> 끄기
+                press("B", w)
+            self._escape_menus()
+            gone = len(self.mem.state().party) < len(st.party)
+            return f"(At the PC: {log[0]}.) " if gone else f"(PC: {dropped.species} is still in the party, will try again.) "
         if not enter(0):                                  # WITHDRAW
             self._escape_menus()
             return f"(PC: {', '.join(log) or 'nothing done'}; the box did not open to take out {name})"
@@ -207,7 +218,7 @@ class EventsMixin:
         if any(m.species_id == species for m in after.party):
             log.append(f"took {name} out of the box")
             out = f"(At the PC: {', '.join(log)}.) "
-            if not any(mv.id == self.SURF_ID for m in after.party for mv in m.moves):
+            if teach and not any(mv.id == self.SURF_ID for m in after.party for mv in m.moves):
                 try:
                     out += self.do_teach_hm("SURF", name)
                 except Exception as e:
