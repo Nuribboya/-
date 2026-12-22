@@ -7406,3 +7406,22 @@ def test_feedback_bag_note_shows_potions_balls_and_hp():
     assert Agent._league_bag_note(st) == "bag: Super Potion 4, balls 3 | HP 12/100"
     st.bag = {}
     assert "no healing items, balls 0" in Agent._league_bag_note(st)
+
+
+def test_lavender_heals_and_restocks_after_rock_tunnel():
+    """피드백(game1/3): 터널을 나와 회복 없이 가면 전멸 때 10번도로 센터로 -> 보라타운 센터/상점부터"""
+    from pokemon_ai import guide
+    now = guide.STAGE_NOW["erika"]
+    st = _overworld([_mon(8, 35, [55], hp=90, max_hp=91)], map_name="LavenderTown")
+    st.money, st.heal_map = 13852, "Route10"
+    assert "LavenderTown_PokemonCenter_1F" in now["LavenderTown"](st)
+    assert "go_to Nurse" in now["LavenderTown_PokemonCenter_1F"](st)      # 안 다쳤어도 깨어나는 곳을 옮긴다
+    st.heal_map = ""                                                       # 못 읽었을 때 간호사만 반복하지 않는다
+    assert "leave" in now["LavenderTown_PokemonCenter_1F"](st)
+    st.heal_map = "LavenderTown"
+    assert "leave with go_to LavenderTown" in now["LavenderTown_PokemonCenter_1F"](st)
+    assert "LavenderTown_Mart" in now["LavenderTown"](st) and "SUPER POTION" in now["LavenderTown"](st)
+    st.map_name = "LavenderTown_Mart"
+    assert "use buy" in now["LavenderTown_Mart"](st)
+    st.map_name, st.bag = "LavenderTown", {"Items": [("SUPER POTION", 20)]}
+    assert now["LavenderTown"](st) == "go_to WEST (Route 8)."

@@ -739,6 +739,22 @@ def _vermilion_north(st):
             "it, then go_to NORTH (Route 6).")
 
 
+def _lavender_west(st):
+    """피드백(game1/3): 바위터널에서 여럿 기절, 상처약 0~1개. 보라타운에서 회복하지 않고 지나가면 다음 전멸 때 10번도로
+    센터로 돌아가 터널을 처음부터 다시 지나야 한다 -> 여기 센터를 먼저 들러 깨어나는 곳을 옮기고 상처약을 산다"""
+    heal = getattr(st, "heal_map", "")
+    if heal and not heal.startswith("Lavender"):
+        return ("go_to LavenderTown_PokemonCenter_1F and talk to the Nurse first: if you lose later you wake up here "
+                "instead of on the other side of Rock Tunnel.")
+    return _supplies_stop(st, "LavenderTown", "more trainers are ahead") or "go_to WEST (Route 8)."
+
+
+def _lavender_center(st):
+    if not (getattr(st, "heal_map", "") or "Lavender").startswith("Lavender"):   # 못 읽었으면 평소처럼
+        return "go_to Nurse and press A through her text to heal (this also moves your wake-up point here)."
+    return _center("LavenderTown")(st)
+
+
 def _celadon_sw_closed(st) -> bool:
     """체육관 앞 남서쪽 구역 안에 있고 센터로 가는 길이 닫힘 (나무 (40,35) 가 다시 생김). 피드백(game3/4): 여기서
     '센터부터' 안내 -> 'go_to CeladonCity_PokemonCenter_1F' no route 30번"""
@@ -822,7 +838,9 @@ STAGE_NOW.setdefault("erika", {}).update({
     "Route10": _route10,
     "RockTunnel_1F": _rock_tunnel("1F"),
     "RockTunnel_B1F": _rock_tunnel("B1F"),
-    "LavenderTown": "go_to WEST (Route 8).",
+    "LavenderTown": _lavender_west,
+    "LavenderTown_Mart": _mart_supplies("LavenderTown"),
+    "LavenderTown_PokemonCenter_1F": _lavender_center,
     "Route8": "go_to UndergroundPath_EastEntrance (the small building at x=13, y=4). The gate west is closed.",
     "UndergroundPath_EastEntrance": "go_to UndergroundPath_EastWestTunnel (the stairs at x=7, y=4: stand on them "
                                     "and walk LEFT).",
