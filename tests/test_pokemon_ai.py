@@ -7493,3 +7493,22 @@ def test_ship_rival_state_is_read_from_the_scene_var():
     assert fr.FireRedMemory(mem).state().puzzle == {"rival_beaten": False}
     mem.write(sb1 + fr.SB1_VARS + 2 * 0x5B, struct.pack("<H", 1))
     assert fr.FireRedMemory(mem).state().puzzle == {"rival_beaten": True}
+
+
+def test_go_to_small_tree_picks_the_tree_from_the_plan(monkeypatch):
+    """피드백(game3): 체육관 앞 (40,35) 대신 가까운 (52,22) 나무를 자름"""
+    from pokemon_ai import guide
+    from pokemon_ai.agent import Agent
+    st = _overworld([_mon(9, 37, [55])], map_name="CeladonCity")
+    now = ["RIGHT NOW (CeladonCity): go_to small tree (needs CUT) at x=40, y=35, press A"]
+    monkeypatch.setattr(guide, "goal_text", lambda s: now[0])
+    near, far = "small tree (needs cut) at x=52, y=22", "small tree (needs cut) at x=40, y=35"
+    routes, walked = {"small tree (needs cut)": ("talk", ["RIGHT"]), near: ("talk", ["RIGHT"])}, []
+    a = Agent.__new__(Agent)
+    a.mem = type("M", (), {"state": lambda self: st, "routes": routes, "reach": {(40, 34): ["DOWN"] * 9}})()
+    a._walk_path = lambda p: walked.append(len(p)) or routes.update({far: ("talk", ["DOWN"])}) or ""
+    assert a._planned_tree("small tree") == "small tree at x=40, y=35" and walked == [9]
+    assert a._find_route("small tree at x=40, y=35")[0] == far
+    assert a._planned_tree("small tree at x=52, y=22").endswith("x=52, y=22")     # 좌표를 말했으면 그대로
+    now[0] = "RIGHT NOW (Route9): go_to small tree, press A"
+    assert a._planned_tree("small tree") == "small tree"

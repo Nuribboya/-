@@ -949,6 +949,30 @@ class WalkMixin:
             out = f"failed: {e}"
         return f"(before the Elite Four, bought items with the money first: {plan[1]} {plan[0]}) " + out
 
+    def _planned_tree(self, target: str) -> str:
+        """피드백(game3): 공략은 무지개 체육관 앞 'small tree (needs CUT) at x=40, y=35' 인데 'go_to small tree' 라 가까운
+        다른 나무 (52,22) 를 자름 -> 좌표가 없으면 공략의 나무로. 나무는 화면 근처에 있어야 목록에 나오니 옆 칸까지 걷는다"""
+        if re.search(r"x=\d+", target):
+            return target
+        try:
+            from .guide import goal_text
+            now = next((ln for ln in goal_text(self.mem.state()).splitlines() if ln.startswith("RIGHT NOW")), "")
+            m = re.search(r"small tree(?: \(needs CUT\))? at x=(\d+), y=(\d+)", now)
+            if not m:
+                return target
+            x, y = int(m.group(1)), int(m.group(2))
+            exact = f"small tree at x={x}, y={y}"
+            if self._find_route(exact)[1] is not None:
+                return exact
+            reach = getattr(self.mem, "reach", None) or {}
+            path = min((reach[t] for t in ((x, y - 1), (x, y + 1), (x - 1, y), (x + 1, y)) if t in reach),
+                       key=len, default=None)
+            if path and not self._walk_path(path) and self._find_route(exact)[1] is not None:
+                return exact
+        except Exception:
+            pass
+        return target
+
     def do_go_to(self, target: str) -> str:
         """Nearby 목록의 목표까지 계산된 경로를 끝까지 걷는다 (작은 모델이 여러 단계 경로를 못 따라가서).
         사람/NPC 가 길을 막으면 경로를 다시 계산한다."""
@@ -958,6 +982,7 @@ class WalkMixin:
                 # 피드백(game4): 풀베기를 아무도 모르는데 'go_to small tree' + A 만 반복 (공략의 'learn 도구' 안내 무시).
                 # 나무 앞에선 CUT 이 있어야 하니 먼저 가방에서 가르친다
                 return "Nobody knows CUT yet, so CUT was taught first: " + self.do_teach_cut("BEST")
+            target = self._planned_tree(target)
         shop = self._league_shop_first(target)
         if shop:
             return shop
