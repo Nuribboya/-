@@ -761,7 +761,7 @@ def test_autostart_counts_games_and_opens_agents(tmp_path, monkeypatch):
     monkeypatch.setattr(au, "open_agent_window", lambda cmd, title: opened.append((title, cmd)))
     monkeypatch.setattr(au, "ensure_ollama", lambda url: True)
     assert au.run_autostart(mode="free", base_port=base, workdir_root=str(tmp_path), one_window=False) == 0
-    assert [t for t, _ in opened] == ["AI 1", "AI 2", "AI 3"]
+    assert [t for t, _ in opened] == ["AI 1", "AI 2", "AI 3", "Highlights"]   # 하이라이트 영상 만들기도 같이
     cmd = opened[2][1]
     assert cmd[cmd.index("--port") + 1] == str(base + 2) and "--local-only" in cmd
     assert cmd[cmd.index("--workdir") + 1].endswith("game3")
@@ -7696,3 +7696,115 @@ def test_keep_going_reports_a_closed_emulator_only_once(tmp_path, monkeypatch):
     pm.main(["play", "--keep-going", "--workdir", str(tmp_path / "game1")])
     assert len(runs) == 4 and len(kinds) == 2
     assert "EmulatorGone" in kinds[0] and "ValueError" in kinds[1]   # 다른 오류는 그대로 알린다
+
+
+# ---- 하이라이트 ------------------------------------------------------------------
+def _gbclip(path, images):
+    """시험용 gbclip: 장마다 (앞 장과 다른 점만) 기록. 30장마다 첫 장을 새로"""
+    import struct
+    out, prev = [], None
+    for i, img in enumerate(images):
+        base = prev if i % 30 else [0] * len(img)
+        body, at = b"", 0
+        for k, v in enumerate(img):
+            if v != base[k]:
+                body += struct.pack("<HHH", k - at, 1, v)
+                at = k + 1
+        out.append(struct.pack("<I", len(body) | (0 if i % 30 else 1 << 31)) + body)
+        prev = img
+    path.write_bytes(b"GBCLIP1\0" + struct.pack("<4I", 16, 10, 30, len(images)) + b"".join(out))
+
+
+def test_gbclip_reading_and_still_scenes(tmp_path):
+    import struct
+    from pokemon_ai import highlights as hl
+    images = [[(i * 7 + k) % 32768 if i < 40 else 5 for k in range(160)] for i in range(100)]
+    _gbclip(tmp_path / "a.gbclip", images)
+    w, h, fps, it = hl.read_clip(tmp_path / "a.gbclip")
+    got = list(it)
+    assert (w, h, fps, len(got)) == (16, 10, 30, 100)
+    assert [list(struct.unpack("<160H", g[0])) for g in got] == images
+    assert got[50][1] == 0 and got[90][1] == 0 and got[60][1] == 0   # 묶음 첫 장도 안 바뀌었으면 멈춘 것
+    still = hl.pick_frames([(b"x", 0)] * 300, 30)
+    assert len(still) == hl.KEEP_STILL                               # 생각하는 동안 멈춘 화면은 짧게
+    long = hl.pick_frames([(bytes([i % 256]), 9999) for i in range(30 * 200)], 30)
+    assert len(long) == hl.MAX_SECONDS * 30 and long[-1] == bytes([(30 * 200 - 1 - 2) % 256])  # 끝(결정적 순간)을 남김
+    (tmp_path / "bad.gbclip").write_bytes(b"GBCLIP1\0" + struct.pack("<4I", 16, 10, 30, 1)
+                                          + struct.pack("<IHHH", 6, 159, 9, 1))
+    with pytest.raises(ValueError):
+        list(hl.read_clip(tmp_path / "bad.gbclip")[3])
+
+
+def _hl_state(**kw):
+    from types import SimpleNamespace as NS
+    mon = lambda sid, name, lv, hp=20: NS(species_id=sid, nickname="", level=lv, species=name, hp=hp, max_hp=20)
+    base = dict(in_intro=False, party=[mon(4, "CHARMANDER", 15)], dex_owned=b"\x01", badges=[], game_clear=False,
+                in_battle=False, battle_kind="", battle_enemy=None, map_name="Route3")
+    return NS(**{**base, **kw}), mon
+
+
+def test_highlight_recorder_events(tmp_path, monkeypatch):
+    from types import SimpleNamespace as NS
+    from pokemon_ai import guide, highlights as hl
+    from pokemon_ai.bridge import BridgeError
+    clips = []
+    bridge = NS(clip=lambda s, p: clips.append((s, p)))
+    now = [1000.0]
+    monkeypatch.setattr(hl.time, "time", lambda: now[0])
+    monkeypatch.setattr(guide, "GYM_LOSSES", {"CeruleanCity_Gym": 8})
+    rec = hl.Recorder(bridge, tmp_path / "game2")
+    base, mon = _hl_state(badges=["Boulder"])
+    rec.observe(base)
+    assert rec.pending is None                        # 켜자마자 이미 있던 배지로 만들지 않는다
+
+    def event(**kw):
+        now[0] += 100
+        rec.prev = None
+        rec.observe(base)
+        rec.observe(_hl_state(badges=["Boulder"])[0] if not kw else NS(**{**vars(base), **kw}))
+        got = dict(rec.pending or {})
+        n = len(clips)
+        rec.observe(NS(**{**vars(base), **kw}))
+        assert len(clips) == n                        # 순간 직후까지 담으려고 몇 초 기다린다
+        now[0] += 10
+        rec.observe(NS(**{**vars(base), **kw}))
+        assert len(clips) == n + (1 if got else 0) and rec.pending is None
+        return got
+
+    assert event() == {}
+    won = event(badges=["Boulder", "Cascade"], map_name="CeruleanCity_Gym")
+    assert (won["title"], won["sub"]) == ("AI 2 BEAT MISTY!", "after 8 losses")
+    event(party=[mon(4, "CHARMANDER", 15, hp=0)], map_name="CeruleanCity_Gym", in_battle=True)
+    metas = [json.loads(p.read_text()) for p in sorted((tmp_path / "highlights" / "raw").glob("*gymloss.json"))]
+    assert metas[-1]["title"] == "MISTY WINS AGAIN" and metas[-1]["sub"] == "AI 2 has lost 8 times"
+    assert event(party=[mon(4, "CHARMANDER", 15, hp=0)])["kind"] == "wipeout"
+    assert event(party=[mon(5, "CHARMELEON", 16)], dex_owned=b"\x03")["title"] == "CHARMELEON!"
+    got = event(party=[mon(4, "CHARMANDER", 15), mon(25, "PIKACHU", 6)], dex_owned=b"\x03")
+    assert got["title"] == "GOT PIKACHU!" and got["sub"] == "AI 2 caught species number 2"
+
+    def old_emulator(s, p):
+        raise BridgeError("ERR unknown command")
+    bridge.clip = old_emulator
+    now[0] += 100
+    rec.prev = None
+    rec.observe(base)
+    rec.observe(NS(**{**vars(base), "badges": ["Boulder", "Cascade"]}))
+    now[0] += 10
+    rec.observe(base)
+    assert rec.on is False                            # 예전 에뮬레이터면 조용히 끈다
+
+
+def test_highlight_titles_fit_and_failed_clips_are_kept(tmp_path, monkeypatch):
+    from pokemon_ai import highlights as hl
+    for t in ("AI 2 BEAT LT. SURGE!", "MISTY WINS AGAIN", "CHARMELEON!", "SO CLOSE!", "GOT NIDORANM!"):
+        lines, size = hl.title_layout(t)
+        assert " ".join(lines) == t and len(lines) <= 2 and size >= 70
+        assert max(map(len, lines)) * size * 0.80 <= 980
+    raw = tmp_path / "highlights" / "raw"
+    raw.mkdir(parents=True)
+    (raw / "a.gbclip").write_bytes(b"junk")
+    (raw / "a.json").write_text('{"title": "x", "sub": "y"}')
+    assert hl.make_pending(tmp_path, "no-ffmpeg") == 0
+    assert (raw / "a.gbclip").exists() and (raw / "a.failed").exists() and not (raw / "a.json").exists()
+    monkeypatch.setattr(hl, "find_ffmpeg", lambda: "")
+    assert hl.watch(tmp_path, once=True) == 1          # ffmpeg 가 없으면 안내만

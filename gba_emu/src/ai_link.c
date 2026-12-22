@@ -126,7 +126,7 @@ static void set_caption_text(char *dst, size_t n, const char *src) {
     dst[j] = 0;
 }
 
-static void handle(AiLink *l, GBA *g, AiInput *in, AiCaption *cap, const char *state_base, char *line) {
+static void handle(AiLink *l, GBA *g, AiInput *in, AiCaption *cap, const Clip *clip, const char *state_base, char *line) {
     char cmd[16] = {0}, a1[1024] = {0};
     char *rest = line;
     while (*rest == ' ') rest++;
@@ -194,6 +194,15 @@ static void handle(AiLink *l, GBA *g, AiInput *in, AiCaption *cap, const char *s
         reply(l, png_write_rgb(rest, g->framebuffer, SCREEN_W, SCREEN_H) ? "OK" : "ERR cannot write png");
         return;
     }
+    if (!strcmp(cmd, "CLIP")) {
+        int secs = 0, used = 0;
+        if (sscanf(rest, "%d %n", &secs, &used) != 1 || secs < 1 || !rest[used]) { reply(l, "ERR usage: CLIP <seconds> <path>"); return; }
+        int frames = clip_write(clip, secs, rest + used);
+        char out[32];
+        snprintf(out, sizeof out, "OK %d", frames);
+        reply(l, frames < 0 ? "ERR cannot write clip" : out);
+        return;
+    }
     if (!strcmp(cmd, "PRESS")) {
         int hold, wait;
         uint16_t mask;
@@ -222,7 +231,7 @@ static void handle(AiLink *l, GBA *g, AiInput *in, AiCaption *cap, const char *s
     reply(l, "ERR unknown command");
 }
 
-void ai_link_poll(AiLink *l, GBA *g, AiInput *in, AiCaption *cap, const char *state_base) {
+void ai_link_poll(AiLink *l, GBA *g, AiInput *in, AiCaption *cap, const Clip *clip, const char *state_base) {
     if (!l) return;
     if (l->client == BAD_SOCK) {
         sock_t c = accept(l->server, NULL, NULL);
@@ -252,7 +261,7 @@ void ai_link_poll(AiLink *l, GBA *g, AiInput *in, AiCaption *cap, const char *st
         if (!nl) break;
         *nl = 0;
         if (nl > l->buf && nl[-1] == '\r') nl[-1] = 0;
-        handle(l, g, in, cap, state_base, l->buf);
+        handle(l, g, in, cap, clip, state_base, l->buf);
         size_t used = (size_t)(nl - l->buf) + 1;
         memmove(l->buf, l->buf + used, l->len - used);
         l->len -= used;

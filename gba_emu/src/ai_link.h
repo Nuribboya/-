@@ -8,6 +8,7 @@
  *   PRESS <키+키> <누름> <대기>   -> OK            (프레임 단위, 끝난 뒤 응답)
  *   WAIT <프레임>                 -> OK
  *   SAVE <슬롯> / LOAD <슬롯>     -> OK
+ *   CLIP <초> <파일경로>          -> OK <장수>     (지나간 N 초의 화면을 저장, clip.h)
  * 방송 자막용 (화면 아래 자막 줄에 표시, ASCII 영문):
  *   WHO <이름>                    -> OK   누가 조작 중인지 (예: "Claude coach", "Local qwen3-vl:8b")
  *   THINK                         -> OK   "Thinking..." 표시
@@ -19,6 +20,7 @@
 #define AI_LINK_H
 
 #include "gba.h"
+#include "clip.h"
 
 /* 게임 스레드가 프레임마다 읽는 AI 입력 (PRESS/WAIT 진행 상태) */
 typedef struct {
@@ -54,7 +56,7 @@ void ai_link_close(AiLink *l);
 bool ai_link_connected(AiLink *l);
 
 /* 메인 스레드에서, 게임 스레드가 쉬고 있을 때 호출: 접속 받기, 명령 처리, 끝난 PRESS 에 응답 */
-void ai_link_poll(AiLink *l, GBA *g, AiInput *in, AiCaption *cap, const char *state_base);
+void ai_link_poll(AiLink *l, GBA *g, AiInput *in, AiCaption *cap, const Clip *clip, const char *state_base);
 
 /* 게임 스레드에서 프레임마다: 이번 프레임에 AI 가 누를 키 마스크를 돌려주고 카운터를 진행 */
 uint16_t ai_input_frame(AiInput *in);

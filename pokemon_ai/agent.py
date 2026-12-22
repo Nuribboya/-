@@ -263,6 +263,16 @@ class Agent(WalkMixin, BattleMixin, ItemsMixin, MovesMixin, EventsMixin):
                               recent=[str(r)[:300] for r in list(getattr(self, "recent_full", None) or getattr(self, "recent", None)
                                                                   or self.learn.progress.recent)[-3:]])
 
+    def _highlight(self, st) -> None:
+        """사용자 요청: 하이라이트 자동 제작 -> 배지/전멸/포획/진화 순간의 화면을 저장 (highlights.py)"""
+        rec = self.__dict__.get("_recorder")
+        if rec is None:
+            if not hasattr(self.bridge, "clip"):
+                return
+            from .highlights import Recorder
+            rec = self._recorder = Recorder(self.bridge, self.workdir)
+        rec.observe(st)
+
     def _note_gym_turn(self, st) -> None:
         """피드백(game2): 이슬에게 5번 졌는데 어떻게 졌는지 기록이 없음 -> 체육관 배틀의 턴마다 한 줄, 지면 파일로 남긴다"""
         try:
@@ -777,6 +787,7 @@ class Agent(WalkMixin, BattleMixin, ItemsMixin, MovesMixin, EventsMixin):
                      recent=list(self.learn.progress.recent))
             self.report_stuck(state)
         self._note_gym_turn(state)
+        self._highlight(state)
         self.report_status(state)
         if not state.in_intro:
             self._seen_world = True

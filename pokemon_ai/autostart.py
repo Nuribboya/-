@@ -353,6 +353,8 @@ def run_autostart(mode: str = "free", count: int = 0, base_port: int = 8888, emu
     if feedback.load_token(froot) and feedback.thread_number(froot):
         launch([sys.executable, "-m", "pokemon_ai", "feedback", "--root", str(workdir_root)], "Feedback")
         print("실시간 피드백 창도 열었습니다.")
+    # 6) 하이라이트 영상 만들기 (장면은 AI 들이 저장하고, 이 프로세스가 하나씩 mp4 로)
+    launch([sys.executable, "-m", "pokemon_ai", "highlights", "--root", str(workdir_root)], "Highlights")
     if box:
         return box.wait_forever()
     print("시작했습니다. AI 창을 닫으면 그 AI 만 멈춥니다 (진행과 일지는 저장됨).")

@@ -96,6 +96,7 @@ typedef struct {
     uint16_t human_keys;         /* 사람(키보드/패드) 입력 */
     AiLink *ai;                  /* AI 연결 (--ai) */
     AiInput ai_in;               /* AI 가 지금 누르고 있는 키 */
+    Clip *clip;                  /* 하이라이트용 최근 화면 (--ai 일 때만) */
 } Game;
 
 static Game *games[MAX_GAMES];
@@ -305,6 +306,7 @@ static void add_game(const char *rom) {
     if (g_ren) gm->tex = SDL_CreateTexture(g_ren, SDL_PIXELFORMAT_RGB888, SDL_TEXTUREACCESS_STREAMING, SCREEN_W, SCREEN_H);
     if (g_ai_port) {
         gm->ai = ai_link_open(g_ai_port + ngames);
+        gm->clip = clip_new();
         if (gm->ai) printf("[%d] AI 연결 대기: 127.0.0.1:%d\n", ngames + 1, g_ai_port + ngames);
         else fprintf(stderr, "[%d] 포트 %d 를 열 수 없습니다 (이미 사용 중?)\n", ngames + 1, g_ai_port + ngames);
     }
@@ -723,7 +725,7 @@ int main(int argc, char **argv) {
     bool held[10] = {false};
     int focus = 0, shot_no = 0;
     uint64_t freq = SDL_GetPerformanceFrequency(), next = SDL_GetPerformanceCounter();
-    uint64_t frame_ticks = (uint64_t)(freq / FRAME_RATE);
+    uint64_t frame_ticks = (uint64_t)(freq / FRAME_RATE), next_clip = next;
     uint32_t last_autosave = SDL_GetTicks(), last_mouse = SDL_GetTicks(), last_resume = SDL_GetTicks();
     update_title(win, focus, broadcast, all_paused);
 
@@ -836,9 +838,15 @@ int main(int argc, char **argv) {
 
         /* AI 명령 처리 (게임 스레드가 쉬는 지금) */
         if (ai_port) {
+            uint64_t t = SDL_GetPerformanceCounter();
+            if (t >= next_clip) { /* 하이라이트용 화면: 실제 시간으로 초당 30장 */
+                next_clip = (t - next_clip > freq ? t : next_clip) + freq / CLIP_FPS;
+                for (int i = 0; i < ngames; i++)
+                    if (!all_paused && !games[i]->paused) clip_add(games[i]->clip, games[i]->g.framebuffer);
+            }
             int before = 0, after = 0;
             for (int i = 0; i < ngames; i++) before += ai_link_connected(games[i]->ai);
-            for (int i = 0; i < ngames; i++) ai_link_poll(games[i]->ai, &games[i]->g, &games[i]->ai_in, &games[i]->cap, games[i]->base_path);
+            for (int i = 0; i < ngames; i++) ai_link_poll(games[i]->ai, &games[i]->g, &games[i]->ai_in, &games[i]->cap, games[i]->clip, games[i]->base_path);
             for (int i = 0; i < ngames; i++) after += ai_link_connected(games[i]->ai);
             if (before != after) update_title(win, focus, broadcast, all_paused);
         }
@@ -898,6 +906,7 @@ int main(int argc, char **argv) {
         save_resume(gm);
         printf("[%d] 이어하기 저장: %s\n", i + 1, gm->resume_path);
         ai_link_close(gm->ai);
+        clip_free(gm->clip);
         SDL_DestroyTexture(gm->tex);
         if (gm->band_tex) SDL_DestroyTexture(gm->band_tex);
         free(gm->g.rom);

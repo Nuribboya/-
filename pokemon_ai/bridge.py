@@ -227,6 +227,10 @@ class MGBABridge:
     def load_state(self, slot: int = 1) -> None:
         self._cmd(f"LOAD {slot}")
 
+    def clip(self, seconds: int, path: str) -> None:
+        """지나간 seconds 초의 화면을 path 에 저장 (gba_emu 전용)"""
+        self._cmd(f"CLIP {seconds} {path}")
+
     # --- 편의 함수 ---------------------------------------------------------
     def u8(self, addr: int) -> int:
         return self.read(addr, 1)[0]

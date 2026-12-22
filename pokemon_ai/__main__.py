@@ -46,6 +46,9 @@ def main(argv: list[str] | None = None) -> int:
     sl = sub.add_parser("streamlabs", help="Streamlabs 후원을 자동으로 계기판에 반영 (켜 두기)")
     sl.add_argument("--set-token", default=None, help="Streamlabs Socket API 토큰 저장 (한 번만)")
     sl.add_argument("--root", default="pokemon_ai_run")
+    hl = sub.add_parser("highlights", help="저장된 하이라이트 장면을 세로 영상(mp4)으로 만들기 (켜 두기)")
+    hl.add_argument("--root", default="pokemon_ai_run")
+    hl.add_argument("--once", action="store_true", help="지금 있는 것만 만들고 끝내기")
     mt = sub.add_parser("meter", help="오늘/이번 달 AI 비용과 후원 합계 보기")
     mt.add_argument("--root", default="pokemon_ai_run")
     jn = sub.add_parser("journal", help="누적 플레이 일지(JOURNAL.md) 보기")
@@ -136,6 +139,9 @@ def main(argv: list[str] | None = None) -> int:
         from .learning import RunLog
         print(RunLog.report(Path(args.workdir) / "runs.json"))
         return 0
+    if args.cmd == "highlights":
+        from .highlights import watch
+        return watch(Path(args.root), once=args.once)
     if args.cmd == "streamlabs":
         from .streamlabs import run_listener, token_path
         root = Path(args.root)
