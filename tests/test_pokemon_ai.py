@@ -6294,6 +6294,23 @@ def test_route2_north_end_cuts_the_tree_to_the_east_path():
     assert "x=18, y=26" in guide._route2_south(st) or "Route2_EastBuilding" in guide._route2_south(st)
 
 
+def test_return_is_valued_by_its_real_power_when_a_move_is_given_up():
+    """피드백(game4): CHARIZARD 가 DIG 를 배우며 RETURN (친밀도로 위력 90) 을 지우고 SECRET POWER/SLASH (70) 를 남김.
+    기술 표에는 RETURN 이 위력 1 로 적혀 있다"""
+    from pokemon_ai import advisor
+    def char(friend):
+        m = _mon(6, 47, [216, 290, 53, 163])                       # RETURN, SECRET POWER, FLAMETHROWER, SLASH
+        m.moves = fr._friend_power(m.moves, friend)
+        return m
+    for friend, lost in ((225, {"SECRET POWER", "SLASH"}), (100, {"RETURN"})):
+        st = _overworld([char(friend)], bag={"TMs & HMs": [("TM28", 1)]}, badges=["Boulder"])
+        plan = advisor.plan_tm(st)
+        assert plan and plan[2] == 91 and st.party[0].moves[plan[4]].name in lost, (friend, plan)
+    strong = char(225)
+    values = {mv.name: advisor.move_value(mv.id, advisor.types_of(strong), None, mv.power) for mv in strong.moves}
+    assert values["RETURN"] == 90 > values["SECRET POWER"] and advisor._drop_value(strong, 216) == 90
+
+
 def test_tm_plan_gives_earthquake_to_the_pokemon_that_covers_the_league_best():
     """사용자 요청: 가장 효율적인 기술 배치 (지금과 앞으로). 가방 TM 을 사천왕+챔피언 기준으로 누구에게 줄지 계산"""
     from pokemon_ai.advisor import plan_tm

@@ -546,8 +546,9 @@ FIXED_DAMAGE = {"LEVEL_DAMAGE": 55, "DRAGON_RAGE": 40, "SONICBOOM": 20, "SUPER_F
 HM_MOVES = {15, 19, 57, 70, 148, 249, 127, 291}  # CUT FLY SURF STRENGTH FLASH ROCK SMASH WATERFALL DIVE
 
 
-def move_value(mid: int, user_types, gym=None) -> float:
-    """기술 하나의 대략적인 가치. 위력 x 명중 x 자속(1.5) x 다음 체육관 상대로의 상성."""
+def move_value(mid: int, user_types, gym=None, known: int = 0) -> float:
+    """기술 하나의 대략적인 가치. 위력 x 명중 x 자속(1.5) x 다음 체육관 상대로의 상성.
+    known = 이 포켓몬이 이미 아는 기술의 실제 위력 (RETURN 처럼 표에 1 로 적힌 것만 쓴다)"""
     m = MOVES.get(mid)
     if not m:
         return 0
@@ -557,7 +558,7 @@ def move_value(mid: int, user_types, gym=None) -> float:
     if power == 0:
         return GOOD_STATUS.get(effect, 5)
     if power == 1:  # 위력이 상황에 따라 다른 기술
-        power = 50
+        power = known if known > 1 else 50
     acc = acc or 100
     v = power * acc / 100 * (1.5 if mtype in user_types else 1.0)
     if effect in ("RECHARGE",):  # 파괴광선류: 다음 턴 쉼
@@ -575,7 +576,7 @@ def _forget_choice(mon, new_mid: int, gym):
     사용자 요청: (1) 자속(자기 타입) 공격기는 반드시 하나 남긴다. (2) 같은 타입의 더 좋은 기술이 오면 그 약한 기술을
     대신 지운다 (예: MEGA DRAIN 을 아는데 GIGA DRAIN -> MEGA DRAIN 을 지움)"""
     types = types_of(mon)
-    cur = [(move_value(mv.id, types, gym), i, mv) for i, mv in enumerate(mon.moves) if mv.id not in HM_MOVES]
+    cur = [(move_value(mv.id, types, gym, mv.power or 0), i, mv) for i, mv in enumerate(mon.moves) if mv.id not in HM_MOVES]
     if not cur:
         return None
     new = MOVES.get(new_mid)
@@ -653,13 +654,13 @@ def tm_tips(state) -> list[str]:
                 if choice is None and mid not in HM_MOVES:
                     continue
                 if choice is None:  # HM 은 꼭 필요하니 가장 약한 기술 자리에
-                    cur = [(move_value(mv.id, types, gym), i, mv) for i, mv in enumerate(mon.moves) if mv.id not in HM_MOVES]
+                    cur = [(move_value(mv.id, types, gym, mv.power or 0), i, mv) for i, mv in enumerate(mon.moves) if mv.id not in HM_MOVES]
                     if not cur:
                         continue
                     w = min(cur, key=lambda t: t[0])
                     choice = (w[2].name, w[1])
                 forget = choice
-                gain -= min(move_value(mv.id, types, gym) for mv in mon.moves if mv.name == choice[0])
+                gain -= min(move_value(mv.id, types, gym, mv.power or 0) for mv in mon.moves if mv.name == choice[0])
             if best is None or gain > best[0]:
                 best = (gain, mon, forget)
         if best is None:
@@ -690,7 +691,7 @@ def lead_tips(state) -> list[str]:
 
     def score(m):
         types = types_of(m)
-        off = max((move_value(mv.id, types, gym) for mv in m.moves), default=0)
+        off = max((move_value(mv.id, types, gym, mv.power or 0) for mv in m.moves), default=0)
         risk = max(mult(a, types) for a in gym[3])
         hp = m.hp / m.max_hp if m.max_hp else 0
         return off / risk * (0.3 if hp < 0.5 else 1.0) + m.level
@@ -735,6 +736,15 @@ def plan_foes(state) -> tuple[str, list[tuple]]:
     return "the Elite Four and the Champion", foes
 
 
+def _real_power(mid: int, mon) -> int:
+    """기술 표의 위력. 표에 1 로만 적힌 기술 (RETURN: 친밀도, MAGNITUDE ...) 은 이 포켓몬이 알고 있으면 읽어 둔 실제 위력, 모르면 60"""
+    power = (MOVES.get(mid) or ("", "", 0))[2] or 0
+    if power != 1:
+        return power
+    known = next((mv.power or 0 for mv in getattr(mon, "moves", None) or [] if mv.id == mid), 0)
+    return known if known > 1 else 60
+
+
 def _move_power(mid: int, user) -> float:
     m = MOVES.get(mid)
     if not m:
@@ -744,9 +754,7 @@ def _move_power(mid: int, user) -> float:
         return float(getattr(user, "level", 50)) * 0.9      # NIGHT SHADE 등: 레벨만큼 (공격력 무시)
     if not power:
         return 0.0
-    if power == 1:
-        power = 60
-    return power * (acc or 100) / 100 * _BAD_EFFECTS.get(effect, 1.0)
+    return _real_power(mid, user) * (acc or 100) / 100 * _BAD_EFFECTS.get(effect, 1.0)
 
 
 def _move_hit(mid: int, user, foe_types) -> float:
@@ -830,11 +838,11 @@ def plan_tm(state, banned=()):
 def _drop_value(mon, mid, kept=()) -> float:
     """지울 후보 기술의 값어치: 위력 x 자속(1.5). 같은 타입의 더 센 기술이 (새 기술 포함) 있으면 거의 0 (겹침).
     상태기 (수면가루 등) 는 30 으로 쳐서, 겹치는 약한 공격기보다는 남긴다"""
-    name, mtype, power = MOVES.get(mid, ("", "", 0))[:3]
-    if not power:
+    mtype, power = MOVES.get(mid, ("", "", 0))[1], _real_power(mid, mon)
+    if not power:                                # 피드백(game4): RETURN 을 표의 위력 1 로 보고 DIG 자리에 지움
         return 30.0
     value = power * (1.5 if mtype in types_of(mon) else 1.0)
-    if any(x != mid and MOVES.get(x, ("", "", 0))[1] == mtype and (MOVES[x][2] or 0) > power for x in kept):
+    if any(x != mid and MOVES.get(x, ("", "", 0))[1] == mtype and _real_power(x, mon) > power for x in kept):
         value *= 0.1
     return value
 
