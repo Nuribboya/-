@@ -1422,6 +1422,42 @@ def test_text_box_detected_even_when_already_facing_that_way(tmp_path, monkeypat
     assert "B" not in bridge.pressed and "blocked" in out
 
 
+def test_walking_stops_when_a_trainer_starts_a_battle(tmp_path, monkeypatch):
+    """피드백(game1/3, 실프 라이벌): 라이벌의 대사 뒤 배틀이 시작됐는데 '입력 무시' 로 보고 A 를 계속 눌러, 첫 번째 기술로만
+    3~4턴을 싸움 (VENUSAUR 136 -> 22). 배틀이 시작된 뒤에는 A 를 한 번도 누르지 않는다"""
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "test")
+    from pokemon_ai.agent import Agent
+    from pokemon_ai.agent_walk import Trip
+
+    class Rival(FakeBridge):
+        def __init__(self, mem, sb1, text):
+            super().__init__(mem, sb1)
+            self.text, self.fought = text, []
+
+        def press(self, key, hold=6, wait=20):             # text 번 누르면 대사가 끝나고 배틀 (방향키는 안 먹음)
+            (self.fought if len(self.pressed) >= self.text else self.pressed).append(key)
+
+        def u8(self, a):
+            inside = len(self.pressed) >= self.text
+            return (2 if inside else 0) if a == fr.G_MAIN_IN_BATTLE_BYTE else super().u8(a)
+
+    for known in (True, False):                            # 필드 화면 값을 알 때 / 모를 때 (_escape_menus)
+        for text in range(1, 40):
+            mem, sb1 = build_world()
+            mem.write(sb1, struct.pack("<hhbb", 13, 2, 3, 0))
+            _put_object(mem, 0, 0, 13, 2, 3, 0, player=True, facing=3)
+            bridge = Rival(mem, sb1, text)
+            agent = Agent(bridge, workdir=tmp_path / f"{known}{text}")
+            if known:
+                agent.mem.overworld_cb2 = 0x100
+            monkeypatch.setattr(agent, "_find_route", lambda key: (key, ("exit", ["UP", "UP"])))
+            trip = Trip("SilphCo_11F", "exit", ["UP", "UP"])
+            agent._walk_trip(trip)
+            if len(bridge.pressed) >= text:
+                assert "A" not in bridge.fought and len(bridge.fought) <= 2, (known, text, bridge.fought)
+                assert not trip.path and "battle started" in trip.log
+
+
 def test_walk_closes_open_text_box_instead_of_learning_a_wall(tmp_path, monkeypatch):
     """피드백: Pallet Town (13,2) 표지판 아주머니 대화창이 열린 채 UP 만 40번, 그리고 '위는 벽'으로 모두에게 공유됨."""
     monkeypatch.setenv("ANTHROPIC_API_KEY", "test")
@@ -4235,6 +4271,12 @@ def test_fight_uses_a_potion_first_when_the_strong_mon_is_low_in_a_trainer_battl
     for _ in range(a.BATTLE_HEAL_MAX):
         a._battle_heal(st)
     assert a._battle_heal(st) == ""                            # 끝없이 회복만 하지 않음
+    # 피드백(game3, 실프 라이벌): BLASTOISE 가 쓰러지면 남은 포켓몬 중 가장 센 쪽에 쓴다
+    gloom, strong = _mon(44, 32, [51], hp=20, max_hp=83), _mon(9, 47, [57], hp=0, max_hp=140)
+    st.battle_player, st.party, a._battle_heals = gloom, [strong, gloom], 0
+    assert "potion was used" in a._battle_heal(st)
+    strong.hp = 90                                             # 센 포켓몬이 남아 있으면 아낀다
+    assert a._battle_heal(st) == ""
 
 
 def test_safari_entrance_walks_onto_the_counter_row_and_answers_yes_with_a():
@@ -4675,6 +4717,8 @@ def test_escape_menus_leaves_the_delete_move_and_stop_learning_loop():
                 return {"ow": OW, "summary": SUMMARY}.get(screen["s"], PARTY)
 
         class Bridge:
+            u8 = staticmethod(lambda addr: 0)              # 배틀 아님
+
             def press(self, key, hold=0, wait=0):
                 s = screen["s"]
                 nxt = {("delete", "B"): "stop", ("stop", "B"): "delete", ("delete", "A"): "summary",
@@ -4700,6 +4744,8 @@ def test_escape_menus_without_a_known_overworld_screen_probes_by_turning():
             return screen["facing"]
 
     class Bridge:
+        u8 = staticmethod(lambda addr: 0)                  # 배틀 아님
+
         def press(self, key, hold=0, wait=0):
             s = screen["s"]
             if s == "ow" and key in ("UP", "DOWN"):

@@ -457,6 +457,8 @@ class Agent(WalkMixin, FightMixin, BattleMixin, ItemsMixin, MovesMixin, EventsMi
             if self._probe_overworld():
                 return False
             for key in self.ESCAPE_KEYS:
+                if self._in_battle():
+                    return False        # 배틀 화면은 빠져나올 메뉴가 아니다
                 self.bridge.press(key, hold=6, wait=40)
                 if self._probe_overworld():
                     for _ in range(2):
@@ -467,6 +469,8 @@ class Agent(WalkMixin, FightMixin, BattleMixin, ItemsMixin, MovesMixin, EventsMi
             if self.mem.u32(G_MAIN_CB2) == ow:
                 return False
             for key in self.ESCAPE_KEYS:
+                if self._in_battle():
+                    return False        # 배틀 화면은 빠져나올 메뉴가 아니다
                 self.bridge.press(key, hold=6, wait=40)
                 if self.mem.u32(G_MAIN_CB2) == ow:
                     for _ in range(2):

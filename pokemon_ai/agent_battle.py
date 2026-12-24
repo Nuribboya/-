@@ -589,7 +589,9 @@ class BattleMixin:
             return ""
         if not self._next_hit_kills(st) and (me.hp >= me.max_hp * self.BATTLE_HEAL_AT or foe.hp <= foe.max_hp * 0.25):
             return ""
-        if me.level < max(m.level for m in st.party) or not bag_count(st, tuple(HEAL_HP)):
+        # 피드백(game3, 실프 라이벌): BLASTOISE 가 쓰러진 뒤 GLOOM/GOLBAT 이 '가장 센 포켓몬' 이 아니라서 고급상처약 3개를
+        # 남기고, 상대 마지막 GROWLITHE 39/87 앞에서 짐 -> 살아 있는 포켓몬 중에서 가장 세면 쓴다
+        if me.level < max((m.level for m in st.party if m.hp > 0), default=0) or not bag_count(st, tuple(HEAL_HP)):
             return ""
         if self.__dict__.pop("_skip_battle_heal", False):
             return ""

@@ -155,6 +155,11 @@ class WalkMixin:
             if after == before:  # 방향만 바뀌었을 수 있으니 한 번 더
                 self.bridge.press(direction, hold=16, wait=2)
                 after = self._position()
+            if after == before and self._in_battle():
+                # 피드백(game1/3, 실프 라이벌): 라이벌이 말을 걸어 배틀이 시작됐는데 '입력 무시' 로 보고 A 를 계속 누름 ->
+                # 첫 번째 기술 (VENUSAUR 는 CUT) 로 3~4턴을 싸워, 재우기도 회복도 없이 HP 136 -> 22 에서 시작했다
+                reason = "battle started"
+                break
             if after == before and self._blocked_by_text(direction):
                 # 대화창/컷신 중이라 방향키가 먹지 않음 (피드백: Pallet Town 북쪽 출구의 표지판 아주머니).
                 # 벽으로 기록하면 다른 AI 들까지 "위로 못 감"으로 배운다 -> 기록하지 않고 A 로 닫아 본다
@@ -163,13 +168,19 @@ class WalkMixin:
                     self.bridge.press("B", hold=6, wait=24)
                     self.bridge.press(direction, hold=16, wait=2)
                     after = self._position()
-                    if after != before or not self._blocked_by_text(direction):
+                    if after != before or self._in_battle() or not self._blocked_by_text(direction):
                         break
+                if after == before and self._in_battle():
+                    reason = "battle started"
+                    break
                 known = isinstance(getattr(self.mem, "overworld_cb2", None), int)
                 again = getattr(self, "_ignored_at", None) == before
                 if after == before and self._blocked_by_text(direction) and (known or again) and self._escape_menus():
                     self.bridge.press(direction, hold=16, wait=2)
                     after = self._position()
+                if after == before and self._in_battle():
+                    reason = "battle started"
+                    break
                 if after == before and self._blocked_by_text(direction):
                     self._ignored_at = before                   # 같은 자리에서 또 막히면 메뉴 탈출을 시도
                     reason = ("your input was IGNORED: a text box or cutscene is open (not a wall). "
@@ -1242,12 +1253,25 @@ class WalkMixin:
         trip.path = []
         return False
 
+    def _battle_stops(self, trip: Trip) -> bool:
+        """말을 건 트레이너와 배틀이 시작됐으면 여기서 걷기를 끝낸다 (배틀에서 A 는 '첫 번째 기술로 공격' 이다)"""
+        if not self._in_battle():
+            return False
+        trip.path = []
+        trip.log.append("battle started")
+        return True
+
     def _trip_ignored(self, trip: Trip, d: str) -> bool:
         """입력이 무시됐다. 피드백: 달맞이산 B2F 에서 같은 go_to 가 'text box is open' 으로 40번 멈춤. B 로 안 닫히면 A 로도
         넘겨 보고, 그래도 그 칸에 못 들어가면 '지도엔 비었지만 못 가는 칸'으로 기억하고 다른 길을 찾는다"""
         for _ in range(2):
+            if self._battle_stops(trip):
+                return False
             self.bridge.press("A", hold=6, wait=24)
-        if "moved 1/" in self.do_walk(d, 1):
+        out = self.do_walk(d, 1)
+        if self._battle_stops(trip):
+            return False
+        if "moved 1/" in out:
             trip.walked += 1
             trip.log.append(f"pressed A, {d} 1")
             return self._replan(trip)
@@ -1262,6 +1286,8 @@ class WalkMixin:
                     trip.path = []
                     return False
                 return self._replan(trip)
+        if self._battle_stops(trip):
+            return False
         st = self.mem.state()
         try:
             ow = getattr(self.mem, "overworld_cb2", None)
@@ -1280,6 +1306,8 @@ class WalkMixin:
 
     def _trip_blocked(self, trip: Trip, d: str, before: tuple) -> bool:
         """걷다가 막힘 (움직이는 사람 등) -> 다시 계산"""
+        if self._battle_stops(trip):
+            return False
         trip.replans += 1
         if trip.replans > 3:
             return False
