@@ -274,6 +274,19 @@ class EventsMixin:
             return m.group(1)
         return target
 
+    def _refuse_bill(self, st) -> str:
+        """피드백(game1): 강연을 이기고 나오자 이수재를 따라 1의섬으로 감. 2의섬/3의섬 심부름을 끝내야 돌아올 수 있다.
+        B 는 글을 넘기고 YES/NO 에는 NO 로 답한다 (pret menu.c Task_YesNoMenu_HandleInput)"""
+        if st.in_battle or not (getattr(st, "puzzle", None) or {}).get("bill_asks"):
+            return ""
+        asks = lambda: (self.mem.state().puzzle or {}).get("bill_asks")
+        for _ in range(40):
+            self.bridge.press("B", hold=6, wait=60)
+            if not asks():
+                self.bridge.wait(240)                       # 이수재가 센터로 돌아간다
+                return "(Bill asked you to sail to One Island: answered NO, that trip is not needed.) "
+        return ""
+
     def _cinnabar_quiz(self, target: str) -> str:
         """피드백(game3/4): 홍련 체육관에서 퀴즈 기계에 말을 건 뒤 규칙 글 5장 + YES/NO 를 못 넘김.
         pret CinnabarIsland_Gym: 규칙 msgbox 5장 -> 질문 MSGBOX_YESNO (커서 YES) -> 맞으면 문이 열리고 FLAG_CINNABAR_GYM_QUIZ_n,

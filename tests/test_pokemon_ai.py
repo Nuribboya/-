@@ -7935,6 +7935,25 @@ def test_a_redirected_walk_also_answers_the_quiz(tmp_path, monkeypatch):
     assert agent.execute("go_to", {"target": "Blaine"}).count("Answered NO") == 1 and len(answered) == 3
 
 
+def test_bills_trip_to_one_island_is_refused(tmp_path, monkeypatch):
+    """피드백(game1): 강연을 이기고 나와 이수재에게 YES -> 1의섬에 갇힘 (심부름을 끝내야 돌아옴)"""
+    st = _overworld([_mon(9, 49, [57])], map_name="CinnabarIsland")
+    st.puzzle = {"bill_asks": True}
+    agent, bridge = _scripted_agent(tmp_path, monkeypatch, [st])
+    pressed = []
+
+    def press(key, hold=6, wait=0):
+        pressed.append(key)
+        st.puzzle = {"bill_asks": len(pressed) < 7}
+    monkeypatch.setattr(agent.bridge, "press", press, raising=False)
+    monkeypatch.setattr(agent.bridge, "wait", lambda n: None, raising=False)
+    monkeypatch.setattr(agent, "do_go_to", lambda t: f"go_to {t}: arrived")
+    agent._last_state = st
+    assert "answered NO" in agent.execute("press_buttons", {"buttons": ["A"]}) and pressed == ["B"] * 7
+    agent._last_state = st
+    assert agent.execute("go_to", {"target": "NORTH"}) == "go_to NORTH: arrived"
+
+
 def test_repeated_go_to_in_battle_fights_instead(tmp_path, monkeypatch):
     """피드백(game4 STUCK): 야생 ABRA 앞에서 'go_to PokeMart' 6번"""
     st = _battle_state([_mon(43, 14, [71])], kind="wild", enemy=_mon(63, 11, [100], hp=29, max_hp=29))

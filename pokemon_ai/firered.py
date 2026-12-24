@@ -503,6 +503,9 @@ class FireRedMemory:
             confused=bool(raw[0x50] & 7),
         )
 
+    def var(self, sb1: int, var_id: int) -> int:
+        return struct.unpack("<H", self.r.read(sb1 + SB1_VARS + 2 * (var_id - 0x4000), 2))[0]
+
     def flag(self, sb1: int, flag_id: int) -> bool:
         return bool(self.u8(sb1 + SB1_FLAGS + flag_id // 8) >> (flag_id % 8) & 1)
 
@@ -692,6 +695,10 @@ class FireRedMemory:
             # pret CinnabarIsland_Gym OnLoad: FLAG_CINNABAR_GYM_QUIZ_1..6 (0x265, 0x267..0x26B) 가 켜진 문만 열린다
             st.puzzle = {"quiz": [bool(all_flags[f // 8] >> (f % 8) & 1)
                                   for f in (0x265, 0x267, 0x268, 0x269, 0x26A, 0x26B)]}
+        if st.map_name == "CinnabarIsland" and all_flags:
+            # pret CinnabarIsland/scripts.inc: 강연을 이기고 나오면 VAR_MAP_SCENE_CINNABAR_ISLAND (0x4071) = 1 이고 이수재가
+            # 'Come with me to One Island?' YES/NO 를 묻는다. 답하면 2
+            st.puzzle = {"bill_asks": self.var(sb1, 0x4071) == 1}
         if st.map_name == "RocketHideout_B1F" and all_flags:
             # pret RocketHideout_B1F OnLoad: GRUNT_12 (21,27) 을 이기기 전까지 엘리베이터 쪽과 계단 쪽 사이 바리케이드
             f = 0x500 + 362
