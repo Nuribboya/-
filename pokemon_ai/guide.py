@@ -1302,7 +1302,24 @@ def _surfer_line(st) -> str | None:
             "Pokemon Center (go_to the nearest town); at its PC LAPRAS is taken out of the box by itself.")
 
 
+# 피드백(game1): 파티가 꽉 차 썬더 Lv50 이 PC 로 갔는데, 센터는 다쳤을 때만 들르니 풀피로 홍련섬까지 그냥 감.
+# agent._legend_watch 가 박스에서 보면 이름을 넣고, 꺼내거나 두 번 실패하면 비운다
+PC_WAITING = ""
+PC_TOWNS = tuple(t for t in CENTER_TOWNS if t != "PalletTown" and not t.startswith("Route"))
+
+
+def _boxed_legend_line(state) -> str:
+    town = state.map_name
+    if not PC_WAITING or town not in PC_TOWNS or not any(
+            f"{town}_PokemonCenter_1F" in n and "no walkable" not in n for n in getattr(state, "nearby", []) or []):
+        return ""
+    return (f"{PC_WAITING} is waiting in the PC box and is much stronger than your weakest Pokemon: go_to "
+            f"{town}_PokemonCenter_1F. The PC is used by itself in there.")
+
+
 def now_line(stage_key: str, state: GameState) -> str:
+    if not getattr(state, "in_battle", False) and (boxed := _boxed_legend_line(state)):
+        return f"RIGHT NOW ({state.map_name}): {boxed}"
     if stage_key in SURF_STAGES and not getattr(state, "in_battle", False):
         surf = _surfer_line(state)
         if surf:

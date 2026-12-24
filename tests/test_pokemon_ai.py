@@ -5428,6 +5428,38 @@ def test_legend_in_the_pc_box_is_taken_into_the_party():
     assert agent._pc_hook(st) == ""      # 이미 파티에 있음
 
 
+def test_boxed_legend_sends_a_healthy_team_to_the_next_center(monkeypatch):
+    """피드백(game1): 썬더 Lv50 이 PC 로 갔는데 풀피라 센터에 안 들르고 홍련섬으로 감. 실패해도 나중에 다시 꺼내 본다"""
+    from pokemon_ai import guide
+    from pokemon_ai.agent import Agent
+    monkeypatch.setattr(guide, "PC_WAITING", "")
+    party = [_mon(131, 29, [57]), _mon(3, 49, [75]), _mon(74, 24, [88]), _mon(41, 18, [44]), _mon(19, 19, [33]), _mon(92, 21, [122])]
+    st = _overworld(party, map_name="VermilionCity", story={"lapras": True})
+    st.nearby = ["door -> VermilionCity_PokemonCenter_1F at x=15, y=6"]
+    agent, boxes = Agent.__new__(Agent), [(0, 0, 104), (0, 1, 145)]
+    agent.mem = type("M", (), {"read_boxes": lambda s: (0, boxes), "species_name": lambda s, sp: "ZAPDOS",
+                               "state": lambda s: st})()
+    agent._legend_watch(st)
+    assert "ZAPDOS is waiting" in guide.now_line("blaine", st) and "VermilionCity_PokemonCenter_1F" in guide.now_line("blaine", st)
+    st.nearby = ["door -> VermilionCity_PokemonCenter_1F at x=15, y=6: no walkable path"]
+    assert "ZAPDOS" not in guide.now_line("blaine", st)         # 센터까지 길이 없으면 원래 계획대로
+    st.map_name = "VermilionCity_PokemonCenter_1F"
+    agent.do_pc_swap = lambda pick: "(the storage menu did not open)"
+    assert "did not work" in agent._pc_hook(st) and guide.PC_WAITING == "ZAPDOS"
+    assert "did not work" in agent._pc_hook(st) and guide.PC_WAITING == ""
+    assert "try 2 failed: the storage menu did not open" in agent._pc_note
+    assert agent._pc_hook(st) == ""                             # 두 번 실패하면 10분 쉰다
+    agent._legend_quiet_until = agent._legend_watch_at = 0
+    agent._legend_watch(st)
+    assert guide.PC_WAITING == "ZAPDOS"
+
+    def swap(pick):
+        st.party[3] = _mon(145, 50, [65])
+        return "(done)"
+    agent.do_pc_swap = swap
+    assert "Took ZAPDOS out" in agent._pc_hook(st) and guide.PC_WAITING == "" and agent._pc_note == "took ZAPDOS out"
+
+
 def test_swap_out_picks_type_matchup_not_level():
     """피드백(game3): 강연의 불꽃 포켓몬에게 VENUSAUR Lv55 를 내보내 쓰러짐 -> ZAPDOS Lv50 이 맞다"""
     from pokemon_ai.agent import Agent

@@ -28,30 +28,61 @@ class EventsMixin:
 
     LEGENDS = (145, 144, 146, 150)    # ZAPDOS, ARTICUNO, MOLTRES, MEWTWO
 
+    def _boxed_legend(self, st):
+        """(박스, 칸, 종 번호) = 박스에 있고 파티에 없는 전설 포켓몬, 없으면 None. 박스의 포켓몬 수도 함께"""
+        _cur, mons = self.mem.read_boxes()
+        have = {m.species_id for m in st.party}
+        viewer = self.__dict__.get("_viewer")
+        return next(((b, i, sp) for want in self.LEGENDS for b, i, sp in mons if sp == want and sp not in have
+                     and not (viewer and viewer.benched(sp))), None), len(mons)
+
+    def _legend_watch(self, st) -> None:
+        """10분마다 박스를 보고, 전설 포켓몬이 기다리면 공략이 다음 마을의 센터에 들르게 한다"""
+        from . import guide
+        now = time.time()
+        if st.in_battle or not st.party or now < max(getattr(self, "_legend_watch_at", 0),
+                                                     getattr(self, "_legend_quiet_until", 0)):
+            return
+        self._legend_watch_at = now + 600
+        try:
+            # 서핑 포켓몬이 없으면 센터의 PC 는 그쪽을 먼저 꺼낸다 (_pc_hook)
+            room = not self._needs_surfer(st) and (len(st.party) < 6 or self._deposit_slot(st) is not None)
+            pick = self._boxed_legend(st)[0] if room else None
+            guide.PC_WAITING = self.mem.species_name(pick[2]) if pick else ""
+        except Exception:
+            guide.PC_WAITING = ""
+
     def _legend_hook(self, st) -> str:
         """사용자 피드백: game3 이 썬더를 잡았는데 파티가 꽉 차 PC 로 가서 엔트리에 없음 (Lv50 이 놀고 있음).
         센터 안에서 PC 박스에 전설 포켓몬이 있고 파티에 없으면 가장 약한 포켓몬과 바꾼다. 없으면 10분 동안 다시 안 본다"""
-        if time.time() < getattr(self, "_legend_quiet_until", 0) or getattr(self, "_legend_fails", 0) >= 2:
+        from . import guide
+        guide.PC_WAITING = ""                      # 아래에서 꺼내거나, 못 꺼내면 다시 넣는다
+        if time.time() < getattr(self, "_legend_quiet_until", 0):
             return ""
         if len(st.party) >= 6 and self._deposit_slot(st) is None:
             return ""
         try:
-            _cur, mons = self.mem.read_boxes()
-        except Exception:
+            pick, count = self._boxed_legend(st)
+        except Exception as e:
             self._legend_quiet_until = time.time() + 600
+            self._pc_note = f"could not read the boxes ({type(e).__name__})"
             return ""
-        have = {m.species_id for m in st.party}
-        viewer = self.__dict__.get("_viewer")
-        pick = next(((b, i, sp) for want in self.LEGENDS for b, i, sp in mons if sp == want and sp not in have
-                     and not (viewer and viewer.benched(sp))), None)
         if pick is None:
             self._legend_quiet_until = time.time() + 600
+            self._pc_note = f"no legendary Pokemon waiting ({count} in the boxes)"
             return ""
         name = self.mem.species_name(pick[2])
         out = self.do_pc_swap(pick)
         if any(m.species_id == pick[2] for m in self.mem.state().party):
+            self._legend_fails, self._pc_note = 0, f"took {name} out"
             return f"(Took {name} out of the PC box into the party: it is much stronger than the others.) " + out
         self._legend_fails = getattr(self, "_legend_fails", 0) + 1
+        self._pc_note = f"{name} is in box {pick[0] + 1}, try {self._legend_fails} failed: {out.strip('() ')}"
+        if self._legend_fails >= 2:
+            # 피드백(game1): 썬더가 박스에 있는데 두 번 실패하면 다시 켤 때까지 안 꺼냈다 -> 10분 뒤 센터에서 다시
+            self._legend_fails, self._legend_quiet_until = 0, time.time() + 600
+        else:
+            guide.PC_WAITING = name
         return f"(PC: tried to take {name} out of the box, but it did not work: {out.strip('() ')}) "
 
     def _pc_hook(self, st) -> str:
