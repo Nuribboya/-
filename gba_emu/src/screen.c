@@ -161,7 +161,7 @@ static void send_state(const ScreenState *st) {
     static char out[SCREEN_MAX_GAMES * 1300 + 512];
     size_t n = sizeof out, j = 0;
     int ww = 0, wh = 0;
-    char sound[100];
+    char sound[140];
     sound_state(sound, sizeof sound);
     if (cv[0].ren) SDL_GetRendererOutputSize(cv[0].ren, &ww, &wh);
     j += (size_t)snprintf(out + j, n - j,
@@ -278,6 +278,7 @@ static void handle(const ScreenState *st, char *line) {
         reply(sound_music(rest + used, ms, restart != 0));
         return;
     }
+    if (!strcmp(cmd, "SAY")) { reply(*rest ? sound_say(rest + 1) : "ERR usage: SAY <file>"); return; }
     if (!strcmp(cmd, "SFX")) { reply(*rest ? sound_effect(rest + 1) : "ERR usage: SFX <file>"); return; }
     if (sscanf(rest, "%d", &s) != 1 || !canvas_of(s)) { reply("ERR unknown command or screen"); return; }
     Canvas *c = canvas_of(s);

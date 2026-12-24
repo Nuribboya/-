@@ -802,6 +802,7 @@ int main(int argc, char **argv) {
             case SDLK_v: show_screen = !show_screen; printf("방송 화면: %s\n", show_screen ? "새 화면" : "예전 화면"); break;
             case SDLK_c: camera_fixed = !camera_fixed; focus_at = SDL_GetTicks(); printf("큰 화면: %s\n", camera_fixed ? "고른 게임에 고정" : "자동"); break;
             case SDLK_m: sound_mute(); break;
+            case SDLK_t: sound_talk(); break;
             case SDLK_LEFTBRACKET: sound_louder(-10); break;
             case SDLK_RIGHTBRACKET: sound_louder(10); break;
             case SDLK_F1: meter_boost = (meter_boost + 1) % 3; meter_w = 0; break;

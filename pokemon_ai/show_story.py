@@ -231,6 +231,7 @@ class Track:
         self.st = None
         self.on = self.paused = self.thinking = False
         self.say = self.act = self.model = ""
+        self.asked = ""                            # 시청자 부탁에서 온 말풍선 (소리 내어 읽지 않는다)
         self.gyms: dict = {}                       # gym_losses.json
         self.boss: Boss | None = None
         self.trainer, self.arena = 0, ""

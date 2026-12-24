@@ -55,6 +55,8 @@ def main(argv: list[str] | None = None) -> int:
     sh = sub.add_parser("show", help="방송 화면 꾸미기: 큰 화면 + 순위판 + AI 생각 (켜 두기, 새 gbaemu 필요)")
     sh.add_argument("--root", default="pokemon_ai_run")
     sh.add_argument("--screen-port", type=int, default=8887, help="에뮬레이터 화면 포트 (AI 포트 시작 번호 - 1)")
+    vo = sub.add_parser("voice", help="AI 목소리 설치 (한 번만, 무료)")
+    vo.add_argument("--root", default="pokemon_ai_run")
     hl = sub.add_parser("highlights", help="저장된 하이라이트 장면을 세로 영상(mp4)으로 만들기 (켜 두기)")
     hl.add_argument("--root", default="pokemon_ai_run")
     hl.add_argument("--once", action="store_true", help="지금 있는 것만 만들고 끝내기")
@@ -145,6 +147,9 @@ def main(argv: list[str] | None = None) -> int:
         from .updater import Watcher
         rc = show.run(Path(args.root), args.screen_port, watcher=Watcher())
         return restart_with_new_code(argv) if rc == show.RESTART else rc
+    if args.cmd == "voice":
+        from . import voice_setup
+        return voice_setup.setup(Path(args.root))
     if args.cmd == "update":
         from .updater import update
         update()

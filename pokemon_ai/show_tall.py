@@ -359,6 +359,9 @@ class Tall:
         if d.picked and t < d.picked[1]:
             n = d.picked[0]
             return Head(n.title, n.lines[0], "TYPE 1, 2, 3 OR 4 TO SWITCH", self.hero)
+        says = d.talking(t)
+        if says and not d.poll:
+            return Head(says.title, " ".join(says.lines), game=says.icon[1])
         if d.poll:
             p = d.poll
             chat = d.chat.alive(time.time())

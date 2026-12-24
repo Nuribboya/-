@@ -8582,7 +8582,7 @@ class _FakeScreen:
             head, _, blob = c.partition(b"\n")
             w = head.decode("utf-8").split()
             self.sent.append(" ".join(w))
-            if w[0] in ("MUSIC", "SFX"):
+            if w[0] in ("MUSIC", "SFX", "SAY"):
                 assert "sound" in self.s and Path(w[-1]).is_file()
                 if self.silent:
                     return ["ERR no sound device"]
@@ -9013,7 +9013,7 @@ def test_screen_program_opens_the_tall_page_and_goes_on_without_it(tmp_path, mon
     beat = tmp_path / "feedback" / "beat_screen.json"
     assert "새 에뮬레이터가 필요" in out and "vertical 720x1280 30 fps (old gbaemu.exe" in beat.read_text(encoding="utf-8")
     link.s["feeds"] = 1
-    link.s["sound"] = dict(device=1, muted=0, volume=60, playing=0)
+    link.s["sound"] = dict(device=1, muted=0, volume=60, playing=0, voice=1)
     assert show.run(tmp_path, stop_after=0.1) == 0
     assert "새 에뮬레이터가 필요" not in capsys.readouterr().out and "old gbaemu.exe" not in beat.read_text(encoding="utf-8")
 
@@ -9085,3 +9085,130 @@ def test_characters_have_names_voices_and_stay_in_the_prompt():
     from pokemon_ai.personas import PERSONAS, character
     assert [character(i).name for i in (1, 2, 3, 4, 5)] == ["SCOUT", "TURBO", "SAGE", "GLITCH", "SCOUT"]
     assert all(p.voice for p in PERSONAS)
+
+
+# ---- AI 목소리 ----------------------------------------------------------------------
+class _FakeMaker:
+    """voice_worker.py 흉내: 바로 만들어 준다"""
+    asked: list = []
+
+    def __init__(self, root):
+        import queue
+        self.got, self.root = queue.Queue(), root
+        self.got.put({"ready": True})
+
+    def ask(self, line):
+        type(self).asked.append((line.game, line.text))
+        path = self.root / f"say{line.id}.ogg"
+        path.write_bytes(b"x")
+        self.got.put({"id": line.id, "path": str(path), "seconds": 3.0, "took": 1.0})
+
+    def close(self):
+        pass
+
+
+def _talking_director(tmp_path, monkeypatch, n=4):
+    from pokemon_ai import show_voice
+    monkeypatch.setattr(show_voice.voice_setup, "installed", lambda root: {"speed": 2})
+    monkeypatch.setattr(_FakeMaker, "asked", [])
+    d, link, play, clock = _director(tmp_path, monkeypatch)
+    d.voice._maker = _FakeMaker
+    d.voice.rng.seed(3)
+    link.s["sound"] = dict(device=1, muted=0, volume=60, playing=1, voice=1)
+    return d, link, play, clock
+
+
+def test_spoken_text():
+    from pokemon_ai.show_voice import LONG, spoken
+    assert spoken("Heal at 12 HP, then go to Mt. Moon B1F.") == "Heal at 12 health, then go to Mount Moon basement 1."
+    assert spoken("CHARIZARD Lv44 vs. LT. SURGE — go!") == "Charizard level 44 versus Lieutenant Surge, go!"
+    assert spoken("피카츄가 이겼다") == spoken("see https://x.y") == spoken("...") == spoken('{"a": 1}') == ""
+    long = spoken("One short thought. " + "I will walk north past the tall grass, then I will heal, " * 6)
+    assert long == "One short thought."
+    long = spoken("I will walk north past the tall grass, then I will heal, " * 6)
+    assert 30 < len(long) <= LONG + 1 and long.endswith("heal.")
+
+
+def test_big_ai_says_its_own_thoughts(tmp_path, monkeypatch):
+    d, link, play, clock = _talking_director(tmp_path, monkeypatch)
+    for i in range(4):
+        link.s["games"][i]["say"] = f"This is thought number {i} of mine."
+    play(8)
+    hero = d.hero
+    assert _FakeMaker.asked == [(hero, f"This is thought number {hero} of mine.")]
+    assert [x for x in link.heard if x.startswith("say")] == ["say1"] and "voice on, 1 lines" in d.report(link.state())
+    play(60)
+    assert len(_FakeMaker.asked) == 1                                     # 같은 생각을 되풀이하지 않는다
+    for i in range(4):
+        link.s["games"][i]["say"] = f"A new idea from {i}."
+    play(2)
+    assert _FakeMaker.asked[-1] == (d.hero, f"A new idea from {d.hero}.")
+    link.s["games"][d.hero]["say"] = "Right after that, another idea."
+    play(10)
+    assert len(_FakeMaker.asked) == 2                                     # 잠깐은 조용히
+    # 시청자의 부탁은 읽지 않는다
+    for i in range(4):
+        link.s["games"][i]["say"] = "Viewer request: leave out Charmander"
+    play(60)
+    assert not any("Charmander" in text for _, text in _FakeMaker.asked)
+    # T 키로 끄면 만들지도 않는다
+    link.s["sound"]["voice"] = 0
+    n = len(_FakeMaker.asked)
+    for k in range(6):
+        for i in range(4):
+            link.s["games"][i]["say"] = f"Quiet idea {k} from {i}."
+        play(10)
+    assert len(_FakeMaker.asked) == n and "voice off (T key)" in d.report(link.state())
+
+
+def test_another_ai_butts_in(tmp_path, monkeypatch):
+    d, link, play, clock = _talking_director(tmp_path, monkeypatch)
+    play(3)
+    link.worlds[1] = _show_world("CeruleanCity_Gym", _TURBO, trainer=415, foes=_MISTY)
+    play(12)
+    assert [g for g, _ in _FakeMaker.asked] == [1] and "Misty" in _FakeMaker.asked[0][1]
+    link.worlds[1] = _show_world("CeruleanCity_Gym", _KO, trainer=415, foes=_MISTY)
+    play(4)
+    who = [g for g, _ in _FakeMaker.asked]
+    assert who[1] == 1 and len(who) == 3 and who[2] != 1 and "Turbo" in _FakeMaker.asked[2][1]
+    note = d.talking(d.voice.until - 1)
+    assert note.title in ("TURBO SAYS", f"{d.tracks[who[2]].name} SAYS")
+    play(4)
+    assert d.talking(d.voice.until - 1).title == f"{d.tracks[who[2]].name} SAYS"
+    play(8)
+    assert d.talking(d.voice.until + 5) is None
+
+
+def test_voice_problems_never_stop_the_show(tmp_path, monkeypatch):
+    from pokemon_ai import show_voice
+    d, link, play, clock = _director(tmp_path, monkeypatch)
+    link.s["sound"] = dict(device=1, muted=0, volume=60, playing=1)
+    play(5)
+    assert "voice off (old gbaemu.exe)" in d.report(link.state())
+    link.s["sound"]["voice"] = 1
+    play(20)
+    assert "voice off (run VOICE_SETUP.bat)" in d.report(link.state())
+
+    class Broken(_FakeMaker):
+        def __init__(self, root):
+            super().__init__(root)
+            self.got.get()
+            self.got.put({"error": "ImportError: DLL load failed"})
+            self.got.put({"gone": True})
+    monkeypatch.setattr(show_voice.voice_setup, "installed", lambda root: {"speed": 2})
+    d.voice._maker = Broken
+    play(20)
+    assert "voice trouble: ImportError" in d.report(link.state()) and d.voice.maker is None
+    d.voice._maker = _FakeMaker
+    play(320)                                                             # 5분 뒤에 다시 해 본다
+    assert "voice on" in d.report(link.state())
+
+
+def test_every_line_fits_the_caption():
+    from pokemon_ai import show_art as art, show_panels as panels, show_voice as v
+    room = panels.SMALL_W - 3 - 28 - 4 * art.ROBOT_W - 12
+    for group in v.OWN + v.REACT:
+        for lines in group.values():
+            for text in lines:
+                said = v.spoken(text.format(foe="Lt. Surge", mon="Charmeleon", who="Glitch"))
+                assert len(panels.wrap(said, art.font("bold", 27), room)) <= 2, said

@@ -9,7 +9,9 @@
 void sound_settings(const char *path);                                  /* 크기와 음소거를 기억하는 파일. 있으면 읽는다 */
 const char *sound_music(const char *path, int fade_ms, bool restart);   /* "-" = 음악 끄기. "OK" 또는 "ERR ..." */
 const char *sound_effect(const char *path);
+const char *sound_say(const char *path);                                /* AI 의 목소리. 말하는 동안 음악이 작아진다 */
 void sound_mute(void);                                                  /* M 키 */
+void sound_talk(void);                                                  /* T 키: 목소리 끄기/켜기 */
 void sound_louder(int percent);                                         /* [ ] 키 */
 void sound_state(char *out, size_t n);                                  /* STATE 에 넣을 json */
 void sound_shutdown(void);

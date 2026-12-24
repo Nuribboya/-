@@ -21,6 +21,7 @@ from .show_canvas import Alerts, Canvas
 from .show_music import Music
 from .show_story import Camera, Event, Note, Store, Track, leader, notes, place, pretty, titles
 from .show_tall import Tall
+from .show_voice import Voice
 from .show_web import Web
 
 POLL = 0.35                 # 초
@@ -228,6 +229,7 @@ class Director:
         self.hero = -1
         self.alerts = Alerts()
         self.music = Music(link)
+        self.voice = Voice(link, root)
         self.note_at, self.note_no = 0.0, -1
         self.note = None
         self.picked: tuple[Note, float] | None = None        # '채팅이 골랐다' 안내와 내릴 시각
@@ -247,6 +249,9 @@ class Director:
     def add_page(self, web) -> None:
         self.web, self.tall = web, Tall(self, web)
 
+    def close(self) -> None:
+        self.voice.close()
+
     def report(self, s: dict) -> str:
         """멀리서 확인할 한 줄 (피드백 상황표에 올라간다)"""
         w, h = s["window"]
@@ -255,7 +260,8 @@ class Director:
             tall += " (old gbaemu.exe: no game pictures)"
         return (f"on, {w}x{h}, {'new' if s['show'] else 'old'} screen, big game {self.hero + 1}, "
                 f"games read {''.join(str(k.i + 1) if k.st else '-' for k in self.tracks)}, {self.took * 1000:.0f} ms per update, "
-                f"chat {'on' if self.chat.alive(time.time()) else 'off'}, vertical {tall}, music {self.music.report(s.get('sound'))}")
+                f"chat {'on' if self.chat.alive(time.time()) else 'off'}, vertical {tall}, music {self.music.report(s.get('sound'))}, "
+                f"voice {self.voice.report(s.get('sound'))}")
 
     # ---- 읽기 ----
     def tick(self, t: float | None = None, s: dict | None = None) -> None:
@@ -274,6 +280,7 @@ class Director:
             self._thank_voters(forced, t)
         hero, meter = self.camera.choose(self.tracks, t, forced), bool(s["meter"])
         self.music.tick(self.tracks[hero], events, s.get("sound"), t)
+        self.voice.tick(self.tracks[hero], self.tracks, events, s.get("sound"), t)
         if self.tall and t < self.rest:
             self.web.push([])                                 # 쉬는 동안에도 마지막 화면과 게임 그림은 계속 나가게
         elif self.tall:
@@ -360,6 +367,7 @@ class Director:
             k.say = pretty(g["say"])
             if k.say.startswith("Viewer request") and not first:
                 k.say = k.say.split(":", 1)[-1].strip()
+                k.asked = k.say
                 k.event_at = t
                 self._wait(Event("request", k.i, f"CHAT ASKED {k.name}", k.say, 6, "happy"), t)
 
@@ -532,6 +540,10 @@ class Director:
         if self.picked and t < self.picked[1]:
             self._put_note(self.picked[0], x, y, width, h)
             return
+        says = self.talking(t)
+        if says and not self.poll:
+            self._put_note(says, x, y, width, h)
+            return
         if self.poll:
             p = self.poll
             q = f"WILL {ks[p['game']].name} BEAT {p['boss']}?"
@@ -548,6 +560,14 @@ class Director:
             self.note_at, self.note_no = t, (self.note_no + 1) % len(pages)
             self.note = pages[self.note_no]
         self._put_note(self.note, x, y, width, h)
+
+    def talking(self, t: float) -> Note | None:
+        """말풍선에 없는 말을 하는 동안: 누가 뭐라고 하는지 글로도 보여 준다"""
+        line = self.voice.caption(t)
+        if line is None:
+            return None
+        rows = panels.wrap(line.text, art.font("bold", 27), panels.SMALL_W - 3 - 28 - 4 * art.ROBOT_W - 12)
+        return Note(f"{self.tracks[line.game].name} SAYS", rows, ("robot", line.game, "happy"))
 
     def _put_note(self, n: Note, x: int, y: int, width: int, h: int) -> None:
         self.canvas.image("note", ("note", n.title, tuple(n.lines), h),
@@ -635,11 +655,11 @@ def _run(root: Path, port: int, stop_after: float | None, watcher, page: Page) -
         return stop_after is not None and time.monotonic() - start >= stop_after
 
     while not over():
-        link = None
+        link = d = None
         page.open()
         try:
             link = Link(port)
-            d, bad, noted = None, 0, -1e9
+            bad, noted = 0, -1e9
             say("방송 화면 연결됨 (에뮬레이터 창에서 V = 예전 화면, C = 고른 게임에 고정, F7 = 후원 안내 끄기)")
             while not over():
                 t0 = time.monotonic()
@@ -649,6 +669,8 @@ def _run(root: Path, port: int, stop_after: float | None, watcher, page: Page) -
                     if n == 0:
                         time.sleep(2)
                         continue
+                    if d is not None:
+                        d.close()
                     d = Director(link, root, n, page.web)
                     if "feeds" not in s:
                         print("세로 방송 화면에 게임 그림이 나오려면 새 에뮬레이터가 필요합니다: 에뮬레이터를 끄고 START_ALL.bat 을 다시 켜세요", flush=True)
@@ -667,6 +689,7 @@ def _run(root: Path, port: int, stop_after: float | None, watcher, page: Page) -
                 except Exception as e:           # 그리기 오류 하나로 방송 화면이 꺼지지 않게: 새로 시작해 본다
                     report(e)
                     bad += 1
+                    d.close()
                     d = None
                     time.sleep(min(30, 2 * bad))
                 if watcher is not None and watcher.due() and watcher.newer():
@@ -680,6 +703,8 @@ def _run(root: Path, port: int, stop_after: float | None, watcher, page: Page) -
             else:
                 say(f"방송 화면 연결이 끊겼습니다. 다시 연결합니다: {e}")
         finally:
+            if d is not None:
+                d.close()
             if link is not None:
                 link.close()
         if not over():
