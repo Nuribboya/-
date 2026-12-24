@@ -1693,9 +1693,29 @@ def _card(st) -> bool:
     return _key(st, "CARD KEY")
 
 
-def _silph_hurt(st):
-    return ("your Pokemon are badly hurt: go back down the stairs to 1F (2F x=30, y=2; 3F x=28, y=2; 4F x=30, y=2; "
-            "5F x=28, y=2) and heal at the Saffron City Pokemon Center.") if _badly_hurt(st) else ""
+def _ace_down(st) -> bool:
+    """가장 센 포켓몬이 쓰러졌고 남은 포켓몬은 훨씬 약하다"""
+    party = getattr(st, "party", []) or []
+    top = max(party, key=lambda m: m.level, default=None)
+    return top is not None and top.hp == 0 and max((m.level for m in party if m.hp > 0), default=0) <= top.level - 6
+
+
+# 층마다 나가는 길 (pret map.json 워프). 7F/11F 는 라이벌과 비주기 쪽이라 계단이 아니라 워프로 3F 로 돌아간다
+SILPH_DOWN = {"2F": "go_to SilphCo_1F at x=30, y=2 (the stairs down)", "3F": "go_to SilphCo_2F at x=28, y=2 (the stairs down)",
+              "4F": "go_to SilphCo_3F at x=30, y=2 (the stairs down)", "5F": "go_to SilphCo_4F at x=28, y=2 (the stairs down)",
+              "7F": "go_to SilphCo_3F at x=5, y=4 (the warp tile at the top left)",
+              "11F": "go_to SilphCo_7F at x=2, y=5 (the warp tile at the top left)"}
+
+
+def _silph_hurt(st, floor: str) -> str:
+    """피드백(game3): 라이벌전에서 BLASTOISE 47 이 쓰러졌는데 GOLBAT/GLOOM 만으로 바로 비주기에게 감 -> 먼저 회복.
+    예전 글에는 go_to 목표가 없어서 (계단 좌표만) 돌아가는 길을 코드가 못 잡았다"""
+    if not (_badly_hurt(st) or _ace_down(st)):
+        return ""
+    if floor == "5F" and ((st.y >= 20 and st.x >= 10) or (st.x == 35 and st.y >= 8)):
+        return ""                 # 카드키 복도에는 계단이 없다: 원래 안내 (카드키 -> 9F 워프) 대로 나온다
+    return (f"your Pokemon are badly hurt: {SILPH_DOWN[floor]}, then on down to 1F and heal at the Saffron City Pokemon "
+            "Center. Come back after that.") if floor in SILPH_DOWN else ""
 
 
 def _door_open(st) -> bool:
@@ -1704,11 +1724,11 @@ def _door_open(st) -> bool:
 
 def _silph(floor: str):
     def now(st):
-        if (hurt := _silph_hurt(st)) and floor != "1F":
+        if hurt := _silph_hurt(st, floor):
             return hurt
         card = _card(st)
         if floor == "1F":
-            if _badly_hurt(st):
+            if _badly_hurt(st) or _ace_down(st):
                 return "your Pokemon are badly hurt: go_to SaffronCity (the door at the bottom) and heal first."
             return "go_to SilphCo_2F (the stairs at the top right, x=31, y=2). Beat the Team Rocket members on the way."
         if floor == "2F":

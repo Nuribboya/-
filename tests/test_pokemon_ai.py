@@ -4485,6 +4485,28 @@ def test_rival_and_giovanni_get_sleep_powder_first_and_the_loss_is_reported(tmp_
     assert text.startswith("loss 3: ") and "vs Gyarados35 115/115" in text
 
 
+def test_silph_goes_back_to_heal_when_the_strongest_pokemon_is_down():
+    """피드백(game3): 라이벌전에서 BLASTOISE 47 이 쓰러진 채 비주기에게 감. 층마다 go_to 목표가 있어야 코드가 데려간다"""
+    from pokemon_ai import guide
+    now = guide.STAGE_NOW["silph"]
+    ace, bat, gloom = _mon(9, 47, [57], hp=0, max_hp=140), _mon(42, 36, [17], hp=90, max_hp=101), _mon(44, 32, [51], hp=80, max_hp=83)
+    st = _overworld([ace, bat, gloom], map_name="SilphCo_7F", bag={"Key Items": [("CARD KEY", 1)]})
+    st.x, st.y = 2, 5
+    for floor, way in (("7F", "SilphCo_3F at x=5, y=4"), ("11F", "SilphCo_7F at x=2, y=5"), ("3F", "SilphCo_2F at x=28, y=2"),
+                       ("2F", "SilphCo_1F at x=30, y=2"), ("1F", "SaffronCity")):
+        st.map_name = f"SilphCo_{floor}"
+        assert f"go_to {way}" in now[st.map_name](st), floor
+    st.map_name, st.x, st.y = "SilphCo_5F", 22, 21                 # 카드키 복도에는 계단이 없다
+    assert "go_to SilphCo_9F" in now["SilphCo_5F"](st)
+    st.x, st.y = 28, 4
+    assert "go_to SilphCo_4F" in now["SilphCo_5F"](st)
+    ace.hp = 140                                                    # 다 나으면 다시 올라간다
+    st.map_name = "SilphCo_7F"
+    assert "go_to SilphCo_11F" in now["SilphCo_7F"](st)
+    ace.hp, bat.level = 0, 45                                       # 비슷하게 센 포켓몬이 남아 있으면 계속
+    assert "go_to SilphCo_11F" in now["SilphCo_7F"](st)
+
+
 def test_sleep_tries_start_over_in_the_next_battle(tmp_path, monkeypatch):
     """한 번 진 상대에게는 (종, 레벨, 최대 HP 가 같아서) 다시는 재우기를 안 썼다"""
     venu = _mon(3, 45, [22, 79, 75, 33], hp=150, max_hp=150)
