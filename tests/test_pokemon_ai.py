@@ -5994,6 +5994,39 @@ def test_league_uses_ether_when_the_strong_moves_run_out(tmp_path, monkeypatch):
     assert used == [("MAX ETHER", 0, 1)], (used, out)
 
 
+def test_battle_potion_goes_to_the_fighting_pokemon(tmp_path, monkeypatch):
+    """피드백(game3, 독수): 'heal BEST' 세 번에 SUPER POTION 이 하나도 안 줄고 전멸. 가방에서 연 파티 화면의 커서가
+    지난번 자리에 남아 다른 포켓몬에게 썼다"""
+    from pokemon_ai import agent as agent_mod
+    st = _overworld([_mon(9, 43, [55], hp=39, max_hp=129), _mon(42, 29, [17], hp=83, max_hp=83)],
+                    bag={"Items": [("SUPER POTION", 5)]}, map_name="FuchsiaCity_Gym")
+    st.in_battle, st.battle_kind = True, "trainer battle"
+    st.battle_player, st.battle_enemy = st.party[0], _mon(89, 39, [124], hp=60, max_hp=130)
+    agent, bridge = _scripted_agent(tmp_path, monkeypatch, [st])
+    at, opened, chosen = [1], [0], []                    # 커서는 지난번에 고른 GOLBAT 에 남아 있다
+    u32, u8, real = agent.mem.u32, agent.mem.u8, bridge.press
+    agent._open_bag_item = lambda *a: opened.__setitem__(0, 1)
+
+    def read32(addr):
+        if addr == agent.G_PARTY_MENU + 4:
+            return 0
+        if addr != agent_mod.G_MAIN_CB2:
+            return u32(addr)
+        opened[0] += bool(opened[0])
+        return 0x0811EBA1 if opened[0] > 4 else 0x0811EBD1 if opened[0] > 2 else 0x08107EE1    # 가방 -> 여는 중 -> 파티 화면
+
+    def press(b, **kw):
+        real(b, **kw)
+        if opened[0] and b == "A":
+            chosen.append(at[0])
+        elif opened[0] and b == "LEFT":
+            at[0] = 0
+    agent.mem.u32, bridge.press = read32, press
+    agent.mem.u8 = lambda addr: at[0] if addr == agent.G_PARTY_MENU + 9 else u8(addr)
+    agent.do_heal("BEST")
+    assert chosen[0] == 0
+
+
 def test_potions_are_used_in_dungeons_far_from_a_center(tmp_path, monkeypatch):
     """피드백(game4): 돌산터널에서 SUPER POTION 7개와 REVIVE 를 든 채 두 번 전멸"""
     bag = {"Items": [("REVIVE", 1), ("SUPER POTION", 7)]}

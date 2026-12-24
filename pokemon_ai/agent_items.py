@@ -175,6 +175,10 @@ class ItemsMixin:
         me = st.battle_player
         hp0 = me.hp if me else 0
         self._open_bag_item("Items", i, len(items))
+        # 피드백(game3, 독수): 'heal BEST' 세 번에 SUPER POTION 이 하나도 안 줄고 전멸. 가방에서 연 파티 화면은 커서를 지난번
+        # 자리에 남겨서 (keepCursorPos) 체력이 가득하거나 쓰러진 다른 포켓몬에게 씀 -> 첫 칸으로 맞춘 뒤 고른다
+        self._party_open(wait=True)
+        self._party_cursor_fix(0)
         self.bridge.press("A", hold=6, wait=60)          # 파티 화면: 첫 칸 = 지금 싸우는 포켓몬
         # 피드백(game2 STUCK): FRLG 는 파티 화면을 닫고 '아이템 사용 연출' 뒤에야 HP/가방이 바뀐다
         #   (pret party_menu.c Task_DoUseItemAnim -> CB2_UseItem -> ItemUseCB_MedicineStep)
@@ -294,6 +298,7 @@ class ItemsMixin:
         order[0], order[active] = order[active], order[0]
         pos = order.index(idx)
         self._open_bag_item("Items", i, len(items))
+        self._party_open(wait=True)
         self.bridge.press("LEFT", hold=4, wait=12)          # 파티 화면 첫 칸
         for _ in range(pos):
             self.bridge.press("DOWN", hold=4, wait=12)
@@ -354,12 +359,14 @@ class ItemsMixin:
     G_PARTY_MENU = 0x0203B0A0
     CB2_PARTY = (0x0811EBA0, 0x0811EBD0)                    # CB2_UpdatePartyMenu, CB2_InitPartyMenu (여는 중)
 
-    def _party_open(self) -> bool:
-        """파티 화면이 떠 있는지. 여는 중이면 다 열릴 때까지 기다린다"""
+    def _party_open(self, wait: bool = False) -> bool:
+        """파티 화면이 떠 있는지. 여는 중이면 다 열릴 때까지 기다린다. wait = 앞 화면이 아직 닫히는 중일 때도 기다린다"""
         for _ in range(10):
             cb = self.mem.u32(G_MAIN_CB2) & ~1
-            if cb != self.CB2_PARTY[1]:
-                return cb == self.CB2_PARTY[0]
+            if cb == self.CB2_PARTY[0]:
+                return True
+            if cb != self.CB2_PARTY[1] and not wait:
+                return False
             self.bridge.wait(20)
         return False
 
