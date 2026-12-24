@@ -3625,10 +3625,10 @@ def test_trainee_goes_first_and_swaps_out_against_strong_foes():
     st.battle_player, st.battle_enemy = st.party[2], _mon(19, 30, [33])
     switched = []
     a.do_switch = lambda name: switched.append(name) or "Switched."
-    assert "Training" in a._swap_out_trainee(st) and switched == ["VENUSAUR Lv45"]
-    assert a._swap_out_trainee(st) is None         # 같은 상대에는 한 번만
+    assert "Training" in a._switch_plan(st, ("trainee",)) and switched == ["VENUSAUR Lv45"]
+    assert a._switch_plan(st, ("trainee",)) is None         # 같은 상대에는 한 번만
     st.battle_enemy = _mon(19, 22, [33])            # 비슷한 레벨이면 그대로 싸운다
-    assert a._swap_out_trainee(st) is None
+    assert a._switch_plan(st, ("trainee",)) is None
 
 
 def test_koga_stage_route_flute_snorlax_and_gates():
@@ -5218,7 +5218,7 @@ def test_swap_out_picks_type_matchup_not_level():
     st.battle_player, st.battle_enemy = st.party[0], _mon(126, 47, [53])           # MAGMAR
     switched = []
     a.do_switch = lambda name: switched.append(name) or "Switched."
-    assert "Training" in a._swap_out_trainee(st) and switched == ["ZAPDOS Lv50"]
+    assert "Training" in a._switch_plan(st, ("trainee",)) and switched == ["ZAPDOS Lv50"]
 
 
 def test_learn_in_battle_with_nothing_to_learn_reads_text():
@@ -6872,9 +6872,9 @@ def test_zapdos_switches_out_against_onix(tmp_path, monkeypatch):
     assert "SWITCH to VENUSAUR" in " ".join(battle_tips(st))
     agent, _ = _scripted_agent(tmp_path, monkeypatch, [st])
     agent.do_switch = lambda p, **k: f"Switched to {p}"
-    out = agent._matchup_swap(st)
+    out = agent._switch_plan(st, ("matchup",))
     assert out and "VENUSAUR" in out and out.startswith("Bad matchup"), out
-    assert agent._matchup_swap(st) is None               # 같은 상대에게는 한 번만
+    assert agent._switch_plan(st, ("matchup",)) is None               # 같은 상대에게는 한 번만
 
 
 def test_buy_without_item_in_saffron_mart_follows_the_league_plan(tmp_path, monkeypatch):
@@ -7050,13 +7050,13 @@ def test_no_second_switch_right_after_a_switch_in(tmp_path, monkeypatch):
     assert better_switch(st)
     agent, _ = _scripted_agent(tmp_path, monkeypatch, [st] * 4)
     agent._switch_lock = (zap.species_id, zap.level, onix.species_id, onix.max_hp)   # ZAPDOS 가 방금 들어옴
-    assert agent._matchup_swap(st) is None
+    assert agent._switch_plan(st, ("matchup",)) is None
     agent.do_fight = lambda m: "FIGHT"
     out = agent.do_switch("VENUSAUR", by_model=True)
     assert out.startswith("Not switching") and "just came in" in out, out
     agent._switch_lock = None
     agent.do_switch = lambda p, **k: f"Switched to {p}"
-    assert agent._matchup_swap(st)
+    assert agent._switch_plan(st, ("matchup",))
 
 
 def test_cleared_game_is_paused_in_gbaemu_and_its_ai_ends(tmp_path, monkeypatch):

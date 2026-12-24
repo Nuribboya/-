@@ -266,6 +266,10 @@ Claude 를 쓸 수 있으면 판 끝에 Claude 가 보고서를 읽고 한국어
 | `firered.py` | 파이어레드 RAM 해석 (파티 데이터 복호화, 배틀 정보, 배지, 소지금) |
 | `maps.py` | 맵 번호 → 맵 이름 표 |
 | `agent.py` | Claude 도구 호출 루프 |
+| `agent_walk.py`, `pathing.py`, `nearby.py`, `boulders.py` | 이동(go_to) / 길 찾기 / 주변 사람·출구·표지판 목록 / 챔피언로드 바위 |
+| `agent_fight.py`, `agent_battle.py` | 배틀 한 턴(기술 고르기, 교체, 2:2) / 배틀 앞뒤 판단(포획, 훈련, 회복, 대사) |
+| `agent_moves.py`, `agent_items.py`, `agent_events.py`, `agent_common.py` | 기술 가르치기·공중날기 / 가방·상점 / PC·이벤트 / 같이 쓰는 이름 |
+| `guide.py`, `advisor.py`, `gamedata.py` | 단계별 공략 / 상성·데미지·기술 배치 계산 / 원작 데이터 표 |
 | `hybrid.py` | 로컬 모델(Ollama) + Claude 코치 혼합 모드 |
 | `journal.py` | 판 보고서, 누적 일지, 다음 판 조언 |
 | `autostart.py` | 한 번에 시작 (Ollama, 에뮬레이터, 게임마다 AI) |

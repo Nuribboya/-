@@ -51,6 +51,8 @@ def warp_kind(behavior: int) -> str | None:
 
 
 STEPS = (("UP", 0, -1), ("DOWN", 0, 1), ("LEFT", -1, 0), ("RIGHT", 1, 0))
+STEP = {d: (dx, dy) for d, dx, dy in STEPS}
+OPPOSITE = {"UP": "DOWN", "DOWN": "UP", "LEFT": "RIGHT", "RIGHT": "LEFT"}
 MAX_TILES = 200 * 200
 
 
@@ -79,7 +81,8 @@ def _live_blocks(r, w: int, h: int, ring: dict | None = None) -> list[int] | Non
         return None
 
 
-def _rom(p: int) -> bool:
+def is_rom(p: int) -> bool:
+    """롬 주소인지 (맵 데이터 포인터 확인)"""
     return 0x08000000 <= p < 0x0A000000
 
 
@@ -99,19 +102,19 @@ class MapGrid:
         없다고 계산됐다 (피드백 game1~4: 'go_to Lt. Surge' no route)."""
         u32 = lambda a: struct.unpack("<I", r.read(a, 4))[0]
         layout = u32(header_addr)
-        if not _rom(layout):
+        if not is_rom(layout):
             return None
         if cache is not None and layout in cache:
             w, h, rom_blocks, behavior, attrs_of = cache[layout]
         else:
             w, h, _border, mp, prim, sec = struct.unpack("<iiIIII", r.read(layout, 0x18))
-            if not (0 < w and 0 < h and w * h <= MAX_TILES and _rom(mp)):
+            if not (0 < w and 0 < h and w * h <= MAX_TILES and is_rom(mp)):
                 return None
             rom_blocks = list(struct.unpack(f"<{w * h}H", r.read(mp, w * h * 2)))
             behavior, attrs_of = {}, []
             for ts, base, count in ((prim, 0, NUM_METATILES_IN_PRIMARY),
                                     (sec, NUM_METATILES_IN_PRIMARY, NUM_METATILES_TOTAL - NUM_METATILES_IN_PRIMARY)):
-                if _rom(ts) and _rom(attrs := u32(ts + 0x14)):
+                if is_rom(ts) and is_rom(attrs := u32(ts + 0x14)):
                     attrs_of.append((attrs, base, count))
             if cache is not None:
                 cache[layout] = (w, h, rom_blocks, behavior, attrs_of)
@@ -261,10 +264,10 @@ def read_connections(r, header_addr: int) -> list[tuple[str, int, int]]:
     """[(방향 이름, group, num)]"""
     u32 = lambda a: struct.unpack("<I", r.read(a, 4))[0]
     conns = u32(header_addr + 0x0C)
-    if not _rom(conns):
+    if not is_rom(conns):
         return []
     count, ptr = struct.unpack("<iI", r.read(conns, 8))
-    if not (0 < count <= 8 and _rom(ptr)):
+    if not (0 < count <= 8 and is_rom(ptr)):
         return []
     raw = r.read(ptr, 12 * count)
     out = []

@@ -10,14 +10,12 @@ v1.1 롬이나 다른 언어판은 주소가 달라서 이 값으로는 맞지 �
 from __future__ import annotations
 
 import re
-
 import struct
-import time
 from dataclasses import dataclass, field
 from typing import Protocol
 
 from .maps import map_name
-from .pathing import MapGrid, compress, edge_tiles, neighbours, read_connections, route_to, warp_kind
+from .pathing import is_rom, warp_kind
 
 # ---- 전역 변수 주소 (pokefirered.sym) ------------------------------------
 G_SAVE_BLOCK1_PTR = 0x03005008
@@ -517,11 +515,11 @@ class FireRedMemory:
     def _offscreen_people(self, px: int, py: int, radius: int, live_ids: set[int]) -> list:
         """pret struct MapEvents / ObjectEventTemplate (0x18 바이트): localId, gfx, kind, x(+4), y(+6), flagId(+0x14)"""
         events = self.u32(G_MAP_HEADER + 4)
-        if not 0x08000000 <= events < 0x0A000000:
+        if not is_rom(events):
             return []
         ev = self.r.read(events, 8)
         count, ptr = ev[0], struct.unpack_from("<I", ev, 4)[0]
-        if not (0 < count <= 64 and 0x08000000 <= ptr < 0x0A000000):
+        if not (0 < count <= 64 and is_rom(ptr)):
             return []
         raw = self.r.read(ptr, 0x18 * count)
         sb1 = self.u32(G_SAVE_BLOCK1_PTR)
@@ -546,11 +544,11 @@ class FireRedMemory:
 
     def _step_warp_tiles(self, grid) -> set:
         events = self.u32(G_MAP_HEADER + 4)
-        if not 0x08000000 <= events < 0x0A000000:
+        if not is_rom(events):
             return set()
         ev = self.r.read(events, 0x14)
         count, ptr = ev[1], struct.unpack_from("<I", ev, 8)[0]
-        if not (0 < count <= 64 and 0x08000000 <= ptr < 0x0A000000):
+        if not (0 < count <= 64 and is_rom(ptr)):
             return set()
         raw = self.r.read(ptr, 8 * count)
         out = set()
@@ -561,264 +559,9 @@ class FireRedMemory:
         return out
 
     def surroundings(self, group: int, num: int, px: int, py: int, radius: int = 14, limit: int = 10):
-        found: list[tuple[int, str]] = []
-        objs: list[tuple[int, int, int, str]] = []
-        far_live: list[tuple[int, int, int, str]] = []
-        edges: list[str] = []
-        facing = ""
-        player_z = None
-        live_ids: set[int] = set()
-        boulders: set[tuple[int, int]] = set()
-        self.boulders = boulders
-        raw = self.r.read(G_OBJECT_EVENTS, OBJECT_EVENT_SIZE * OBJECT_EVENT_COUNT)
-        for i in range(OBJECT_EVENT_COUNT):
-            o = raw[i * OBJECT_EVENT_SIZE:(i + 1) * OBJECT_EVENT_SIZE]
-            if not o[0] & 1:          # active
-                continue
-            if o[2] & 1:              # isPlayer
-                facing = DIR_NAMES.get(o[0x18] & 0xF, "")
-                self.surfing = o[5] in SURF_GFX  # event_objects.h OBJ_EVENT_GFX_RED_SURF 2 / GREEN_SURF 9
-                player_z = o[0x0B] & 0xF  # currentElevation (pret struct ObjectEvent +0x0B, 낮은 4비트)
-                continue
-            if o[9] != num or o[10] != group:
-                continue
-            live_ids.add(o[8])        # 게임이 이미 띄운 사람 (보이지 않게 해 둔 사람도)
-            if o[1] >> 5 & 1:         # invisible
-                continue
-            ox, oy = struct.unpack_from("<hh", o, 0x10)
-            ox, oy = ox - MAP_OFFSET, oy - MAP_OFFSET
-            if o[5] == 97:            # OBJ_EVENT_GFX_PUSHABLE_BOULDER: 챔피언로드 바위 밀기 (boulders.py)
-                boulders.add((ox, oy))
-            dist = abs(ox - px) + abs(oy - py)
-            if dist > radius:
-                # 목록엔 안 넣지만 길 계산/go_to 에는 쓴다. 피드백(game2): 갈색 체육관 입구 (5,19) 에서 17칸 위 서지
-                # (5,2) 가 빠져 공략의 'go_to Lt. Surge' 가 no route
-                far_live.append((ox, oy, dist, gfx_name(o[5])))
-                continue
-            objs.append((ox, oy, dist, gfx_name(o[5])))
-        # 화면 밖 인물은 게임이 메모리에서 지운다 (피드백: 연구소 (11,11) 에서 8칸 위 오크가 목록에 없어
-        # 'go_to Professor Oak' -> no route). 맵 데이터(ROM)의 인물 배치를 읽어 숨김 플래그가 꺼진 사람을 더한다
-        try:
-            objs += self._offscreen_people(px, py, radius, live_ids)
-        except Exception:
-            pass
-
-        # 실제로 걸어갈 수 있는 길 (맵 충돌 정보). 못 읽으면 예전처럼 방향만 알려 준다
-        grid = reach = None
-        try:
-            grid = MapGrid.read(self.r, G_MAP_HEADER, self._grid_cache)
-            if grid is not None:
-                grid.can_surf = bool(getattr(self, "can_surf", False))
-                now = time.time()
-                bad = getattr(self, "bad_tiles", {}).get((group, num), {})
-                blocked = {(o[0], o[1]) for o in objs + far_live} | {t for t, until in bad.items() if until > now}
-                # 피드백(game2): 1F 에서 (5,6) 사다리로 가는 경로가 중간의 다른 사다리 (19,14) 를 밟고 지나가
-                # B1F 로 떨어짐 -> 다시 올라와 또 떨어지는 순환. 밟으면 이동하는 칸(사다리/구멍)은 목적지일 때만 밟는다
-                blocked |= self._step_warp_tiles(grid) - {(px, py)}
-                reach = grid.routes(px, py, blocked, start_z=player_z)
-                tmp_bad = {t for t, until in bad.items() if until > now}
-                if tmp_bad:
-                    # 피드백(game4): 블루시티 체육관 이슬 앞 (8,8) 에서 출구가 'no walkable path'. 원작 맵으로는 길이 있음
-                    # (7번 줄 -> 오른쪽 기둥 -> 아래). 트레이너가 다가오며 막았던 칸을 잠깐 '못 가는 칸'으로 기억해 하나뿐인
-                    # 통로가 끊긴 것. 잠깐 피하는 칸 때문에 아예 못 가게 되진 않게, 그 칸을 빼고 다시 찾은 길로 채운다
-                    free = grid.routes(px, py, blocked - tmp_bad, start_z=player_z)
-                    for xy, path in free.items():
-                        if xy not in tmp_bad:
-                            reach.setdefault(xy, path)
-                self.reach, self.reach_from = reach, (px, py)
-        except Exception:
-            grid = reach = None
-
-        last: list = [None]  # way() 가 마지막으로 찾은 경로 (go_to 용)
-        self.routes = {}
-
-        def remember(kind, *names):
-            if last[0] is not None:
-                for n in names:
-                    self.routes.setdefault(n.lower(), (kind, last[0]))
-            last[0] = None
-
-        def way(targets, final=None, near=False, finals=None):
-            """경로 설명. near: 목표 옆 칸까지 가서 바라보기"""
-            if reach is None:
-                return ""
-            if near:
-                best = None
-                for (t, face) in targets:
-                    p = reach.get(t)
-                    if p is not None and (best is None or len(p) < len(best[0])):
-                        best = (p, face)
-                if best is None:
-                    return "; no walkable path from here"
-                last[0] = best[0] + [best[1]]  # 마지막 한 걸음 = 그쪽을 바라봄
-                return f"; to talk: {compress(best[0]) + ', ' if best[0] else ''}then face {best[1]} and press A"
-            path = None
-            if finals:  # 화살표 출구: 그 칸까지 가서 화살표 방향으로 한 걸음 더
-                for t in targets:
-                    p = reach.get(t)
-                    if p is None:
-                        continue
-                    f = finals.get(t)
-                    p = p + ([f] if f in ("UP", "DOWN", "LEFT", "RIGHT") else [])
-                    if p and (path is None or len(p) < len(path)):
-                        path = p
-            else:
-                path = route_to(reach, targets, final)
-            if path is None:  # 목표 칸 자체가 막힌 칸(문)일 수 있음: 옆 칸에서 들어간다
-                for (tx, ty) in targets:
-                    for (nb, face) in neighbours(tx, ty):
-                        p = reach.get(nb)
-                        if p is not None and (path is None or len(p) + 1 < len(path)):
-                            path = p + [face]
-            if path is None:
-                return "; no walkable path from here"
-            last[0] = path
-            return f"; walk: {compress(path)}"
-
-        STEP = {"UP": (0, -1), "DOWN": (0, 1), "LEFT": (-1, 0), "RIGHT": (1, 0)}
-
-        def talk_spots(ox, oy):
-            """옆 칸 + 계산대 너머 칸. pret field_control_avatar.c: 바라본 칸이 MB_COUNTER(0x80) 면 한 칸 더 너머의
-            사람과 말한다 (피드백: 포켓몬센터 간호사 'no walkable path' -> 'go_to Nurse' 40번)"""
-            spots = neighbours(ox, oy)
-            if grid is not None:
-                for (nx, ny), face in list(spots):
-                    try:
-                        counter = grid.inside(nx, ny) and grid.behavior(nx, ny) == MB_COUNTER
-                    except Exception:
-                        counter = False
-                    if counter:
-                        dx, dy = STEP[face]
-                        spots.append(((nx - dx, ny - dy), face))
-            return spots
-
-        for ox, oy, dist, name in objs:
-            found.append((dist, f"{name} at x={ox}, y={oy} ({relative(ox - px, oy - py)}"
-                                f"{way(talk_spots(ox, oy), near=True)})"))
-            remember("talk", name, f"{name} at x={ox}, y={oy}")
-        for ox, oy, dist, name in far_live:
-            way(talk_spots(ox, oy), near=True)
-            remember("talk", name, f"{name} at x={ox}, y={oy}")
-        # 표지판/PC/기계 (pret BgEvent, 12바이트: x, y, elevation, kind). 피드백(game3): 빌의 집에서 '기계(PC)를
-        # 쓰라' 는데 PC 가 목록에 없어 위아래만 왕복 -> 가까운 것은 말 걸 수 있는 목표로 넣는다
-        try:
-            events = self.u32(G_MAP_HEADER + 4)
-            if 0x08000000 <= events < 0x0A000000:
-                ev = self.r.read(events, 0x14)
-                bg_count, bg_ptr = ev[3], struct.unpack_from("<I", ev, 0x10)[0]
-                if 0 < bg_count <= 64 and 0x08000000 <= bg_ptr < 0x0A000000:
-                    braw = self.r.read(bg_ptr, 12 * bg_count)
-                    for j in range(bg_count):
-                        bx, by, _bz, bkind = struct.unpack_from("<hhBB", braw, j * 12)
-                        dist = abs(bx - px) + abs(by - py)
-                        if bkind > 4:   # 5 이상 = 숨은 도구/비밀기지
-                            continue
-                        # kind 1~4 = 그 방향을 보고 있을 때만 반응 (pret BG_EVENT_PLAYER_FACING_NORTH/SOUTH/EAST/WEST).
-                        # 피드백(game3/4): 저택 1F 석상 (5,5) 는 NORTH 전용인데 위쪽 (5,4) 에서 아래를 보고 A 만 반복
-                        need = {1: "UP", 2: "DOWN", 3: "RIGHT", 4: "LEFT"}.get(bkind)
-                        spots = [t for t in talk_spots(bx, by) if need is None or t[1] == need]
-                        desc = (f"sign or machine at x={bx}, y={by} ({relative(bx - px, by - py)}"
-                                f"{way(spots, near=True)})")
-                        if dist <= 8:
-                            found.append((dist, desc))
-                        # 먼 것도 go_to 경로는 남긴다. 피드백(game1~4): 갈색 체육관 스위치 쓰레기통이 9칸 이상
-                        # 떨어져 있어 공략의 'go_to sign or machine at x=9, y=12' 가 no route -> 입구에서 맴돔
-                        remember("talk", f"sign or machine at x={bx}, y={by}", f"sign at x={bx}, y={by}")
-        except Exception:
-            pass
-
-        events = self.u32(G_MAP_HEADER + 4)
-        if 0x08000000 <= events < 0x0A000000:
-            ev = self.r.read(events, 0x14)
-            warp_count = ev[1]
-            warps_ptr = struct.unpack_from("<I", ev, 8)[0]
-            if 0 < warp_count <= 64 and 0x08000000 <= warps_ptr < 0x0A000000:
-                wraw = self.r.read(warps_ptr, 8 * warp_count)
-                groups: dict[tuple, list[tuple[int, int]]] = {}
-                for j in range(warp_count):
-                    wx, wy, _elev, _wid, wnum, wgroup = struct.unpack_from("<hhBBBB", wraw, j * 8)
-                    dest = "the previous area" if (wnum, wgroup) == (0x7F, 0x7F) else map_name(wgroup, wnum)
-                    groups.setdefault((dest, wy), []).append((wx, wy))
-                # 피드백(game1/4): 15번도로 관문 서쪽 문 (1,6) 과 동쪽 문 (11,6) 이 같은 줄, 같은 목적지라 한 출구로 묶임 ->
-                # 동쪽 문 위에서 'Route15 at x=1, y=6' 이 'RIGHT 1' (들어온 문) 이 됨. 붙어 있지 않은 칸은 다른 출구로 나눈다
-                split: dict[tuple, list[tuple[int, int]]] = {}
-                for (dest, wy), tiles in groups.items():
-                    run = 0
-                    for t in sorted(set(tiles)):
-                        key = (dest, wy, run)
-                        if split.get(key) and t[0] - split[key][-1][0] > 1:
-                            run += 1
-                            key = (dest, wy, run)
-                        split.setdefault(key, []).append(t)
-                groups = {k: v for k, v in split.items()}
-                # 출구 칸의 실제 동작 (메타타일 behavior). 이벤트에 출구로 적혀 있어도 작동하지 않는 칸이 있다
-                # (피드백: 집 1층 매트 (4,8)(5,8) 중 (4,8) 만 SOUTH_ARROW_WARP -> (5,8) 에서 DOWN 만 반복)
-                kinds = {}
-                if grid is not None:
-                    for tiles in groups.values():
-                        for (tx, ty) in tiles:
-                            if grid.inside(tx, ty):
-                                kinds[(tx, ty)] = warp_kind(grid.behavior(tx, ty))
-                trust = any(k is not None for k in kinds.values())  # 하나도 안 보이면 behavior 를 못 읽은 것
-                for (dest, wy, _run), tiles in groups.items():
-                    if trust:
-                        tiles = [t for t in tiles if kinds.get(t) is not None]
-                        if not tiles:
-                            continue
-                    xs = sorted(t[0] for t in tiles)
-                    # 가장 가까운 칸 기준으로 방향을 알려 준다
-                    nx = min(xs, key=lambda v: abs(v - px))
-                    dist = abs(nx - px) + abs(wy - py)
-                    where = f"x={xs[0]}" if len(xs) == 1 else f"x={xs[0]}..{xs[-1]}"
-                    here = kinds.get((px, py)) if (px, py) in tiles else None
-                    if dist == 0 and here == "step" and reach:
-                        # 피드백(스크린샷): 달맞이산 B1F 사다리 (17,5)(22,18) 위에 도착한 채로 go_to -> 'DOWN 0' 반복.
-                        # 사다리/구멍처럼 밟으면 이동하는 칸은 위에 서 있어서는 작동하지 않는다: 내려섰다가 다시 밟는다
-                        back = {"UP": "DOWN", "DOWN": "UP", "LEFT": "RIGHT", "RIGHT": "LEFT"}
-                        off = next((d for d, dx, dy in (("DOWN", 0, 1), ("UP", 0, -1), ("LEFT", -1, 0), ("RIGHT", 1, 0))
-                                    if reach.get((px + dx, py + dy)) == [d]), None)
-                        if off:
-                            found.append((-1, f"You are standing ON the EXIT to {dest} (a ladder/hole works only when you "
-                                              f"step onto it): walk {off} 1, then {back[off]} 1 to use it"))
-                            last[0] = [off, back[off]]
-                            remember("exit", dest, *(f"{dest} at x={tx}, y={wy}" for tx in xs))
-                            continue
-                    if dist == 0 and (not trust or here):  # 출구 매트: 올라선 뒤 화살표 방향으로 한 번 더
-                        d = here if here in ("UP", "DOWN", "LEFT", "RIGHT") else "DOWN"
-                        found.append((-1, f"You are standing ON the EXIT to {dest}: walk {d} 1 more step to go through it"
-                                          + ("" if trust else " (an exit on a top or side wall needs UP/LEFT/RIGHT instead)")))
-                        last[0] = [d]
-                        # 피드백(game3/4): 아지트 B3F 계단 (18,2) 위에서 공략의 'RocketHideout_B2F at x=18, y=2' 가 이름이
-                        # 기록되지 않아 no route 반복 -> 좌표 이름도 같은 길로 기록
-                        remember("exit", dest, *(f"{dest} at x={tx}, y={wy}" for tx in xs))
-                        continue
-                    finals = {t: kinds.get(t) for t in tiles}
-                    found.append((dist, f"EXIT (door/stairs/mat) at {where}, y={wy} -> {dest} "
-                                        f"({relative(nx - px, wy - py)}{way(tiles, finals=finals)})"))
-                    # 같은 곳으로 가는 출구가 여럿 (달맞이산 사다리): 'MtMoon_B1F at x=5, y=6' 처럼 집어서 갈 수 있게
-                    remember("exit", dest, *(f"{dest} at x={tx}, y={wy}" for tx in xs))
-        if grid is not None and reach is not None:  # 맵 끝으로 이어지는 길 (Route 1 등)
-            try:
-                conns = read_connections(self.r, G_MAP_HEADER)
-            except Exception:
-                conns = []
-            for direction, cg, cn in conns:
-                tiles, final = edge_tiles(grid, direction)
-                path = route_to(reach, tiles, final)
-                dest = map_name(cg, cn)
-                if path is None:
-                    edges.append(f"MAP EDGE {direction} -> {dest}: no walkable path from here")
-                else:
-                    edges.append(f"MAP EDGE {direction} -> {dest}; walk: {compress(path)}")
-                    last[0] = path
-                    remember("exit", direction, f"MAP EDGE {direction}", dest)
-        found.sort(key=lambda t: t[0])
-        # 출구는 멀어도 전부 남긴다. 피드백(스크린샷): 달맞이산 B2F (31,13) 에서 진짜 길인 (5,10) 사다리가 26칸 떨어져
-        # 가까운 사람/아이템 10개에 밀려 목록에서 빠짐 -> 공략이 '목록에서 사다리를 찾아라' 로 바뀌고, 가장 가까운
-        # (방금 내려온) 사다리로 올라가 B1F (17,5) <-> B2F (31,11) 를 4판이 같이 맴돎
-        exits = [t for t in found if t[1].startswith(("EXIT", "You are standing ON"))]
-        others = [t for t in found if t not in exits][:max(limit - len(exits), 4)]
-        return facing, [t[1] for t in sorted(exits + others, key=lambda t: t[0])] + edges
+        """(보는 쪽, 주변 목록 문장들). 길은 self.routes / self.reach, 바위는 self.boulders 에 남는다 (nearby.py)"""
+        from .nearby import Nearby
+        return Nearby(self, group, num, px, py, radius).look(limit)
 
     # --- 전체 상태 ---
     MISREAD_RETRIES = 3  # 오프닝/이상한 위치로 읽히면 몇 번 더 읽어 보나

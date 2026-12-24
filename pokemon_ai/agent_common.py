@@ -15,23 +15,32 @@ from pathlib import Path
 import anthropic
 from PIL import Image
 
+from . import journal
+from .advisor import map_key as plain
 from .bridge import MGBABridge
 from .firered import FireRedMemory, GameState, G_MAIN, G_MAIN_IN_BATTLE_BYTE, G_SAVE_BLOCK1_PTR
-G_MAIN_CB2 = G_MAIN + 4
-
-
-def MOVES_NAME(mid: int) -> str:
-    from .gamedata import MOVES
-    return MOVES[mid][0] if mid in MOVES else ""   # pret include/main.h struct Main: callback1, callback2
-from . import journal
 from .costs import Ledger, call_cost
 from .learning import Learner
 from .maps import map_name
+from .pathing import OPPOSITE, STEP
 
 DEFAULT_MODEL = "claude-opus-5-5"
 # 서버 측 거절(refusal) 대체 모델 기능을 지원하는 모델들
 FALLBACK_MODELS = {"claude-opus-5-5", "claude-opus-5", "claude-sonnet-5-5", "claude-fable-5-2", "claude-fable-5-1"}
 FALLBACK_BETA = "server-side-fallback-2026-07-01"
+
+G_MAIN_CB2 = G_MAIN + 4                            # pret include/main.h struct Main: callback1, callback2
+
+
+def MOVES_NAME(mid: int) -> str:
+    from .gamedata import MOVES
+    return MOVES[mid][0] if mid in MOVES else ""
+
+
+def has_status(mon, *kinds: str) -> bool:
+    """상태 이상이 kinds 중 하나인지 (SLP, PAR, FRZ, PSN, BRN)"""
+    return mon is not None and str(mon.status or "").upper()[:3] in kinds
+
 
 BUTTONS = ["A", "B", "START", "SELECT", "UP", "DOWN", "LEFT", "RIGHT", "L", "R", "WAIT"]
 DIRECTIONS = ["UP", "DOWN", "LEFT", "RIGHT"]
@@ -248,8 +257,6 @@ def _where(e: Exception) -> str:
         return ""
     f = tb[-1]
     return f" [{type(e).__name__} at {f.filename.replace(chr(92), '/').rsplit('/', 1)[-1]}:{f.lineno} {f.name}]"
-
-
 
 
 _STARTED_VERSION: str | None = None

@@ -18,7 +18,7 @@ Sokoban BFS 를 돌려 구한 밀기 순서.
 """
 from __future__ import annotations
 
-STEP = {"UP": (0, -1), "DOWN": (0, 1), "LEFT": (-1, 0), "RIGHT": (1, 0)}
+from .pathing import STEP
 
 # (플레이어가 설 칸 x, y, 미는 방향)
 CHAINS = {
@@ -43,7 +43,7 @@ CHAINS = {
 VR_VARS = {"vr1": 0x4064, "vr2a": 0x4065, "vr2b": 0x4066, "vr3": 0x4067}
 FLAG_USE_STRENGTH = 0x805
 FLAG_3F_BOULDER_GONE = 0x059   # FLAG_HIDE_VICTORY_ROAD_3F_BOULDER: 구멍에 떨어뜨리면 설정 (Route23 에 가면 다시 꺼짐)
-BOULDER_GFX = 97               # OBJ_EVENT_GFX_PUSHABLE_BOULDER
+
 
 # 2F 출구 쪽 (3F (37,10) 에서 내려온 곳): 바위 없이 Route23 출구 (47~49, 12~13) 와 이어진 칸 (x 36~49, y 8~12)
 def in_2f_exit_area(x: int, y: int) -> bool:

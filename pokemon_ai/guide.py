@@ -339,7 +339,7 @@ def _gym(town: str, leader: str):
 
 
 def _center(town: str):
-    return lambda st: (f"go_to Nurse and press A through her text to heal." if _hurt(st)
+    return lambda st: ("go_to Nurse and press A through her text to heal." if _hurt(st)
                        else f"you are healed: leave with go_to {town}.")
 
 
@@ -2438,10 +2438,6 @@ def _art_ball_trip(st) -> bool:
     """공이 없고 하이퍼볼 1개 값 (1200) 이 있으면 연분홍 상점에 다녀온다 (agent._legend_plan 은 그때 도망친다)"""
     from .advisor import BALLS, bag_count
     return not bag_count(st, BALLS) and getattr(st, "money", 0) >= 1200 and not _badly_hurt(st)
-
-
-def _art_out(st) -> bool:
-    return _badly_hurt(st) or _art_ball_trip(st)
 
 
 def _art_viridian(st):

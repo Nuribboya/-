@@ -97,6 +97,7 @@ def types_of(mon) -> tuple:
 
 
 def map_key(name: str) -> str:
+    """이름 비교용: 대문자와 숫자만 ('Lt. Surge' = 'LT SURGE', 'VINE WHIP' = 'VineWhip')"""
     return "".join(ch for ch in name.upper() if ch.isalnum())
 
 
@@ -710,12 +711,6 @@ _BAD_EFFECTS = {"DREAM_EATER": 0.0, "EXPLOSION": 0.2, "RECHARGE": 0.6, "SKULL_BA
 
 def plan_foes(state) -> tuple[str, list[tuple]]:
     """(설명, [상대 타입 튜플...]) : 앞으로 싸울 상대"""
-    from .guide import STAGES, current
-    try:
-        i, _ = current(state)
-        keys = [s.key for s in STAGES[i:]]
-    except Exception:
-        keys = []
     gym = next_gym(state)
     if gym and gym[0] != "league":
         return gym[1], [tuple(gym[2])] * 4
@@ -754,11 +749,6 @@ def _move_hit(mid: int, user, foe_types) -> float:
     st = getattr(user, "pstats", ()) or ()
     stat = (st[0] if mtype in PHYSICAL_TYPES else st[3]) if len(st) >= 4 else 100
     return base * stab * mult(mtype, foe_types) * stat / 100
-
-
-def moveset_value(user, move_ids, foes) -> float:
-    """상대마다 가장 센 기술의 기대 데미지 합 (상대별 최선의 한 수)"""
-    return sum(max([_move_hit(mid, user, ft) for mid in move_ids] + [0.0]) for ft in foes)
 
 
 def team_value(party, movesets, foes, core) -> float:

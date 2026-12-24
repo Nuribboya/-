@@ -286,7 +286,7 @@ def render(clip: Path, meta: dict, out: Path, ffmpeg: str) -> float:
         for i, line in enumerate(lines):
             texts.append((line, size, "0xFFD23F", int(y + i * size * 1.12)))
         texts.append((sub, min(52, int(960 / (0.70 * max(1, len(sub))))), "white", int(y + len(lines) * size * 1.12 + 34)))
-        chain = f"[0:v]scale=1080:720:flags=neighbor,setsar=1[g];[1:v][g]overlay=0:620:shortest=1"
+        chain = "[0:v]scale=1080:720:flags=neighbor,setsar=1[g];[1:v][g]overlay=0:620:shortest=1"
         for i, (t, s, color, ty) in enumerate(texts):
             (Path(td) / f"t{i}.txt").write_text(t, encoding="utf-8")
             chain += f",drawtext=fontfile=f.ttf:textfile=t{i}.txt:expansion=none:fontsize={s}:fontcolor={color}:x=(w-text_w)/2:y={ty}"

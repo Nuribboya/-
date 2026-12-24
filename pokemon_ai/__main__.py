@@ -30,7 +30,7 @@ def check_rom(bridge: MGBABridge) -> bool:
     return True
 
 
-def main(argv: list[str] | None = None) -> int:
+def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(prog="pokemon_ai", description="Claude로 포켓몬 파이어레드를 플레이")
     p.add_argument("--host", default="127.0.0.1")
     p.add_argument("--port", type=int, default=8888)
@@ -129,195 +129,247 @@ def main(argv: list[str] | None = None) -> int:
                     help="로컬 모델 문맥 크기. 그래픽 메모리가 모자라면(ollama ps 에 CPU 가 섞이면) 줄이세요")
     pl.add_argument("--local-think", choices=["auto", "on", "off"], default="auto",
                     help="로컬 모델의 생각 모드 (thinking 모델에서 off 로 두면 빨라짐)")
+    return p
 
-    args = p.parse_args(argv)
 
-    if args.cmd == "feedback":
-        from . import feedback
-        if args.setup:
-            feedback.setup(Path(args.root))
-            return 0
-        from .updater import Watcher
-        rc = feedback.run_poster(Path(args.root), watcher=Watcher())
-        if rc == feedback.RESTART:  # 피드백 창도 새 코드로 다시 시작 (예전 코드로 계속 돌지 않게)
-            return restart_with_new_code(argv)
-        return rc
-    if args.cmd == "show":
-        from . import show
-        from .updater import Watcher
-        rc = show.run(Path(args.root), args.screen_port, watcher=Watcher())
-        return restart_with_new_code(argv) if rc == show.RESTART else rc
-    if args.cmd == "voice":
-        from . import voice_setup
-        return voice_setup.setup(Path(args.root))
-    if args.cmd == "update":
-        from .updater import update
-        update()
+# ---- 명령마다 함수 하나: (args, argv) -> 끝낼 때의 번호 (0 = 정상) ----
+def cmd_feedback(args, argv) -> int:
+    from . import feedback
+    if args.setup:
+        feedback.setup(Path(args.root))
         return 0
-    if args.cmd == "stats":
-        from .learning import RunLog
-        print(RunLog.report(Path(args.workdir) / "runs.json"))
+    from .updater import Watcher
+    rc = feedback.run_poster(Path(args.root), watcher=Watcher())
+    # 피드백 창도 새 코드로 다시 시작 (예전 코드로 계속 돌지 않게)
+    return restart_with_new_code(argv) if rc == feedback.RESTART else rc
+
+
+def cmd_show(args, argv) -> int:
+    from . import show
+    from .updater import Watcher
+    rc = show.run(Path(args.root), args.screen_port, watcher=Watcher())
+    return restart_with_new_code(argv) if rc == show.RESTART else rc
+
+
+def cmd_voice(args, argv) -> int:
+    from . import voice_setup
+    return voice_setup.setup(Path(args.root))
+
+
+def cmd_update(args, argv) -> int:
+    from .updater import update
+    update()
+    return 0
+
+
+def cmd_stats(args, argv) -> int:
+    from .learning import RunLog
+    print(RunLog.report(Path(args.workdir) / "runs.json"))
+    return 0
+
+
+def cmd_chat(args, argv) -> int:
+    from . import chatplay
+    root = Path(args.root)
+    if args.say is not None:
+        return _chat_say(root, args.say)
+    if args.set_key or args.source or args.game:
+        root.mkdir(parents=True, exist_ok=True)
+        if args.set_key:
+            chatplay.key_path(root).write_text(args.set_key.strip(), encoding="utf-8")
+        cfg = chatplay.save_config(root, source=args.source, game=args.game)
+        print(f"저장했습니다. 번호 없는 부탁은 게임{cfg['game']} 이 받습니다")
         return 0
-    if args.cmd == "chat":
-        from . import chatplay
-        root = Path(args.root)
-        if args.say is not None:
-            ask = chatplay.parse_request(args.say)
-            if ask:
-                game = ask[0] or chatplay.load_config(root)["game"]
-                chatplay.push_request(root, game, ask[1], ask[2])
-                print(f"Sent to game{game}: {ask[1]} #{ask[2]}. Watch the text under that game.")
-                return 0
-            cmd = chatplay.parse_command(args.say) if chatplay.load_config(root).get("direct") is True else None
-            if cmd is None:
-                import time
-                if chatplay.Ballot(root).hear("test", args.say, time.time()):
-                    print("Vote counted. Watch the big screen (camera) or the bottom right panel (yes / no).")
-                    return 0
-                print("Not a request. Try: 2 / turbo / game 1 leave out Charmander / game 1 bring back Charmander / "
-                      "game 1 Pidgey first / game 1 catch Pikachu  (yes / no works only during a boss battle)")
-                return 1
-            chatplay.push(root, *cmd, who="test")
-            print(f"보냄: {cmd[0]} x{cmd[1]} -> 게임{chatplay.load_config(root)['game']}")
-            return 0
-        if args.set_key or args.source or args.game:
-            root.mkdir(parents=True, exist_ok=True)
-            if args.set_key:
-                chatplay.key_path(root).write_text(args.set_key.strip(), encoding="utf-8")
-            cfg = chatplay.save_config(root, source=args.source, game=args.game)
-            print(f"저장했습니다. 번호 없는 부탁은 게임{cfg['game']} 이 받습니다")
-            return 0
-        return chatplay.listen(root)
-    if args.cmd == "highlights":
-        from .highlights import watch
-        return watch(Path(args.root), once=args.once)
-    if args.cmd == "streamlabs":
-        from .streamlabs import run_listener, token_path
-        root = Path(args.root)
-        if args.set_token:
-            root.mkdir(parents=True, exist_ok=True)
-            token_path(root).write_text(args.set_token.strip(), encoding="utf-8")
-            print(f"토큰을 저장했습니다: {token_path(root)}  (이 파일은 남에게 보여주지 마세요)")
-            return 0
-        return run_listener(root)
-    if args.cmd in ("donate", "meter"):
-        from .costs import Ledger, add_donation
-        if args.cmd == "donate":
-            add_donation(Path(args.root), args.amount, args.name)
-            print(f"후원 기록: ${args.amount:.2f} {args.name} (AI 가 다음 행동 때 화면에 반영합니다)")
-        lg = Ledger(Path(args.root), "-")
-        ct, cm = lg.cost_totals()
-        dt, dm, last = lg.donation_totals()
-        print(f"오늘  AI 비용 ${ct:.2f} / 후원 ${dt:.2f}\n이번 달 AI 비용 ${cm:.2f} / 후원 ${dm:.2f}\n마지막 후원: {last or '-'}")
+    return chatplay.listen(root)
+
+
+def _chat_say(root: Path, text: str) -> int:
+    """시험: 채팅에 text 가 올라온 것처럼"""
+    from . import chatplay
+    ask = chatplay.parse_request(text)
+    if ask:
+        game = ask[0] or chatplay.load_config(root)["game"]
+        chatplay.push_request(root, game, ask[1], ask[2])
+        print(f"Sent to game{game}: {ask[1]} #{ask[2]}. Watch the text under that game.")
         return 0
-    if args.cmd == "journal":
-        jp = Path(args.workdir) / "JOURNAL.md"
-        print(jp.read_text(encoding="utf-8") if jp.exists() else "아직 일지가 없습니다 (판이 한 번 끝나면 생깁니다).")
+    cmd = chatplay.parse_command(text) if chatplay.load_config(root).get("direct") is True else None
+    if cmd is not None:
+        chatplay.push(root, *cmd, who="test")
+        print(f"보냄: {cmd[0]} x{cmd[1]} -> 게임{chatplay.load_config(root)['game']}")
         return 0
-    if args.cmd == "lessons":
-        from .learning import ai_label
-        path = Path(args.workdir) / "lessons.json"
-        if not path.exists() and (Path(args.workdir) / "shared" / "lessons.json").exists():
-            path = Path(args.workdir) / "shared" / "lessons.json"  # 여러 판이 같이 쓰는 교훈
-        items = json.loads(path.read_text(encoding="utf-8")) if path.exists() else []
-        for x in items:
-            by = f" ({ai_label(x['by'])}{', 자동' if x.get('auto') else ''})" if x.get("by") else ""
-            print(f"#{x['id']} [{x['map'] or 'general'}/{x['context']}]{by} {x['situation']}\n    -> {x['lesson']}")
-        print(f"총 {len(items)}개 ({path})")
+    import time
+    if chatplay.Ballot(root).hear("test", text, time.time()):
+        print("Vote counted. Watch the big screen (camera) or the bottom right panel (yes / no).")
         return 0
-    if args.cmd == "autostart":
-        from .autostart import run_autostart
-        extra = args.play_args[1:] if args.play_args[:1] == ["--"] else args.play_args
-        return run_autostart(mode=args.mode, count=args.count, base_port=args.port, emu=args.emu,
-                             emu_args=args.emu_args, local_model=args.local_model, local_ctx=args.local_ctx,
-                             coach_model=args.coach_model, max_actions=args.max_actions,
-                             workdir_root=args.workdir, extra=extra, one_window=not args.many_windows)
-    if args.cmd == "multi":
-        from .multi import DEFAULT_EMU, run_multi
-        play_args = args.play_args[1:] if args.play_args[:1] == ["--"] else args.play_args
-        count = max(1, min(args.count, 16))
-        return run_multi(args.emu or str(DEFAULT_EMU), args.rom, count, args.port, args.workdir, args.emu_args, play_args)
-    bridge = MGBABridge(args.host, args.port)
-    if not bridge.ping():
-        print("브리지 응답이 없습니다.")
+    print("Not a request. Try: 2 / turbo / game 1 leave out Charmander / game 1 bring back Charmander / "
+          "game 1 Pidgey first / game 1 catch Pikachu  (yes / no works only during a boss battle)")
+    return 1
+
+
+def cmd_highlights(args, argv) -> int:
+    from .highlights import watch
+    return watch(Path(args.root), once=args.once)
+
+
+def cmd_streamlabs(args, argv) -> int:
+    from .streamlabs import run_listener, token_path
+    root = Path(args.root)
+    if args.set_token:
+        root.mkdir(parents=True, exist_ok=True)
+        token_path(root).write_text(args.set_token.strip(), encoding="utf-8")
+        print(f"토큰을 저장했습니다: {token_path(root)}  (이 파일은 남에게 보여주지 마세요)")
+        return 0
+    return run_listener(root)
+
+
+def cmd_donate(args, argv) -> int:
+    from .costs import add_donation
+    add_donation(Path(args.root), args.amount, args.name)
+    print(f"후원 기록: ${args.amount:.2f} {args.name} (AI 가 다음 행동 때 화면에 반영합니다)")
+    return cmd_meter(args, argv)
+
+
+def cmd_meter(args, argv) -> int:
+    from .costs import Ledger
+    lg = Ledger(Path(args.root), "-")
+    ct, cm = lg.cost_totals()
+    dt, dm, last = lg.donation_totals()
+    print(f"오늘  AI 비용 ${ct:.2f} / 후원 ${dt:.2f}\n이번 달 AI 비용 ${cm:.2f} / 후원 ${dm:.2f}\n마지막 후원: {last or '-'}")
+    return 0
+
+
+def cmd_journal(args, argv) -> int:
+    jp = Path(args.workdir) / "JOURNAL.md"
+    print(jp.read_text(encoding="utf-8") if jp.exists() else "아직 일지가 없습니다 (판이 한 번 끝나면 생깁니다).")
+    return 0
+
+
+def cmd_lessons(args, argv) -> int:
+    from .learning import ai_label
+    path = Path(args.workdir) / "lessons.json"
+    if not path.exists() and (Path(args.workdir) / "shared" / "lessons.json").exists():
+        path = Path(args.workdir) / "shared" / "lessons.json"  # 여러 판이 같이 쓰는 교훈
+    items = json.loads(path.read_text(encoding="utf-8")) if path.exists() else []
+    for x in items:
+        by = f" ({ai_label(x['by'])}{', 자동' if x.get('auto') else ''})" if x.get("by") else ""
+        print(f"#{x['id']} [{x['map'] or 'general'}/{x['context']}]{by} {x['situation']}\n    -> {x['lesson']}")
+    print(f"총 {len(items)}개 ({path})")
+    return 0
+
+
+def _extra(args) -> list[str]:
+    """-- 뒤에 적은 play 옵션"""
+    return args.play_args[1:] if args.play_args[:1] == ["--"] else args.play_args
+
+
+def cmd_autostart(args, argv) -> int:
+    from .autostart import run_autostart
+    return run_autostart(mode=args.mode, count=args.count, base_port=args.port, emu=args.emu,
+                         emu_args=args.emu_args, local_model=args.local_model, local_ctx=args.local_ctx,
+                         coach_model=args.coach_model, max_actions=args.max_actions,
+                         workdir_root=args.workdir, extra=_extra(args), one_window=not args.many_windows)
+
+
+def cmd_multi(args, argv) -> int:
+    from .multi import DEFAULT_EMU, run_multi
+    count = max(1, min(args.count, 16))
+    return run_multi(args.emu or str(DEFAULT_EMU), args.rom, count, args.port, args.workdir, args.emu_args, _extra(args))
+
+
+def cmd_check(args, argv) -> int:
+    bridge = _connect(args)
+    if bridge is None:
         return 1
+    check_rom(bridge)
+    print(FireRedMemory(bridge).state().summary())
+    return 0
 
-    if args.cmd == "check":
-        check_rom(bridge)
-        print(FireRedMemory(bridge).state().summary())
-        return 0
 
-    if args.cmd == "press":
-        for b in args.buttons:
-            bridge.press(b.upper())
-        return 0
+def cmd_press(args, argv) -> int:
+    bridge = _connect(args)
+    if bridge is None:
+        return 1
+    for b in args.buttons:
+        bridge.press(b.upper())
+    return 0
 
+
+def _connect(args) -> MGBABridge | None:
+    bridge = MGBABridge(args.host, args.port)
+    if bridge.ping():
+        return bridge
+    print("브리지 응답이 없습니다.")
+    return None
+
+
+# ---- play: AI 플레이 ----
+def cmd_play(args, argv) -> int:
+    bridge = _connect(args)
+    if bridge is None:
+        return 1
     if not check_rom(bridge) and not args.force:
         print("--force 로 강제 실행할 수 있지만 상태 정보가 틀릴 수 있습니다.")
         return 1
     if args.load_slot is not None:
         bridge.load_state(args.load_slot)
+    make_agent = _agent_maker(args, bridge)
+    if make_agent is None:
+        return 1
+    from .feedback import emulator_back
+    emulator_back(Path(args.workdir).resolve().parent)  # 여기까지 왔으면 에뮬레이터에 연결된 상태
+    if _play_runs(args, bridge, make_agent):
+        # 에뮬레이터는 포트마다 AI 하나만 받는다. 이전 프로세스가 연결을 쥔 채로 새 프로세스를 띄우면
+        # 새 AI 는 영영 응답을 못 받아 "AI not connected" 가 된다 -> 먼저 연결을 놓는다.
+        try:
+            bridge.close()
+        except Exception:
+            pass
+        return restart_with_new_code(argv)
+    return 0
 
+
+def _agent_maker(args, bridge):
+    """판마다 새 AI 를 만드는 함수. 옵션이 맞지 않으면 None"""
     from .agent import Agent  # anthropic 패키지는 play 에서만 필요
-
     common = dict(model=args.model, effort=args.effort, episode_turns=args.episode_turns,
                   save_every=args.save_every, save_slot=args.save_slot, workdir=args.workdir,
                   stuck_threshold=args.stuck_threshold, checkpoint_slot=args.checkpoint_slot,
                   rewind_on_whiteout=args.rewind_on_whiteout, share=not args.no_share, persona=args.persona,
                   team=args.team)
-    if args.local_only and not args.local_model:
-        print("--local-only 는 --local-model 과 같이 써야 합니다 (예: --local-model qwen3-vl:8b)")
-        return 1
-    local = None
-    if args.local_model:
-        from .hybrid import HybridAgent, OllamaModel
-        think = {"auto": False, "on": True, "off": False}[args.local_think]  # auto: 끄기를 시도하고, 지원 안 하면 기본값
-        local = OllamaModel(args.local_model, args.ollama_url, think=think, num_ctx=args.local_ctx)
-        print(f"혼합 모드: 로컬 {args.local_model}" + (" 단독 (Claude 안 씀)" if args.local_only else f" + Claude 코치 {args.model}"))
-
-    def make_agent():
-        if local is not None:
-            return HybridAgent(bridge, local, claude_every=args.claude_every, coach_turns=args.coach_turns,
+    if not args.local_model:
+        if args.local_only:
+            print("--local-only 는 --local-model 과 같이 써야 합니다 (예: --local-model qwen3-vl:8b)")
+            return None
+        return lambda: Agent(bridge, **common)
+    from .hybrid import HybridAgent, OllamaModel
+    think = {"auto": False, "on": True, "off": False}[args.local_think]  # auto: 끄기를 시도하고, 지원 안 하면 기본값
+    local = OllamaModel(args.local_model, args.ollama_url, think=think, num_ctx=args.local_ctx)
+    print(f"혼합 모드: 로컬 {args.local_model}" + (" 단독 (Claude 안 씀)" if args.local_only else f" + Claude 코치 {args.model}"))
+    return lambda: HybridAgent(bridge, local, claude_every=args.claude_every, coach_turns=args.coach_turns,
                                local_only=args.local_only, local_temp=args.local_temp, **common)
-        return Agent(bridge, **common)
 
+
+def _play_runs(args, bridge, make_agent) -> bool:
+    """한 판씩 이어서 플레이. 새 버전을 받아 다시 시작해야 하면 True"""
     from .updater import UpdateAvailable, Watcher
     from .feedback import emulator_back
-    emulator_back(Path(args.workdir).resolve().parent)  # 여기까지 왔으면 에뮬레이터에 연결된 상태
     watcher = Watcher() if args.auto_update else None
     restart = False
     crash_times: list[float] = []
     while True:
-        crashed = False
+        crashed = interrupted = False
         agent = make_agent()  # 판마다 새로 만든다: 새 판 번호, 지난 판 일지/조언을 다시 읽음
         agent.update_watcher = watcher
-        interrupted = False
         if _cleared(agent, bridge):
             break
         try:
             agent.run(max_actions=args.max_actions)
         except UpdateAvailable:
             restart = True
-        except Exception as e:  # 오류는 피드백으로 바로 올린다
-            from . import feedback
-            from .updater import local_version
-            from .bridge import EmulatorGone
-            root = Path(args.workdir).resolve().parent
-            if not isinstance(e, EmulatorGone) or feedback.first_emulator_down(root):
-                feedback.record(root, "crash", Path(args.workdir).name,
-                                error=feedback.crash_text(e), version=local_version())
-            if not args.keep_going:
+        except Exception as e:
+            _record_crash(args, e)
+            if not args.keep_going or not _wait_after_crash(crash_times):
                 raise
-            # 방송용(--keep-going): 오류로 AI 가 꺼져 있지 않도록, 기록하고 잠깐 쉰 뒤 새 판으로 다시 시작
-            import time as _time
-            import traceback as _tb
-            _tb.print_exc()
-            crash_times = [t for t in crash_times if _time.time() - t < 1800] + [_time.time()]
-            if len(crash_times) > 5:
-                print("\n30분 안에 오류가 6번 났습니다. 같은 오류가 반복되는 것 같아 멈춥니다 (피드백에 올라감).")
-                raise
-            print(f"\n[자동 복구] 오류가 나서 30초 뒤 다시 시작합니다 ({len(crash_times)}/5)...")
-            _time.sleep(CRASH_WAIT)
             crashed = True
         except KeyboardInterrupt:
             interrupted = True
@@ -349,15 +401,44 @@ def main(argv: list[str] | None = None) -> int:
             break
         print("\n=== 다음 판으로 이어서 계속합니다 (--keep-going) ===")
     print(f"토큰 사용량: {agent.usage}")
-    if restart:
-        # 에뮬레이터는 포트마다 AI 하나만 받는다. 이전 프로세스가 연결을 쥔 채로 새 프로세스를 띄우면
-        # 새 AI 는 영영 응답을 못 받아 "AI not connected" 가 된다 -> 먼저 연결을 놓는다.
-        try:
-            bridge.close()
-        except Exception:
-            pass
-        return restart_with_new_code(argv)
-    return 0
+    return restart
+
+
+def _record_crash(args, e: Exception) -> None:
+    """오류는 피드백으로 바로 올린다 (에뮬레이터가 꺼진 건 처음 한 번만)"""
+    from . import feedback
+    from .bridge import EmulatorGone
+    from .updater import local_version
+    root = Path(args.workdir).resolve().parent
+    if not isinstance(e, EmulatorGone) or feedback.first_emulator_down(root):
+        feedback.record(root, "crash", Path(args.workdir).name,
+                        error=feedback.crash_text(e), version=local_version())
+
+
+def _wait_after_crash(crash_times: list[float]) -> bool:
+    """방송용(--keep-going): 오류로 AI 가 꺼져 있지 않도록 잠깐 쉰 뒤 새 판으로 다시 시작한다 (except 안에서 부른다).
+    30분 안에 6번째면 False"""
+    import time
+    import traceback
+    traceback.print_exc()
+    crash_times[:] = [t for t in crash_times if time.time() - t < 1800] + [time.time()]
+    if len(crash_times) > 5:
+        print("\n30분 안에 오류가 6번 났습니다. 같은 오류가 반복되는 것 같아 멈춥니다 (피드백에 올라감).")
+        return False
+    print(f"\n[자동 복구] 오류가 나서 30초 뒤 다시 시작합니다 ({len(crash_times)}/5)...")
+    time.sleep(CRASH_WAIT)
+    return True
+
+
+COMMANDS = {"feedback": cmd_feedback, "show": cmd_show, "voice": cmd_voice, "update": cmd_update, "stats": cmd_stats,
+            "chat": cmd_chat, "highlights": cmd_highlights, "streamlabs": cmd_streamlabs, "donate": cmd_donate,
+            "meter": cmd_meter, "journal": cmd_journal, "lessons": cmd_lessons, "autostart": cmd_autostart,
+            "multi": cmd_multi, "check": cmd_check, "press": cmd_press, "play": cmd_play}
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = build_parser().parse_args(argv)
+    return COMMANDS[args.cmd](args, argv)
 
 
 CRASH_WAIT = 30  # 초

@@ -121,7 +121,7 @@ class ItemsMixin:
             guided = self._guided_now()
             if guided:
                 return ("heal works only in battle (outside battle, the Nurse at a Pokemon Center heals for free), "
-                        f"so went on with the plan: " + self.do_go_to(guided))
+                        "so went on with the plan: " + self.do_go_to(guided))
             raise ValueError("heal works in battle. Outside battle, heal for free at a Pokemon Center (talk to the nurse).")
         revive = self._league_revive(st) or self._league_pp(st)
         if revive:
@@ -132,7 +132,6 @@ class ItemsMixin:
             return "Your Pokemon fainted, so it cannot be healed now: " + self.do_switch("BEST")
         items = st.bag.get("Items", [])
         cures = {c for pair in CURES.values() for c in pair}
-        simple = lambda v: "".join(ch for ch in v.upper() if ch.isalnum())
         healers = [(i, n, q) for i, (n, q) in enumerate(items) if (n in HEAL_HP or n in cures) and q > 0]
         if not healers:
             # 피드백(game1/2): 거절 메시지 뒤에도 heal/switch 만 반복 -> 그 턴은 바로 싸운다
@@ -156,8 +155,8 @@ class ItemsMixin:
             self._skip_battle_heal = True
             return "The last potion did not raise HP, so you fight this turn: " + self.do_fight("BEST")
         self._last_heal = (foe_key, me0.species_id, me0.hp) if me0 is not None else None
-        want = simple(item)
-        pick = next((h for h in healers if simple(h[1]) == want), None)
+        want = plain(item)
+        pick = next((h for h in healers if plain(h[1]) == want), None)
         if pick is None:
             me = st.battle_player
             status = (me.status or "")[:3] if me else ""
@@ -221,15 +220,8 @@ class ItemsMixin:
         mon = st.party[slot]
         before = items[idx][1]
         hp0 = mon.hp
-        press = lambda b, w: self.bridge.press(b, hold=6, wait=w)
-        for _ in range(2):
-            press("B", 20)
-        cur = self.mem.u8(self.START_MENU_CURSOR)
-        press("START", 40)
-        bag_pos = self._start_menu_row(st, 2)                 # POKeDEX, POKeMON, BAG
-        for _ in range(abs(bag_pos - cur)):
-            press("UP" if cur > bag_pos else "DOWN", 10)
-        press("A", 150)                                     # 가방 (화면 전환)
+        press = self._tap
+        self._open_start_menu(st, 2)                        # 가방
         for _ in range(3):
             press("LEFT", 12)                               # Items 주머니 (끝에서 돌지 않음)
         for _ in range(len(items) + 1):
@@ -601,8 +593,7 @@ class ItemsMixin:
         if st.in_battle or not (st.map_name.endswith("_Mart") or st.map_name in MART_ITEMS):
             raise ValueError("buy works inside a Poke Mart (a map ending in _Mart). go_to the town's Mart first.")
         stock = MART_ITEMS.get(st.map_name, ["POKE BALL"])
-        simple = lambda v: "".join(ch for ch in v.upper() if ch.isalnum())
-        want = simple(item) if item else ""
+        want = plain(item) if item else ""
         if not want:
             # 피드백(게임4): 안내가 SUPER POTION 을 사라고 했는데 모델이 item 을 빼먹어 ULTRA BALL 을 골랐다.
             # item 이 없으면 안내의 회복약 계획을 먼저 따른다
@@ -618,16 +609,16 @@ class ItemsMixin:
             if plan is None and "buy with item" in line:
                 plan = guide._potion_plan(st, st.map_name)
             if plan:
-                want, quantity = simple(plan[0]), plan[1]
+                want, quantity = plain(plan[0]), plan[1]
         clerk = MART_CLERK.get(st.map_name, "shop clerk")
         stock2, clerk2 = MART_SECOND.get(st.map_name, ([], ""))
-        if want and (want in ("BALL", "BALLS", "POKEBALLS") or any(simple(n) in (want, want.rstrip("S")) for n in stock2)):
+        if want and (want in ("BALL", "BALLS", "POKEBALLS") or any(plain(n) in (want, want.rstrip("S")) for n in stock2)):
             stock, clerk = stock2 or stock, clerk2 or clerk      # 무지개 백화점 2층: 도구 점원은 TM 점원과 따로
         if not want or want in ("BALL", "BALLS", "POKEBALLS"):
             # 피드백: 연분홍 상점 목록 맨 위는 ULTRA BALL (1200). 공은 이 상점에서 가장 싼 공으로
             name = next((n for n in stock if n in BALLS), stock[0])
         else:
-            name = next((n for n in stock if simple(n) == want or simple(n) == want.rstrip("S")), None)
+            name = next((n for n in stock if plain(n) == want or plain(n) == want.rstrip("S")), None)
             if name is None:
                 raise ValueError(f"this Mart does not sell '{item}'. It sells: {', '.join(stock)}.")
         index = stock.index(name)

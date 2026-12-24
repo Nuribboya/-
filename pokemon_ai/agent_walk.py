@@ -1,9 +1,23 @@
-"""Agent 의 걷기/길찾기/go_to/챔피언로드/공략 길 안내 (agent.py 에서 나눔: 동작은 그대로)."""
+"""Agent 의 걷기/길찾기/go_to/챔피언로드/공략 길 안내 (agent.py 에서 나눔)."""
 
 from __future__ import annotations
 
+from dataclasses import dataclass, field
+
 from .agent_common import *  # noqa: F401,F403
 from .agent_common import _where, _version  # noqa: F401
+
+
+@dataclass
+class Trip:
+    """go_to 한 번: 어디로, 남은 길, 지금까지 한 일"""
+    key: str                     # 경로 이름 (길을 다시 구할 때 쓴다)
+    kind: str                    # exit = 그 칸으로 들어가기, talk = 옆에 서서 바라보고 A
+    path: list
+    walked: int = 0
+    replans: int = 0
+    log: list = field(default_factory=list)
+    refusal: str = ""            # 못 가는 칸이라 그만둘 때의 답
 
 
 class WalkMixin:
@@ -192,7 +206,7 @@ class WalkMixin:
         """피드백(game2): 무인발전소에 들어오자마자 'walk DOWN 3' 으로 입구 매트를 밟고 다시 10번도로로 나감 ->
         'go_to PowerPlant' -> 또 'walk DOWN 3' 을 몇 시간 반복 (공략은 'go_to Zapdos'). 걷는 길 위에 출구가 있고
         그 출구의 맵이 공략의 RIGHT NOW 에 없으면 공략 목표로 대신 간다"""
-        dx, dy = {"UP": (0, -1), "DOWN": (0, 1), "LEFT": (-1, 0), "RIGHT": (1, 0)}[direction]
+        dx, dy = STEP[direction]
         path = {(st.x + dx * i, st.y + dy * i) for i in range(1, max(1, min(int(steps), 15)) + 1)}
         dest = None
         for n in getattr(st, "nearby", []) or []:
@@ -649,7 +663,7 @@ class WalkMixin:
                         resets[floor] = resets.get(floor, 0) + 1
                         key = min(exits)[1]
                         return ("Victory Road: a boulder is out of place, so left this floor to reset the boulders "
-                                f"(go_to again from the next floor comes back): " + self.do_go_to(key))
+                                "(go_to again from the next floor comes back): " + self.do_go_to(key))
                 return (f"Victory Road: a boulder is out of place (pushed by hand?). Leave this floor and come back "
                         f"to reset the boulders. ({', '.join(log)})")
             if k >= len(chain):   # 바위는 스위치 위인데 변수가 아직: 한 번 더 상태를 읽는다
@@ -736,35 +750,34 @@ class WalkMixin:
         t = target.strip().lower().replace("map edge ", "")
         if t in routes:
             return t, routes[t]
-        simple = lambda v: "".join(ch for ch in v if ch.isalnum())
         # 피드백(game3): 'sign or machine at x=11, y=1' (포스터) 가 글자 포함 비교로 'x=11, y=10' (슬롯머신) 에 걸림.
         # 좌표가 있으면 좌표가 똑같은 것만
         xy = re.search(r"x=(\d+), *y=(\d+)", t)
         if xy:
             same = lambda k: (m := re.search(r"x=(\d+), *y=(\d+)", k)) and m.groups() == xy.groups()
-            name = simple(t[:xy.start()].replace(" at ", " "))
+            name = plain(t[:xy.start()].replace(" at ", " "))
             for k, v in routes.items():
-                if same(k) and (not name or name in simple(k) or simple(k[:k.find("x=")]) in name):
+                if same(k) and (not name or name in plain(k) or plain(k[:k.find("x=")]) in name):
                     return k, v
             for k, v in routes.items():
                 if same(k):
                     return k, v
             # 피드백(스크린샷 AI3/AI4): 계단 위에 서 있어 'rockethideout_b2f' 만 기록됨 -> 좌표 없는 같은 출구로
-            plain = t[:xy.start()].strip()
-            plain = plain[:-3].strip() if plain.endswith(" at") else plain
-            if plain in routes and routes[plain][0] == "exit":
-                return plain, routes[plain]
+            label = t[:xy.start()].strip()
+            label = label[:-3].strip() if label.endswith(" at") else label
+            if label in routes and routes[label][0] == "exit":
+                return label, routes[label]
             # 피드백(game1): 12번도로 관문 소녀는 돌아다님 (pret WANDER_AROUND) -> 'person at x=7, y=5' 가 (8,4) 로 옮겨
             # no route 반복. 사람이면 좌표가 달라도 같은 이름의 사람 (주변 목록 순서 = 가까운 순) 으로
-            if plain == "person" or plain.startswith("person "):
+            if label == "person" or label.startswith("person "):
                 for k, v in routes.items():
                     if k.startswith("person at ") and v[0] != "exit":
                         return k, v
             return None, None
         # 피드백(game2, 14:09): 'PalletTown_ProfessorOaksLab_PokeBall' 이 글자 포함 비교로 'professor oak' 에 걸려 오박사와만
         # 6번 말함. 볼을 찾으면 볼로, 연구소에서 정해진 스타팅(guide.STARTER)이 있으면 그 볼로
-        if "pokeball" in simple(t):
-            balls = [(k, v) for k, v in routes.items() if simple(k).startswith("pokeball") and v[0] != "exit"]
+        if "POKEBALL" in plain(t):
+            balls = [(k, v) for k, v in routes.items() if plain(k).startswith("POKEBALL") and v[0] != "exit"]
             from . import guide as _g
             from .personas import STARTER_BALL_X
             x = STARTER_BALL_X.get(getattr(_g, "STARTER", ""))
@@ -776,7 +789,7 @@ class WalkMixin:
             # (20,12) <-> (20,4) 를 40번 오감. 다른 맵 (이름 뒤에 _ 가 더 붙은 맵) 의 출구는 고르지 않는다
             if k.split(" at ")[0].startswith(t.replace(" ", "") + "_"):
                 continue
-            if simple(t) and (simple(t) in simple(k) or simple(k) in simple(t)):
+            if plain(t) and (plain(t) in plain(k) or plain(k) in plain(t)):
                 return k, v
         return None, None
 
@@ -820,22 +833,21 @@ class WalkMixin:
         now = next((ln for ln in text.splitlines() if ln.startswith("RIGHT NOW")), "")
         if not now:
             return ""
-        simple = lambda v: "".join(ch for ch in v.lower() if ch.isalnum())
-        names = {simple(key), simple(target)}
+        names = {plain(key), plain(target)}
         st = self.mem.state()
-        if "pokemoncenter" in simple(key) and any(m.hp < m.max_hp * 0.5 for m in st.party):
+        if "POKEMONCENTER" in plain(key) and any(m.hp < m.max_hp * 0.5 for m in st.party):
             # 피드백(game3): 5마리 기절인데 센터로 가려던 go_to 를 '공략과 다르다' 며 서쪽으로 돌림 -> 회복은 막지 않는다
             self._off_plan = None
             return ""
         # 피드백(game2): 체육관 안 'RIGHT NOW (ViridianCity_Gym): go_to Giovanni' 의 맵 이름표에 'viridiancity' 가 들어
         # 있어 'go_to ViridianCity' (밖으로) 를 공략대로라고 봄 -> 체육관 문 들락날락 3시간. 이름표는 빼고 본다
         body = self._now_body(now)
-        if any(n and n in simple(body) for n in names) or "goto" not in simple(body):
+        if any(n and n in plain(body) for n in names) or "GOTO" not in plain(body):
             self._off_plan = None
             return ""
         last, count = getattr(self, "_off_plan", None) or (None, 0)
-        count = count + 1 if last == simple(key) else 1
-        self._off_plan = (simple(key), count)
+        count = count + 1 if last == plain(key) else 1
+        self._off_plan = (plain(key), count)
         if count >= self.OFF_PLAN_ALLOW:
             self._off_plan = None
             return ""
@@ -983,23 +995,88 @@ class WalkMixin:
     def do_go_to(self, target: str) -> str:
         """Nearby 목록의 목표까지 계산된 경로를 끝까지 걷는다 (작은 모델이 여러 단계 경로를 못 따라가서).
         사람/NPC 가 길을 막으면 경로를 다시 계산한다."""
+        done, target = self._go_to_errands(target)
+        if done:
+            return done
+        done = self._go_to_from_here(target, self.mem.state().map_name)
+        if done:
+            return done
+        target, key, route, note = self._go_to_route(target)
+        if route is None:
+            return self._no_route(target)
+        off_plan = self._off_plan_exit(target, key, route[0])
+        if off_plan:
+            # 피드백(스크린샷): 막아도 작은 모델이 같은 출구를 계속 고집 -> 공략의 RIGHT NOW 가 짚은 목표로 대신 간다
+            # 거절 문장 앞부분에는 모델이 고른 출구('go_to MtMoon_B1F: that is NOT...') 가 있다 -> 공략 부분만 본다
+            # (피드백 game1: 거절한 출구로 그대로 가 버림 - 'went to MtMoon_B1F instead')
+            guided = self._guide_target(off_plan.split("Do this instead ->", 1)[-1])
+            if not guided:
+                return off_plan
+            away, (key, route) = key, self._find_route(guided)
+            if route is None:
+                # 피드백(game3): 노랑시티에서 'go_to Route8_WestEntrance' -> 공략 목표 IndigoPlateau_Exterior 는 날아갈
+                # 곳이라 걸어갈 경로가 없음 -> 'cannot unpack NoneType' 로 멈춤. 그 목표로 go_to 를 다시 (날아간다)
+                return f"({away} would lead away from the goal, so went to {guided} as the plan says) " + self.do_go_to(guided)
+            note = f"({away} would lead away from the goal, so went to {guided} instead, as the plan says) "
+        start = self._position()
+        trip = Trip(key, *route)
+        self._walk_trip(trip)
+        if trip.refusal:
+            return trip.refusal
+        end = self._position()
+        done = "arrived" if not trip.path else "stopped before the end"
+        return (f"{note}go_to {key}: {done} ({', '.join(trip.log)}). Position ({start[2]},{start[3]}) -> ({end[2]},{end[3]})"
+                + (" [map changed]" if end[:2] != start[:2] else ""))
+
+    # ---- go_to: 떠나기 전에 ----
+    def _go_to_errands(self, target: str) -> tuple[str, str]:
+        """걷기 전에 먼저 할 일 (가르치기, 장보기, 날아가기, 회복, 줍기, 선두 바꾸기). (한 일, 목표): 한 일이 있으면 그걸로 끝"""
         if "tree" in target.lower():
             st = self.mem.state()
             if not st.in_battle and self._cut_to_teach(st):
                 # 피드백(game4): 풀베기를 아무도 모르는데 'go_to small tree' + A 만 반복 (공략의 'learn 도구' 안내 무시).
                 # 나무 앞에선 CUT 이 있어야 하니 먼저 가방에서 가르친다
-                return "Nobody knows CUT yet, so CUT was taught first: " + self.do_teach_cut("BEST")
+                return "Nobody knows CUT yet, so CUT was taught first: " + self.do_teach_cut("BEST"), target
             target = self._planned_tree(target)
         target = self._viewer_center(target)
         shop = self._league_shop_first(target)
         if shop:
-            return shop
+            return shop, target
         hm, taught = self._teach_pending()
         if taught:
-            return taught
+            return taught, target
+        flown = self._go_to_by_air(target, hm)
+        if flown:
+            return flown, target
+        try:
+            patch = self._field_patch_up(self.mem.state())
+        except (ValueError, AttributeError, IndexError):
+            patch = ""
+        if patch:
+            return patch, target
+        try:
+            detour = self._item_detour(target)
+        except Exception:
+            detour = ""
+        if detour:
+            return detour, target
+        self._battle_heals = 0   # 배틀 밖에서 걸으면 다음 배틀의 회복약 횟수를 새로 센다
+        self._bag_failed, self._bag_fails = set(), {}
+        target = self._guide_exit(target)
+        try:
+            # 피드백(game1/2/4): 독수 앞에서 'switch VENUSAUR' (배틀 밖이라 에러) 반복, game2 는 독수에게 짐. 훈련용으로
+            # 약한 포켓몬을 맨 앞에 세운 채 관장에게 가면 첫 턴을 교체에 쓰고 센 포켓몬이 공짜로 맞는다
+            boss = any(b in target.lower() for b in self.BOSSES)
+            lead = self._ensure_trainee_lead(strongest=boss or self._vr_strong_lead(self.mem.state()), toward=target)
+        except Exception:
+            lead = ""
+        return (lead + self.do_go_to(target) if lead else ""), target
+
+    def _go_to_by_air(self, target: str, hm: str) -> str:
+        """날아갈 수 있으면 날아간다. hm = 아직 못 가르친 HM. 못 날면 ''"""
+        from . import guide
         if hm == "FLY":
             # 피드백(game1 STUCK, Route16): FLY 를 두 번 못 가르침 -> 걸어서 간다
-            from . import guide
             guide.FLY_GAVE_UP = True
         try:
             flown = self._fly_for(target, self.mem.state())
@@ -1008,256 +1085,206 @@ class WalkMixin:
         if flown:
             return flown
         try:
-            st_f = self.mem.state()
-            if self._fly_ready(target, st_f) and self._find_route(target)[1] is None:
+            if self._fly_ready(target, self.mem.state()) and self._find_route(target)[1] is None:
                 # 피드백(game1 STUCK): 날아갈 마을인데 날지도 걷지도 못한 채 반복 -> 세 번이면 걸어가는 길로
                 n = self.__dict__.setdefault("_fly_skips", {})
                 n[target] = n.get(target, 0) + 1
                 if n[target] >= 3:
-                    from . import guide
                     guide.FLY_GAVE_UP = True
         except Exception:
             pass
-        try:
-            patch = self._field_patch_up(self.mem.state())
-        except (ValueError, AttributeError, IndexError):
-            patch = ""
-        if patch:
-            return patch
-        try:
-            detour = self._item_detour(target)
-        except Exception:
-            detour = ""
-        if detour:
-            return detour
-        self._battle_heals = 0   # 배틀 밖에서 걸으면 다음 배틀의 회복약 횟수를 새로 센다
-        self._bag_failed, self._bag_fails = set(), {}
-        target = self._guide_exit(target)
-        lead_note = ""
-        try:
-            # 피드백(game1/2/4): 독수 앞에서 'switch VENUSAUR' (배틀 밖이라 에러) 반복, game2 는 독수에게 짐. 훈련용으로
-            # 약한 포켓몬을 맨 앞에 세운 채 관장에게 가면 첫 턴을 교체에 쓰고 센 포켓몬이 공짜로 맞는다
-            boss = any(b in target.lower() for b in self.BOSSES)
-            lead_note = self._ensure_trainee_lead(strongest=boss or self._vr_strong_lead(self.mem.state()),
-                                                  toward=target)
-        except Exception:
-            lead_note = ""
-        if lead_note:
-            return lead_note + self.do_go_to(target)
-        here = self.mem.state().map_name
+        return ""
+
+    def _go_to_from_here(self, target: str, here: str) -> str:
+        """지금 있는 맵이라서 따로 해야 하는 일: 사파리 입장, 아지트 엘리베이터, 이미 그 맵일 때"""
         if here == "FuchsiaCity_SafariZone_Entrance" and "safari" in target.lower():
             return self._enter_safari()
         if here == "RocketHideout_Elevator" and not getattr(self, "_riding", False):
             # 피드백(4게임 모두): 패널에서 A 뒤 층 메뉴를 못 다뤄 'go_to EXIT' -> 다시 패널 반복. 타기/내리기를 대신 한다
             from .guide import _key, current
-            st0 = self.mem.state()
+            st = self.mem.state()
             try:
-                stage = current(st0)[1]
+                stage = current(st)[1]
             except Exception:
                 stage = None
             # 비주기 전(hideout 단계)에만: 그 뒤엔 B4F 가 아니라 위층으로 나가야 한다
-            if _key(st0, "LIFT KEY") and (stage is None or stage.key in ("hideout", "tower")):
+            if _key(st, "LIFT KEY") and (stage is None or stage.key in ("hideout", "tower")):
                 return self._ride_hideout_elevator()
-        simple = lambda v: "".join(ch for ch in v.lower() if ch.isalnum())
-        if simple(target) and simple(target) == simple(here):
+        if plain(target) and plain(target) == plain(here):
             # 피드백(game2/3/4): 체육관 안에서 'go_to VermilionCity_Gym' -> 이름이 비슷한 출구 VermilionCity 로 나감
             # -> 다시 들어옴 반복. 이미 그 맵이면 공략의 RIGHT NOW 목표로 간다
             guided = self._guided_now()
-            if guided and simple(guided) != simple(here):
+            if guided and plain(guided) != plain(here):
                 return f"(you are already in {here}, so went to {guided} as the plan says) " + self.do_go_to(guided)
             raise ValueError(f"you are already in {here}. Pick a target from the Nearby list.")
+        return ""
+
+    # ---- go_to: 길 찾기 ----
+    def _go_to_route(self, target: str) -> tuple:
+        """(목표, 경로 이름, 경로 또는 None, 앞에 붙일 말). 지도에 없는 이름이면 공략이 말하는 목표로 바꿔 본다"""
         key, route = self._find_route(target)
-        fallback = ""
-        if route is None:
-            # 피드백(game2 STUCK): 공략은 'go_to person at x=13, y=11 (the scientist...)' 인데 모델이 'go_to scientist'
-            # -> 목록 이름은 'person' 이라 no route 40번. 공략 문장에 그 낱말이 나오면 바로 앞의 go_to 목표로 간다
-            alias = self._guide_alias(target)
-            if not alias:
-                # 피드백(game1 STUCK): 'go_to EXIT' / 'go_to PokeMart' 가 없는 목표라 40번 반복. 목표가 지도에 없으면
-                # 공략의 RIGHT NOW 가 짚은 (경로가 있는) 목표로 간다
-                try:
-                    from .guide import goal_text
-                    now = next((ln for ln in goal_text(self.mem.state()).splitlines()
-                                if ln.startswith("RIGHT NOW")), "")
-                except Exception:
-                    now = ""
-                alias = self._guide_target(now) if now else ""
-            if alias:
-                fallback = f"('{target}' is not on this map, so went to {alias} as the plan says) "
-                target = alias
-                key, route = self._find_route(target)
-        if route is None:
-            routes = getattr(self.mem, "routes", {}) or {}
-            names = ", ".join(sorted(routes)[:12])
-            # 피드백: 체육관 안에서 'go_to PokemonCenter' 40번. 다른 맵에 있는 곳이면 먼저 이 건물을 나가야 한다
-            exits = sorted({k for k, (kind, _) in routes.items() if kind == "exit" and " at x=" not in k})
-            hint = (f" '{target}' is not on this map: first leave through an exit (go_to {exits[0]}), then try "
-                    f"again from there." if exits else "")
-            # 피드백(game3): 지도 계산으로는 갈 수 있는 B1F 엘리베이터에 'no route'. 그 출구가 목록에서 어떻게 보이는지
-            # 앞부분에 남긴다 (피드백 표는 앞 100자만 보임)
-            seen = ""
+        if route is not None:
+            return target, key, route, ""
+        # 피드백(game2 STUCK): 공략은 'go_to person at x=13, y=11 (the scientist...)' 인데 모델이 'go_to scientist'
+        # -> 목록 이름은 'person' 이라 no route 40번. 공략 문장에 그 낱말이 나오면 바로 앞의 go_to 목표로 간다
+        alias = self._guide_alias(target)
+        if not alias:
+            # 피드백(game1 STUCK): 'go_to EXIT' / 'go_to PokeMart' 가 없는 목표라 40번 반복. 목표가 지도에 없으면
+            # 공략의 RIGHT NOW 가 짚은 (경로가 있는) 목표로 간다
             try:
-                dest = target.split(" at x=")[0].strip().lower()
-                line = next((n for n in self.mem.state().nearby if f"-> {dest}" in n.lower()), None)
-                seen = (f" [exit seen: {line.rsplit(';', 1)[-1].strip()[:60]} | {line[:40]}]" if line
-                        else " [exit not in Nearby]")
+                from .guide import goal_text
+                now = next((ln for ln in goal_text(self.mem.state()).splitlines() if ln.startswith("RIGHT NOW")), "")
             except Exception:
-                pass
-            return f"go_to: no route{seen} to '{target}' from here.{hint} Known targets: {names or 'none'}"
-        kind, path = route
-        off_plan = self._off_plan_exit(target, key, kind)
-        if off_plan:
-            # 피드백(스크린샷): 막아도 작은 모델이 같은 출구를 계속 고집 -> 공략의 RIGHT NOW 가 짚은 목표로 대신 간다
-            # 거절 문장 앞부분에는 모델이 고른 출구('go_to MtMoon_B1F: that is NOT...') 가 있다 -> 공략 부분만 본다
-            # (피드백 game1: 거절한 출구로 그대로 가 버림 - 'went to MtMoon_B1F instead')
-            guided = self._guide_target(off_plan.split("Do this instead ->", 1)[-1])
-            if not guided:
-                return off_plan
-            target = guided
-            key2, route = self._find_route(target)
-            if route is None:
-                # 피드백(game3): 노랑시티에서 'go_to Route8_WestEntrance' -> 공략 목표 IndigoPlateau_Exterior 는 날아갈
-                # 곳이라 걸어갈 경로가 없음 -> 'cannot unpack NoneType' 로 멈춤. 그 목표로 go_to 를 다시 (날아간다)
-                return f"({key} would lead away from the goal, so went to {guided} as the plan says) " + self.do_go_to(guided)
-            kind, path = route
-            prefix = f"({key} would lead away from the goal, so went to {guided} instead, as the plan says) "
-            key = key2
-        else:
-            prefix = fallback
-        start = self._position()
-        walked, replans, log = 0, 0, []
+                now = ""
+            alias = self._guide_target(now) if now else ""
+        if not alias:
+            return target, key, None, ""
+        return (alias, *self._find_route(alias), f"('{target}' is not on this map, so went to {alias} as the plan says) ")
+
+    def _no_route(self, target: str) -> str:
+        """길이 없을 때의 답: 어떤 목표가 있는지, 먼저 어디로 나가야 하는지"""
+        routes = getattr(self.mem, "routes", {}) or {}
+        names = ", ".join(sorted(routes)[:12])
+        # 피드백: 체육관 안에서 'go_to PokemonCenter' 40번. 다른 맵에 있는 곳이면 먼저 이 건물을 나가야 한다
+        exits = sorted({k for k, (kind, _) in routes.items() if kind == "exit" and " at x=" not in k})
+        hint = (f" '{target}' is not on this map: first leave through an exit (go_to {exits[0]}), then try "
+                f"again from there." if exits else "")
+        # 피드백(game3): 지도 계산으로는 갈 수 있는 B1F 엘리베이터에 'no route'. 그 출구가 목록에서 어떻게 보이는지
+        # 앞부분에 남긴다 (피드백 표는 앞 100자만 보임)
+        seen = ""
+        try:
+            dest = target.split(" at x=")[0].strip().lower()
+            line = next((n for n in self.mem.state().nearby if f"-> {dest}" in n.lower()), None)
+            seen = (f" [exit seen: {line.rsplit(';', 1)[-1].strip()[:60]} | {line[:40]}]" if line
+                    else " [exit not in Nearby]")
+        except Exception:
+            pass
+        return f"go_to: no route{seen} to '{target}' from here.{hint} Known targets: {names or 'none'}"
+
+    # ---- go_to: 걷기 ----
+    def _walk_trip(self, trip: Trip) -> None:
         spin = self._spin_map()
-        loops = 0
-        while path and walked < self.GO_TO_MAX_STEPS:
-            # 피드백(game3/4): 실프 5층 (10,20) 에서 몇 시간 멈춤 - 아래 'continue' 중 걸음이 0 이면 walked 가 안 늘어
-            # 같은 길을 끝없이 다시 계산했다. 반복 횟수 자체에 한도를 둔다
-            loops += 1
-            if loops > self.GO_TO_MAX_LOOPS:
-                log.append("gave up (too many retries)")
-                break
-            d = path[0]
-            n = 1
-            while n < len(path) and path[n] == d and not spin:
-                n += 1
-            if kind == "talk" and n == len(path):  # 마지막 칸 = 바라보기만
-                if n > 1:
-                    # 피드백(game2): 센터 간호사까지 'UP 3' 인데 마지막 바라보기만 하고 앞 두 칸을 안 걸어서,
-                    # go_to Nurse 한 번에 한 칸씩만 다가감 (같은 방향만 남으면 n-1 칸 걷고 바라본다)
-                    out = self.do_walk(d, n - 1)
-                    moved = int(re.search(r"moved (\d+)/", out).group(1))
-                    walked += moved
-                    log.append(f"{d} {moved}")
-                    if moved < n - 1:
-                        if "battle started" in out or "map changed" in out:
-                            path = []
-                            break
-                        replans += 1                  # 트레이너 대사 등으로 0 칸: 몇 번만 다시 계산
-                        if replans > 3:
-                            break
-                        _, route = self._find_route(key)
-                        if route is None:
-                            break
-                        kind, path = route
-                        continue
-                self.bridge.press(d, hold=6, wait=10)
-                self.bridge.press("A", hold=6, wait=24)
-                log.append(f"faced {d} and pressed A")
-                path = []
-                break
-            if d.startswith("SURF_"):
-                # 땅 -> 물: 물을 바라보고 A -> 'Would you like to SURF?' YES (pret EventScript_UseSurf). 올라타면 한 칸 이동
-                log.append(self._start_surf(d[5:]))
-                if not getattr(self.mem, "surfing", False):
-                    break
-                _, route = self._find_route(key)
-                if route is None:
-                    break
-                kind, path = route
-                continue
-            before = self._position()
-            out = self.do_walk(d, min(n, 15))
-            moved = int(re.search(r"moved (\d+)/", out).group(1))
-            walked += moved
-            log.append(f"{d} {moved}")
-            if "map changed" in out or "battle started" in out:
-                path = []
-                log.append(out.split("stopped: ")[1].split(".")[0])
-                break
-            if spin and moved:
-                # 화살표 바닥: 한 걸음마다 미끄러진 곳에서 길을 다시 구한다 (예상과 다르게 멈출 수 있음)
-                _, route = self._find_route(key)
-                if route is None:
-                    break
-                kind, path = route
-                continue
-            if "IGNORED" in out:
-                # 피드백: 달맞이산 B2F 에서 같은 go_to 가 'text box is open' 으로 40번 멈춤. B 로 안 닫히면 A 로도 넘겨
-                # 보고, 그래도 그 칸에 못 들어가면 '지도엔 비었지만 못 가는 칸'으로 기억하고 다른 길을 찾는다
-                for _ in range(2):
-                    self.bridge.press("A", hold=6, wait=24)
-                out = self.do_walk(d, 1)
-                if "moved 1/" in out:
-                    walked += 1
-                    log.append(f"pressed A, {d} 1")
-                    _, route = self._find_route(key)
-                    if route is None:
-                        break
-                    kind, path = route
-                    continue
-                # 피드백(game1): 노랑시티 (33,31) 에서 실프 문 (33,30) 으로 UP 이 3번 무시됨 (계단 도착 칸에서도 같은 일).
-                # 한 칸 물러났다가 다시 들어가 본다
-                back = {"UP": "DOWN", "DOWN": "UP", "LEFT": "RIGHT", "RIGHT": "LEFT"}[d]
-                if "moved 1/" in self.do_walk(back, 1):
-                    out = self.do_walk(d, 2)
-                    if "map changed" in out or "moved 2/" in out:
-                        log.append(f"stepped {back} and back, {d}")
-                        if "map changed" in out:
-                            path = []
-                            break
-                        _, route = self._find_route(key)
-                        if route is None:
-                            break
-                        kind, path = route
-                        continue
-                st = self.mem.state()
-                dx, dy = {"UP": (0, -1), "DOWN": (0, 1), "LEFT": (-1, 0), "RIGHT": (1, 0)}[d]
-                try:
-                    ow = getattr(self.mem, "overworld_cb2", None)
-                    log.append(f"dbg facing={self.mem.player_facing() or '?'} field="
-                               f"{'?' if not isinstance(ow, int) else int(self.mem.u32(G_MAIN_CB2) == ow)}")
-                except Exception:
-                    pass
-                bad = getattr(self.mem, "bad_tiles", None)
-                if isinstance(bad, dict) and not st.in_battle:
-                    # 잠깐만 피한다 (BAD_TILE_SECONDS). 피드백: 트레이너가 말을 걸어 입력이 막힌 칸까지 영구히 '못 가는 칸'
-                    # 으로 기억해서, 달맞이산 B2F 의 좁은 통로가 막혀 (5,10) 사다리가 '길 없음'이 됨
-                    bad.setdefault((st.map_group, st.map_num), {})[(st.x + dx, st.y + dy)] = time.time() + self.BAD_TILE_SECONDS
-                replans += 1
-                _, route = self._find_route(key) if replans <= 3 else (None, None)
-                if route is None:
-                    return (f"go_to {key}: the tile {d} of you looks open but you cannot step on it (no text box "
-                            f"closed with A/B). Pick a DIFFERENT exit or target from Nearby. ({', '.join(log)})")
-                kind, path = route
-                continue
-            if moved < min(n, 15):  # 막힘 (움직이는 사람 등) -> 다시 계산
-                replans += 1
-                if replans > 3:
-                    break
-                st = self.mem.state()
-                bad = getattr(self.mem, "bad_tiles", None)
-                if isinstance(bad, dict) and not st.in_battle and self._position()[:2] == before[:2]:
-                    # 피드백(game1/2/4): 9번도로 (11,10) 아래 턱 (11,11) 에서 'DOWN 0' 만 반복 (지도엔 넘을 수 있는 턱인데
-                    # 게임은 안 넘어감). 같은 길로 다시 계산하지 않게 막힌 칸을 잠깐 피하고 다른 길을 찾는다
-                    dx, dy = {"UP": (0, -1), "DOWN": (0, 1), "LEFT": (-1, 0), "RIGHT": (1, 0)}[d]
-                    bad.setdefault((st.map_group, st.map_num), {})[(st.x + dx, st.y + dy)] = \
-                        time.time() + self.BAD_TILE_SECONDS
-                _, route = self._find_route(key)
-                if route is None:
-                    break
-                kind, path = route
-                continue
-            path = path[moved:] if self._position()[:2] == before[:2] else []
-        end = self._position()
-        done = "arrived" if not path else "stopped before the end"
-        return prefix + (f"go_to {key}: {done} ({', '.join(log)}). "
-                f"Position ({start[2]},{start[3]}) -> ({end[2]},{end[3]})" + (" [map changed]" if end[:2] != start[:2] else ""))
+        # 피드백(game3/4): 실프 5층 (10,20) 에서 몇 시간 멈춤 - 걸음이 0 이면 walked 가 안 늘어 같은 길을 끝없이 다시
+        # 계산했다. 반복 횟수 자체에 한도를 둔다
+        for _ in range(self.GO_TO_MAX_LOOPS):
+            if not trip.path or trip.walked >= self.GO_TO_MAX_STEPS or not self._trip_step(trip, spin):
+                return
+        if trip.path and trip.walked < self.GO_TO_MAX_STEPS:
+            trip.log.append("gave up (too many retries)")
+
+    def _replan(self, trip: Trip) -> bool:
+        """지금 자리에서 같은 목표까지 다시. 길이 없으면 False"""
+        route = self._find_route(trip.key)[1]
+        if route is None:
+            return False
+        trip.kind, trip.path = route
+        return True
+
+    def _trip_step(self, trip: Trip, spin: bool) -> bool:
+        """같은 방향으로 이어진 만큼 걷는다. 계속 갈 수 있으면 True"""
+        d, n = trip.path[0], 1
+        while n < len(trip.path) and trip.path[n] == d and not spin:
+            n += 1
+        if trip.kind == "talk" and n == len(trip.path):
+            return self._trip_talk(trip, d, n)
+        if d.startswith("SURF_"):
+            # 땅 -> 물: 물을 바라보고 A -> 'Would you like to SURF?' YES (pret EventScript_UseSurf). 올라타면 한 칸 이동
+            trip.log.append(self._start_surf(d[5:]))
+            return bool(getattr(self.mem, "surfing", False)) and self._replan(trip)
+        n = min(n, 15)
+        before = self._position()
+        out, moved = self._trip_walk(trip, d, n)
+        if "map changed" in out or "battle started" in out:
+            trip.path = []
+            trip.log.append(out.split("stopped: ")[1].split(".")[0])
+            return False
+        if spin and moved:
+            # 화살표 바닥: 한 걸음마다 미끄러진 곳에서 길을 다시 구한다 (예상과 다르게 멈출 수 있음)
+            return self._replan(trip)
+        if "IGNORED" in out:
+            return self._trip_ignored(trip, d)
+        if moved < n:
+            return self._trip_blocked(trip, d, before)
+        trip.path = trip.path[moved:] if self._position()[:2] == before[:2] else []
+        return True
+
+    def _trip_walk(self, trip: Trip, d: str, n: int) -> tuple[str, int]:
+        out = self.do_walk(d, n)
+        moved = int(re.search(r"moved (\d+)/", out).group(1))
+        trip.walked += moved
+        trip.log.append(f"{d} {moved}")
+        return out, moved
+
+    def _trip_talk(self, trip: Trip, d: str, n: int) -> bool:
+        """말 걸 상대까지 남은 n 걸음. 마지막 한 걸음 = 그쪽을 바라보고 A"""
+        if n > 1:
+            # 피드백(game2): 센터 간호사까지 'UP 3' 인데 마지막 바라보기만 하고 앞 두 칸을 안 걸어서,
+            # go_to Nurse 한 번에 한 칸씩만 다가감 (같은 방향만 남으면 n-1 칸 걷고 바라본다)
+            out, moved = self._trip_walk(trip, d, n - 1)
+            if moved < n - 1:
+                if "battle started" in out or "map changed" in out:
+                    trip.path = []
+                    return False
+                trip.replans += 1                     # 트레이너 대사 등으로 0 칸: 몇 번만 다시 계산
+                return trip.replans <= 3 and self._replan(trip)
+        self.bridge.press(d, hold=6, wait=10)
+        self.bridge.press("A", hold=6, wait=24)
+        trip.log.append(f"faced {d} and pressed A")
+        trip.path = []
+        return False
+
+    def _trip_ignored(self, trip: Trip, d: str) -> bool:
+        """입력이 무시됐다. 피드백: 달맞이산 B2F 에서 같은 go_to 가 'text box is open' 으로 40번 멈춤. B 로 안 닫히면 A 로도
+        넘겨 보고, 그래도 그 칸에 못 들어가면 '지도엔 비었지만 못 가는 칸'으로 기억하고 다른 길을 찾는다"""
+        for _ in range(2):
+            self.bridge.press("A", hold=6, wait=24)
+        if "moved 1/" in self.do_walk(d, 1):
+            trip.walked += 1
+            trip.log.append(f"pressed A, {d} 1")
+            return self._replan(trip)
+        # 피드백(game1): 노랑시티 (33,31) 에서 실프 문 (33,30) 으로 UP 이 3번 무시됨 (계단 도착 칸에서도 같은 일).
+        # 한 칸 물러났다가 다시 들어가 본다
+        back = OPPOSITE[d]
+        if "moved 1/" in self.do_walk(back, 1):
+            out = self.do_walk(d, 2)
+            if "map changed" in out or "moved 2/" in out:
+                trip.log.append(f"stepped {back} and back, {d}")
+                if "map changed" in out:
+                    trip.path = []
+                    return False
+                return self._replan(trip)
+        st = self.mem.state()
+        try:
+            ow = getattr(self.mem, "overworld_cb2", None)
+            trip.log.append(f"dbg facing={self.mem.player_facing() or '?'} field="
+                            f"{'?' if not isinstance(ow, int) else int(self.mem.u32(G_MAIN_CB2) == ow)}")
+        except Exception:
+            pass
+        if not st.in_battle:
+            self._avoid_tile(st, d)
+        trip.replans += 1
+        if trip.replans <= 3 and self._replan(trip):
+            return True
+        trip.refusal = (f"go_to {trip.key}: the tile {d} of you looks open but you cannot step on it (no text box "
+                        f"closed with A/B). Pick a DIFFERENT exit or target from Nearby. ({', '.join(trip.log)})")
+        return False
+
+    def _trip_blocked(self, trip: Trip, d: str, before: tuple) -> bool:
+        """걷다가 막힘 (움직이는 사람 등) -> 다시 계산"""
+        trip.replans += 1
+        if trip.replans > 3:
+            return False
+        st = self.mem.state()
+        if not st.in_battle and self._position()[:2] == before[:2]:
+            # 피드백(game1/2/4): 9번도로 (11,10) 아래 턱 (11,11) 에서 'DOWN 0' 만 반복 (지도엔 넘을 수 있는 턱인데
+            # 게임은 안 넘어감). 같은 길로 다시 계산하지 않게 막힌 칸을 잠깐 피하고 다른 길을 찾는다
+            self._avoid_tile(st, d)
+        return self._replan(trip)
+
+    def _avoid_tile(self, st, d: str) -> None:
+        """d 쪽 칸을 잠깐만 피한다 (BAD_TILE_SECONDS). 피드백: 트레이너가 말을 걸어 입력이 막힌 칸까지 영구히 '못 가는 칸'
+        으로 기억해서, 달맞이산 B2F 의 좁은 통로가 막혀 (5,10) 사다리가 '길 없음'이 됨"""
+        bad = getattr(self.mem, "bad_tiles", None)
+        if isinstance(bad, dict):
+            dx, dy = STEP[d]
+            bad.setdefault((st.map_group, st.map_num), {})[(st.x + dx, st.y + dy)] = time.time() + self.BAD_TILE_SECONDS

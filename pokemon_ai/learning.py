@@ -26,8 +26,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from .firered import GameState
-
-DELTA = {"UP": (0, -1), "DOWN": (0, 1), "LEFT": (-1, 0), "RIGHT": (1, 0)}
+from .pathing import STEP
 
 
 def _load(path: Path, default):
@@ -364,7 +363,7 @@ class MapMemory:
         blocked_tiles = set()
         for key in m["blocked"]:
             x, y, d = key.split(",")
-            dx, dy = DELTA[d]
+            dx, dy = STEP[d]
             blocked_tiles.add((int(x) + dx, int(y) + dy))
         exit_tiles = {(int(k.split(",")[0]), int(k.split(",")[1])) for k in m["exits"]}
         rows = []

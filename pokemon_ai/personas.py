@@ -44,7 +44,6 @@ PERSONAS = [
             name="GLITCH", voice="chaotic joker with strange logic who laughs at its own mistakes"),
 ]
 BY_KEY = {p.key: p for p in PERSONAS}
-CHOICES = ["auto", "none"] + list(BY_KEY)
 
 
 def pick(choice: str, workdir_name: str) -> Persona | None:

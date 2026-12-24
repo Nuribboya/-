@@ -15,7 +15,6 @@ class EventsMixin:
     # 메뉴 첫 줄 STORE / 꺼내기: 박스 칸 0 부터 6열, 메뉴 첫 줄 WITHDRAW, 제목에서 LEFT/RIGHT = 박스 넘김, DOWN = 칸 2),
     # pss_tasks.c (B -> 'Continue Box operations?' YES/NO, B = 나가기)
     PC_SPOT = (11, 2)            # LAYOUT_POKEMON_CENTER_1F: PC (11,1) (MB_PC 0x83) 바로 아래에서 위를 보고 A
-    PC_TRIES = 2
 
     def _needs_surfer(self, st) -> bool:
         if not st.party or st.in_battle:

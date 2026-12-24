@@ -52,7 +52,7 @@ class MovesMixin:
                                   181, 183, 184, 185, 186, 190, 195, 199, 203, 204, 205, 206, 207, 208, 209, 210, 212,
                                   213, 214, 215, 216, 217, 219, 220, 221, 222, 229, 231, 232, 236, 237, 241, 242, 243,
                                   244, 248, 249, 250])
-    SURF_ID, STRENGTH_ID = 57, 70
+    SURF_ID = 57
     HMS = {"CUT": ("HM01", 15), "SURF": ("HM03", 57), "STRENGTH": ("HM04", 70), "FLY": ("HM02", 19)}
     # 사용자 요청: 비행 포켓몬이 있으면 공중날기. pret tmhm_learnsets.h TMHM(HM02_FLY) 인 1~2세대 종 (ZUBAT/GOLBAT 은 못 배움)
     FLY_SPECIES = frozenset([6, 16, 17, 18, 21, 22, 83, 84, 85, 142, 144, 145, 146, 149, 151, 163, 164, 169, 176, 178,
@@ -68,8 +68,7 @@ class MovesMixin:
     def _fly_town(cls, target: str) -> str:
         """go_to 목표가 가리키는 마을 (공중날기로 갈 수 있는 곳) 또는 ''"""
         base = re.split(r"[_ ]", target.strip())[0]
-        simple = lambda v: "".join(ch for ch in v.lower() if ch.isalnum())
-        return next((t for t in cls.FLY_CELLS if simple(t) == simple(base)), "")
+        return next((t for t in cls.FLY_CELLS if plain(t) == plain(base)), "")
 
     def _can_fly(self, st) -> int | None:
         """FLY 를 아는 포켓몬 칸 (배틀 밖, 밖에 있을 때만 쓸 수 있다)"""
@@ -147,18 +146,7 @@ class MovesMixin:
         fly_pos = next(k for k, mv in enumerate(field) if mv.id == self.FLY_ID)
         here = st.map_name
         press = lambda b, w, h=6: self.bridge.press(b, hold=h, wait=w)
-        for _ in range(2):
-            press("B", 20)
-        cur = self.mem.u8(self.START_MENU_CURSOR)
-        press("START", 40)
-        row = self._start_menu_row(st, 1)                   # POKeDEX, POKeMON, BAG ...
-        for _ in range(abs(row - cur)):
-            press("UP" if cur > row else "DOWN", 10)
-        press("A", 150)                                     # 파티 화면
-        press("LEFT", 12)
-        for _ in range(slot):
-            press("DOWN", 12)
-        self._party_cursor_fix(slot)
+        self._open_party_slot(st, slot)
         press("A", 40)                                      # SUMMARY, 필드 기술...
         for _ in range(1 + fly_pos):
             press("DOWN", 8)
@@ -266,124 +254,17 @@ class MovesMixin:
         item_menu.c (Key Items 의 메뉴: USE, REGISTER, CANCEL), tm_case.c (HM 이 맨 위, 메뉴: USE, GIVE, EXIT),
         party_menu.c (기술 4개면 'Delete an older move?' YES -> 요약 화면에서 지울 기술 선택 -> 그때 RAM 에 기술이 써짐)."""
         st = self.mem.state()
-        choice = getattr(self, "_tm_choice", None)
-        planned = (choice is not None and MOVES_NAME(choice[2]) == move and move not in self.HMS)
-        if planned and choice[3] < len(st.party):
-            # advisor.plan_tm 이 고른 포켓몬과 지울 기술. 두 번 시도하면 그 TM 은 계획에서 뺀다 (반복 방지)
-            _, hm, move_id, p_slot, p_drop, _why = choice
-            n = self.__dict__.setdefault("_tm_tries", {})
-            n[hm] = n.get(hm, 0) + 1
-            if n[hm] >= 2:
-                self.__dict__.setdefault("_tm_banned", set()).add((hm, move_id))
-        else:
-            planned = False
-            hm, move_id = self.HMS.get(move) or self.TMS[move]
-        species = ({st.party[choice[3]].species_id} if planned else {"CUT": self.CUT_SPECIES, "SURF": self.SURF_SPECIES, "STRENGTH": self.STRENGTH_SPECIES,
-                   "FLY": self.FLY_SPECIES,
-                   "GIGA DRAIN": self.GIGA_DRAIN_SPECIES, "RETURN": self.RETURN_SPECIES,
-                   "SECRET POWER": self.RETURN_SPECIES, "THUNDERBOLT": {145}, "THUNDER": {145},
-                   "ICE BEAM": {131}, "BLIZZARD": {131}}[move])
-        if st.in_battle:
-            raise ValueError(f"teach {move} outside of battle")
-        cands = [(i, m) for i, m in enumerate(st.party) if m.species_id in species]
-        if not cands:
-            raise ValueError(f"none of your Pokemon can learn {move}")
-        simple = lambda v: "".join(ch for ch in v.upper() if ch.isalnum())
-        named = [(i, m) for i, m in cands if simple(m.species) == simple(forget) or simple(m.nickname) == simple(forget)]
-        # 기술이 4개 미만인 포켓몬이 가장 쉽다 (지울 기술 고르기 없음). 아니면 레벨이 가장 높은 포켓몬
-        lead = self._cut_for_lead(st) if move == "CUT" else None
-        if planned:
-            slot, mon = choice[3], st.party[choice[3]]
-        elif named:
-            slot, mon = named[0]
-        elif lead is not None:
-            slot, mon = lead
-        elif move in self.TMS:   # TM 은 한 번 쓰면 없어진다: 가장 센 포켓몬에게
-            slot, mon = max(cands, key=lambda im: im[1].level)
-        elif move != "CUT":
-            # SURF(90)/STRENGTH(80) 은 약한 포켓몬에게 오히려 좋은 공격기: 빈 칸이 있는 쪽, 그다음 레벨이 낮은 쪽
-            slot, mon = sorted(cands, key=lambda im: (len(im[1].moves) >= 4, im[1].level))[0]
-        else:
-            slot, mon = sorted(cands, key=lambda im: (len(im[1].moves) >= 4, -im[1].level))[0]
-        drop = None
-        if len(mon.moves) >= 4:
-            want = next((k for k, mv in enumerate(mon.moves) if simple(mv.name) == simple(forget)), None)
-            # 위력이 가장 낮은 기술 (변화기 먼저). CUT(위력 50) 보다 약한 기술이 지워진다
-            free = [k for k, mv in enumerate(mon.moves) if mv.id not in self.HM_MOVE_IDS] or list(range(len(mon.moves)))
-            # 사용자 요청: 자속 공격기는 하나 남기고, 같은 자속 타입의 약한 기술이 있으면 그걸 지운다 (advisor 와 같은 규칙)
-            from .advisor import _forget_choice, next_gym
-            from .gamedata import MOVES
-            try:
-                pick = _forget_choice(mon, move_id, next_gym(st))
-            except Exception:
-                pick = None
-            if planned and choice[4] is not None:
-                drop = choice[4]
-            elif want is not None:
-                drop = want
-            elif pick is not None and mon.moves[pick[1]].id not in self.HM_MOVE_IDS:
-                drop = pick[1]
-            else:
-                types = self._types(mon)
-                mt = MOVES[move_id][1] if move_id in MOVES else ""
-                new_stab = bool(MOVES.get(move_id, (0, 0, 0))[2]) and mt in types
-                keep = [k for k in free if new_stab or any(mv.power and mv.type in types
-                                                           for j, mv in enumerate(mon.moves) if j != k)]
-                drop = min(keep or free, key=lambda k: (mon.moves[k].power, k))
-        keys = [n for n, q in st.bag.get("Key Items", [])]
-        if "TM CASE" not in keys:
-            raise ValueError("the TM CASE is not in the Key Items pocket")
-        case_idx = keys.index("TM CASE")
-        n_tms = len(st.bag.get("TMs & HMs", []))
-        press = lambda b, w: self.bridge.press(b, hold=6, wait=w)
-        for _ in range(2):
-            press("B", 20)
-        cur = self.mem.u8(self.START_MENU_CURSOR)
-        press("START", 40)
-        bag_pos = self._start_menu_row(st, 2)                 # POKeDEX, POKeMON, BAG
-        for _ in range(abs(bag_pos - cur)):
-            press("UP" if cur > bag_pos else "DOWN", 10)
-        press("A", 150)                                     # 가방 (화면 전환)
-        for _ in range(3):
-            press("LEFT", 12)                               # 주머니는 끝에서 돌지 않음 -> Items
-        press("RIGHT", 20)                                  # Key Items
-        for _ in range(len(keys) + 1):
-            press("UP", 6)
-        for _ in range(case_idx):
-            press("DOWN", 8)
-        press("A", 30)                                      # USE / REGISTER / CANCEL
-        press("A", 150)                                     # USE -> TM CASE
-        for _ in range(n_tms + 1):
-            press("UP", 6)                                  # HM 이 맨 위
-        # pret item_menu.c SortPocketAndPlaceHMsFirst: HM 이 번호 순서로 먼저, 그다음 TM
-        hms = sorted(n for n, q in st.bag.get("TMs & HMs", []) if n.startswith("HM"))
-        tms_sorted = sorted(n for n, q in st.bag.get("TMs & HMs", []) if n.startswith("TM"))
-        index = hms.index(hm) if hm in hms else (len(hms) + tms_sorted.index(hm) if hm in tms_sorted else 0)
-        for _ in range(index):
-            press("DOWN", 8)
-        press("A", 30)                                      # USE / GIVE / EXIT
-        case_cb = self.mem.u32(G_MAIN_CB2)                  # TM CASE 화면
-        press("A", 60)                                      # USE -> 'Booted up an HM.'
-        # 대사 -> 'Teach CUT to a POKeMON?' YES -> 파티 화면. 피드백(game2): A 4번을 정해 놓고 누르면 파티 화면이 먼저
-        # 열렸을 때 마지막 A 가 맨 앞 포켓몬 (훈련용 MACHOP Lv22) 을 골라 TM27 RETURN 이 그쪽으로 감.
-        # 화면(gMain.callback2)이 바뀌면 바로 멈춘다
-        # 피드백(game1/game2): STRENGTH 가 두 번 연속 'not confirmed'. 'Booted up an HM. / It contained STRENGTH. /
-        # Teach STRENGTH to a POKeMON?' 글이 느리게 찍히면 A 4번으론 파티 화면까지 못 가고, 그 뒤 DOWN(지울 기술)
-        # 과 A 가 파티 화면의 다른 포켓몬을 고름 -> 'Delete a move?' 에 갇힘. 화면이 바뀔 때까지 (최대 10번) 누른다
-        for _ in range(10):
-            if self.mem.u32(G_MAIN_CB2) != case_cb:
-                break
-            press("A", 70)
-        self.bridge.wait(40)
-        before_cb = self.mem.u32(G_MAIN_CB2)
-        if before_cb == case_cb and case_cb:                # 0 = 못 읽음 (그때는 예전처럼 계속)
+        hm, move_id, slot, drop = self._teach_plan(st, move, forget)
+        mon = st.party[slot]
+        if not self._open_teach_list(st, hm):
             self._escape_menus()
             for _ in range(5):
-                press("B", 40)
+                self._tap("B", 40)
             return (f"Tried to teach {move} from the bag but the Pokemon list did not open. Press B until the map "
                     "shows, then try again.")
+        list_cb = self.mem.u32(G_MAIN_CB2)
         for _ in range(slot):
-            press("DOWN", 12)
+            self._tap("DOWN", 12)
         self.bridge.wait(30)
         self._party_cursor_fix(slot)
         try:
@@ -394,69 +275,29 @@ class MovesMixin:
             diag, wrong = [], False
         if wrong:                                           # 다른 포켓몬에게 가르치느니 그만둔다 (TM 은 한 번뿐)
             for _ in range(8):                              # B 로 먼저 닫는다: _escape_menus 에는 A 도 있다
-                press("B", 60)
+                self._tap("B", 60)
             self._escape_menus()
             self._teach_log = f"{move} -> {mon.species}: stopped before using it ({diag[0]})"
             return (f"Did not use {move}: the cursor was not on {mon.species} ({diag[0]}). Press B until the map shows, "
                     "then try learn again.")
-        press("A", 60)                                      # 이 포켓몬에게
-        learned = lambda: any(mv.id == move_id for mv in self.mem.state().party[slot].moves)
+        self._tap("A", 60)                                  # 이 포켓몬에게
         if drop is not None:
-            # 'wants to learn CUT ... Delete an older move?' 대사 -> YES -> 'Which move should be forgotten?' -> 요약 화면.
-            # 화면(gMain.callback2)이 바뀔 때까지만 A 를 누른다 (요약 화면에서 A 를 잘못 누르면 첫 기술이 지워짐)
-            for _ in range(14):
-                if self.mem.u32(G_MAIN_CB2) != before_cb:
-                    break
-                press("A", 60)
-            self.bridge.wait(90)
-            if self.mem.u32(G_MAIN_CB2) != before_cb:
-                diag.append(f"summary opened, forget #{drop + 1}")
-                # 피드백(game1): 'summary opened, forget #3' 인데 CUT 이 그대로. pret pokemon_summary_screen.c
-                # Task_InputHandler_SelectOrForgetMove: 화면이 밝아지는 동안 (state 0/1) 버튼은 무시 -> DOWN 이 묻혀
-                # 커서가 0 (HM CUT) 에 남고 A = 'HM moves can't be forgotten'. 요약 화면이 다 뜰 때까지 기다리고,
-                # sMoveSelectionCursorPos 를 읽어 맞을 때까지 DOWN
-                for _ in range(10):
-                    if self.mem.u32(G_MAIN_CB2) & ~1 == self.CB2_SUMMARY:
-                        break
-                    self.bridge.wait(20)
-                self.bridge.wait(40)
-                cur = None
-                for _ in range(12):
-                    try:
-                        cur = self.mem.u8(self.SUMMARY_MOVE_CURSOR)
-                    except Exception:
-                        cur = None
-                    if cur is None or cur == drop or cur > 4:
-                        break
-                    press("DOWN" if cur < drop or cur == 4 else "UP", 20)
-                if cur is None or cur > 4:
-                    for _ in range(drop):
-                        press("DOWN", 12)
-                elif cur != drop:
-                    diag.append(f"move cursor {cur}")
-                press("A", 120)
-            else:
-                diag.append("summary did not open")
+            diag += self._teach_forget(drop, list_cb)
+
+        def learned() -> bool:
+            return any(mv.id == move_id for mv in self.mem.state().party[slot].moves)
         for _ in range(6):
             if learned():
                 break
-            press("A", 60)
+            self._tap("A", 60)
         ok = learned()
         for _ in range(5):
-            press("B", 40)                                  # 대사 / TM CASE / 가방 / 메뉴 닫기
+            self._tap("B", 40)                              # 대사 / TM CASE / 가방 / 메뉴 닫기
         self._escape_menus()                                # 아직 메뉴 안이면 (YES/NO 가 서로 부르는 곳) 빠져나온다
         self._teach_log = (f"{move} -> {mon.species}: " + ("taught" if ok else "not confirmed (" + "; ".join(diag) + ")"))[:160]
         if ok:
             gone = f" (forgot {mon.moves[drop].name})" if drop is not None else ""
-            use = {"CUT": "To cut a small tree: face it and press A, then choose YES.",
-                   "SURF": "go_to now crosses water by itself (it starts SURF at the shore).",
-                   "STRENGTH": "To push a boulder: face it, press A, choose YES, then walk into it.",
-                   "GIGA DRAIN": "It is a strong special Grass move that also heals you.",
-                   "RETURN": "It is a strong Normal move (stronger the more your Pokemon likes you): Poison types "
-                             "do not resist it.",
-                   "SECRET POWER": "It is a Normal move (power 70) that Poison types do not resist.",
-                   "FLY": "go_to a town you have visited (far away) now flies there by itself."}.get(move, "")
-            return f"Taught {move} to {mon.species}{gone}. {use}"
+            return f"Taught {move} to {mon.species}{gone}. {self.TEACH_NOTES.get(move, '')}"
         try:
             now_moves = "/".join(mv.name for mv in self.mem.state().party[slot].moves)
             diag.append(f"{mon.species} now: {now_moves}")
@@ -465,6 +306,182 @@ class MovesMixin:
         return (f"Tried to teach {move} to {mon.species} but it is not confirmed ({'; '.join(diag)}). Press B until "
                 "the map shows, then try "
                 "learn again.")
+
+    TEACH_NOTES = {"CUT": "To cut a small tree: face it and press A, then choose YES.",
+                   "SURF": "go_to now crosses water by itself (it starts SURF at the shore).",
+                   "STRENGTH": "To push a boulder: face it, press A, choose YES, then walk into it.",
+                   "GIGA DRAIN": "It is a strong special Grass move that also heals you.",
+                   "RETURN": "It is a strong Normal move (stronger the more your Pokemon likes you): Poison types "
+                             "do not resist it.",
+                   "SECRET POWER": "It is a Normal move (power 70) that Poison types do not resist.",
+                   "FLY": "go_to a town you have visited (far away) now flies there by itself."}
+    # 기술마다 배울 수 있는 종 (여기 없는 TM 은 advisor.plan_tm 이 포켓몬까지 정해 준다)
+    TEACH_SPECIES = {"CUT": CUT_SPECIES, "SURF": SURF_SPECIES, "STRENGTH": STRENGTH_SPECIES, "FLY": FLY_SPECIES,
+                     "GIGA DRAIN": GIGA_DRAIN_SPECIES, "RETURN": RETURN_SPECIES, "SECRET POWER": RETURN_SPECIES,
+                     "THUNDERBOLT": {145}, "THUNDER": {145}, "ICE BEAM": {131}, "BLIZZARD": {131}}
+
+    def _teach_plan(self, st, move: str, forget: str) -> tuple:
+        """누구에게 무엇을 지우고 가르칠지: (HM/TM 이름, 기술 번호, 파티 칸, 지울 기술 칸 또는 None)"""
+        choice = getattr(self, "_tm_choice", None)
+        planned = (choice is not None and MOVES_NAME(choice[2]) == move and move not in self.HMS
+                   and choice[3] < len(st.party))
+        if planned:
+            # advisor.plan_tm 이 고른 포켓몬과 지울 기술. 두 번 시도하면 그 TM 은 계획에서 뺀다 (반복 방지)
+            _, hm, move_id, slot, drop, _why = choice
+            n = self.__dict__.setdefault("_tm_tries", {})
+            n[hm] = n.get(hm, 0) + 1
+            if n[hm] >= 2:
+                self.__dict__.setdefault("_tm_banned", set()).add((hm, move_id))
+        else:
+            hm, move_id = self.HMS.get(move) or self.TMS[move]
+        if st.in_battle:
+            raise ValueError(f"teach {move} outside of battle")
+        if not planned:
+            slot, drop = self._teach_who(st, move, forget), None
+        mon = st.party[slot]
+        if len(mon.moves) < 4:
+            drop = None
+        elif drop is None:
+            drop = self._teach_drop(st, mon, move_id, forget)
+        if "TM CASE" not in [n for n, q in st.bag.get("Key Items", [])]:
+            raise ValueError("the TM CASE is not in the Key Items pocket")
+        return hm, move_id, slot, drop
+
+    def _teach_who(self, st, move: str, forget: str) -> int:
+        """배울 포켓몬의 파티 칸. forget 에 포켓몬 이름을 적었으면 그 포켓몬"""
+        cands = [(i, m) for i, m in enumerate(st.party) if m.species_id in self.TEACH_SPECIES[move]]
+        if not cands:
+            raise ValueError(f"none of your Pokemon can learn {move}")
+        named = [i for i, m in cands if plain(forget) in (plain(m.species), plain(m.nickname))]
+        if named:
+            return named[0]
+        lead = self._cut_for_lead(st) if move == "CUT" else None
+        if lead is not None:
+            return lead[0]
+        if move in self.TMS:     # TM 은 한 번 쓰면 없어진다: 가장 센 포켓몬에게
+            return max(cands, key=lambda im: im[1].level)[0]
+        # 기술이 4개 미만인 포켓몬이 가장 쉽다 (지울 기술 고르기 없음). 그다음 CUT 은 레벨이 높은 쪽,
+        # SURF(90)/STRENGTH(80) 은 약한 포켓몬에게 오히려 좋은 공격기라 레벨이 낮은 쪽
+        sign = -1 if move == "CUT" else 1
+        return min(cands, key=lambda im: (len(im[1].moves) >= 4, sign * im[1].level))[0]
+
+    def _teach_drop(self, st, mon, move_id: int, forget: str) -> int:
+        """기술 4개인 mon 이 지울 칸. forget 에 기술 이름을 적었으면 그 기술"""
+        want = next((k for k, mv in enumerate(mon.moves) if plain(mv.name) == plain(forget)), None)
+        if want is not None:
+            return want
+        # 사용자 요청: 자속 공격기는 하나 남기고, 같은 자속 타입의 약한 기술이 있으면 그걸 지운다 (advisor 와 같은 규칙)
+        from .advisor import _forget_choice, next_gym
+        from .gamedata import MOVES
+        try:
+            pick = _forget_choice(mon, move_id, next_gym(st))
+        except Exception:
+            pick = None
+        if pick is not None and mon.moves[pick[1]].id not in self.HM_MOVE_IDS:
+            return pick[1]
+        # 위력이 가장 낮은 기술 (변화기 먼저). CUT(위력 50) 보다 약한 기술이 지워진다
+        free = [k for k, mv in enumerate(mon.moves) if mv.id not in self.HM_MOVE_IDS] or list(range(len(mon.moves)))
+        types = self._types(mon)
+        new_stab = move_id in MOVES and bool(MOVES[move_id][2]) and MOVES[move_id][1] in types
+        keep = [k for k in free if new_stab or any(mv.power and mv.type in types
+                                                   for j, mv in enumerate(mon.moves) if j != k)]
+        return min(keep or free, key=lambda k: (mon.moves[k].power, k))
+
+    def _tap(self, button: str, wait: int) -> None:
+        self.bridge.press(button, hold=6, wait=wait)
+
+    def _open_start_menu(self, st, row: int) -> None:
+        """열린 창을 닫고 START 메뉴의 row 번째를 고른다 (POKeDEX 0, POKeMON 1, BAG 2). 화면이 바뀔 때까지 기다린다"""
+        for _ in range(2):
+            self._tap("B", 20)
+        cur = self.mem.u8(self.START_MENU_CURSOR)
+        self._tap("START", 40)
+        row = self._start_menu_row(st, row)
+        for _ in range(abs(row - cur)):
+            self._tap("UP" if cur > row else "DOWN", 10)
+        self._tap("A", 150)
+
+    def _open_party_slot(self, st, slot: int) -> None:
+        """START -> POKeMON 화면에서 slot 번째 포켓몬에 커서를 둔다"""
+        self._open_start_menu(st, 1)
+        self._tap("LEFT", 12)                               # 첫 칸
+        for _ in range(slot):
+            self._tap("DOWN", 12)
+        self._party_cursor_fix(slot)
+
+    def _open_teach_list(self, st, hm: str) -> bool:
+        """가방 -> TM CASE -> hm -> USE -> 'Teach to a POKeMON?' YES -> 포켓몬 목록. 목록이 열렸으면 True"""
+        keys = [n for n, q in st.bag.get("Key Items", [])]
+        tms = [n for n, q in st.bag.get("TMs & HMs", [])]
+        self._open_start_menu(st, 2)                        # 가방
+        for _ in range(3):
+            self._tap("LEFT", 12)                           # 주머니는 끝에서 돌지 않음 -> Items
+        self._tap("RIGHT", 20)                              # Key Items
+        for _ in range(len(keys) + 1):
+            self._tap("UP", 6)
+        for _ in range(keys.index("TM CASE")):
+            self._tap("DOWN", 8)
+        self._tap("A", 30)                                  # USE / REGISTER / CANCEL
+        self._tap("A", 150)                                 # USE -> TM CASE
+        for _ in range(len(tms) + 1):
+            self._tap("UP", 6)                              # HM 이 맨 위
+        # pret item_menu.c SortPocketAndPlaceHMsFirst: HM 이 번호 순서로 먼저, 그다음 TM
+        order = sorted(n for n in tms if n.startswith("HM")) + sorted(n for n in tms if n.startswith("TM"))
+        for _ in range(order.index(hm) if hm in order else 0):
+            self._tap("DOWN", 8)
+        self._tap("A", 30)                                  # USE / GIVE / EXIT
+        case_cb = self.mem.u32(G_MAIN_CB2)                  # TM CASE 화면
+        self._tap("A", 60)                                  # USE -> 'Booted up an HM.'
+        # 대사 -> 'Teach CUT to a POKeMON?' YES -> 파티 화면. 피드백(game2): A 4번을 정해 놓고 누르면 파티 화면이 먼저
+        # 열렸을 때 마지막 A 가 맨 앞 포켓몬 (훈련용 MACHOP Lv22) 을 골라 TM27 RETURN 이 그쪽으로 감.
+        # 화면(gMain.callback2)이 바뀌면 바로 멈춘다
+        # 피드백(game1/game2): STRENGTH 가 두 번 연속 'not confirmed'. 'Booted up an HM. / It contained STRENGTH. /
+        # Teach STRENGTH to a POKeMON?' 글이 느리게 찍히면 A 4번으론 파티 화면까지 못 가고, 그 뒤 DOWN(지울 기술)
+        # 과 A 가 파티 화면의 다른 포켓몬을 고름 -> 'Delete a move?' 에 갇힘. 화면이 바뀔 때까지 (최대 10번) 누른다
+        for _ in range(10):
+            if self.mem.u32(G_MAIN_CB2) != case_cb:
+                break
+            self._tap("A", 70)
+        self.bridge.wait(40)
+        return not case_cb or self.mem.u32(G_MAIN_CB2) != case_cb    # 0 = 못 읽음 (그때는 열렸다고 보고 계속)
+
+    def _teach_forget(self, drop: int, list_cb: int) -> list[str]:
+        """'wants to learn CUT ... Delete an older move?' 대사 -> YES -> 'Which move should be forgotten?' -> 요약 화면 ->
+        drop 번째 기술. 화면(gMain.callback2)이 list_cb 에서 바뀔 때까지만 A 를 누른다 (요약 화면에서 A 를 잘못 누르면
+        첫 기술이 지워짐). 무슨 일이 있었는지 적은 말들을 돌려준다"""
+        for _ in range(14):
+            if self.mem.u32(G_MAIN_CB2) != list_cb:
+                break
+            self._tap("A", 60)
+        self.bridge.wait(90)
+        if self.mem.u32(G_MAIN_CB2) == list_cb:
+            return ["summary did not open"]
+        diag = [f"summary opened, forget #{drop + 1}"]
+        # 피드백(game1): 'summary opened, forget #3' 인데 CUT 이 그대로. pret pokemon_summary_screen.c
+        # Task_InputHandler_SelectOrForgetMove: 화면이 밝아지는 동안 (state 0/1) 버튼은 무시 -> DOWN 이 묻혀
+        # 커서가 0 (HM CUT) 에 남고 A = 'HM moves can't be forgotten'. 요약 화면이 다 뜰 때까지 기다리고,
+        # sMoveSelectionCursorPos 를 읽어 맞을 때까지 DOWN
+        for _ in range(10):
+            if self.mem.u32(G_MAIN_CB2) & ~1 == self.CB2_SUMMARY:
+                break
+            self.bridge.wait(20)
+        self.bridge.wait(40)
+        cur = None
+        for _ in range(12):
+            try:
+                cur = self.mem.u8(self.SUMMARY_MOVE_CURSOR)
+            except Exception:
+                cur = None
+            if cur is None or cur == drop or cur > 4:
+                break
+            self._tap("DOWN" if cur < drop or cur == 4 else "UP", 20)
+        if cur is None or cur > 4:
+            for _ in range(drop):
+                self._tap("DOWN", 12)
+        elif cur != drop:
+            diag.append(f"move cursor {cur}")
+        self._tap("A", 120)
+        return diag
 
     def do_learn(self, forget: str) -> str:
         from .advisor import _forget_choice, next_gym
@@ -528,14 +545,13 @@ class MovesMixin:
                     return f"(no Pokemon is waiting to learn a move, so fought with the best move {best}) " + self.do_fight(best)
             raise ValueError("no Pokemon is waiting to learn a new move right now. Press A to read the text.")
         new = MOVES[mid][0]
-        simple = lambda v: "".join(ch for ch in v.upper() if ch.isalnum())
-        want = simple(forget)
+        want = plain(forget)
         if want in ("NONE", "NO", "KEEP", "SKIP"):
             choice = None
         elif want in ("BEST", "AUTO", "YES", ""):
             choice = _forget_choice(mon, mid, next_gym(st))
         else:
-            slot = next((i for i, mv in enumerate(mon.moves) if simple(mv.name) == want), None)
+            slot = next((i for i, mv in enumerate(mon.moves) if plain(mv.name) == want), None)
             if slot is None:
                 names = ", ".join(mv.name for mv in mon.moves)
                 raise ValueError(f"'{forget}' is not one of {mon.species}'s moves ({names}). Use one of them, "

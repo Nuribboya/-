@@ -1,6 +1,6 @@
 """Claude 가 화면(스크린샷)과 RAM 정보를 보고 버튼을 눌러 파이어레드를 진행하는 에이전트 루프.
 
-기능별 코드는 agent_walk / agent_battle / agent_items / agent_moves / agent_events 에 있고, Agent 가 모두 물려받는다.
+기능별 코드는 agent_walk / agent_fight / agent_battle / agent_items / agent_moves / agent_events 에 있고, Agent 가 모두 물려받는다.
 상수와 import 는 agent_common."""
 
 from __future__ import annotations
@@ -9,13 +9,14 @@ from .agent_common import *  # noqa: F401,F403
 from .agent_common import _where, _version  # noqa: F401
 from .agent_walk import WalkMixin
 from .agent_battle import BattleMixin
+from .agent_fight import FightMixin
 from .agent_items import ItemsMixin
 from .agent_moves import MovesMixin
 from .agent_events import EventsMixin
 from .viewer_requests import ViewerMixin
 
 
-class Agent(WalkMixin, BattleMixin, ItemsMixin, MovesMixin, EventsMixin, ViewerMixin):
+class Agent(WalkMixin, FightMixin, BattleMixin, ItemsMixin, MovesMixin, EventsMixin, ViewerMixin):
     def __init__(
         self,
         bridge: MGBABridge,
@@ -486,7 +487,7 @@ class Agent(WalkMixin, BattleMixin, ItemsMixin, MovesMixin, EventsMixin, ViewerM
             reach = getattr(self.mem, "reach", None)
             if not reach or getattr(self.mem, "reach_from", None) != (st.x, st.y) or st.in_battle:
                 return False
-            dx, dy = {"UP": (0, -1), "DOWN": (0, 1), "LEFT": (-1, 0), "RIGHT": (1, 0)}[direction]
+            dx, dy = STEP[direction]
             return reach.get((st.x + dx, st.y + dy)) == [direction]
         except Exception:
             return False
@@ -581,7 +582,7 @@ class Agent(WalkMixin, BattleMixin, ItemsMixin, MovesMixin, EventsMixin, ViewerM
         """피드백(game2/4): 이슬에게 진 뒤 24번도로 <-> 꽃님시티 경계에서 'go_to CeruleanCity' / 'go_to Route24' 만
         30분 반복 (훈련 레벨 미달, 다치지도 않음). 훈련이 끝나기 전엔 마을로 돌아가지 않고 다리 위로 (트레이너)"""
         from . import guide
-        t = "".join(ch for ch in target.upper() if ch.isalnum())
+        t = plain(target)
         if t in ("ROUTE3", "EAST", "MTMOON1F", "ROUTE4"):
             # 피드백(game1): 달맞이산에서 전멸 -> 회색시티로 돌아와 상처약 없이 ($2620) 바로 'go_to Route3'.
             # 동굴 앞에선 공략대로 상점부터
@@ -842,8 +843,6 @@ class Agent(WalkMixin, BattleMixin, ItemsMixin, MovesMixin, EventsMixin, ViewerM
         self._note_gym_turn(state)
         self._highlight(state)
         self.report_status(state)
-        if not state.in_intro:
-            self._seen_world = True
         state = self._legend_guard(state, notices)
         self._last_state = state
         if events["checkpoint"] and not state.in_intro:
@@ -931,7 +930,6 @@ class Agent(WalkMixin, BattleMixin, ItemsMixin, MovesMixin, EventsMixin, ViewerM
             if st.in_intro:
                 print(f"  [save state] 지금은 타이틀/오프닝 화면({st.intro_why})이라 저장하지 않음 (이어하기 보호)")
                 return False
-            self._seen_world = True
         except Exception:
             pass
         self.bridge.save_state(slot)
@@ -969,7 +967,6 @@ class Agent(WalkMixin, BattleMixin, ItemsMixin, MovesMixin, EventsMixin, ViewerM
                 print(f"  [되살리기] 타이틀/오프닝으로 떨어져서 슬롯 {slot} 의 진행을 불러왔습니다: "
                       f"{st.map_name} ({st.x},{st.y})")
                 self.log(event="intro_recovered", slot=slot, map=st.map_name, x=st.x, y=st.y)
-                self._seen_world = True
                 return True
         try:
             self.bridge.load_state(self.BACKUP_SLOT)
