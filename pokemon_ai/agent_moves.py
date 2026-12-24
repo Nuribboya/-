@@ -151,8 +151,9 @@ class MovesMixin:
             press("B", 20)
         cur = self.mem.u8(self.START_MENU_CURSOR)
         press("START", 40)
-        for _ in range(abs(1 - cur)):                       # POKeDEX, POKeMON, BAG ...
-            press("UP" if cur > 1 else "DOWN", 10)
+        row = self._start_menu_row(st, 1)                   # POKeDEX, POKeMON, BAG ...
+        for _ in range(abs(row - cur)):
+            press("UP" if cur > row else "DOWN", 10)
         press("A", 150)                                     # 파티 화면
         press("LEFT", 12)
         for _ in range(slot):
@@ -185,6 +186,12 @@ class MovesMixin:
             press("B", 30)
         return (f"FLY to {town} did not work (still in {now}; {mon.species} slot {slot}, field move {fly_pos + 1}, "
                 f"{'map opened' if map_open else 'the FLY map did not open'}).")
+
+    @staticmethod
+    def _start_menu_row(st, row: int) -> int:
+        """START 메뉴의 줄 (POKeDEX 0, POKeMON 1, BAG 2). 피드백(game3): 사파리존에서 SURF 를 가르치다 가방 대신 포켓몬 목록이
+        열림. pret start_menu.c SetUpStartMenu_SafariZone: 사파리존은 맨 위에 RETIRE 가 있어 한 칸씩 밀린다"""
+        return row + str(getattr(st, "map_name", "")).startswith("SafariZone_")
 
     def _hm_to_teach(self, st) -> str:
         """가방에 있는데 아무도 모르는 SURF / STRENGTH (배울 수 있는 포켓몬이 있을 때). 13단계 이후 파도타기/괴력이 길에
@@ -333,7 +340,7 @@ class MovesMixin:
             press("B", 20)
         cur = self.mem.u8(self.START_MENU_CURSOR)
         press("START", 40)
-        bag_pos = 2                                         # POKeDEX, POKeMON, BAG
+        bag_pos = self._start_menu_row(st, 2)                 # POKeDEX, POKeMON, BAG
         for _ in range(abs(bag_pos - cur)):
             press("UP" if cur > bag_pos else "DOWN", 10)
         press("A", 150)                                     # 가방 (화면 전환)

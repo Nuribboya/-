@@ -3681,6 +3681,20 @@ def test_safari_stage_route_to_surf_and_gold_teeth():
     assert "FuchsiaCity_WardensHouse" in guide.now_line("safari", S())
 
 
+def test_start_menu_has_retire_on_top_in_the_safari_zone(tmp_path, monkeypatch):
+    """피드백(game3): 사파리존에서 SURF 를 가르치다 가방 대신 포켓몬 목록이 열림 (RETIRE 가 맨 위라 한 칸씩 밀림)"""
+    bag = {"Key Items": [("TM CASE", 1)], "TMs & HMs": [("HM03", 1)], "Items": [("SUPER POTION", 5)]}
+    party = [_mon(42, 29, [17], hp=83, max_hp=83), _mon(9, 43, [91, 44, 55, 229], hp=50, max_hp=129)]
+    for where, bag_row in (("SafariZone_SecretHouse", 3), ("FuchsiaCity", 2)):
+        for use in (lambda a: a.do_teach_hm("SURF"), lambda a: a.do_use_item("SUPER POTION", 1)):
+            agent, bridge = _scripted_agent(tmp_path, monkeypatch, [_overworld(party, bag=bag, map_name=where)])
+            agent.mem.u8 = lambda addr: 0
+            use(agent)
+            p = [b for b in bridge.pressed if b != "WAIT"]
+            i = p.index("START")
+            assert p[i + 1:p.index("A", i)] == ["DOWN"] * bag_row, (where, p[:12])
+
+
 def test_surf_from_the_safari_zone_comes_before_koga_for_a_weak_water_attacker():
     """피드백(game3): BLASTOISE Lv43 이 WATER GUN 만으로 독수에게 두 번 전멸"""
     from pokemon_ai import guide

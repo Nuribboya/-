@@ -301,8 +301,9 @@ class BattleMixin:
             press("B", 20)
         cur = self.mem.u8(self.START_MENU_CURSOR)
         press("START", 40)
-        for _ in range(abs(1 - cur)):                       # POKeDEX, POKeMON, BAG ...
-            press("UP" if cur > 1 else "DOWN", 10)
+        row = self._start_menu_row(st, 1)                   # POKeDEX, POKeMON, BAG ...
+        for _ in range(abs(row - cur)):
+            press("UP" if cur > row else "DOWN", 10)
         press("A", 150)                                     # 파티 화면 (화면 전환)
         press("LEFT", 12)                                   # 첫 칸
         for _ in range(slot):

@@ -226,8 +226,9 @@ class ItemsMixin:
             press("B", 20)
         cur = self.mem.u8(self.START_MENU_CURSOR)
         press("START", 40)
-        for _ in range(abs(2 - cur)):                       # POKeDEX, POKeMON, BAG
-            press("UP" if cur > 2 else "DOWN", 10)
+        bag_pos = self._start_menu_row(st, 2)                 # POKeDEX, POKeMON, BAG
+        for _ in range(abs(bag_pos - cur)):
+            press("UP" if cur > bag_pos else "DOWN", 10)
         press("A", 150)                                     # 가방 (화면 전환)
         for _ in range(3):
             press("LEFT", 12)                               # Items 주머니 (끝에서 돌지 않음)
