@@ -4407,6 +4407,49 @@ def test_tm_teach_stops_pressing_a_once_the_party_screen_opens(tmp_path, monkeyp
     assert p[k - 3:k] == ["A", "A", "A"] and p[k + 1] == "A", p
 
 
+def test_tm_goes_to_the_front_pokemon_when_the_bag_kept_another_cursor(tmp_path, monkeypatch):
+    """피드백(game4): AERIAL ACE 가 맨 앞 ZUBAT 대신 CHARMELEON 에게 감 (cursor 3/0). 가방에서 연 파티 화면은 커서를 지난번 자리에 남긴다"""
+    from pokemon_ai import agent as agent_mod
+    venu, machop = _mon(3, 52, [15, 74, 73, 22]), _mon(66, 22, [67, 116, 2])
+    bag = {"Key Items": [("TM CASE", 1)], "TMs & HMs": [("HM01", 1), ("TM27", 1)]}
+    before = _overworld([venu, machop, machop, machop], bag=bag)
+    after = _overworld([_mon(3, 52, [15, 216, 73, 22]), machop, machop, machop], bag=bag)
+    for start, stuck in ((3, False), (7, False), (3, True)):        # 3번째 뒤, CANCEL, 버튼이 안 먹을 때
+        agent, bridge = _scripted_agent(tmp_path, monkeypatch, [before, before, before, after])
+        party, at, chosen, closed = [None], [start], [], []                     # party[0] = TM CASE 뒤로 A 를 누른 횟수
+        real_press, u32, u8 = bridge.press, agent.mem.u32, agent.mem.u8
+
+        def press(b, **kw):
+            real_press(b, **kw)
+            if party[0] is None:
+                return
+            if party[0] >= 3 and not closed:
+                if b == "B":
+                    closed.append(1)
+                elif b == "A":
+                    chosen.append(at[0])
+                elif not stuck and b == "LEFT" and at[0] != 7:
+                    at[0] = 0
+                elif not stuck and b == "DOWN":
+                    at[0] = 0 if at[0] == 7 else 7 if at[0] == 3 else at[0] + 1
+            party[0] += b == "A"
+
+        def read32(addr):
+            if addr != agent_mod.G_MAIN_CB2:
+                return 0 if addr == agent.G_PARTY_MENU + 4 else u32(addr)
+            if party[0] is None:
+                party[0] = 0
+            return 0x0811EBA1 if party[0] >= 3 and not closed else 1
+        bridge.press, agent.mem.u32 = press, read32
+        agent.mem.u8 = lambda addr: at[0] if addr == agent.G_PARTY_MENU + 9 else u8(addr)
+        out = agent.do_teach_hm("RETURN")
+        if stuck:
+            assert out.startswith("Did not use RETURN"), out
+            assert not chosen, chosen
+        else:
+            assert chosen[0] == 0, (start, chosen, out)
+
+
 def test_tm43_secret_power_trip_to_celadon_when_tm27_was_lost(tmp_path, monkeypatch):
     """피드백(game2): TM27 이 맨 앞 MACHOP 에게 감 -> VENUSAUR 는 여전히 CUT/VINE WHIP 뿐. 사용자 결정: 무지개 백화점
     2층 TM 점원 (pret (1,6)) 에서 TM43 SECRET POWER (노말 70, 3000원) 를 사 온다"""

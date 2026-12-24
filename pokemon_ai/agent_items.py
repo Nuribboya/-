@@ -348,20 +348,32 @@ class ItemsMixin:
 
     # 피드백(game3/4): TM 이 엉뚱한 포켓몬에게 감 (EARTHQUAKE 가 데구리 대신 이상해꽃에게, SOLAR BEAM 이 지워짐).
     # 파티 화면이 열리는 페이드 중에 누른 DOWN 이 사라짐 -> pret gPartyMenu.slotId (0x0203B0A0 + 9) 로 커서를 확인하고 맞춘다.
-    # gPartyMenu.task (+4) 가 0 이면 파티 화면이 아니거나 못 읽음 -> 그대로 둔다
+    # 피드백(game4): AERIAL ACE 가 맨 앞 ZUBAT 대신 CHARMELEON 에게 감 (cursor 3/0). 가방에서 연 파티 화면은 커서를 지난번
+    # 자리에 남긴다 (keepCursorPos). gPartyMenu.task (+4) 는 멀티 배틀 고르기에서만 채워져서 (pret party_menu.c) 이 보정이
+    # 평소에 한 번도 돌지 않았다 -> 파티 화면이 떠 있는지는 gMain.callback2 로 본다
     G_PARTY_MENU = 0x0203B0A0
+    CB2_PARTY = (0x0811EBA0, 0x0811EBD0)                    # CB2_UpdatePartyMenu, CB2_InitPartyMenu (여는 중)
+
+    def _party_open(self) -> bool:
+        """파티 화면이 떠 있는지. 여는 중이면 다 열릴 때까지 기다린다"""
+        for _ in range(10):
+            cb = self.mem.u32(G_MAIN_CB2) & ~1
+            if cb != self.CB2_PARTY[1]:
+                return cb == self.CB2_PARTY[0]
+            self.bridge.wait(20)
+        return False
 
     def _party_cursor_fix(self, slot: int, force: bool = False) -> None:
         try:
-            if not force and not self.mem.u32(self.G_PARTY_MENU + 4):
+            if not force and not self.mem.u32(self.G_PARTY_MENU + 4) and not self._party_open():
                 return
-            for _ in range(8):
+            for _ in range(14):                             # 화면이 밝아지는 동안 누른 것은 사라지므로 넉넉히
                 cur = self.mem.u8(self.G_PARTY_MENU + 9)
                 cur = cur - 256 if cur > 127 else cur
                 if cur == slot or not 0 <= cur <= 7:
                     return
                 if slot == 0:
-                    btn = "LEFT"
+                    btn = "DOWN" if cur == 7 else "LEFT"    # CANCEL 에서는 LEFT 가 안 먹고 DOWN 이 맨 앞으로 돈다
                 elif cur == 0:
                     btn = "RIGHT"
                 else:

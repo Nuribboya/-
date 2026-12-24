@@ -380,9 +380,18 @@ class MovesMixin:
         self.bridge.wait(30)
         self._party_cursor_fix(slot)
         try:
-            diag = [f"cursor {self.mem.u8(self.G_PARTY_MENU + 9)}/{slot}"]
+            at = self.mem.u8(self.G_PARTY_MENU + 9)
+            diag = [f"cursor {at}/{slot}"]
+            wrong = at != slot and self._party_open()
         except Exception:
-            diag = []
+            diag, wrong = [], False
+        if wrong:                                           # 다른 포켓몬에게 가르치느니 그만둔다 (TM 은 한 번뿐)
+            for _ in range(8):                              # B 로 먼저 닫는다: _escape_menus 에는 A 도 있다
+                press("B", 60)
+            self._escape_menus()
+            self._teach_log = f"{move} -> {mon.species}: stopped before using it ({diag[0]})"
+            return (f"Did not use {move}: the cursor was not on {mon.species} ({diag[0]}). Press B until the map shows, "
+                    "then try learn again.")
         press("A", 60)                                      # 이 포켓몬에게
         learned = lambda: any(mv.id == move_id for mv in self.mem.state().party[slot].moves)
         if drop is not None:
