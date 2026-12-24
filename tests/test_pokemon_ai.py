@@ -1838,6 +1838,21 @@ def test_go_to_routes_around_a_tile_it_cannot_enter(tmp_path, monkeypatch):
     assert (12, 10) in agent.mem.reach
 
 
+def test_a_person_on_an_avoided_tile_still_blocks_the_way():
+    """피드백(game4): 13번도로 다리 (54,12) 에서 'UP 0' 만 8번. 두 칸 폭인데 한 칸엔 사람, 한 칸은 '잠깐 피하는 칸' ->
+    피하는 칸을 빼고 다시 찾을 때 사람까지 빠져서 사람 쪽으로만 길을 냈다"""
+    for x, side, turn in ((2, 3, "RIGHT"), (3, 2, "LEFT")):
+        mem, sb1 = build_world()
+        mem.write(sb1, struct.pack("<hhbb", x, 8, 3, 0))
+        _put_layout(mem, ["##..##"] * 14)
+        _put_object(mem, 0, 0, x, 8, 3, 0, player=True, facing=2)
+        _put_object(mem, 5, 92, x, 7, 3, 0)
+        game = fr.FireRedMemory(mem)
+        later = time.time() + 60
+        game.bad_tiles[(3, 0)] = {(x, 7): later, (side, 8): later}
+        assert f"{turn} 1, UP 9" in next(n for n in game.state().nearby if n.startswith("MAP EDGE NORTH"))
+
+
 def test_routes_use_the_players_real_elevation():
     from pokemon_ai.pathing import MapGrid
     g = MapGrid.__new__(MapGrid)
@@ -7050,6 +7065,34 @@ def test_explosion_is_not_the_best_move_while_healthy():
     geo.hp, cubone.level, cubone.hp, cubone.max_hp = 60, 34, 70, 70
     assert max(_move_scores(geo, types_of(cubone), cubone))[2] == "SELF DESTRUCT"
 
+
+
+def test_wild_battle_at_low_hp_is_left_not_fought_to_the_end(tmp_path, monkeypatch):
+    """피드백(game1, 무인발전소): 혼란에 걸린 VENUSAUR 가 야생 MAGNEMITE 앞에서 HP 41 -> 25 -> 8 이 될 때까지 싸움"""
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "test")
+    from pokemon_ai.agent import Agent
+    mem, sb1 = build_world()
+    agent = Agent(FakeBridge(mem, sb1), workdir=tmp_path)
+    venu, magnemite = _mon(3, 49, [75], hp=41, max_hp=145), _mon(81, 25, [84], hp=49, max_hp=49)
+    st = _overworld([venu], map_name="PowerPlant")
+    st.in_battle, st.battle_kind, st.battle_player, st.battle_enemy = True, "wild", venu, magnemite
+    weak, ko = [(30, 0, "RAZOR LEAF")], [(1000, 0, "RAZOR LEAF")]
+    assert "so RUN" in agent._wild_escape(st, weak)
+    assert agent._wild_escape(st, ko) is None                  # 이번 턴에 끝낼 수 있으면 싸운다
+    venu.confused = True                                       # 혼란이면 절반은 자기를 때린다
+    assert "is confused" in agent._wild_escape(st, ko)
+    venu.hp = 100
+    assert agent._wild_escape(st, weak) is None
+    venu.hp, st.battle_enemy = 41, _mon(143, 30, [29], hp=135, max_hp=135)
+    assert agent._wild_escape(st, weak) is None                # 잠만보는 길을 막고 있어 이겨야 한다
+    raw = bytearray(fr.BATTLE_MON_SIZE)
+    struct.pack_into("<H", raw, 0, 4)
+    assert not agent.mem.decode_battle_mon(bytes(raw)).confused
+    raw[0x50] = 3                                              # pret STATUS2_CONFUSION
+    assert agent.mem.decode_battle_mon(bytes(raw)).confused
+    st.in_battle, st.bag = False, {"Items": [("HYPER POTION", 6)]}
+    monkeypatch.setattr(agent, "do_use_item", lambda item, i, move=None: f"used {item} on {i}")
+    assert "used HYPER POTION on 0" in agent._field_patch_up(st)
 
 
 def test_magnitude_counts_with_its_average_power():

@@ -1335,6 +1335,9 @@ class WalkMixin:
             # 피드백(game1/2/4): 9번도로 (11,10) 아래 턱 (11,11) 에서 'DOWN 0' 만 반복 (지도엔 넘을 수 있는 턱인데
             # 게임은 안 넘어감). 같은 길로 다시 계산하지 않게 막힌 칸을 잠깐 피하고 다른 길을 찾는다
             self._avoid_tile(st, d)
+            if trip.replans > 1:
+                # 피드백(game4): 13번도로 다리에서 돌아다니는 트레이너 옆 'UP 0' 을 1초 안에 네 번 -> 비킬 때까지 잠깐 기다린다
+                self.bridge.press("B", hold=2, wait=48)
         return self._replan(trip)
 
     def _avoid_tile(self, st, d: str) -> None:

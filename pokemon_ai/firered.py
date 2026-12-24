@@ -258,6 +258,7 @@ class Mon:
     ability: int = 0
     # 파티 능력치 (배틀 밖에서도): pret struct Pokemon 0x5A~ atk, def, spe, spa, spd (기술 배치 계산용)
     pstats: tuple = ()
+    confused: bool = False   # 배틀 중에만: pret STATUS2_CONFUSION (BattlePokemon +0x50, 아래 3비트)
 
     def line(self) -> str:
         st = f" [{self.status}]" if self.status else ""
@@ -499,6 +500,7 @@ class FireRedMemory:
             types=types,
             # pret struct BattlePokemon: +0x02 attack, defense, speed, spAttack, spDefense / +0x18 statStages[8] / +0x20 ability
             stats=struct.unpack_from("<5H", raw, 0x02), stages=tuple(raw[0x18:0x20]), ability=raw[0x20],
+            confused=bool(raw[0x50] & 7),
         )
 
     def flag(self, sb1: int, flag_id: int) -> bool:

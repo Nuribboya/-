@@ -97,7 +97,8 @@ class Nearby:
         grid.can_surf = bool(getattr(mem, "can_surf", False))
         now = time.time()
         avoid = {t for t, until in getattr(mem, "bad_tiles", {}).get((self.group, self.num), {}).items() if until > now}
-        blocked = {(o[0], o[1]) for o in self.people + self.far_people} | avoid
+        people = {(o[0], o[1]) for o in self.people + self.far_people}
+        blocked = people | avoid
         # 피드백(game2): 1F 에서 (5,6) 사다리로 가는 경로가 중간의 다른 사다리 (19,14) 를 밟고 지나가
         # B1F 로 떨어짐 -> 다시 올라와 또 떨어지는 순환. 밟으면 이동하는 칸(사다리/구멍)은 목적지일 때만 밟는다
         blocked |= mem._step_warp_tiles(grid) - {here}
@@ -105,8 +106,9 @@ class Nearby:
         if avoid:
             # 피드백(game4): 블루시티 체육관 이슬 앞 (8,8) 에서 출구가 'no walkable path'. 원작 맵으로는 길이 있음
             # (7번 줄 -> 오른쪽 기둥 -> 아래). 트레이너가 다가오며 막았던 칸을 잠깐 '못 가는 칸'으로 기억해 하나뿐인
-            # 통로가 끊긴 것. 잠깐 피하는 칸 때문에 아예 못 가게 되진 않게, 그 칸을 빼고 다시 찾은 길로 채운다
-            for xy, path in grid.routes(*here, blocked - avoid, start_z=self.player_z).items():
+            # 통로가 끊긴 것. 잠깐 피하는 칸 때문에 아예 못 가게 되진 않게, 그 칸을 빼고 다시 찾은 길로 채운다.
+            # 지금 사람이 서 있는 칸은 계속 막힌 칸이다 (피드백 game4: 13번도로 다리에서 사람 쪽으로 'UP 0' 만 8번)
+            for xy, path in grid.routes(*here, blocked - (avoid - people), start_z=self.player_z).items():
                 if xy not in avoid:
                     self.reach.setdefault(xy, path)
         mem.reach, mem.reach_from = self.reach, here

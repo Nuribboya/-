@@ -353,7 +353,24 @@ class BattleMixin:
                 self._train_key = key
                 return (f"Training: {t[0].species} Lv{t[0].level} is far behind, so it fights this wild "
                         f"{foe.species} to get EXP: " + self.do_switch(f"{t[0].species} Lv{t[0].level}")), None
-        return None, None
+        return self._wild_escape(st, scores), None
+
+    WILD_RUN_AT = 0.35
+
+    def _wild_escape(self, st, scores) -> str | None:
+        """피드백(game1, 무인발전소): 혼란에 걸린 VENUSAUR 가 야생 MAGNEMITE 에게 RAZOR LEAF 만 고르며 자기를 때려
+        HP 41 -> 25 -> 8 (PP 23 그대로). 야생이면 질 이유가 없다: HP 가 낮고 이번 턴에 확실히 못 끝내면 도망친다"""
+        foe, me = st.battle_enemy, st.battle_player
+        if not me.max_hp or me.hp == 0 or me.hp > me.max_hp * self.WILD_RUN_AT:
+            return None
+        if foe.species_id == 143 or self._ghost_marowak(st):
+            return None                      # 길을 막는 상대는 이겨야 지나간다
+        shaky = me.confused or has_status(me, "SLP", "FRZ", "PAR")
+        if not shaky and max((x[0] for x in scores), default=0) >= 900:     # advisor: 쓰러뜨리면 +1000 * 명중률
+            return None
+        ran = self._run_from(foe)
+        why = "is confused and " if me.confused else ""
+        return ran and f"{me.species} {why}has only {me.hp}/{me.max_hp} HP and this is a wild battle, so RUN: " + ran
 
     LEGEND_SLEEP_TRIES = 4
     BOSS_SLEEP_TRIES = 2
