@@ -5994,6 +5994,29 @@ def test_league_uses_ether_when_the_strong_moves_run_out(tmp_path, monkeypatch):
     assert used == [("MAX ETHER", 0, 1)], (used, out)
 
 
+def test_potions_are_used_in_dungeons_far_from_a_center(tmp_path, monkeypatch):
+    """피드백(game4): 돌산터널에서 SUPER POTION 7개와 REVIVE 를 든 채 두 번 전멸"""
+    bag = {"Items": [("REVIVE", 1), ("SUPER POTION", 7)]}
+
+    def used(where, *hp, items=bag, battle=False):
+        party = [_mon(41, 13, [141], hp=hp[0], max_hp=34), _mon(5, 30, [52], hp=hp[1], max_hp=78),
+                 _mon(44, 22, [15], hp=hp[2], max_hp=63)]
+        st = _overworld(party, bag=items, map_name=where)
+        st.in_battle = battle
+        agent, _ = _scripted_agent(tmp_path, monkeypatch, [st])
+        got = []
+        agent.do_use_item = lambda item, slot, k=None: got.append((item, slot)) or "ok"
+        agent._field_patch_up(st)
+        return got
+    assert used("RockTunnel_B1F", 34, 30, 63) == [("SUPER POTION", 1)]
+    assert used("PokemonTower_7F", 34, 78, 20) == [("SUPER POTION", 2)]
+    assert used("RockTunnel_B1F", 34, 0, 63) == [("REVIVE", 1)]
+    assert used("RockTunnel_B1F", 5, 60, 0) == []                          # 약한 포켓몬이나 덜 다쳤을 때는 아낀다
+    assert used("RockTunnel_B1F", 34, 30, 63, items={}) == []
+    assert used("RockTunnel_B1F", 34, 30, 63, battle=True) == []
+    assert used("VictoryRoad_1F", 34, 30, 63) == [] and used("Route9", 34, 30, 63) == []
+
+
 def test_party_cursor_is_checked_before_choosing_a_pokemon(tmp_path, monkeypatch):
     """피드백(game3/4): 페이드 중 DOWN 이 사라져 TM 이 엉뚱한 포켓몬에게 감 -> gPartyMenu.slotId 로 확인해 맞춘다"""
     st = _overworld([_mon(3, 62, [22])])

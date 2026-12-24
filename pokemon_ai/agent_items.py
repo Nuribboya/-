@@ -382,10 +382,39 @@ class ItemsMixin:
         except Exception:
             return
 
+    # 피드백(game4): 돌산터널에서 SUPER POTION 7개와 REVIVE 를 든 채 두 번 전멸 (배틀 밖 회복이 사천왕 방에서만 켜져 있었다).
+    # 센터가 먼 던전에서는 제일 센 둘만, 절반 아래일 때 쓴다. 챔피언로드는 뺀다: 거기서 든 약은 사천왕전 몫
+    DUNGEONS = ("MtMoon_", "RockTunnel_", "PokemonTower_", "RocketHideout_", "SilphCo_", "PokemonMansion_", "SeafoamIslands_")
+    DUNGEON_HEAL_AT = 0.5
+
+    def _dungeon_patch_up(self, st) -> str:
+        from .advisor import HEAL_HP
+        bag = {n: q for n, q in st.bag.get("Items", []) if q > 0}
+        fails = self.__dict__.setdefault("_use_fails", {})
+        best = sorted(enumerate(st.party), key=lambda im: -im[1].level)[:2]
+        pots = sorted((n for n in bag if n in HEAL_HP and n not in ("ORAN BERRY", "BERRY JUICE")), key=HEAL_HP.get)
+        for k, (i, m) in enumerate(best):
+            if m.hp == 0 and k == 0:                        # 기력의조각은 제일 센 포켓몬에게만
+                item = next((n for n in ("REVIVE", "MAX REVIVE") if bag.get(n) and fails.get((n, i), 0) < 2), None)
+                if item:
+                    return f"No Pokemon Center near here: {m.species} has fainted, so {item} was used: " + self.do_use_item(item, i)
+            elif 0 < m.hp < m.max_hp * self.DUNGEON_HEAL_AT:
+                ok = [n for n in pots if fails.get((n, i), 0) < 2]
+                if ok:
+                    item = next((n for n in ok if HEAL_HP[n] >= m.max_hp - m.hp), ok[-1])
+                    return (f"No Pokemon Center near here: {m.species} HP {m.hp}/{m.max_hp}, so {item} was used: "
+                            + self.do_use_item(item, i))
+        return ""
+
     def _field_patch_up(self, st) -> str:
         """사천왕 방 사이 (센터 없음): 기절한 포켓몬은 REVIVE, HP 가 깎였으면 회복약. 하나 쓰고 돌아간다"""
         from .advisor import HEAL_HP
-        if getattr(st, "in_battle", False) or not str(getattr(st, "map_name", "")).startswith("PokemonLeague_"):
+        here = str(getattr(st, "map_name", ""))
+        if getattr(st, "in_battle", False):
+            return ""
+        if here.startswith(self.DUNGEONS):
+            return self._dungeon_patch_up(st)
+        if not here.startswith("PokemonLeague_"):
             return ""
         bag = {n: q for n, q in st.bag.get("Items", []) if q > 0}
         fails = self.__dict__.setdefault("_use_fails", {})
