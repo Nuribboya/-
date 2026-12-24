@@ -146,14 +146,20 @@ class WalkMixin:
         reason = "done"
         dialog_closed = False
         spin = self._spin_map()
-        for _ in range(steps):
+        # 피드백(game2): 홍련섬 센터로 'DOWN 6, RIGHT 10, UP 1' 인데 실제로는 (8,5) -> (23,15) 바다. 물 위에서는 한 칸이 8 프레임
+        # (pret field_player_avatar.c: SURFING 이면 PlayerWalkFast) 이라 16 프레임 누르면 두 칸을 간다 -> 짧게 누르고 실제 칸을 센다
+        surf = bool(getattr(self.mem, "surfing", False)) and not spin
+        hold, rest = (8, 4) if surf else (16, 2)
+        while moved < steps:
             before = self._position()
-            self.bridge.press(direction, hold=16, wait=2)
+            self.bridge.press(direction, hold=hold, wait=rest)
             after = self._position()
             if spin:
                 after = self._settle(after)
             if after == before:  # 방향만 바뀌었을 수 있으니 한 번 더
-                self.bridge.press(direction, hold=16, wait=2)
+                if surf:
+                    self.bridge.wait(12)                   # 물에서 땅으로 뛰어내리는 동안은 입력이 안 먹는다
+                self.bridge.press(direction, hold=hold, wait=rest)
                 after = self._position()
             if after == before and self._in_battle():
                 # 피드백(game1/3, 실프 라이벌): 라이벌이 말을 걸어 배틀이 시작됐는데 '입력 무시' 로 보고 A 를 계속 누름 ->
@@ -191,7 +197,8 @@ class WalkMixin:
             if after == before:
                 reason = "blocked (wall/NPC/ledge, or a dialog is open)"
                 break
-            moved += 1
+            far = abs(after[2] - before[2]) + abs(after[3] - before[3])
+            moved = min(steps, moved + (far if surf and after[:2] == before[:2] else 1))
             try:
                 self.mem.overworld_cb2 = self.mem.u32(G_MAIN_CB2)   # 걸어졌다 = 필드 화면 (_escape_menus 기준)
             except Exception:
@@ -1230,6 +1237,8 @@ class WalkMixin:
             return self._trip_ignored(trip, d)
         if moved < n:
             return self._trip_blocked(trip, d, before)
+        if getattr(self.mem, "surfing", False) and self._position()[:2] == before[:2]:
+            return self._replan(trip)                      # 물 위: 지나쳤을 수 있으니 지금 자리에서 다시
         trip.path = trip.path[moved:] if self._position()[:2] == before[:2] else []
         return True
 

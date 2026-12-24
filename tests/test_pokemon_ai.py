@@ -6294,6 +6294,39 @@ def test_route2_north_end_cuts_the_tree_to_the_east_path():
     assert "x=18, y=26" in guide._route2_south(st) or "Route2_EastBuilding" in guide._route2_south(st)
 
 
+def test_surfing_does_not_overshoot_the_target(tmp_path, monkeypatch):
+    """피드백(game2): 홍련섬에서 'DOWN 6, RIGHT 10, UP 1' 로 센터에 '도착' 했다는데 실제로는 바다 (23,15).
+    pret: 파도타기는 달리기 속도라 한 칸이 8 프레임 -> 16 프레임 누르면 두 칸"""
+    from pokemon_ai.agent_walk import Trip
+    from pokemon_ai.pathing import STEP
+    agent, bridge = _scripted_agent(tmp_path, monkeypatch, [_overworld([_mon(9, 50, [57])], map_name="CinnabarIsland")])
+    pos, extra = [4, 6], [0]
+
+    def press(key, hold=6, wait=0):
+        n = max(1, hold // 8) + extra[0]
+        pos[0] += STEP[key][0] * n
+        pos[1] += STEP[key][1] * n
+    monkeypatch.setattr(agent.bridge, "press", press, raising=False)
+    monkeypatch.setattr(agent, "_position", lambda: (3, 8, *pos))
+    monkeypatch.setattr(agent, "_in_battle", lambda: False)
+    agent.mem.surfing = True
+    assert "moved 6/6" in agent.do_walk("DOWN", 6) and pos == [4, 12]
+    assert "moved 10/10" in agent.do_walk("RIGHT", 10) and pos == [14, 12]
+    # 그래도 두 칸씩 갔으면 실제 칸으로 세고, 남은 길은 지금 자리에서 다시 구한다
+    pos[:], extra[0] = [4, 6], 1
+    asked = []
+
+    def route(target):
+        asked.append(tuple(pos))
+        extra[0] = 0
+        dx, dy = 14 - pos[0], 11 - pos[1]
+        return target, ("exit", (["DOWN"] * dy if dy > 0 else ["UP"] * -dy) + (["RIGHT"] * dx if dx > 0 else ["LEFT"] * -dx))
+    monkeypatch.setattr(agent, "_find_route", route)
+    trip = Trip("center", "exit", ["DOWN"] * 5 + ["RIGHT"] * 10)
+    agent._walk_trip(trip)
+    assert pos == [14, 11] and asked[0] == (4, 12) and not trip.path
+
+
 def test_hyper_potions_are_bought_on_cinnabar_before_the_last_two_leaders():
     """피드백(game1): 회복약 0개, $44976 인 채 비주기에게 감. 상록시티 상점에는 POTION 뿐"""
     from pokemon_ai import guide
