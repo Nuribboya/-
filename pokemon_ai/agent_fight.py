@@ -12,7 +12,7 @@ class FightMixin:
         # 피드백(game1): 'switch PARAS' 가 매번 '방금 바꿨으니 싸운다'로 바뀌어 교체가 영영 안 됨 (지난 '요청'만 보고 막음).
         # 실제로 교체한 직후만 막도록, 싸우면 표시를 지운다
         self._did_switch = False
-        st = self.mem.state()
+        st = self._settled()
         done = self._foe_down(st) or self._safari_run(st)
         if done:
             return done
@@ -424,6 +424,22 @@ class FightMixin:
             return None
         return self.CTRL_SCREENS.get(f, "busy" if 0x08000000 <= f < 0x0A000000 else None)
 
+    TURN_WAITS = 24          # 한 번에 30프레임: 길어도 12초쯤 (양쪽 기술 + 화상/독)
+
+    def _settled(self):
+        """지난 턴이 다 끝난 뒤의 상태. 피드백(game1, 실프 라이벌): VENUSAUR HP 3/136 에 고급상처약이 남았는데 못 쓰고 짐.
+        상대 기술만 끝나고 우리 기술은 아직일 때 가방을 열기 시작해서, 중간에 열린 메뉴를 잘못 누른 것으로 보인다.
+        둘 다 살아 있고 컨트롤러가 메뉴를 기다리지 않으면 (busy) 행동 메뉴가 뜰 때까지 B 로 대사만 넘긴다"""
+        st = self.mem.state()
+        for _ in range(self.TURN_WAITS):
+            me, foe = st.battle_player, st.battle_enemy
+            if (not st.in_battle or not me or not foe or me.hp == 0 or foe.hp == 0
+                    or "double" in (st.battle_kind or "") or self._ctrl_screen(0) != "busy"):
+                break                 # 쓰러진 뒤에는 기술 배우기/교체 질문이 나온다: B 로 답하지 않는다
+            self.bridge.press("B", hold=6, wait=24)
+            st = self.mem.state()
+        return st
+
     def _fight_double(self, st) -> str:
         """2:2 배틀: 한 번에 우리 두 포켓몬의 기술을 차례로 고른다 (왼쪽 먼저). 대상이 필요한 기술은 A 로 기본 대상
         (상대 왼쪽, 쓰러졌으면 오른쪽). B 는 앞 포켓몬의 선택을 취소하므로 누르지 않는다"""
@@ -495,7 +511,7 @@ class FightMixin:
                 + ". Press A to read the battle text.")
 
     def do_switch(self, pokemon: str, by_model: bool = False) -> str:
-        st = self.mem.state()
+        st = self._settled()
         if by_model:
             done, pokemon = self._second_guess_switch(st, pokemon)
             if done:

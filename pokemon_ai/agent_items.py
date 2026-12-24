@@ -29,7 +29,7 @@ class ItemsMixin:
 
     def do_catch(self) -> str:
         from .advisor import BALLS
-        st = self.mem.state()
+        st = self._settled()
         down = self._foe_down(st)
         if down:
             return down
@@ -106,7 +106,7 @@ class ItemsMixin:
 
     def do_heal(self, item: str) -> str:
         from .advisor import HEAL_HP, CURES
-        st = self.mem.state()
+        st = self._settled()
         down = self._foe_down(st)
         if down:
             return down

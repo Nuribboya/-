@@ -403,6 +403,19 @@ def _whole(s: str, least: int = 3) -> bool:
     return len(s.split()) >= least and not _OPENER.match(s) and not _HANGING.search(s) and s.count("(") == s.count(")")
 
 
+_LABEL = re.compile(r"\s*((?:[\w'-]+\s+){0,3}[\w'-]+)\s*:\s+")               # 'GLITCH mode activated: ...'
+_ASKS = re.compile(r"(?:can|could|should|shall|will|would|do|does|did|is|are|am|what|who|how|why|which|where|when|ready)\b", re.I)
+
+
+def _name_it(rest: str, gone: str) -> str:
+    """'... , so I'll use it to ...': 잘려 나간 앞부분이 가리키던 기술 이름을 넣는다 (기술이 하나일 때만)"""
+    hits = {m.group("hit").upper(): m.group("hit") for m in _NAMES.finditer(gone) if m.group("hit")}
+    if len(hits) != 1:
+        return rest
+    return re.sub(r"\b(use|using|try|trying|pick|choose|go with|going with) (?:it|that)\b",
+                  lambda m: f"{m.group(1)} {next(iter(hits.values()))}", rest, count=1, flags=re.I)
+
+
 def _cut(s: str, spans: list[tuple[int, int]]) -> str:
     """틀린 부분을 뺀 문장. 말이 되게 뺄 수 없으면 빈 글"""
     stop = re.search(r"[.!?]+[\"']?$", s)
@@ -412,18 +425,24 @@ def _cut(s: str, spans: list[tuple[int, int]]) -> str:
     if re.match(r"(?:[24]x |super|ultra|extra|doubly|very|highly|extremely|really|incredibly|especially|not )", body[a:b], re.I) \
             and re.match(r"\s+(?:moves?|attacks?|hits?|damage|options?|choices?|[A-Z]\w+)\b", body[b:]):
         return _tidy(body[:a] + body[b:].lstrip()) + end
+    # 피드백(game4): 'GLITCH mode activated: KADABRA is weak to ..., but I'm going to try SECRET POWER' 가
+    # 'GLITCH mode activated?' 만 남음 -> 쌍점 앞의 짧은 머리말은 문장으로 치지 않고, 남는 뒷부분에 다시 붙인다
+    label = _LABEL.match(body)
+    label = label if label and label.end() <= a else None
     # 2) 앞부분만: '..., which is super effective' -> '...'
-    for m in reversed(list(_BREAK.finditer(body, 0, a))):
+    for m in reversed(list(_BREAK.finditer(body, label.end() if label else 0, a))):
         head = body[:m.start()].strip()
-        if _whole(head):
-            return _tidy(head) + (end or ".")
+        if _whole(head[label.end():] if label else head):
+            asks = _ASKS.match(head[label.end():] if label else head)
+            return _tidy(head) + (("!" if "!" in end else ".") if "?" in end and not asks else end or ".")
     # 3) 뒷부분만: 'Since it is weak to Normal, I will attack' -> 'I will attack'
     for m in re.finditer(r"\s*[,;:]\s+(?:(?:so|and|but|then|therefore)\s+)?|\s+(?:so|-+)\s+", body[spans[-1][1]:]):
-        rest = body[spans[-1][1] + m.end():].strip()
+        at = spans[-1][1] + m.end()
+        rest = _name_it(body[at:].strip(), body[:at])
         if re.search(r"\b(?:it|them|that)\b", rest) and not _NAMES.search(rest):
             continue                                      # 'so I use it': 가리키던 말이 사라졌다
         if _whole(rest, 2 if re.match(r"I'(?:m|ll)|let's", rest, re.I) else 3) and _START.match(rest):
-            return _tidy(rest) + end
+            return (label.group(1) + ": " if label else "") + _tidy(rest) + end
     return ""
 
 

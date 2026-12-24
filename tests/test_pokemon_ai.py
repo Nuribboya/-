@@ -6402,13 +6402,44 @@ def test_same_fight_state_during_battle_text_keeps_the_move(tmp_path, monkeypatc
     assert "SURF" in out1, out1
     bridge.pressed.clear()
     out2 = agent.execute("fight", {"move": "SURF"})
-    assert out2.startswith("The battle text is still running") and set(bridge.pressed) <= {"A", "WAIT"}, out2
+    assert out2.startswith("The battle text is still running") and set(bridge.pressed) <= {"A", "B", "WAIT"}, out2
     screen["v"] = "action"
     # 피드백(game1): 바로 전엔 기술을 고르지 않았으니 (대사/파티 화면) 이번엔 그대로 SURF
     out3 = agent.execute("fight", {"move": "SURF"})
     assert "did not work" not in out3 and "SURF" in out3, out3
     out4 = agent.execute("fight", {"move": "SURF"})
     assert "BODY SLAM" in out4, out4
+
+
+def test_waits_for_the_turn_to_end_before_choosing(tmp_path, monkeypatch):
+    """피드백(game1, 실프 라이벌): 상대 기술만 끝난 순간 (VENUSAUR HP 3) 에 가방을 열기 시작해 회복약을 못 쓰고 짐.
+    행동 메뉴가 뜰 때까지 B 로 기다리고, 그때의 HP 로 정한다"""
+    def turn(hp, foe_hp):
+        venu = _mon(3, 46, [15, 216], hp=hp, max_hp=136)
+        return _battle_state([venu], kind="trainer", enemy=_mon(6, 40, [53], hp=foe_hp, max_hp=119),
+                             bag={"Items": [("HYPER POTION", 5)]})
+    agent, bridge = _scripted_agent(tmp_path, monkeypatch, [turn(3, 119)])
+    seen = {"n": 0}
+    def state():
+        seen["n"] += 1
+        return turn(3, 119 if seen["n"] < 4 else 70)
+    agent.mem.state = state
+    agent._ctrl_screen = lambda b: "busy" if seen["n"] < 5 else "action"
+    healed = []
+    monkeypatch.setattr(agent, "do_heal", lambda item: healed.append((seen["n"], len(bridge.pressed))) or "healed")
+    bridge.pressed.clear()
+    assert "potion was used first" in agent.do_fight("RETURN")
+    assert healed and healed[0][0] >= 5 and set(bridge.pressed[:healed[0][1]]) <= {"B", "WAIT"}
+
+    for hp, foe_hp in ((0, 70), (3, 0)):                  # 쓰러졌으면 기술 배우기/교체 질문: B 로 답하지 않는다
+        agent.mem.state = lambda hp=hp, foe_hp=foe_hp: turn(hp, foe_hp)
+        agent._ctrl_screen = lambda b: "busy"
+        bridge.pressed.clear()
+        agent._settled()
+        assert not bridge.pressed
+    agent.mem.state = lambda: turn(3, 70)                  # 끝없이 기다리지 않는다
+    agent._settled()
+    assert bridge.pressed.count("B") == agent.TURN_WAITS
 
 
 def test_league_training_leads_with_the_best_pokemon_still_below_lv50(tmp_path, monkeypatch):
@@ -9354,6 +9385,26 @@ def test_true_type_talk_and_other_talk_stay_word_for_word():
                  "The most effective way to Mt. Moon is Route 3."):
         assert honest(said, away, ("go_to", {"target": "NORTH"})) == said
         assert honest(said, None, None) == said
+
+
+def test_wrong_type_talk_keeps_the_rest_of_the_sentence():
+    """피드백(4게임): 'GLITCH mode activated?' 만 남거나 'I'll use it' 의 it 이 가리킬 기술이 사라짐"""
+    from pokemon_ai.typetalk import honest
+    moves = ["WING ATTACK", "SECRET POWER", "FLAMETHROWER"]
+    kadabra, golbat = _talk_battle("CHARIZARD", moves, "KADABRA"), _talk_battle("CHARIZARD", moves, "GOLBAT")
+    growlithe = _talk_battle("GLOOM", ["ACID"], "GROWLITHE")
+    use = lambda m: ("fight", {"move": m})
+    assert honest("GLITCH mode activated: KADABRA is weak to FLAMETHROWER, but I'm going to try SECRET POWER for chaos... "
+                  "because why not?", kadabra, use("SECRET POWER")) == \
+        "GLITCH mode activated: I'm going to try SECRET POWER for chaos... because why not?"
+    assert honest("TURBO mode: FLAMETHROWER is super effective against GOLBAT, so I'll use it to finish this battle fast.",
+                  golbat, use("FLAMETHROWER")) == "TURBO mode: I'll use FLAMETHROWER to finish this battle fast."
+    assert honest("SAGE advises: ACID is super effective against GROWLITHE's Fire type, so I'll use it to weaken the enemy.",
+                  growlithe, use("ACID")) == "SAGE advises: I'll use ACID to weaken the enemy."
+    assert honest("Should I use Secret Power, which is super effective on Kadabra?", kadabra, use("SECRET POWER")) == \
+        "Should I use Secret Power?"
+    assert honest("I will use Secret Power, which is super effective on Kadabra, right?", kadabra, use("SECRET POWER")) == \
+        "I will use Secret Power."
 
 
 def test_type_talk_agrees_with_the_chart_for_every_kanto_pokemon():
