@@ -2,6 +2,7 @@
 #include "net.h"
 
 #include "feed.h"
+#include "sound.h"
 #include "screen.h"
 
 #include <stdio.h>
@@ -160,12 +161,14 @@ static void send_state(const ScreenState *st) {
     static char out[SCREEN_MAX_GAMES * 1300 + 512];
     size_t n = sizeof out, j = 0;
     int ww = 0, wh = 0;
+    char sound[100];
+    sound_state(sound, sizeof sound);
     if (cv[0].ren) SDL_GetRendererOutputSize(cv[0].ren, &ww, &wh);
     j += (size_t)snprintf(out + j, n - j,
                           "OK {\"epoch\":%u,\"focus\":%d,\"fixed\":%d,\"show\":%d,\"meter\":%d,\"captions\":%d,"
-                          "\"speed\":%d,\"window\":[%d,%d],\"second\":%d,\"feeds\":%d,\"games\":[",
+                          "\"speed\":%d,\"window\":[%d,%d],\"second\":%d,\"feeds\":%d,\"sound\":%s,\"games\":[",
                           epoch, st->focus + 1, st->fixed, st->show, st->meter, st->captions, st->speed, ww, wh,
-                          cv[1].win != NULL, feed_count());
+                          cv[1].win != NULL, feed_count(), sound);
     for (int i = 0; i < st->ngames; i++) {
         char who[128], say[900], act[220];
         const AiCaption *c = st->cap[i];
@@ -269,6 +272,13 @@ static void handle(const ScreenState *st, char *line) {
         reply(open_canvas(s, w, h, rest + used));
         return;
     }
+    if (!strcmp(cmd, "MUSIC")) {
+        int used = 0, restart = 0;
+        if (sscanf(rest, "%d %d %n", &ms, &restart, &used) < 2 || !used || !rest[used]) { reply("ERR usage: MUSIC <ms> <restart> <file>"); return; }
+        reply(sound_music(rest + used, ms, restart != 0));
+        return;
+    }
+    if (!strcmp(cmd, "SFX")) { reply(*rest ? sound_effect(rest + 1) : "ERR usage: SFX <file>"); return; }
     if (sscanf(rest, "%d", &s) != 1 || !canvas_of(s)) { reply("ERR unknown command or screen"); return; }
     Canvas *c = canvas_of(s);
     if (!strcmp(cmd, "CLOSE")) {

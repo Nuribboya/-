@@ -22,6 +22,7 @@
  *   Tab(누르고 있기) = 전체 빨리감기   P = 선택한 게임 일시정지   F3 = 전체 일시정지
  *   F5 / F8 = 상태 저장 / 불러오기   F12 = 선택 게임 스크린샷   F10 = 창 전체 스크린샷
  *   F9 = 선택한 게임을 처음부터 (리셋)
+ *   M = 방송 음악 끄기/켜기, [ ] = 음악 작게/크게 (음악은 pokemon_ai 가 튼다. 게임 소리는 없음)
  *   F7 = 맨 위 비용 계기판 보이기/숨기기 (AI 비용 vs 후원, --no-meter 로 끄고 시작)
  *   F1 = 비용 계기판 글자 크기 바꾸기 (보통 -> 크게 -> 아주 크게 -> 보통, --meter-size 0~2 로 시작 크기)
  *   V = 새 방송 화면 / 예전 바둑판 화면 전환   C = 새 화면에서 큰 화면을 고른 게임에 고정 / 자동
@@ -40,6 +41,7 @@
 #include "font7x13.h"
 #include "gba.h"
 #include "screen.h"
+#include "sound.h"
 
 #include <SDL.h>
 #ifdef _WIN32
@@ -725,6 +727,11 @@ int main(int argc, char **argv) {
         screen_attach(win, ren);
         if (!screen_listen(ai_port - 1)) fprintf(stderr, "방송 화면 포트 %d 를 열 수 없어 예전 화면을 씁니다\n", ai_port - 1);
     }
+    char sound_path[4200];
+    char *base = SDL_GetBasePath();
+    snprintf(sound_path, sizeof sound_path, "%sgbaemu_sound.txt", base ? base : "");
+    SDL_free(base);
+    sound_settings(sound_path);
     SDL_EventState(SDL_DROPFILE, SDL_ENABLE);
     for (int i = 0; i < ngames; i++)
         games[i]->tex = SDL_CreateTexture(ren, SDL_PIXELFORMAT_RGB888, SDL_TEXTUREACCESS_STREAMING, SCREEN_W, SCREEN_H);
@@ -794,6 +801,9 @@ int main(int argc, char **argv) {
             case SDLK_F7: show_meter = !show_meter; break;
             case SDLK_v: show_screen = !show_screen; printf("방송 화면: %s\n", show_screen ? "새 화면" : "예전 화면"); break;
             case SDLK_c: camera_fixed = !camera_fixed; focus_at = SDL_GetTicks(); printf("큰 화면: %s\n", camera_fixed ? "고른 게임에 고정" : "자동"); break;
+            case SDLK_m: sound_mute(); break;
+            case SDLK_LEFTBRACKET: sound_louder(-10); break;
+            case SDLK_RIGHTBRACKET: sound_louder(10); break;
             case SDLK_F1: meter_boost = (meter_boost + 1) % 3; meter_w = 0; break;
             case SDLK_EQUALS: case SDLK_PLUS: case SDLK_KP_PLUS:
                 if (g_speed < MAX_SPEED) g_speed++;
@@ -932,6 +942,7 @@ int main(int argc, char **argv) {
     }
 
     screen_shutdown();
+    sound_shutdown();
     save_session();
     for (int i = 0; i < ngames; i++) {
         Game *gm = games[i];

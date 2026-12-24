@@ -7,3 +7,4 @@ screenshot_*.png
 gbaemu.exe
 *.resume.state
 gbaemu_session.txt
+gbaemu_sound.txt

@@ -200,6 +200,7 @@ python -m pokemon_ai multi --rom firered.gba --count 2 -- --local-model qwen3-vl
   결과를 맞히고, `turbo leave out charmander` 처럼 부탁합니다. 낱말 규칙으로만 알아듣고 AI 모델에게 넘기지 않습니다.
   파일에는 표의 합계만 남고 누가 골랐는지는 남지 않습니다.
 
+- **음악.** 큰 화면의 게임이 보스전이면 곡이 바뀌고, 승리와 패배와 새 포켓몬에는 효과음이 납니다 (`show_music.py`, 소리는 에뮬레이터가 냄).
 - **세로 화면.** 같은 이야기를 휴대폰용 9:16 으로 다시 배치해 `http://127.0.0.1:8886/` 페이지로 내보냅니다 (`show_tall.py`, `show_web.py`).
   방송 프로그램의 브라우저 소스(720 x 1280)로 넣으면 됩니다. 휴대폰에서 버튼과 채팅이 덮는 위쪽과 아래쪽에는 없어도 되는 것만 둡니다.
   게임 화면은 에뮬레이터가 페이지로 바로 보내고(초당 30장), 페이지가 열려 있지 않으면 아무 일도 하지 않습니다.
@@ -269,6 +270,7 @@ Claude 를 쓸 수 있으면 판 끝에 Claude 가 보고서를 읽고 한국어
 | `streamlabs.py` | Streamlabs 후원/슈퍼챗 자동 기록 (Socket API) |
 | `costs.py` | API 비용 계산(공식 단가), 날짜별 비용/후원 기록, 계기판 문구 |
 | `show.py`, `show_story.py`, `show_panels.py`, `show_art.py` | 방송 화면: 연결과 진행 / 판단과 문구 / 판 그리기 / 로봇·배지·ROM 그림 |
+| `show_music.py`, `show_assets/music/` | 장면에 맞는 곡 고르기 / 직접 만든 곡 (`stream_assets/make_bgm_deep.py`, `make_scene_music.py`) |
 | `show_canvas.py`, `show_tall.py`, `show_web.py`, `show_assets/vertical.html` | 두 화면이 같이 쓰는 그림판과 알림 차례 / 세로 배치 / 세로 페이지를 내주는 작은 웹 서버 / 그 페이지 |
 | `chatplay.py`, `viewer_requests.py` | 유튜브 채팅 읽기(투표, 예상) / 시청자 부탁 들어주기 |
 | `multi.py` | 직접 만든 에뮬레이터에 여러 판 + 판마다 AI |

@@ -2,7 +2,7 @@
 
 - 에뮬레이터의 화면 포트(AI 포트 - 1 = 8887)로 게임 메모리를 직접 읽어서, AI 가 생각하는 동안에도 체력과 레벨이 바로 바뀐다.
 - 가장 볼만한 게임을 크게(5배), 나머지를 작게(2배) 보여 주고, 순위탑 / AI 의 생각 / 팀 / 알림을 그린다.
-- 에뮬레이터 창에서 V = 예전 바둑판 화면, C = 고른 게임에 카메라 고정, F7 = 후원 안내 끄기.
+- 에뮬레이터 창에서 V = 예전 바둑판 화면, C = 고른 게임에 카메라 고정, F7 = 후원 안내 끄기, M = 음악 끄기.
 - 그림과 배치가 전부 이쪽에 있어서 화면을 고칠 때 exe 를 다시 받을 필요가 없다.
 """
 
@@ -18,6 +18,7 @@ from pathlib import Path
 from . import firered as fr, show_art as art, show_panels as panels
 from .chatplay import put_json
 from .show_canvas import Alerts, Canvas
+from .show_music import Music
 from .show_story import Camera, Event, Note, Store, Track, leader, notes, place, pretty, titles
 from .show_tall import Tall
 from .show_web import Web
@@ -226,6 +227,7 @@ class Director:
         self.epoch = None
         self.hero = -1
         self.alerts = Alerts()
+        self.music = Music(link)
         self.note_at, self.note_no = 0.0, -1
         self.note = None
         self.picked: tuple[Note, float] | None = None        # '채팅이 골랐다' 안내와 내릴 시각
@@ -253,7 +255,7 @@ class Director:
             tall += " (old gbaemu.exe: no game pictures)"
         return (f"on, {w}x{h}, {'new' if s['show'] else 'old'} screen, big game {self.hero + 1}, "
                 f"games read {''.join(str(k.i + 1) if k.st else '-' for k in self.tracks)}, {self.took * 1000:.0f} ms per update, "
-                f"chat {'on' if self.chat.alive(time.time()) else 'off'}, vertical {tall}")
+                f"chat {'on' if self.chat.alive(time.time()) else 'off'}, vertical {tall}, music {self.music.report(s.get('sound'))}")
 
     # ---- 읽기 ----
     def tick(self, t: float | None = None, s: dict | None = None) -> None:
@@ -271,6 +273,7 @@ class Director:
         if forced is not None and not s["fixed"]:
             self._thank_voters(forced, t)
         hero, meter = self.camera.choose(self.tracks, t, forced), bool(s["meter"])
+        self.music.tick(self.tracks[hero], events, s.get("sound"), t)
         if self.tall and t < self.rest:
             self.web.push([])                                 # 쉬는 동안에도 마지막 화면과 게임 그림은 계속 나가게
         elif self.tall:

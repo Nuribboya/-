@@ -8398,6 +8398,7 @@ class _FakeScreen:
 
     def __init__(self, worlds):
         self.worlds, self.images, self.views, self.sent = worlds, {}, {}, []
+        self.heard, self.silent = [], False
         self.s = dict(epoch=0, focus=1, fixed=0, show=1, meter=1, captions=1, speed=1, window=[1920, 1080], second=0,
                       games=[dict(on=1, paused=0, think=0, v=1, who="[1:00] X | Local qwen3-vl:4b-instruct", say="", act="")
                              for _ in worlds])
@@ -8414,8 +8415,15 @@ class _FakeScreen:
     def batch(self, commands):
         for c in commands:
             head, _, blob = c.partition(b"\n")
-            w = head.decode("ascii").split()
+            w = head.decode("utf-8").split()
             self.sent.append(" ".join(w))
+            if w[0] in ("MUSIC", "SFX"):
+                assert "sound" in self.s and Path(w[-1]).is_file()
+                if self.silent:
+                    return ["ERR no sound device"]
+                self.s["sound"]["device"] = 1
+                self.heard.append(Path(w[-1]).stem)
+                continue
             if w[0] == "IMAGE":
                 x, y, iw, ih, z, ms, n = map(int, w[3:])
                 assert len(blob) == n == iw * ih * 4 and len(w[2]) < 24 and iw > 0 and ih > 0
@@ -8452,6 +8460,31 @@ def _director(tmp_path, monkeypatch, worlds=None):
             clock[0] += 0.5
             d.tick(start[0])
     return d, link, play, clock
+
+
+def test_music_follows_the_big_game(tmp_path, monkeypatch):
+    d, link, play, clock = _director(tmp_path, monkeypatch)
+    play(2)
+    assert not link.heard and "old gbaemu.exe" in d.report(link.state())   # 예전 exe 에는 음악 명령을 보내지 않는다
+    link.s["sound"] = dict(device=0, muted=0, volume=60, playing=0)
+    link.silent = True
+    play(12)
+    assert not link.heard and "trouble: no sound device" in d.report(link.state())   # 소리 장치가 없어도 화면은 그대로
+    link.silent = False
+    play(12)
+    assert link.heard == ["calm"] and "music calm, volume 60" in d.report(link.state())
+    link.worlds[1] = _show_world("CeruleanCity_Gym", _TURBO, trainer=415, foes=_MISTY)
+    play(12)
+    assert d.hero == 1 and link.heard == ["calm", "boss"]
+    link.worlds[1] = _show_world("CeruleanCity_Gym", [(m[0], m[1], 0, *m[3:]) for m in _TURBO], trainer=415, foes=_MISTY)
+    play(2)
+    assert link.heard == ["calm", "boss", "calm", "lose"]                 # 진 순간 평소 곡으로 돌아오고 효과음 한 번
+    link.worlds[1] = _show_world("CeruleanCity_Gym", _TURBO)
+    play(5)
+    assert link.heard == ["calm", "boss", "calm", "lose"]
+    link.s["sound"]["device"] = 0                                         # 소리 장치가 빠졌다 돌아오면 다시 튼다
+    play(1)
+    assert link.heard[4:] == ["calm"]
 
 
 def test_director_draws_the_race_and_a_boss_fight(tmp_path, monkeypatch):
@@ -8815,6 +8848,7 @@ def test_screen_program_opens_the_tall_page_and_goes_on_without_it(tmp_path, mon
     beat = tmp_path / "feedback" / "beat_screen.json"
     assert "새 에뮬레이터가 필요" in out and "vertical 720x1280 30 fps (old gbaemu.exe" in beat.read_text(encoding="utf-8")
     link.s["feeds"] = 1
+    link.s["sound"] = dict(device=1, muted=0, volume=60, playing=0)
     assert show.run(tmp_path, stop_after=0.1) == 0
     assert "새 에뮬레이터가 필요" not in capsys.readouterr().out and "old gbaemu.exe" not in beat.read_text(encoding="utf-8")
 

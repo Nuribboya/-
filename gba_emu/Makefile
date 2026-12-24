@@ -14,8 +14,8 @@ ifeq ($(OS),Windows_NT)
 NETLIBS = -lws2_32
 endif
 
-WINDOW = src/sdl_main.c src/ai_link.c src/clip.c src/screen.c src/feed.c
-HEADERS = src/ai_link.h src/clip.h src/screen.h src/feed.h src/net.h src/font7x13.h src/gba.h
+WINDOW = src/sdl_main.c src/ai_link.c src/clip.c src/screen.c src/feed.c src/sound.c
+HEADERS = src/ai_link.h src/clip.h src/screen.h src/feed.h src/sound.h src/stb_vorbis.c src/net.h src/font7x13.h src/gba.h
 
 gbaemu-sdl: $(CORE) $(WINDOW) $(HEADERS)
 	$(CC) $(CFLAGS) -o $@ $(CORE) $(WINDOW) $(LDLIBS) $$(sdl2-config --cflags --libs) $(NETLIBS)
