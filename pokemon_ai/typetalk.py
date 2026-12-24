@@ -392,6 +392,11 @@ _START = re.compile(r"(?:I|I'll|I'm|I've|let's|let|we|we'll|we're|time to|use|us
                     r"|.*\b(?:will|is|are|can|should|must|has|needs?|goes|does|gets?|stays?|comes?|leads?)\b|\S+'(?:ll|s) ", re.I)
 
 
+_BARE = re.compile(r"\s*(?:moves?|attacks?|hits?|damage|options?|choices?)\b", re.I)
+_VERB = re.compile(r"\b(?:will|is|are|was|were|can|should|must|has|have|needs?|goes|does|do|gets?|wins?|works?|helps?)\b|'(?:ll|s|re)\b", re.I)
+_ANSWER = re.compile(r"[\"']?(?:nah|no|nope|yes|yeah|yep|yup|maybe|sure|absolutely|exactly)\b\s*[.,!?]", re.I)
+
+
 def _tidy(s: str) -> str:
     s = re.sub(r"\s+", " ", s).strip()
     s = re.sub(r"\b(a|an) (?=(\w))", lambda m: ("An " if m.group(1)[0] == "A" else "an ") if m.group(2).lower() in "aeiou"
@@ -425,7 +430,11 @@ def _cut(s: str, spans: list[tuple[int, int]]) -> str:
     if re.match(r"(?:[24]x |super|ultra|extra|doubly|very|highly|extremely|really|incredibly|especially|not )", body[a:b], re.I) \
             and re.match(r"\s+(?:moves?|attacks?|hits?|damage|options?|choices?|[A-Z]\w+)\b", body[b:]) \
             and not re.search(r"(?:\b(?:is|was|are|were|be|being)|'s|'re)\s+(?:an?|the|my|our|such an?)\s+$", body[:a], re.I):
-        return _tidy(body[:a] + body[b:].lstrip()) + end
+        left = body[:a] + body[b:].lstrip()
+        # 피드백(game4): 'Super effective move? Nah...' 가 'Move? Nah...' 로 남음 -> 꾸미는 말로 시작한 토막은 통째로 뺀다
+        if not body[:a].strip() and _BARE.match(left) and not _VERB.search(left):
+            return ""
+        return _tidy(left) + end
     # 피드백(game4): 'GLITCH mode activated: KADABRA is weak to ..., but I'm going to try SECRET POWER' 가
     # 'GLITCH mode activated?' 만 남음 -> 쌍점 앞의 짧은 머리말은 문장으로 치지 않고, 남는 뒷부분에 다시 붙인다
     label = _LABEL.match(body)
@@ -527,9 +536,10 @@ def honest(text: str, state=None, action: tuple | None = None, turn: int = 0) ->
 def _once(text: str, state, action: tuple | None, turn: int) -> str:
     scene = _scene(state, action)
     parts = re.split(r"(?<=[.!?])(?<!\b[Mm][Rr]\.)(?<!\b[LlMm][Tt]\.)(?<!\b[Vv][Ss]\.)\s+(?=[\"'A-Z0-9])", text.strip())
-    out, changed = [], False
+    out, changed, asked = [], False, False
     for s in parts:
-        good = _mend(s, scene)
+        good = "" if asked and _ANSWER.match(s) else _mend(s, scene)     # 빠진 질문의 대답만 남지 않게
+        asked = not good and s.rstrip("\"'").endswith("?")
         changed = changed or good != s
         if good:
             out.append(good)

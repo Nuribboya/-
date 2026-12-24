@@ -9668,6 +9668,16 @@ def test_wrong_type_talk_is_not_left_as_an_empty_claim():
         "GLITCH just used FLAMETHROWER and knocked out ZUBAT!"
 
 
+def test_wrong_type_talk_leaves_no_bare_fragment():
+    """피드백(game4): 'Super effective move? Nah... but' 가 'Move? Nah... but' 로 남음"""
+    from pokemon_ai.typetalk import honest
+    fearow, use = _talk_battle("CHARIZARD", ["FLAMETHROWER"], "FEAROW"), ("fight", {"move": "FLAMETHROWER"})
+    assert honest("GLITCH has to catch it for the team. Super effective move? Nah... but GLITCH will try anyway. Here we go!",
+                  fearow, use) == "GLITCH has to catch it for the team. Here we go!"
+    assert honest("I'm using FLAMETHROWER. Super effective hit incoming!", fearow, use) == "I'm using FLAMETHROWER."
+    assert honest("Is it time? Yes! I'm using FLAMETHROWER.", fearow, use) == "Is it time? Yes! I'm using FLAMETHROWER."
+
+
 def test_type_talk_agrees_with_the_chart_for_every_kanto_pokemon():
     """모든 관동 포켓몬 x 모든 타입: 'X is weak to T' 는 정말 2배 이상일 때만 남는다"""
     from pokemon_ai.advisor import mult
