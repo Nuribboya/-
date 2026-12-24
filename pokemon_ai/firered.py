@@ -90,6 +90,7 @@ BATTLE_MON_SIZE = 0x58
 SB1_POS = 0x0000
 SB1_LOCATION = 0x0004
 SB1_MONEY = 0x0290
+SB1_OBJ_TEMPLATES = 0x08E0   # pret include/global.h SaveBlock1 /*0x08E0*/ struct ObjectEventTemplate [64]
 SB1_FLAGS = 0x0EE0
 SB1_LAST_HEAL = 0x1C
 SB1_VARS = 0x1000   # pret include/global.h SaveBlock1 /*0x1000*/ u16 vars[] (VAR_0x4000 부터)
@@ -535,11 +536,20 @@ class FireRedMemory:
         raw = self.r.read(ptr, 0x18 * count)
         sb1 = self.u32(G_SAVE_BLOCK1_PTR)
         flags = self.r.read(sb1 + SB1_FLAGS, FLAGS_BYTES)
+        # 피드백(game3): 상록 체육관 (16,11) 에서 'DOWN 1, UP 1' 만 반복. (10,2) 의 격투가가 (10,4) 까지 걸어 나와 길을 막았는데,
+        # 한 칸 내려가 화면 밖이 되면 ROM 의 처음 자리로 읽어 길이 다시 열린 줄 알았다. 게임은 걸어 나온 자리를 세이브
+        # 블록에 적어 둔다 (pret trainer_see.c OverrideTemplateCoordsForObjectEvent) -> 그 자리를 쓴다
+        try:
+            saved = self.r.read(sb1 + SB1_OBJ_TEMPLATES, 0x18 * count)
+        except Exception:
+            saved = b""
         out = []
         for j in range(count):
             t = raw[j * 0x18:(j + 1) * 0x18]
             local_id, gfx, kind = t[0], t[1], t[2]
-            x, y = struct.unpack_from("<hh", t, 4)
+            now = saved[j * 0x18:(j + 1) * 0x18]
+            same = len(now) == 0x18 and now[0] == local_id and now[2] == kind      # 이 맵의 명단이 맞을 때만
+            x, y = struct.unpack_from("<hh", now if same else t, 4)
             flag = struct.unpack_from("<H", t, 0x14)[0]
             if kind != 0 or local_id in live_ids:
                 continue

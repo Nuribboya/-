@@ -1691,6 +1691,37 @@ def test_offscreen_oak_is_still_listed_and_reachable():
     assert not any(n.startswith("Professor Oak at x=6") for n in near)
 
 
+def test_a_trainer_who_walked_up_stays_there_off_screen():
+    """피드백(game3): 상록 체육관에서 'DOWN 1, UP 1' 만 반복. 걸어 나와 길을 막은 트레이너를 화면 밖에서는 처음 자리로 읽어
+    길이 열린 줄 알고 되돌아갔다. 게임은 걸어 나온 자리를 세이브 블록의 명단에 적는다 (pret trainer_see.c)"""
+    mem, sb1 = build_world()
+    group, num = 4, 3
+    rows = ["#####", "#...#", "#.#.#", "#.#.#", "#.#.#", "#.#.#", "#...#", "#####"]
+    mem.write(sb1, struct.pack("<hhbb", 1, 6, group, num))
+    _put_layout(mem, rows)
+    _put_object(mem, 0, 0, 1, 6, group, num, player=True, facing=1)
+    mem.region(0x08350000, 0x200)
+    events, objs = 0x08350000, 0x08350040
+    mem.write(fr.G_MAP_HEADER + 4, struct.pack("<I", events))
+    mem.write(events, struct.pack("<BBBBIIII", 1, 0, 0, 0, objs, 0, 0, 0))
+
+    def tmpl(at, x, y, local_id=1):
+        t = bytearray(0x18)
+        t[0], t[1], t[9] = local_id, 45, 8
+        struct.pack_into("<hh", t, 4, x, y)
+        mem.write(at, bytes(t))
+    tmpl(objs, 2, 1)                                      # ROM: 처음 자리 (윗길을 막음)
+    m = fr.FireRedMemory(mem)
+    at = lambda: [(x, y) for x, y, *_ in m._offscreen_people(1, 6, 14, set())]
+    assert at() == [(2, 1)]                               # 세이브 블록이 비었으면 ROM 그대로
+    tmpl(sb1 + fr.SB1_OBJ_TEMPLATES, 1, 3)                # 왼쪽 길로 걸어 나와 그 자리에 섰다
+    assert at() == [(1, 3)] and at() != [(2, 1)]
+    m.state()
+    assert m.reach[(1, 2)][0] == "RIGHT" and (1, 3) not in m.reach      # 오른쪽 길로 돌아간다
+    tmpl(sb1 + fr.SB1_OBJ_TEMPLATES, 1, 3, local_id=7)    # 다른 맵의 명단이면 쓰지 않는다
+    assert at() == [(2, 1)]
+
+
 def test_talk_to_nurse_across_the_counter():
     """피드백(game1 STUCK): 간호사(7,2) 는 계산대 너머 -> 'no walkable path' 로 'go_to Nurse' 만 40번.
     게임은 바라본 칸이 계산대(MB_COUNTER)면 한 칸 너머 사람과 말한다 -> 계산대 앞에서 UP 보고 A."""
