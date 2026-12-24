@@ -183,6 +183,9 @@ def decode_text(data: bytes) -> str:
 
 
 MOVE_RETURN, MOVE_FRUSTRATION = 216, 218
+# 위력이 매번 달라 기술 표에는 1 로 적힌 기술의 평균 위력 (pret battle_script_commands.c): MAGNITUDE 10~150 -> 71,
+# LOW KICK 은 상대 무게로 20~120 -> 60, PRESENT 40/80/120/회복 -> 52. 1 로 두면 GEODUDE 가 MAGNITUDE 를 절대 안 쓴다
+AVERAGE_POWER = {222: 71, 67: 60, 217: 52}
 
 
 def _friend_power(moves: list, friendship: int) -> list:
@@ -193,6 +196,8 @@ def _friend_power(moves: list, friendship: int) -> list:
             mv.power = max(1, friendship * 10 // 25)
         elif mv.id == MOVE_FRUSTRATION:
             mv.power = max(1, (255 - friendship) * 10 // 25)
+        elif mv.power == 1:
+            mv.power = AVERAGE_POWER.get(mv.id, 1)
     return moves
 
 

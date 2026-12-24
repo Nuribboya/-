@@ -7039,7 +7039,29 @@ def test_explosion_is_not_the_best_move_while_healthy():
     gra.hp = 20
     sc = _move_scores(gra, types_of(foe), foe)
     assert max(sc)[2] == "EXPLOSION", sc
+    # 피드백(game4): HP 가 가득한 GEODUDE 24 가 야생 CUBONE 에게 자폭 -> 쓰러지면 경험치도 없다
+    geo = _mon(74, 24, [88, 222, 120], hp=60, max_hp=60)           # ROCK THROW, MAGNITUDE, SELFDESTRUCT
+    cubone = _mon(104, 22, [125], hp=45, max_hp=45)
+    geo.stats, cubone.stats = (48, 56, 18, 22, 22), (30, 50, 22, 28, 30)
+    for hp in (60, 12):
+        geo.hp = hp
+        assert max(_move_scores(geo, types_of(cubone), cubone))[2] != "SELF DESTRUCT"
+    # 훨씬 센 상대를 데려갈 수 있으면 쓴다. 자폭은 상대 방어를 절반으로 계산한다 (pret pokemon.c)
+    geo.hp, cubone.level, cubone.hp, cubone.max_hp = 60, 34, 70, 70
+    assert max(_move_scores(geo, types_of(cubone), cubone))[2] == "SELF DESTRUCT"
 
+
+
+def test_magnitude_counts_with_its_average_power():
+    """기술 표의 위력 1 그대로면 GEODUDE 가 자속 MAGNITUDE (평균 71) 대신 약한 기술만 쓴다"""
+    from pokemon_ai.advisor import _move_scores, types_of
+    geo, foe = _mon(74, 24, [88, 222], hp=60, max_hp=60), _mon(104, 22, [125], hp=45, max_hp=45)
+    geo.moves = fr._friend_power([fr.Move(id=88, name="ROCK THROW", pp=15, power=50, type="ROCK", accuracy=90),
+                                  fr.Move(id=222, name="MAGNITUDE", pp=30, power=1, type="GROUND", accuracy=100),
+                                  fr.Move(id=12, name="GUILLOTINE", pp=5, power=1, type="NORMAL", accuracy=30)], 70)
+    assert [m.power for m in geo.moves] == [50, 71, 1]
+    geo.stats, foe.stats = (48, 56, 18, 22, 22), (30, 50, 22, 28, 30)
+    assert max(_move_scores(geo, types_of(foe), foe))[2] == "MAGNITUDE"
 
 
 def test_model_switch_is_refused_when_the_current_pokemon_wins_the_exchange(tmp_path, monkeypatch):

@@ -192,6 +192,8 @@ def damage(user, foe, mv) -> tuple[int, int, float] | None:
     atk_i, def_i = (0, 1) if phys else (3, 4)
     a = _stage(user.stats[atk_i], st_u[1 if phys else 4])
     d = max(1, _stage(foe.stats[def_i], st_f[2 if phys else 5]))
+    if _self_ko(mv):
+        d = max(1, d // 2)         # pret pokemon.c: EXPLOSION / SELFDESTRUCT 는 상대 방어를 절반으로
     if phys and "BRN" in (user.status or ""):
         a //= 2
     base = (2 * user.level // 5 + 2) * mv.power * a // d // 50 + 2
@@ -204,7 +206,21 @@ def damage(user, foe, mv) -> tuple[int, int, float] | None:
     return lo, hi, hit
 
 
-SELF_KO = {"EXPLOSION", "SELFDESTRUCT", "SELF-DESTRUCT", "MEMENTO"}
+SELF_KO = {"EXPLOSION", "SELFDESTRUCT", "MEMENTO"}      # 이름은 빈칸/줄표 없이 비교 (이름표에는 SELF DESTRUCT)
+
+
+def _self_ko(mv) -> bool:
+    return re.sub(r"[^A-Z]", "", mv.name.upper()) in SELF_KO
+
+
+def _worth_fainting(user, foe, dmg) -> bool:
+    """피드백(game4): 키우는 중인 GEODUDE 24 가 HP 가 가득한데 야생 CUBONE 에게 자폭 -> 늘 쓰러져 있고 경험치도 못 받음.
+    곧 쓰러질 때 (HP 30% 이하) 약하지 않은 상대에게, 또는 훨씬 센 (5레벨 이상) 멀쩡한 상대를 확실히 데려갈 때만"""
+    if foe is None:
+        return user.hp <= user.max_hp * 0.3
+    if user.hp <= user.max_hp * 0.3:
+        return foe.level >= user.level
+    return dmg is not None and dmg[0] >= foe.hp > foe.max_hp * 0.5 and foe.level >= user.level + 5
 
 
 def _move_scores(user, enemy_types, foe=None):
@@ -224,10 +240,8 @@ def _move_scores(user, enemy_types, foe=None):
             out.append((0, i, mv.name, m, "status move, no damage"))
         elif mv.name.upper() == "DREAM EATER" and foe is not None and "SLP" not in (foe.status or ""):
             out.append((0, i, mv.name, m, "works only on a sleeping foe, no damage now"))
-        elif (mv.name.upper() in SELF_KO and user.hp > user.max_hp * 0.3
-              and not (foe is not None and dmg is not None and dmg[0] >= foe.hp and foe.hp > foe.max_hp * 0.5)):
-            # 피드백(game4): GRAVELER 가 EXPLOSION (위력 250) 을 배움 -> 최고 기술로 골라 자폭할 수 있음.
-            # 체력이 30% 넘게 남았으면 (멀쩡한 상대를 한 방에 쓰러뜨리는 경우 말고는) 쓰지 않는다
+        elif _self_ko(mv) and not _worth_fainting(user, foe, dmg):
+            # 피드백(game4): GRAVELER 가 EXPLOSION (위력 250) 을 배움 -> 최고 기술로 골라 자폭할 수 있음
             out.append((1, i, mv.name, m, "makes your Pokemon faint, only when it is about to faint anyway"))
         elif dmg is not None:
             lo, hi, hit = dmg
@@ -251,7 +265,7 @@ def exchange(me, foe):
     if not me or not foe or not me.moves or not foe.moves:
         return None
     def best(user, target):
-        hits = [damage(user, target, mv) for mv in user.moves if mv.power and mv.pp != 0]
+        hits = [damage(user, target, mv) for mv in user.moves if mv.power and mv.pp != 0 and not _self_ko(mv)]
         if not hits or any(h is None for h in hits):
             return None
         return max((lo + hi) / 2 * hit for lo, hi, hit in hits)
