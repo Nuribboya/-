@@ -1015,6 +1015,7 @@ class WalkMixin:
         target, key, route, note = self._go_to_route(target)
         if route is None:
             return self._no_route(target)
+        self._went = target
         off_plan = self._off_plan_exit(target, key, route[0])
         if off_plan:
             # 피드백(스크린샷): 막아도 작은 모델이 같은 출구를 계속 고집 -> 공략의 RIGHT NOW 가 짚은 목표로 대신 간다
@@ -1029,6 +1030,10 @@ class WalkMixin:
                 # 곳이라 걸어갈 경로가 없음 -> 'cannot unpack NoneType' 로 멈춤. 그 목표로 go_to 를 다시 (날아간다)
                 return f"({away} would lead away from the goal, so went to {guided} as the plan says) " + self.go_and_act(guided)
             note = f"({away} would lead away from the goal, so went to {guided} instead, as the plan says) "
+            self._went = guided
+        gang = self._fight_bikers(self._went)
+        if gang:
+            return note + gang
         start = self._position()
         trip = Trip(key, *route)
         self._walk_trip(trip)

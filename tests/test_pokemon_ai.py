@@ -7955,7 +7955,7 @@ def test_bills_trip_to_one_island_is_refused(tmp_path, monkeypatch):
 
 
 def _island(map_name, celio=1, corner=0, gang=0, cinnabar=2, **kw):
-    st = _overworld([_mon(145, 51, [87])], map_name=map_name, story={"starter": True, "map_ViridianCity": True}, **kw)
+    st = _overworld([_mon(145, 51, [87])], map_name=map_name, story={"starter": True, "pokedex": True, "map_ViridianCity": True}, **kw)
     st.puzzle = {"cinnabar": cinnabar, "celio": celio, "corner": corner, "gang": gang}
     return st
 
@@ -7982,7 +7982,7 @@ def test_sevii_errand_is_guided_until_the_ferry_home():
              ("TwoIsland_JoyfulGameCorner", dict(corner=3, gang=4), "go_to person at x=5, y=5"),
              ("TwoIsland_Harbor", dict(celio=2, corner=3, gang=4), "takes you to OneIsland"),
              ("OneIsland", dict(celio=2, corner=3, gang=4), "Bill waits there"),
-             ("OneIsland_PokemonCenter_1F", dict(celio=2, corner=3, gang=4), "go_to Bill at x=14, y=6"),
+             ("OneIsland_PokemonCenter_1F", dict(celio=2, corner=3, gang=4), "go_to Bill and press A"),
              ("OneIsland_Harbor", dict(celio=3, corner=4, gang=4, cinnabar=4), "takes you to VermilionCity"),
              ("OneIsland_KindleRoad", {}, "leave with go_to OneIsland."),
              ("ThreeIsland_BerryForest", dict(corner=3, gang=4), "leave with go_to ThreeIsland_BondBridge.")]
@@ -7999,9 +7999,20 @@ def test_sevii_ferry_picks_the_island_and_flying_home_is_not_tried(tmp_path, mon
     st = _island("TwoIsland_Harbor", corner=1, gang=2)
     agent, bridge = _scripted_agent(tmp_path, monkeypatch, [st])
     pressed = []
+    menu = {"row": 0, "after": 3}
+    real = agent.bridge.read
+
+    def read(addr, n):                                   # 세 번 기다린 뒤 메뉴가 열린다
+        if addr == 0x03005090:
+            menu["after"] -= 1
+            task = struct.pack("<IB", 0x0809CC99, 1) if menu["after"] < 0 else b""
+            return (bytes(0x28 * 2) + task).ljust(n, b"\0")
+        return bytes([menu["row"]]) if addr == 0x0203ADE6 else real(addr, n)
+    monkeypatch.setattr(agent.bridge, "read", read, raising=False)
 
     def press(key, hold=6, wait=0):
         pressed.append(key)
+        menu["row"] += {"DOWN": 1, "UP": -1}.get(key, 0)
         if pressed.count("B") == 3:
             agent.mem.state = lambda: _island("ThreeIsland_Harbor", corner=1, gang=2)
     monkeypatch.setattr(agent.bridge, "press", press, raising=False)
@@ -8009,6 +8020,20 @@ def test_sevii_ferry_picks_the_island_and_flying_home_is_not_tried(tmp_path, mon
     monkeypatch.setattr(agent, "do_go_to", lambda t: f"go_to {t}: arrived (faced DOWN and pressed A)")
     assert "Took the ferry to ThreeIsland" in agent.go_and_act("person at x=8, y=6")
     assert pressed == ["DOWN", "A", "B", "B", "B"]
+    # 피드백(game1): 배 타는 곳에서 'go_to PokeMart' 만 반복 -> 공략의 선원에게 가고, 메뉴까지 고른다
+    pressed.clear()
+    menu.update(row=0)
+    agent.mem.state = lambda: st
+
+    def aliased(target):
+        agent._went = "person at x=8, y=6"
+        return "('PokeMart' is not on this map, so went to person at x=8, y=6 as the plan says) pressed A"
+    monkeypatch.setattr(agent, "do_go_to", aliased)
+    assert "Took the ferry to ThreeIsland" in agent.go_and_act("PokeMart") and pressed[:2] == ["DOWN", "A"]
+    pressed.clear()
+    menu.update(after=99)
+    agent.mem.state = lambda: st
+    assert "menu did not open" in agent.go_and_act("person at x=8, y=6") and pressed == []
     # 섬에서 여는 지도에는 관동이 없고, PC 보관은 꺼져 있다
     out = _island("OneIsland")
     assert not agent._fly_ready("ViridianCity", out) and agent._fly_for("ViridianCity", out) == ""
@@ -8042,7 +8067,10 @@ def test_sevii_bikers_are_told_yes(tmp_path, monkeypatch):
     monkeypatch.setattr(agent.bridge, "wait", lambda n: None, raising=False)
     monkeypatch.setattr(agent, "_position", lambda: (3, 14, 9, world["y"]))
     monkeypatch.setattr(agent, "_in_battle", lambda: world["battle"])
-    out = agent.go_and_act("person at x=9, y=24")
+    # 모델이 이 맵에 없는 곳을 골라도 공략의 상대에게 가서 같은 일을 한다
+    monkeypatch.setattr(agent, "_go_to_errands", lambda t: ("", t))
+    monkeypatch.setattr(agent, "_find_route", lambda t: (t, ("talk", ["UP"] * 3) if t == "person at x=9, y=24" else None))
+    out = agent.go_and_act("PokeMart")
     assert "BATTLE started" in out and world["battle"] and not world["no"] and "B" not in pressed
 
 

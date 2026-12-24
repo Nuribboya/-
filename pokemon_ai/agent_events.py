@@ -299,6 +299,15 @@ class EventsMixin:
             self.bridge.press(button, hold=6, wait=60)
         return bool(done())
 
+    def _menu_row(self) -> int | None:
+        """스크립트의 고르기 메뉴 (multichoice) 가 열려 있으면 커서 줄, 아니면 None.
+        pret: gTasks 0x03005090 (0x28 바이트 x 16: func +0, isActive +4) 에 Task_MultichoiceMenu_HandleInput 0x0809CC98,
+        menu.c sMenu 0x0203ADE4 (cursorPos +2)"""
+        tasks = self.bridge.read(0x03005090, 0x280)
+        if not any(tasks[i + 4] and struct.unpack_from("<I", tasks, i)[0] & ~1 == 0x0809CC98 for i in range(0, 0x280, 0x28)):
+            return None
+        return self.bridge.read(0x0203ADE4 + 2, 1)[0]
+
     def _fight_bikers(self, target: str) -> str:
         """3의섬 폭주족: (9,27) 을 밟으면 말다툼, (9,26) 을 밟으면 'WANNA MAKE SOMETHING OF IT?' YES/NO -> 4연전.
         보통 걷기는 글이 열리면 B 를 눌러 NO 가 된다 -> 마지막 두 걸음은 방향키와 A 만 쓴다. 걸 싸움이 없으면 ''"""
@@ -346,9 +355,21 @@ class EventsMixin:
             to = sevii.goal(p)
             if to == here:
                 return ""
-            self.bridge.wait(200)                          # 'Where do you want to sail?' 가 다 나오고 메뉴가 뜰 때까지
-            for _ in range(sevii.ferry_row(here, to, p)):
-                self.bridge.press("DOWN", hold=6, wait=16)
+            row, seen = sevii.ferry_row(here, to, p), None
+            for _ in range(40):                            # 'Where do you want to sail?' 가 다 나오고 메뉴가 뜰 때까지
+                self.bridge.wait(20)
+                seen = self._menu_row()
+                if seen is not None:
+                    break
+            if seen is None:
+                return " (the sailor's menu did not open: talk to him again)"
+            for _ in range(8):
+                if (seen := self._menu_row()) in (row, None):
+                    break
+                self.bridge.press("DOWN" if seen < row else "UP", hold=6, wait=16)
+            if seen != row:
+                self._press_until("B", lambda: self._menu_row() is None, 4)
+                return " (could not pick the island in the sailor's menu: talk to him again)"
             self.bridge.press("A", hold=6, wait=60)
             sailed = self._press_until("B", lambda: self.mem.state().map_name != st.map_name, 40)
             self.bridge.wait(200 if sailed else 0)

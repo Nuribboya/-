@@ -52,7 +52,7 @@ def line(st) -> str:
         if room.endswith("2F"):
             return f"go_to {here}_PokemonCenter_1F (the stairs down)."
         if here == to == "OneIsland":
-            return "go_to Bill at x=14, y=6 and press A through all the text" + (
+            return "go_to Bill and press A through all the text" + (
                 ": he takes you back to Cinnabar Island." if p["celio"] == 2 else ".")
         return "go_to Nurse and press A through her text to heal." if _hurt(st) else f"you are healed: leave with go_to {here}."
     if room == "JoyfulGameCorner" and to == here:

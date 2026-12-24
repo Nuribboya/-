@@ -630,14 +630,12 @@ class Agent(WalkMixin, FightMixin, BattleMixin, ItemsMixin, MovesMixin, EventsMi
         """do_go_to 로 간 뒤 거기서 할 일까지: 나무 자르기, 퀴즈/동상 답하기, 물건 받기, 관장에게 말 걸기.
         피드백(game3): 홍련 체육관 퀴즈 앞에서 'learn forget SURF' -> 공략대로 기계까지 갔지만 답은 execute 의 go_to 에만
         있어서 퀴즈 글만 열고 끝, 두 번 반복. 공략대로 대신 가는 길 (do_go_to 안쪽 포함) 도 모두 이 함수를 쓴다"""
-        self._acted = False
-        gang = self._fight_bikers(target)
-        if gang:
-            return gang
+        self._acted, self._went = False, ""
         out = self.do_go_to(target)
         if self._acted:                 # do_go_to 가 안에서 다른 곳으로 돌렸고 거기서 이미 했다
             return out
         self._acted = True
+        target = self._went or target   # 'go_to PokeMart' 가 이 맵에 없어 공략의 사람/기계로 갔으면 거기서 할 일
         if "small tree" in out.lower() and "pressed A" in out:
             # 피드백(game2/3): 나무 앞에서 A 를 누른 뒤 'Would you like to CUT it?' YES/NO 에서 멈추고 'fight CUT' 등을
             # 반복. YES 가 기본 커서라 A 로 답하고 자르는 장면을 넘긴다 (나무 밖에서 A 는 아무 일도 안 함)
