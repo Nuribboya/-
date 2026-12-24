@@ -532,7 +532,7 @@ class MovesMixin:
                 if guided:
                     # 피드백(game1 STUCK): 앞의 긴 'nothing to learn (가방 목록...)' 때문에 피드백 120자에 go_to 결과가 안 보임
                     # -> 결과를 앞에, 이유를 뒤에
-                    return f"Nothing to learn, so went to {guided} as the plan says: " + self.do_go_to(guided) + f" ({why})"
+                    return f"Nothing to learn, so went to {guided} as the plan says: " + self.go_and_act(guided) + f" ({why})"
                 # 피드백(game4 STUCK): 챔피언로드 1F 에서 'learn forget STRENGTH' 54번. 사다리는 퍼즐 뒤라 경로가 없어
                 # 공략 목표를 못 찾음 -> 바위 밀기를 대신 돌린다
                 road = self._victory_road_hook()

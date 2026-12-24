@@ -49,7 +49,7 @@ class WalkMixin:
             return f"({why}) " + road
         guided = self._guided_now()
         if guided:
-            return f"({why}, so went to {guided} as the plan says) " + self.do_go_to(guided)
+            return f"({why}, so went to {guided} as the plan says) " + self.go_and_act(guided)
         return ""
 
     def do_press(self, buttons: list[str]) -> str:
@@ -258,7 +258,7 @@ class WalkMixin:
         if not guided or guided.lower() == dest.lower():
             return ""
         return (f"(walking {direction} here goes out through the exit to {dest}, but the plan says go_to {guided}, "
-                f"so went there instead) " + self.do_go_to(guided))
+                f"so went there instead) " + self.go_and_act(guided))
 
     def _walk_out_wrong_door(self, st) -> str:
         """피드백(game1): 15번도로 관문 동쪽 문 (11,6) 에 도착 -> Nearby 의 '출구 위에 서 있음: RIGHT 1 더' 를 보고
@@ -274,7 +274,7 @@ class WalkMixin:
             if not guided or " at x=" not in guided or guided.lower().endswith(here):
                 return ""
             return (f"(you are standing on the door you came in by; walking would go back out, so went to {guided} "
-                    f"as the plan says) " + self.do_go_to(guided))
+                    f"as the plan says) " + self.go_and_act(guided))
         except Exception:
             return ""
 
@@ -1027,7 +1027,7 @@ class WalkMixin:
             if route is None:
                 # 피드백(game3): 노랑시티에서 'go_to Route8_WestEntrance' -> 공략 목표 IndigoPlateau_Exterior 는 날아갈
                 # 곳이라 걸어갈 경로가 없음 -> 'cannot unpack NoneType' 로 멈춤. 그 목표로 go_to 를 다시 (날아간다)
-                return f"({away} would lead away from the goal, so went to {guided} as the plan says) " + self.do_go_to(guided)
+                return f"({away} would lead away from the goal, so went to {guided} as the plan says) " + self.go_and_act(guided)
             note = f"({away} would lead away from the goal, so went to {guided} instead, as the plan says) "
         start = self._position()
         trip = Trip(key, *route)
@@ -1135,7 +1135,7 @@ class WalkMixin:
             # -> 다시 들어옴 반복. 이미 그 맵이면 공략의 RIGHT NOW 목표로 간다
             guided = self._guided_now()
             if guided and plain(guided) != plain(here):
-                return f"(you are already in {here}, so went to {guided} as the plan says) " + self.do_go_to(guided)
+                return f"(you are already in {here}, so went to {guided} as the plan says) " + self.go_and_act(guided)
             raise ValueError(f"you are already in {here}. Pick a target from the Nearby list.")
         return ""
 

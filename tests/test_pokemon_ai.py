@@ -7917,6 +7917,24 @@ def test_switch_outside_battle_sets_lead_and_follows_the_plan(tmp_path, monkeypa
         agent.execute("switch", {"pokemon": "WARTORTLE"})
 
 
+def test_a_redirected_walk_also_answers_the_quiz(tmp_path, monkeypatch):
+    """피드백(game3): 퀴즈 기계 앞에서 'learn forget SURF' -> 기계까지 갔지만 답은 안 하고 글만 열어 두 번 반복"""
+    st = _overworld([_mon(9, 49, [57])], map_name="CinnabarIsland_Gym")
+    agent, _ = _scripted_agent(tmp_path, monkeypatch, [st])
+    sign, answered = "sign or machine at x=1, y=10", []
+    monkeypatch.setattr(agent, "_guided_now", lambda: sign)
+    monkeypatch.setattr(agent, "_mansion_switch_yes", lambda: "")
+    monkeypatch.setattr(agent, "_cinnabar_quiz", lambda t: answered.append(t) or " Answered NO to quiz 6: the door opened.")
+    walk = lambda t: f"go_to {t}: arrived (faced UP and pressed A)."
+    monkeypatch.setattr(agent, "do_go_to", walk)
+    for name, args in (("learn", {"forget": "SURF"}), ("switch", {"pokemon": "BLASTOISE"})):
+        assert "Answered NO to quiz 6" in agent.execute(name, args), name
+    assert answered == [sign, sign]
+    # go_to 가 안에서 공략 목표로 돌린 경우: 한 번만 답한다
+    monkeypatch.setattr(agent, "do_go_to", lambda t: walk(t) if t == sign else "(not on this map) " + agent.go_and_act(sign))
+    assert agent.execute("go_to", {"target": "Blaine"}).count("Answered NO") == 1 and len(answered) == 3
+
+
 def test_repeated_go_to_in_battle_fights_instead(tmp_path, monkeypatch):
     """피드백(game4 STUCK): 야생 ABRA 앞에서 'go_to PokeMart' 6번"""
     st = _battle_state([_mon(43, 14, [71])], kind="wild", enemy=_mon(63, 11, [100], hp=29, max_hp=29))

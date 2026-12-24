@@ -121,7 +121,7 @@ class ItemsMixin:
             guided = self._guided_now()
             if guided:
                 return ("heal works only in battle (outside battle, the Nurse at a Pokemon Center heals for free), "
-                        "so went on with the plan: " + self.do_go_to(guided))
+                        "so went on with the plan: " + self.go_and_act(guided))
             raise ValueError("heal works in battle. Outside battle, heal for free at a Pokemon Center (talk to the nurse).")
         revive = self._league_revive(st) or self._league_pp(st)
         if revive:

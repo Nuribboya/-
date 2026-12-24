@@ -81,7 +81,7 @@ class FightMixin:
                 return f"({why}) " + road
             guided = self._guided_now()
             if guided:
-                return f"({why}, so went to {guided} as the plan says) " + self.do_go_to(guided)
+                return f"({why}, so went to {guided} as the plan says) " + self.go_and_act(guided)
         # 피드백(game3 STUCK): 웅에게 말을 건 뒤 배틀 전 대사 중에 'fight' 만 반복 -> 대사를 넘겨 배틀로
         self.bridge.press("A", hold=6, wait=30)
         return ("The battle has not started yet (text is showing), so A was pressed to advance the text. "
@@ -597,7 +597,7 @@ class FightMixin:
         msg = ("switch works only in battle; outside battle the best Pokemon for the next fight is put first "
                f"for you{(' (' + lead.strip() + ')') if lead else ''}")
         if guided:
-            return f"{msg}, so went on with the plan: " + self.do_go_to(guided)
+            return f"{msg}, so went on with the plan: " + self.go_and_act(guided)
         raise ValueError(msg + ". Follow the plan's RIGHT NOW step.")
 
     def _choose_fighter(self, st, alive: list, pokemon: str) -> tuple:
