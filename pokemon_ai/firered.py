@@ -14,6 +14,7 @@ import struct
 from dataclasses import dataclass, field
 from typing import Protocol
 
+from . import sevii
 from .maps import map_name
 from .pathing import is_rom, warp_kind
 
@@ -699,6 +700,8 @@ class FireRedMemory:
             # pret CinnabarIsland/scripts.inc: 강연을 이기고 나오면 VAR_MAP_SCENE_CINNABAR_ISLAND (0x4071) = 1 이고 이수재가
             # 'Come with me to One Island?' YES/NO 를 묻는다. 답하면 2
             st.puzzle = {"bill_asks": self.var(sb1, 0x4071) == 1}
+        if sevii.town(st.map_name) and all_flags:
+            st.puzzle = {k: self.var(sb1, v) for k, v in sevii.VARS.items()}
         if st.map_name == "RocketHideout_B1F" and all_flags:
             # pret RocketHideout_B1F OnLoad: GRUNT_12 (21,27) 을 이기기 전까지 엘리베이터 쪽과 계단 쪽 사이 바리케이드
             f = 0x500 + 362

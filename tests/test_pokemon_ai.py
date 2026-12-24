@@ -7954,6 +7954,107 @@ def test_bills_trip_to_one_island_is_refused(tmp_path, monkeypatch):
     assert agent.execute("go_to", {"target": "NORTH"}) == "go_to NORTH: arrived"
 
 
+def _island(map_name, celio=1, corner=0, gang=0, cinnabar=2, **kw):
+    st = _overworld([_mon(145, 51, [87])], map_name=map_name, story={"starter": True, "map_ViridianCity": True}, **kw)
+    st.puzzle = {"cinnabar": cinnabar, "celio": celio, "corner": corner, "gang": gang}
+    return st
+
+
+def test_sevii_errand_is_guided_until_the_ferry_home():
+    """피드백(game1): 1의섬에서 안내가 없어 센터 문만 들락날락. pret 스크립트 변수 순서대로 다음 할 일 하나"""
+    from pokemon_ai import guide, sevii
+    now = lambda *a, **k: guide.now_line("giovanni", _island(*a, **k))
+    steps = [("OneIsland", dict(celio=0), "go_to OneIsland_PokemonCenter_1F"),
+             ("OneIsland_PokemonCenter_1F", {}, "leave with go_to OneIsland."),
+             ("OneIsland", {}, "go_to OneIsland_Harbor"),
+             ("OneIsland_Harbor", {}, "takes you to TwoIsland"),
+             ("TwoIsland_Harbor", {}, "go_to TwoIsland (outside)"),
+             ("TwoIsland", {}, "go_to TwoIsland_JoyfulGameCorner at x=39, y=9"),
+             ("TwoIsland_JoyfulGameCorner", dict(corner=1, gang=2), "leave with go_to TwoIsland."),
+             ("TwoIsland", dict(corner=1, gang=2), "go_to TwoIsland_Harbor"),
+             ("TwoIsland_Harbor", dict(corner=1, gang=2), "takes you to ThreeIsland"),
+             ("ThreeIsland_Harbor", dict(corner=1, gang=2), "go_to ThreeIsland_Port"),
+             ("ThreeIsland_Port", dict(corner=1, gang=2), "go_to NORTH"),
+             ("ThreeIsland", dict(corner=1, gang=2), "go_to person at x=9, y=24"),
+             ("ThreeIsland", dict(corner=1, gang=4), "go_to WEST"),
+             ("ThreeIsland_BondBridge", dict(corner=1, gang=4), "go_to ThreeIsland_BerryForest at x=12, y=6"),
+             ("ThreeIsland_BerryForest", dict(corner=1, gang=4), "go_to person at x=4, y=8"),
+             ("TwoIsland_JoyfulGameCorner", dict(corner=3, gang=4), "go_to person at x=5, y=5"),
+             ("TwoIsland_Harbor", dict(celio=2, corner=3, gang=4), "takes you to OneIsland"),
+             ("OneIsland", dict(celio=2, corner=3, gang=4), "Bill waits there"),
+             ("OneIsland_PokemonCenter_1F", dict(celio=2, corner=3, gang=4), "go_to Bill at x=14, y=6"),
+             ("OneIsland_Harbor", dict(celio=3, corner=4, gang=4, cinnabar=4), "takes you to VermilionCity"),
+             ("OneIsland_KindleRoad", {}, "leave with go_to OneIsland."),
+             ("ThreeIsland_BerryForest", dict(corner=3, gang=4), "leave with go_to ThreeIsland_BondBridge.")]
+    for where, kw, want in steps:
+        assert want in now(where, **kw), (where, kw, now(where, **kw))
+    p = _island("OneIsland").puzzle
+    assert [sevii.ferry_row("OneIsland", t, p) for t in ("TwoIsland", "ThreeIsland")] == [0, 1]
+    assert [sevii.ferry_row("TwoIsland", t, p) for t in ("OneIsland", "ThreeIsland")] == [0, 1]
+    assert sevii.ferry_row("ThreeIsland", "VermilionCity", {**p, "cinnabar": 4}) == 0
+    assert sevii.line(_overworld([_mon(9, 49, [57])], map_name="ViridianCity")) == ""
+
+
+def test_sevii_ferry_picks_the_island_and_flying_home_is_not_tried(tmp_path, monkeypatch):
+    st = _island("TwoIsland_Harbor", corner=1, gang=2)
+    agent, bridge = _scripted_agent(tmp_path, monkeypatch, [st])
+    pressed = []
+
+    def press(key, hold=6, wait=0):
+        pressed.append(key)
+        if pressed.count("B") == 3:
+            agent.mem.state = lambda: _island("ThreeIsland_Harbor", corner=1, gang=2)
+    monkeypatch.setattr(agent.bridge, "press", press, raising=False)
+    monkeypatch.setattr(agent.bridge, "wait", lambda n: None, raising=False)
+    monkeypatch.setattr(agent, "do_go_to", lambda t: f"go_to {t}: arrived (faced DOWN and pressed A)")
+    assert "Took the ferry to ThreeIsland" in agent.go_and_act("person at x=8, y=6")
+    assert pressed == ["DOWN", "A", "B", "B", "B"]
+    # 섬에서 여는 지도에는 관동이 없고, PC 보관은 꺼져 있다
+    out = _island("OneIsland")
+    assert not agent._fly_ready("ViridianCity", out) and agent._fly_for("ViridianCity", out) == ""
+    agent.mem.state = lambda: out
+    assert "PC storage does not work" in agent.do_pc_swap((0, 0, 145)) and agent._boxed_legend(out) == (None, 0)
+
+
+def test_sevii_bikers_are_told_yes(tmp_path, monkeypatch):
+    """보통 걷기는 글이 열리면 B -> 'WANNA MAKE SOMETHING OF IT?' 에 NO 가 되어 영영 못 지나간다"""
+    st = _island("ThreeIsland", corner=1, gang=2)
+    agent, bridge = _scripted_agent(tmp_path, monkeypatch, [st])
+    world = {"y": 28, "text": 0, "battle": False, "no": False}
+    pressed = []
+
+    def press(key, hold=6, wait=0):
+        pressed.append(key)
+        if world["text"]:
+            if key == "B" and world["y"] == 26:
+                world["no"] = True
+            if key in "AB":
+                world["text"] -= 1
+                if not world["text"]:
+                    if world["y"] == 27:
+                        st.puzzle["gang"] = 3
+                    else:
+                        world["battle"] = True
+        elif key == "UP":
+            world["y"] -= 1
+            world["text"] = 5
+    monkeypatch.setattr(agent.bridge, "press", press, raising=False)
+    monkeypatch.setattr(agent.bridge, "wait", lambda n: None, raising=False)
+    monkeypatch.setattr(agent, "_position", lambda: (3, 14, 9, world["y"]))
+    monkeypatch.setattr(agent, "_in_battle", lambda: world["battle"])
+    out = agent.go_and_act("person at x=9, y=24")
+    assert "BATTLE started" in out and world["battle"] and not world["no"] and "B" not in pressed
+
+
+def test_sevii_scene_variables_are_read_from_the_save():
+    mem, sb1 = build_world()
+    mem.write(sb1 + fr.SB1_VARS + 2 * 0x76, struct.pack("<H", 1))
+    mem.write(sb1 + fr.SB1_VARS + 2 * 0x7B, struct.pack("<H", 2))
+    mem.write(sb1 + 4, bytes([3, 12]))
+    st = fr.FireRedMemory(mem).state()
+    assert st.map_name == "OneIsland" and st.puzzle == {"cinnabar": 0, "celio": 1, "corner": 0, "gang": 2}
+
+
 def test_repeated_go_to_in_battle_fights_instead(tmp_path, monkeypatch):
     """피드백(game4 STUCK): 야생 ABRA 앞에서 'go_to PokeMart' 6번"""
     st = _battle_state([_mon(43, 14, [71])], kind="wild", enemy=_mon(63, 11, [100], hp=29, max_hp=29))

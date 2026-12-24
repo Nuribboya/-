@@ -13,6 +13,7 @@ import re
 from dataclasses import dataclass
 from typing import Callable
 
+from . import sevii
 from .firered import GameState
 
 
@@ -1318,6 +1319,8 @@ def _boxed_legend_line(state) -> str:
 
 
 def now_line(stage_key: str, state: GameState) -> str:
+    if not getattr(state, "in_battle", False) and (trip := sevii.line(state)):
+        return f"RIGHT NOW ({state.map_name}): {trip}"      # 섬에서는 어느 단계든 심부름을 끝내야 관동으로 돌아간다
     if not getattr(state, "in_battle", False) and (boxed := _boxed_legend_line(state)):
         return f"RIGHT NOW ({state.map_name}): {boxed}"
     if stage_key in SURF_STAGES and not getattr(state, "in_battle", False):

@@ -78,15 +78,15 @@ class MovesMixin:
         """go_to target 이면 공중날기로 갈 수 있는지 (가르쳤는지는 안 봄: go_to 가 먼저 가르친다)"""
         town = self._fly_town(target)
         here = getattr(st, "map_name", "")
-        return bool(town and not st.in_battle and self._fly_town(here) != town
+        return bool(town and not st.in_battle and self._fly_town(here) != town and not sevii.town(here)
                     and not ("_" in here and not here.endswith("_Exterior"))
                     and st.story.get(f"map_{town}")
                     and any(m.species_id in self.FLY_SPECIES for m in st.party))
 
     def _fly_for(self, target: str, st) -> str:
         town = self._fly_town(target)
-        if not town or st.in_battle:
-            return ""
+        if not town or st.in_battle or sevii.town(st.map_name):
+            return ""                                   # 섬에서 여는 지도에는 관동이 없다 (pret region_map.c)
         here = st.map_name
         inside = "_" in here and not here.endswith("_Exterior")
         if inside and self._fly_town(here) and self._fly_town(here) != town and self._can_fly(st) is not None \

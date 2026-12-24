@@ -631,6 +631,9 @@ class Agent(WalkMixin, FightMixin, BattleMixin, ItemsMixin, MovesMixin, EventsMi
         피드백(game3): 홍련 체육관 퀴즈 앞에서 'learn forget SURF' -> 공략대로 기계까지 갔지만 답은 execute 의 go_to 에만
         있어서 퀴즈 글만 열고 끝, 두 번 반복. 공략대로 대신 가는 길 (do_go_to 안쪽 포함) 도 모두 이 함수를 쓴다"""
         self._acted = False
+        gang = self._fight_bikers(target)
+        if gang:
+            return gang
         out = self.do_go_to(target)
         if self._acted:                 # do_go_to 가 안에서 다른 곳으로 돌렸고 거기서 이미 했다
             return out
@@ -644,7 +647,7 @@ class Agent(WalkMixin, FightMixin, BattleMixin, ItemsMixin, MovesMixin, EventsMi
                     self.bridge.press("A", hold=6, wait=60)
                 out += " Answered YES to CUT the tree (pressed A x3)."
         if "pressed A" in out:
-            out += self._gift_mon_text(target)
+            out += self._gift_mon_text(target) + self._island_talk(target)
         if "sign or machine" in target.lower() and "pressed A" in out:
             out += self._mansion_switch_yes() + self._cinnabar_quiz(target)
         if "person" in target.lower() and "pressed A" in out:

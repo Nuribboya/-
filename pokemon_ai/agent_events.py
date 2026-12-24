@@ -30,6 +30,8 @@ class EventsMixin:
 
     def _boxed_legend(self, st):
         """(박스, 칸, 종 번호) = 박스에 있고 파티에 없는 전설 포켓몬, 없으면 None. 박스의 포켓몬 수도 함께"""
+        if sevii.town(st.map_name):
+            return None, 0                             # 심부름 동안 PC 보관이 꺼져 있다 (FLAG_SYS_PC_STORAGE_DISABLED)
         _cur, mons = self.mem.read_boxes()
         have = {m.species_id for m in st.party}
         viewer = self.__dict__.get("_viewer")
@@ -136,6 +138,8 @@ class EventsMixin:
     def do_pc_swap(self, pick, drop: int | None = None, teach: bool = True) -> str:
         """pick 을 꺼낸다 (파티가 꽉 찼으면 한 마리 맡기고). pick=None 이면 drop 칸만 맡긴다 (시청자 부탁)"""
         st = self.mem.state()
+        if sevii.town(st.map_name):
+            return "(the PC storage does not work on the islands until the errand for Celio is done)"
         box, pos, species = pick or (0, 0, 0)
         press = lambda b, w, h=6: self.bridge.press(b, hold=h, wait=w)
         name = self.mem.species_name(species) if pick else ""
@@ -285,6 +289,77 @@ class EventsMixin:
             if not asks():
                 self.bridge.wait(240)                       # 이수재가 센터로 돌아간다
                 return "(Bill asked you to sail to One Island: answered NO, that trip is not needed.) "
+        return ""
+
+    # ---- 1~3의섬 심부름 (sevii.py) ----
+    def _press_until(self, button: str, done, times: int) -> bool:
+        for _ in range(times):
+            if done():
+                return True
+            self.bridge.press(button, hold=6, wait=60)
+        return bool(done())
+
+    def _fight_bikers(self, target: str) -> str:
+        """3의섬 폭주족: (9,27) 을 밟으면 말다툼, (9,26) 을 밟으면 'WANNA MAKE SOMETHING OF IT?' YES/NO -> 4연전.
+        보통 걷기는 글이 열리면 B 를 눌러 NO 가 된다 -> 마지막 두 걸음은 방향키와 A 만 쓴다. 걸 싸움이 없으면 ''"""
+        if target.strip().lower() != sevii.GANG:
+            return ""
+        st = self.mem.state()
+        gang = lambda: (self.mem.state().puzzle or {}).get("gang", 0)
+        if st.map_name != "ThreeIsland" or st.in_battle or not 2 <= gang() < 4:
+            return ""
+        spot = (sevii.GANG_X, sevii.GANG_STOP_Y)
+        if self._position()[3] > sevii.GANG_STOP_Y - 1 and tuple(self._position()[2:]) != spot:
+            path = (getattr(self.mem, "reach", {}) or {}).get(spot)
+            if path is None:
+                return ""
+            for d, run in itertools.groupby(path):
+                self.do_walk(d, len(list(run)))
+            if tuple(self._position()[2:]) != spot:
+                return f"(walking to the biker gang, now at {tuple(self._position()[2:])}: go_to {sevii.GANG} again)"
+        for _ in range(2):
+            y = self._position()[3]
+            for _turn in range(3):                         # 첫 번째는 돌아보기만 할 수 있다
+                if 26 < y == self._position()[3]:
+                    self.bridge.press("UP", hold=16, wait=30)
+            self._press_until("A", lambda: self._in_battle() or gang() == 4
+                              or self._position()[3] == 27 and gang() == 3, 40)
+            if self._in_battle():
+                return "Told the biker gang YES: the BATTLE started (4 in a row), use fight."
+            self.bridge.wait(40)
+        if gang() == 4:
+            return "The biker gang is gone."
+        self.do_walk("DOWN", 3)                            # 밟아야 시작하는 칸 위에 이미 서 있었다: 물러났다가 다시
+        return f"(stepped back from the biker gang: go_to {sevii.GANG} again)"
+
+    def _island_talk(self, target: str) -> str:
+        """섬에서 말을 건 뒤: 배를 타고, 딸을 찾고, 운석을 전할 때까지 글을 넘긴다 (B 는 글만 넘기고 다시 말을 걸지 않는다)"""
+        t = target.strip().lower()
+        if t not in (sevii.SAILOR, sevii.LOSTELLE, sevii.FATHER):
+            return ""
+        st = self.mem.state()
+        here, p = sevii.town(st.map_name), st.puzzle or {}
+        if not here or st.in_battle or "gang" not in p:
+            return ""
+        var = lambda k: (self.mem.state().puzzle or {}).get(k)
+        if st.map_name.endswith("_Harbor") and t == sevii.SAILOR:
+            to = sevii.goal(p)
+            if to == here:
+                return ""
+            self.bridge.wait(200)                          # 'Where do you want to sail?' 가 다 나오고 메뉴가 뜰 때까지
+            for _ in range(sevii.ferry_row(here, to, p)):
+                self.bridge.press("DOWN", hold=6, wait=16)
+            self.bridge.press("A", hold=6, wait=60)
+            sailed = self._press_until("B", lambda: self.mem.state().map_name != st.map_name, 40)
+            self.bridge.wait(200 if sailed else 0)
+            return f" Took the ferry to {to}." if sailed else f" (the ferry to {to} did not leave yet)"
+        if st.map_name == "ThreeIsland_BerryForest" and t == sevii.LOSTELLE:
+            if self._press_until("B", self._in_battle, 40):
+                return " Lostelle needs help: a wild HYPNO attacks, the BATTLE started, use fight."
+        if st.map_name == "TwoIsland_JoyfulGameCorner" and t == sevii.FATHER and p["corner"] == 3:
+            if self._press_until("B", lambda: var("celio") == 2, 40):
+                self._press_until("B", lambda: False, 12)
+                return " Gave the METEORITE to Lostelle's father. Next: the ferry back to One Island."
         return ""
 
     def _cinnabar_quiz(self, target: str) -> str:
