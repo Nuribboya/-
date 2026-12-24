@@ -627,6 +627,7 @@ class Agent(WalkMixin, FightMixin, BattleMixin, ItemsMixin, MovesMixin, EventsMi
                 "toward Route 25, where trainers battle you) " + self.do_go_to("Route25"))
 
     def execute(self, name: str, args: dict) -> str:
+        self._learn_idle = False
         self.set_doing(self.describe(name, args))
         evo = self._finish_evolution()
         if evo:

@@ -483,6 +483,8 @@ class MovesMixin:
         self._tap("A", 120)
         return diag
 
+    NO_LEARN = "go on with the plan"        # 배울 기술이 없을 때 방송에 보일 말
+
     def do_learn(self, forget: str) -> str:
         from .advisor import _forget_choice, next_gym
         from .gamedata import MOVES
@@ -506,6 +508,9 @@ class MovesMixin:
             if hm == "FLY":
                 from . import guide
                 guide.FLY_GAVE_UP = True        # 피드백(game1 STUCK): 못 가르치면 공략이 걸어가는 길을 알려 준다
+            # 피드백(game3): 배울 게 없어 다음 목표로 갔는데 방송에는 'forget SURF for a new move' 로 남음
+            self._learn_idle = True
+            self._doing = (self.NO_LEARN, time.time())
             if not st.in_battle:
                 # 피드백(game4): HM01 을 받았는데 'learn' 이 'no Pokemon is waiting' -> 왜 안 되는지 피드백에 남긴다
                 tms = [n for n, q in st.bag.get("TMs & HMs", [])]
