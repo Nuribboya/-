@@ -1759,7 +1759,9 @@ def _silph(floor: str):
 def _saffron(st):
     if _badly_hurt(st) or _hurt(st):
         return "your Pokemon are hurt: go_to SaffronCity_PokemonCenter_1F (x=24, y=38) and talk to the Nurse."
-    return "go_to SilphCo_1F (the tall building in the middle, door at x=33, y=30)."
+    # 피드백(game1/3): 돈이 $46000/$36000 인데 회복약 0개로 들어가 7층 라이벌에게 둘 다 전멸
+    return (_supplies_stop(st, "SaffronCity", "Silph Co. is long and your rival waits on 7F")
+            or "go_to SilphCo_1F (the tall building in the middle, door at x=33, y=30).")
 
 
 def _route12_north(st):
@@ -1808,6 +1810,7 @@ STAGE_NOW["silph"] = {
         "to Celadon City through the Underground Path."),
     "Route7_EastEntrance": "go_to SaffronCity at x=11, y=5 (the east door). The guard takes your TEA.",
     "SaffronCity": _saffron,
+    "SaffronCity_Mart": _mart_supplies("SaffronCity"),
     "SaffronCity_PokemonCenter_1F": _center("SaffronCity"),
 }
 for _f in ("1F", "2F", "3F", "4F", "5F", "6F", "7F", "8F", "9F", "10F", "11F"):

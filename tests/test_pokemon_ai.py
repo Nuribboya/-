@@ -3694,6 +3694,21 @@ def test_the_secret_house_talk_is_read_until_surf_is_given(tmp_path, monkeypatch
     assert agent._gift_talk() == ""                         # 금이빨이 없을 때
 
 
+def test_buys_hyper_potions_before_silph_co():
+    """피드백(game1/3): 돈이 $46000 인데 회복약 0개로 실프에 들어가 7층 라이벌에게 전멸"""
+    from pokemon_ai import guide
+
+    def now(where, items=(), money=46000, hp=137):
+        st = _overworld([_mon(9, 46, [57], hp=hp, max_hp=137)], map_name=where, bag={"Items": list(items)})
+        st.money = money
+        return guide.now_line("silph", st)
+    assert "SaffronCity_Mart" in now("SaffronCity") and "HYPER POTION" in now("SaffronCity")
+    assert "use buy with item HYPER POTION and quantity 5" in now("SaffronCity_Mart")
+    assert "PokemonCenter" in now("SaffronCity", hp=20)
+    assert "SilphCo_1F" in now("SaffronCity", items=[("HYPER POTION", 5)]) and "SilphCo_1F" in now("SaffronCity", money=500)
+    assert "leave with go_to SaffronCity" in now("SaffronCity_Mart", items=[("HYPER POTION", 5)])
+
+
 def test_start_menu_has_retire_on_top_in_the_safari_zone(tmp_path, monkeypatch):
     """피드백(game3): 사파리존에서 SURF 를 가르치다 가방 대신 포켓몬 목록이 열림 (RETIRE 가 맨 위라 한 칸씩 밀림)"""
     bag = {"Key Items": [("TM CASE", 1)], "TMs & HMs": [("HM03", 1)], "Items": [("SUPER POTION", 5)]}
