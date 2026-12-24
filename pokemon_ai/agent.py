@@ -320,6 +320,27 @@ class Agent(WalkMixin, BattleMixin, ItemsMixin, MovesMixin, EventsMixin, ViewerM
         except Exception:
             pass
 
+    # 피드백(game1 STUCK): 비밀의 집 남자의 대사가 11장인데 'go_to person' (A 한 번) 을 6번 되풀이 -> 막힘 신고.
+    # 꼭 받아야 하는 물건을 주는 사람은 플래그가 켜질 때까지 A 로 대사를 넘긴다
+    GIFT_TALKS = {"SafariZone_SecretHouse": ("hm03", "HM03 SURF"), "FuchsiaCity_WardensHouse": ("hm04", "HM04 STRENGTH"),
+                  "SSAnne_CaptainsOffice": ("hm01", "HM01 CUT"),
+                  "LavenderTown_VolunteerPokemonHouse": ("poke_flute", "the POKE FLUTE")}
+
+    def _gift_talk(self) -> str:
+        st = self.mem.state()
+        flag, what = self.GIFT_TALKS.get(st.map_name, ("", ""))
+        if not flag or st.in_battle or st.story.get(flag):
+            return ""
+        if flag == "hm04" and not any(n == "GOLD TEETH" for n, _ in st.bag.get("Key Items", [])):
+            return ""                                      # 금이빨이 없으면 대사만 되풀이된다
+        for _ in range(24):
+            self.bridge.press("A", hold=6, wait=60)
+            if self.mem.state().story.get(flag):
+                for _ in range(4):
+                    self.bridge.press("B", hold=6, wait=40)
+                return f" Pressed A through the text: you got {what}!"
+        return " Pressed A through the text."
+
     def _gym_loss_text(self, st) -> str:
         """진 체육관의 배지를 아직 못 땄으면 마지막으로 진 배틀 과정"""
         try:
@@ -671,6 +692,8 @@ class Agent(WalkMixin, BattleMixin, ItemsMixin, MovesMixin, EventsMixin, ViewerM
                 out += self._gift_mon_text(target)
             if "sign or machine" in target.lower() and "pressed A" in out:
                 out += self._mansion_switch_yes() + self._cinnabar_quiz(target)
+            if "person" in target.lower() and "pressed A" in out:
+                out += self._gift_talk()
             if any(b in args["target"].lower() for b in self.BOSSES) and "pressed A" in out:
                 # 피드백(game1/2/4): 독수에게 말을 건 뒤 대사가 여러 장이라 'go_to Koga' (A 한 번) 를 6번 되풀이 -> 막힘 신고.
                 # 배틀이 시작될 때까지 A 로 대사를 넘긴다

@@ -3681,6 +3681,19 @@ def test_safari_stage_route_to_surf_and_gold_teeth():
     assert "FuchsiaCity_WardensHouse" in guide.now_line("safari", S())
 
 
+def test_the_secret_house_talk_is_read_until_surf_is_given(tmp_path, monkeypatch):
+    """피드백(game1 STUCK): 대사가 긴데 한 번에 A 를 하나씩만 눌러 6번 되풀이"""
+    party = [_mon(3, 44, [15], hp=0, max_hp=131)]
+    before = _overworld(party, story={"starter": True}, map_name="SafariZone_SecretHouse")
+    after = _overworld(party, story={"starter": True, "hm03": True}, map_name="SafariZone_SecretHouse")
+    agent, bridge = _scripted_agent(tmp_path, monkeypatch, [before] * 12 + [after])
+    assert "HM03 SURF" in agent._gift_talk() and bridge.pressed.count("A") == 12
+    agent, bridge = _scripted_agent(tmp_path, monkeypatch, [after])
+    assert agent._gift_talk() == "" and "A" not in bridge.pressed
+    agent, bridge = _scripted_agent(tmp_path, monkeypatch, [_overworld(party, map_name="FuchsiaCity_WardensHouse")])
+    assert agent._gift_talk() == ""                         # 금이빨이 없을 때
+
+
 def test_start_menu_has_retire_on_top_in_the_safari_zone(tmp_path, monkeypatch):
     """피드백(game3): 사파리존에서 SURF 를 가르치다 가방 대신 포켓몬 목록이 열림 (RETIRE 가 맨 위라 한 칸씩 밀림)"""
     bag = {"Key Items": [("TM CASE", 1)], "TMs & HMs": [("HM03", 1)], "Items": [("SUPER POTION", 5)]}
