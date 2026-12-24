@@ -1345,8 +1345,27 @@ def current(state: GameState) -> tuple[int, Stage | None]:
         if stage.key == "misty" and _misty_later(state):
             continue
         if not stage.done(state):
+            if stage.key == "koga" and _surf_before_koga(state):
+                return i, next(s for s in STAGES if s.key == "safari")
             return i, stage
     return len(STAGES), None
+
+
+def _surf_before_koga(st) -> bool:
+    """피드백(game3): 독수에게 두 번 전멸. BLASTOISE Lv43 의 물 기술이 WATER GUN (위력 40) 뿐이었다. 같은 연분홍시티 사파리존의
+    HM03 SURF (95) 는 배지 없이 받고 가르칠 수 있다 (pret SafariZone_SecretHouse; 핑크배지는 물 위를 갈 때만) -> 먼저 다녀온다"""
+    here = str(getattr(st, "map_name", ""))
+    if here.startswith("SafariZone_") or here in ("FuchsiaCity_SafariZone_Entrance", "FuchsiaCity_WardensHouse"):
+        return True                                        # 안에 들어왔으면 나올 때까지 사파리 안내
+    if not here.startswith("FuchsiaCity") or not getattr(st, "party", None):
+        return False
+    if _s(st, "hm03"):
+        return _key(st, "GOLD TEETH") and not _s(st, "hm04")
+    from .advisor import types_of
+    from .agent import Agent
+    top = max(st.party, key=lambda m: m.level)
+    return (getattr(st, "money", 0) >= 500 and top.species_id in Agent.SURF_SPECIES and "WATER" in types_of(top)
+            and not any(mv.type == "WATER" and mv.power >= 60 for mv in top.moves))
 
 
 def _misty_later(st) -> bool:
@@ -1642,7 +1661,9 @@ def _safari_west(st):
 STAGE_NOW["safari"] = {
     "FuchsiaCity": _safari_fuchsia,
     "FuchsiaCity_PokemonCenter_1F": _center("FuchsiaCity"),
-    "FuchsiaCity_Gym": "you have the Soul Badge: leave with go_to FuchsiaCity.",
+    "FuchsiaCity_Gym": lambda st: ("you have the Soul Badge: leave with go_to FuchsiaCity." if "Soul" in st.badges else
+                                   "your strongest Pokemon needs SURF (a strong Water move) before Koga: leave with "
+                                   "go_to FuchsiaCity and get it in the Safari Zone first."),
     "FuchsiaCity_SafariZone_Entrance": lambda st: (
         "you have both: leave with go_to FuchsiaCity (the door at the bottom)." if all(_safari_have(st))
         else "go_to SafariZone_Center (walk up to the counter), press A through the text and answer YES."),

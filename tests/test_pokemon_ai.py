@@ -3681,6 +3681,29 @@ def test_safari_stage_route_to_surf_and_gold_teeth():
     assert "FuchsiaCity_WardensHouse" in guide.now_line("safari", S())
 
 
+def test_surf_from_the_safari_zone_comes_before_koga_for_a_weak_water_attacker():
+    """피드백(game3): BLASTOISE Lv43 이 WATER GUN 만으로 독수에게 두 번 전멸"""
+    from pokemon_ai import guide
+    story = {k: True for k in ("fuji", "hideout_giovanni", "hm01", "pokedex", "ss_ticket", "starter")}
+    badges = ("Boulder", "Cascade", "Thunder", "Rainbow")
+
+    def stage(where, moves=(91, 44, 55, 229), sid=9, items=(), money=30000, **more):
+        st = _overworld([_mon(sid, 43, list(moves), hp=129, max_hp=129)], badges=badges, story={**story, **more},
+                        map_name=where, bag={"Key Items": [(n, 1) for n in items]})
+        st.money = money
+        i, s = guide.current(st)
+        return i, s.key, guide.goal_text(st)
+    i, key, text = stage("FuchsiaCity")
+    assert key == "safari" and "SafariZone_Entrance" in text
+    assert "before Koga" in stage("FuchsiaCity_Gym")[2]
+    assert stage("FuchsiaCity", moves=(91, 44, 57, 229), hm03=True)[1] == "koga"             # SURF 를 배우면 독수에게
+    assert stage("SafariZone_SecretHouse", moves=(91, 44, 57, 229), hm03=True)[1] == "safari"  # 안에서는 나오는 길 안내
+    assert "Warden" in stage("FuchsiaCity", moves=(91, 44, 57, 229), hm03=True, items=("GOLD TEETH",))[2]
+    assert stage("FuchsiaCity", moves=(15, 216), sid=3)[1] == "koga"                         # 물 타입이 아니면 그대로
+    assert stage("FuchsiaCity", money=100)[1] == "koga" and stage("Route15")[1] == "koga"
+    assert i == [s.key for s in guide.STAGES].index("koga")                                  # 순위표의 단계 번호는 그대로
+
+
 def test_safari_battles_always_run():
     from pokemon_ai.agent import Agent
     a = Agent.__new__(Agent)
