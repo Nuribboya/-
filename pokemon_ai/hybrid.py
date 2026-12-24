@@ -134,6 +134,18 @@ class OllamaModel:
             text = text[:half] + "\n...(cut)...\n" + text[-half:]
         return text
 
+    ANSWER_TOKENS = 180      # 생각 200자 + 행동 JSON 이 들어갈 만큼
+
+    def _make_room(self, resp: dict, asked: int) -> None:
+        """피드백(game2): 답이 273자에서 '..., "buttons' 로 잘림 (done_reason=length). 답 길이 제한 (400) 이 아니라 프롬프트가
+        문맥 4096 을 거의 다 채운 것 -> 모자란 만큼 다음 질문을 줄인다. 같은 긴 질문이면 몇 번이고 잘린다"""
+        if resp.get("done_reason") != "length":
+            return
+        wrote = resp.get("eval_count") or len((resp.get("message") or {}).get("content") or "") // 4
+        if wrote < min(self.ANSWER_TOKENS, self.num_predict):
+            self.max_chars = max(asked - (self.ANSWER_TOKENS - wrote) * 4, 800)
+            print(f"  [로컬] 답할 자리가 모자라 잘림 ({wrote}토큰) -> 다음부터 질문을 {self.max_chars}자로")
+
     def chat(self, system: str, user_text: str, image_b64: str | None, _shrinks: int = 0) -> dict:
         if self.max_chars:
             user_text = self.shrink(user_text, self.max_chars)
@@ -153,7 +165,9 @@ class OllamaModel:
                                      headers={"Content-Type": "application/json"})
         try:
             with urllib.request.urlopen(req, timeout=self.timeout) as r:
-                return json.loads(r.read().decode())
+                resp = json.loads(r.read().decode())
+            self._make_room(resp, len(user_text))
+            return resp
         except urllib.error.HTTPError as e:
             detail = e.read().decode(errors="replace")[:300]
             if self.think is not None and "think" in detail.lower():
@@ -254,9 +268,13 @@ def parse_action(resp: dict) -> tuple[str, tuple[str, dict] | None]:
                 continue
             if isinstance(o, dict) and (act := _from_obj(o)):
                 return text, act
-        mg = re.search(r'"tool"\s*:\s*"go_to".*?"target"\s*:\s*"([^"]+)"', raw, re.S)
-        if mg:
-            return text, ("go_to", {"target": mg.group(1)})
+        # 끝까지 쓴 칸만 모은다: '{..., "tool": "fight", "target": "STRENGTH", "direction": "NONE", "steps": 0, "buttons'
+        after = raw[m.end():] if m else raw
+        got = dict(re.findall(r'"(tool|target|direction)"\s*:\s*"([^"]*)"', after))
+        if "target" in got or got.get("tool") in ("run", "catch"):
+            steps = re.search(r'"steps"\s*:\s*(\d+)\s*,', after)
+            if act := _from_obj({**got, "steps": int(steps.group(1)) if steps else 0, "thought": text}):
+                return text, act
         mt = re.search(r'"tool"\s*:\s*"(walk|press_buttons)"', raw)
         md = re.search(r'"direction"\s*:\s*"(UP|DOWN|LEFT|RIGHT)"', raw)
         ms = re.search(r'"steps"\s*:\s*(\d+)', raw)

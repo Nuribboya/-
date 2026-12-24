@@ -320,7 +320,7 @@ class Agent(WalkMixin, FightMixin, BattleMixin, ItemsMixin, MovesMixin, EventsMi
                         f"{foe.species.title()}{foe.level} {foe.hp}/{foe.max_hp}")
                 if not log or log[-1] != line:
                     log.append(line)
-                del log[:-30]
+                del log[:-90]        # 피드백(game4): 30줄이면 라이벌전 앞쪽 (가장 센 포켓몬이 쓰러진 때) 이 안 보임
         except Exception:
             pass
 

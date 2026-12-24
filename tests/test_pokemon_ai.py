@@ -2572,6 +2572,25 @@ def test_feedback_setup_cleans_and_checks_the_token(tmp_path, monkeypatch):
     assert fb.setup(root) is True and fb.load_token(root) == "github_pat_GOOD"
 
 
+def test_a_cut_reply_is_used_and_leaves_more_room_next_time():
+    """피드백(game2/3): 프롬프트가 문맥을 거의 채워 답이 '..., "buttons' 에서 잘림 -> 'no valid action' 3번 연속"""
+    from pokemon_ai.hybrid import OllamaModel as LocalModel, parse_action
+    cut = ('{"thought": "STRENGTH is the only move that can knock out MAGNEMITE.", "tool": "fight", "target": "STRENGTH", '
+           '"direction": "NONE", "steps": 0, "buttons')
+    resp = {"message": {"content": cut}, "done_reason": "length", "eval_count": 80}
+    assert parse_action(resp) == ("STRENGTH is the only move that can knock out MAGNEMITE.", ("fight", {"move": "STRENGTH"}))
+    walk = '{"thought": "Down.", "tool": "walk", "target": "", "direction": "DOWN", "steps": 4, "but'
+    assert parse_action({"message": {"content": walk}})[1] == ("walk", {"direction": "DOWN", "steps": 4})
+    talk = '{"thought": "The \\"target\\": \\"BROCK\\" is close and the text goes on'
+    assert (parse_action({"message": {"content": talk}})[1] or ("",))[0] != "go_to"      # 생각 속 글은 행동이 아니다
+    lm = LocalModel("m")
+    lm._make_room({**resp, "done_reason": "stop"}, 9000)
+    lm._make_room({**resp, "eval_count": 400}, 9000)          # 생각이 너무 길었던 것: 질문 길이와 상관없음
+    assert lm.max_chars is None
+    lm._make_room(resp, 9000)
+    assert lm.max_chars == 9000 - (180 - 80) * 4
+
+
 def test_local_model_prompt_is_shrunk_when_context_overflows(monkeypatch):
     """피드백(game2/game4 CRASH): 'request (4263 tokens) exceeds the available context size (4096 tokens)' -> AI 가 꺼짐.
     넘친 만큼 줄여 다시 묻고, 덜 중요한 블록부터 빼며, 다음 턴도 미리 줄인다."""

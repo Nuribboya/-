@@ -215,7 +215,7 @@ def render(items: list[dict], statuses: dict[str, dict], with_status: bool, root
         lost = [(g, s.get("gym_loss")) for g, s in sorted(statuses.items()) if s.get("gym_loss")]
         if lost:
             lines += ["", "<details><summary>last lost gym battle per game</summary>", ""]
-            lines += [f"- {g}: {scrub(str(m))[-2200:]}" for g, m in lost]
+            lines += [f"- {g}: {scrub(str(m))[-6500:]}" for g, m in lost]
             lines += ["", "</details>"]
         detail = [(g, s.get("recent"), s.get("version", "")) for g, s in sorted(statuses.items()) if s.get("recent")]
         if detail:
