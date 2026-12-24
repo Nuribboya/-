@@ -8074,6 +8074,40 @@ def test_sevii_bikers_are_told_yes(tmp_path, monkeypatch):
     assert "BATTLE started" in out and world["battle"] and not world["no"] and "B" not in pressed
 
 
+def test_sevii_scenes_are_read_to_the_end_in_one_turn(tmp_path, monkeypatch):
+    """피드백(game3 STUCK): 2의섬 게임코너의 긴 대화를 A 한 번씩 12턴"""
+    st = _island("TwoIsland_JoyfulGameCorner", corner=0)
+    agent, bridge = _scripted_agent(tmp_path, monkeypatch, [st])
+    pressed = []
+
+    def press(key, hold=6, wait=0):
+        pressed.append(key)
+        if len(pressed) == 20:
+            st.puzzle = {**st.puzzle, "corner": 1, "gang": 2}
+    monkeypatch.setattr(agent.bridge, "press", press, raising=False)
+    monkeypatch.setattr(agent, "do_go_to", lambda t: f"go_to {t}: arrived")
+    agent._last_state = st
+    assert "Read the whole scene" in agent.execute("press_buttons", {"buttons": ["A"]}) and pressed == ["B"] * 20
+    agent._last_state = st                        # 장면이 끝났으면 모델이 고른 대로
+    assert agent.execute("go_to", {"target": "TwoIsland"}) == "go_to TwoIsland: arrived"
+    # 끝나지 않는 장면에 매달리지 않는다
+    st.puzzle = {**st.puzzle, "corner": 2}
+    out = []
+    for _ in range(3):
+        agent._last_state = st
+        out.append(agent.execute("go_to", {"target": "TwoIsland"}))
+    assert "Still reading" in out[0] and "Still reading" in out[1] and out[2] == "go_to TwoIsland: arrived"
+    # 폭주족 4연전 사이의 글은 다음 배틀까지 A
+    st = _island("ThreeIsland", corner=1, gang=3)
+    agent, bridge = _scripted_agent(tmp_path, monkeypatch, [st])
+    pressed.clear()
+    monkeypatch.setattr(agent.bridge, "press", lambda key, hold=6, wait=0: pressed.append(key), raising=False)
+    monkeypatch.setattr(agent, "_position", lambda: (3, 14, 9, 26))
+    monkeypatch.setattr(agent, "_in_battle", lambda: len(pressed) >= 6)
+    agent._last_state = st
+    assert "BATTLE started" in agent.execute("press_buttons", {"buttons": ["B"]}) and pressed == ["A"] * 6
+
+
 def test_sevii_scene_variables_are_read_from_the_save():
     mem, sb1 = build_world()
     mem.write(sb1 + fr.SB1_VARS + 2 * 0x76, struct.pack("<H", 1))

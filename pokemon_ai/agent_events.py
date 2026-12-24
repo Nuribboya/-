@@ -299,6 +299,30 @@ class EventsMixin:
             self.bridge.press(button, hold=6, wait=60)
         return bool(done())
 
+    def _island_scene(self, st) -> str:
+        """피드백(game3 STUCK): 2의섬 게임코너에서 들어가자마자 시작되는 긴 대화를 A 한 번씩 12턴. 저절로 시작되는 장면은
+        끝날 때까지 B 로 넘긴다 (이 장면들에는 YES/NO 가 없다). 장면이 안 끝나면 두 번까지만 하고 모델에게 맡긴다"""
+        p = getattr(st, "puzzle", None) or {}
+        if st.in_battle or "gang" not in p:
+            return ""
+        pos = self._position()
+        now = lambda k: (self.mem.state().puzzle or {}).get(k)
+        if st.map_name == "ThreeIsland" and p["gang"] == 3 and pos[3] <= 27:
+            return self._fight_bikers(sevii.GANG)          # 4연전 사이의 글: 다음 배틀까지
+        if st.map_name == "OneIsland_PokemonCenter_1F" and p["celio"] == 0:
+            key, done = "celio", lambda: now("celio") != 0
+        elif st.map_name == "OneIsland_PokemonCenter_1F" and p["celio"] == 2 and pos[2] >= 12:
+            key, done = "home", lambda: self._position()[:2] != pos[:2]
+        elif st.map_name == "TwoIsland_JoyfulGameCorner" and p["corner"] in (0, 2):
+            key, done = "corner", lambda: now("corner") != p["corner"]
+        else:
+            return ""
+        tries = self.__dict__.setdefault("_scene_tries", {})
+        tries[key, p.get(key)] = n = tries.get((key, p.get(key)), 0) + 1
+        if n > 2:
+            return ""
+        return "(Read the whole scene.) " if self._press_until("B", done, 90) else "(Still reading the scene.) "
+
     def _menu_row(self) -> int | None:
         """스크립트의 고르기 메뉴 (multichoice) 가 열려 있으면 커서 줄, 아니면 None.
         pret: gTasks 0x03005090 (0x28 바이트 x 16: func +0, isActive +4) 에 Task_MultichoiceMenu_HandleInput 0x0809CC98,
