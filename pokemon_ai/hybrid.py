@@ -46,7 +46,9 @@ When a Nearby entry says "walk: LEFT 4, UP 3", that is a route that goes AROUND 
 with that target and the whole route is walked for you. The "Advice" lines are computed from the game's real type chart and
 your bag: in battle use the BEST MOVE it names, switch when it says Danger, heal when it says HP is low, and catch
 the Pokemon it says to catch (weaken first, then throw a Poke Ball). When the game asks to delete a move for a new
-one, or you have a TM/HM to teach, do exactly what the Advice says (which move to forget, or to stop learning). "MAP EDGE NORTH -> Route1" is how you leave a town toward the next route.
+one, or you have a TM/HM to teach, do exactly what the Advice says (which move to forget, or to stop learning).
+In the thought, say "super effective" or "weak to" ONLY when the Advice marks that move SUPER EFFECTIVE: viewers know the types.
+"MAP EDGE NORTH -> Route1" is how you leave a town toward the next route.
 To leave a building, walk onto the EXIT tile (doors at the bottom: keep walking DOWN onto it).
 To talk to someone or take a Poke Ball: walk next to it, walk 1 step toward it to face it, then press A."""
 
@@ -357,7 +359,7 @@ class HybridAgent(Agent):
         self.recent: deque[str] = deque(maxlen=10)
 
     def _local_prompt(self, notices: list[str]) -> tuple[str, str]:
-        state = self.mem.state()
+        state = self._asked = self.mem.state()
         lessons = self.learn.lessons.relevant(state.map_name, self.learn.context(state), limit=3)
         from .learning import LessonBook
         from .guide import goal_text
@@ -445,7 +447,7 @@ class HybridAgent(Agent):
             text, action = parse_action(resp)
             if text:
                 print(f"[로컬] {text[:200]}")
-                self.caption("say", text)
+                self.say_thought(text, action, getattr(self, "_asked", None))
             if action is None:
                 msg = resp.get("message") or {}
                 if not (msg.get("content") or "").strip():

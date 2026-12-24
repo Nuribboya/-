@@ -9236,3 +9236,102 @@ def test_every_line_fits_the_caption():
             for text in lines:
                 said = v.spoken(text.format(foe="Lt. Surge", mon="Charmeleon", who="Glitch"))
                 assert len(panels.wrap(said, art.font("bold", 27), room)) <= 2, said
+
+
+# ---- AI 의 말 속 타입 상성 (typetalk.py) ----------------------------------------------------
+def _talk_battle(me, moves, foe, party=(), ability=0):
+    """(종류, 기술 이름들) 로 만든 배틀 상태"""
+    from pokemon_ai.gamedata import MOVES, SPECIES
+    kinds, known = {s[0]: (i, s[1]) for i, s in SPECIES.items()}, {m[0]: m for m in MOVES.values()}
+
+    def mon(name, moves=(), ability=0):
+        return SimpleNamespace(species_id=kinds[name][0], species=name, types=list(kinds[name][1]), ability=ability,
+                               moves=[SimpleNamespace(name=n, type=known[n][1], power=known[n][2]) for n in moves])
+    mine = mon(me, moves)
+    return SimpleNamespace(in_battle=True, battle_player=mine, battle_enemy=mon(foe, ability=ability),
+                           party=[mine] + [mon(n) for n in party])
+
+
+def test_wrong_type_talk_never_reaches_the_broadcast():
+    """사용자 화면: SCOUT 가 리자몽에게 'Hyper Fang ... which is super effective' (실제로는 1배)"""
+    from pokemon_ai.typetalk import honest
+    rat = _talk_battle("RATTATA", ["TACKLE", "HYPER FANG"], "CHARIZARD", ["GEODUDE", "VENUSAUR"])
+    fang = ("fight", {"move": "HYPER FANG"})
+    assert honest("SCOUT is excited to use Hyper Fang against Charizard, which is super effective due to the Fire/Flying "
+                  "type weakness!", rat, fang) == "SCOUT is excited to use Hyper Fang against Charizard!"
+    for said, shown in (
+            ("Using Hyper Fang because it's super effective!", "Using Hyper Fang!"),
+            ("Since Charizard is weak to Normal, I'll use Hyper Fang!", "I'll use Hyper Fang!"),
+            ("Charizard is weak to Rock, Water and Grass moves, so Hyper Fang will do.", "Hyper Fang will do."),
+            ("Charizard is a Water type, so I'll use Hyper Fang.", "I'll use Hyper Fang."),
+            ("Hyper Fang is super effective against Charizard!", "Hyper Fang on Charizard. A plain, honest hit."),
+            ("Hyper Fang is strong against Flying types!", "Hyper Fang on Charizard. A plain, honest hit."),
+            ("Oh wow, a Charizard! It's super effective!", "Oh wow, a Charizard!")):
+        assert honest(said, rat, fang) == shown, said
+    assert honest("Switching to Venusaur because it resists Fire.", rat, ("switch", {"pokemon": "VENUSAUR"})) \
+        == "Switching to Venusaur."
+    assert honest("Venusaur has a type advantage over Charizard!", rat, ("switch", {"pokemon": "VENUSAUR"})) == "Your turn, Venusaur!"
+    # 전혀 안 통하는 기술: 고스트에게 노말, 부유에게 땅
+    ghost = _talk_battle("RATTATA", ["HYPER FANG", "DIG"], "GENGAR", ability=26)
+    assert honest("Time for a super effective Hyper Fang!", ghost, fang) == "Hyper Fang does nothing to Gengar. I need another plan."
+    assert "does nothing" in honest("Dig is super effective on this Poison type!", ghost, ("fight", {"move": "DIG"}))
+
+
+def test_true_type_talk_and_other_talk_stay_word_for_word():
+    from pokemon_ai.typetalk import honest
+    geo = _talk_battle("GEODUDE", ["ROCK THROW", "MAGNITUDE", "STRENGTH"], "CHARIZARD", ["VENUSAUR", "RATTATA"])
+    rock, away = ("fight", {"move": "ROCK THROW"}), SimpleNamespace(in_battle=False, party=[])
+    for said in ("Rock Throw is 4x super effective against Charizard!", "Let's exploit its weakness with Rock Throw.",
+                 "Charizard is weak to Rock, Water and Electric moves.", "Charizard resists Fire and Grass.",
+                 "Charizard is immune to Ground, so Magnitude is out. Rock Throw it is!", "Water beats Fire, but rocks are better.",
+                 "Strength isn't super effective, but it hits hard!", "Time to land a super effective Rock Throw on Charizard!",
+                 "Charizard's Flamethrower is super effective against my Venusaur, so I must be careful.",
+                 "Switching out is wrong: Geodude has the type advantage over Charizard.",
+                 "The Fire/Flying type Charizard looks scary!", "Charizard is faster, so I must be quick!", ""):
+        assert honest(said, geo, rock) == said
+    for said in ("I can't resist exploring this new place!", "My team is too weak, so I will train here.",
+                 "Pressing A had no effect, so I'll try B.", "Misty is weak to Grass, so Venusaur leads the way!",
+                 "I want a Water type to cover my weaknesses.", "Watch me beat Misty with style!",
+                 "The most effective way to Mt. Moon is Route 3."):
+        assert honest(said, away, ("go_to", {"target": "NORTH"})) == said
+        assert honest(said, None, None) == said
+
+
+def test_type_talk_agrees_with_the_chart_for_every_kanto_pokemon():
+    """모든 관동 포켓몬 x 모든 타입: 'X is weak to T' 는 정말 2배 이상일 때만 남는다"""
+    from pokemon_ai.advisor import mult
+    from pokemon_ai.gamedata import SPECIES
+    from pokemon_ai.typetalk import FLOATS, TYPES, honest
+    for sid in range(1, 152):
+        name, types = SPECIES[sid][0].rstrip("♀♂"), SPECIES[sid][1]
+        for word, kind in TYPES.items():
+            m = 0 if kind == "GROUND" and name in FLOATS else mult(kind, types)
+            for said, true in ((f"{name.title()} is weak to {word.title()}.", m >= 2), (f"{name} resists {word}.", m < 1),
+                               (f"{name.title()} is immune to {word.title()} moves!", m == 0)):
+                assert (honest(said) == said) is true, (said, m)
+
+
+def test_fixed_talk_goes_to_the_caption_and_the_report(tmp_path, monkeypatch):
+    """로컬 모델의 답 -> 화면과 목소리로 나가는 SAY 는 고친 말, 행동은 그대로, 피드백에는 원래 말도 남는다"""
+    from pokemon_ai import feedback
+    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+    mem, sb1 = build_world(in_battle=True)
+    mem.write(fr.G_MOVE_NAMES + 13 * 52, enc_text("EMBER", 13))
+    mem.write(fr.G_BATTLE_MOVES + 12 * 52, bytes([0, 40, 10, 100, 25]))
+    mem.write(fr.G_BATTLE_MONS, _battle_mon(4, [10, 52], [35, 25], 20, 9, 27, 10, 10, "CHARMANDER"))
+    mem.write(fr.G_BATTLE_MONS + fr.BATTLE_MON_SIZE, _battle_mon(7, [33], [35], 20, 9, 30, 11, 11, "SQUIRTLE"))
+    bridge, said = FakeBridge(mem, sb1), []
+    bridge.say = said.append
+    fake = FakeOllama([{"message": {"content": json.dumps({"thought": "I pick Ember because it is super effective against Squirtle!",
+                                                           "tool": "fight", "target": "EMBER", "direction": "NONE", "steps": 0,
+                                                           "buttons": []})}}])
+    agent = HybridAgent(bridge, OllamaModel("m", fake.url), workdir=tmp_path / "game1", local_only=True)
+    agent.run(max_actions=1)
+    assert "I pick Ember!" in said and not any("super effective" in x for x in said)
+    assert "ONLY when the Advice marks" in fake.requests[0]["messages"][0]["content"]
+    agent.report_status(agent.mem.state(), force=True)
+    body = feedback.render([], {"game1": json.loads((feedback.fdir(tmp_path) / "status_game1.json").read_text())}, True)
+    assert "1 fixed, last: I pick Ember because it is super effective against Squirtle! => I pick Ember!" in body
+    # 확인하는 코드가 잘못돼도 게임은 계속된다
+    monkeypatch.setattr("pokemon_ai.typetalk.honest", lambda *a: 1 / 0)
+    assert agent.say_thought("Hello there!") == "Hello there!"

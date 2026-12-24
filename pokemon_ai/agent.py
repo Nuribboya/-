@@ -264,6 +264,7 @@ class Agent(WalkMixin, FightMixin, BattleMixin, ItemsMixin, MovesMixin, EventsMi
                               + (f" | learned leads: {self.bossbook.summary()}"
                                  if getattr(self, "bossbook", None) and self.bossbook.summary() else ""),
                               gym_loss=self._gym_loss_text(state),
+                              talk="{1} fixed, last: {0}".format(*self._mended) if self._mended else "",
                               # 피드백 진단: 상태표만으로는 같은 구간을 맴도는 이유(go_to 가 어디서 멈추는지)가 안 보임
                               recent=[str(r)[:300] for r in list(getattr(self, "recent_full", None) or getattr(self, "recent", None)
                                                                   or self.learn.progress.recent)[-3:]])
@@ -390,6 +391,22 @@ class Agent(WalkMixin, FightMixin, BattleMixin, ItemsMixin, MovesMixin, EventsMi
                 fn(*args)
             except Exception:
                 pass
+
+    _mended = None            # (마지막으로 고친 말, 고친 횟수): 피드백에 보인다
+
+    def say_thought(self, text: str, action: tuple | None = None, state: GameState | None = None) -> str:
+        """AI 의 생각을 방송에 내보낸다 (화면과 목소리). 사용자 요청: 틀린 타입 상성은 고쳐서 내보낸다 (typetalk.py)"""
+        from .typetalk import honest
+        try:
+            shown = honest(text, state or self.mem.state(), action, self.actions)
+        except Exception as e:                            # 말을 확인하다가 게임이 멈추면 안 된다
+            print(f"  [말 확인] 건너뜀: {type(e).__name__}: {e}")
+            shown = text
+        if shown != text:
+            print(f"  [말 확인] 방송에는 이렇게: {shown}")
+            self._mended = (f"{text[:150]} => {shown[:150]}", (self._mended or ("", 0))[1] + 1)
+        self.caption("say", shown)
+        return shown
 
     @staticmethod
     def describe(name: str, args: dict) -> str:
@@ -997,7 +1014,8 @@ class Agent(WalkMixin, FightMixin, BattleMixin, ItemsMixin, MovesMixin, EventsMi
             text = " ".join(b.text for b in resp.content if b.type == "text").strip()
             if text:
                 print(f"[Claude] {text}")
-                self.caption("say", text)
+                self.say_thought(text, next(((b.name, b.input) for b in resp.content if b.type == "tool_use"
+                                             and isinstance(b.input, dict)), None))
 
             if resp.stop_reason == "refusal":
                 print("  [refusal] 요청이 거절되어 에피소드를 새로 시작합니다")

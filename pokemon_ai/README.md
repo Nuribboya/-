@@ -203,6 +203,8 @@ python -m pokemon_ai multi --rom firered.gba --count 2 -- --local-model qwen3-vl
 - **음악.** 큰 화면의 게임이 보스전이면 곡이 바뀌고, 승리와 패배와 새 포켓몬에는 효과음이 납니다 (`show_music.py`, 소리는 에뮬레이터가 냄).
 - **목소리.** 큰 화면의 AI 가 말풍선의 말을 소리 내어 하고, 큰일이 생기면 다른 AI 가 끼어듭니다 (`show_voice.py` 가 고르고 `voice_worker.py` 가 만듦).
   Kokoro-82M (Apache 2.0) 을 CPU 로 돌립니다. `python -m pokemon_ai voice` (VOICE_SETUP.bat) 로 한 번 설치하며, 채팅 글은 읽지 않습니다.
+- **틀린 상성 말 고치기.** AI 가 하는 말에 타입 상성 이야기가 있으면 내보내기 직전에 게임의 타입표로 확인하고, 틀렸으면 그 부분만 빼거나
+  진짜 배율로 만든 문장으로 바꿉니다 (`typetalk.py`). 행동은 바뀌지 않습니다. 고친 말은 자동 보고에 원래 말과 함께 나옵니다.
 - **세로 화면.** 같은 이야기를 휴대폰용 9:16 으로 다시 배치해 `http://127.0.0.1:8886/` 페이지로 내보냅니다 (`show_tall.py`, `show_web.py`).
   방송 프로그램의 브라우저 소스(720 x 1280)로 넣으면 됩니다. 휴대폰에서 버튼과 채팅이 덮는 위쪽과 아래쪽에는 없어도 되는 것만 둡니다.
   게임 화면은 에뮬레이터가 페이지로 바로 보내고(초당 30장), 페이지가 열려 있지 않으면 아무 일도 하지 않습니다.
@@ -270,6 +272,7 @@ Claude 를 쓸 수 있으면 판 끝에 Claude 가 보고서를 읽고 한국어
 | `agent_fight.py`, `agent_battle.py` | 배틀 한 턴(기술 고르기, 교체, 2:2) / 배틀 앞뒤 판단(포획, 훈련, 회복, 대사) |
 | `agent_moves.py`, `agent_items.py`, `agent_events.py`, `agent_common.py` | 기술 가르치기·공중날기 / 가방·상점 / PC·이벤트 / 같이 쓰는 이름 |
 | `guide.py`, `advisor.py`, `gamedata.py` | 단계별 공략 / 상성·데미지·기술 배치 계산 / 원작 데이터 표 |
+| `typetalk.py` | AI 가 한 말 속의 타입 상성이 맞는지 확인하고 고치기 |
 | `hybrid.py` | 로컬 모델(Ollama) + Claude 코치 혼합 모드 |
 | `journal.py` | 판 보고서, 누적 일지, 다음 판 조언 |
 | `autostart.py` | 한 번에 시작 (Ollama, 에뮬레이터, 게임마다 AI) |
