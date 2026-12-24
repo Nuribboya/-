@@ -6014,7 +6014,8 @@ def test_potions_are_used_in_dungeons_far_from_a_center(tmp_path, monkeypatch):
     assert used("RockTunnel_B1F", 5, 60, 0) == []                          # 약한 포켓몬이나 덜 다쳤을 때는 아낀다
     assert used("RockTunnel_B1F", 34, 30, 63, items={}) == []
     assert used("RockTunnel_B1F", 34, 30, 63, battle=True) == []
-    assert used("VictoryRoad_1F", 34, 30, 63) == [] and used("Route9", 34, 30, 63) == []
+    assert used("VictoryRoad_1F", 34, 30, 63) == [] and used("Route6", 34, 30, 63) == []
+    assert used("Route14", 34, 2, 63) == [("SUPER POTION", 1)] and used("Route1", 34, 2, 63) == []
 
 
 def test_party_cursor_is_checked_before_choosing_a_pokemon(tmp_path, monkeypatch):

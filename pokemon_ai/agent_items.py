@@ -384,7 +384,9 @@ class ItemsMixin:
 
     # 피드백(game4): 돌산터널에서 SUPER POTION 7개와 REVIVE 를 든 채 두 번 전멸 (배틀 밖 회복이 사천왕 방에서만 켜져 있었다).
     # 센터가 먼 던전에서는 제일 센 둘만, 절반 아래일 때 쓴다. 챔피언로드는 뺀다: 거기서 든 약은 사천왕전 몫
-    DUNGEONS = ("MtMoon_", "RockTunnel_", "PokemonTower_", "RocketHideout_", "SilphCo_", "PokemonMansion_", "SeafoamIslands_")
+    DUNGEONS = ("MtMoon_", "RockTunnel_", "PokemonTower_", "RocketHideout_", "SilphCo_", "PokemonMansion_", "SeafoamIslands_",
+                # 피드백(game1): 14번도로에서 VENUSAUR 2/122 인데 SUPER POTION 6개를 그대로 둠 -> 센터가 먼 긴 도로도
+                "Route9", "Route12", "Route13", "Route14", "Route15", "Route17", "Route18", "Route19", "Route20", "Route21")
     DUNGEON_HEAL_AT = 0.5
 
     def _dungeon_patch_up(self, st) -> str:
