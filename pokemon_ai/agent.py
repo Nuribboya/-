@@ -716,6 +716,8 @@ class Agent(WalkMixin, FightMixin, BattleMixin, ItemsMixin, MovesMixin, EventsMi
                 out += self._mansion_switch_yes() + self._cinnabar_quiz(target)
             if "person" in target.lower() and "pressed A" in out:
                 out += self._gift_talk()
+            if "snorlax" in target.lower() and "pressed A" in out:
+                out += self._wake_snorlax()
             if any(b in args["target"].lower() for b in self.BOSSES) and "pressed A" in out:
                 # 피드백(game1/2/4): 독수에게 말을 건 뒤 대사가 여러 장이라 'go_to Koga' (A 한 번) 를 6번 되풀이 -> 막힘 신고.
                 # 배틀이 시작될 때까지 A 로 대사를 넘긴다

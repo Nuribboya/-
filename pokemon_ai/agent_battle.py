@@ -568,10 +568,11 @@ class BattleMixin:
             me, foe = st.battle_player, st.battle_enemy
             hits = [d for d in (damage(foe, me, mv) for mv in foe.moves if mv.power) if d]
             worst = max((d[1] for d in hits), default=0)
+            # 피드백(game3): 상대 VENUSAUR 6/121 인데 BLASTOISE 40/140 은 잠들어 못 끝내고 쓰러짐 -> 자는 동안은 회복이 먼저
             if not worst or worst < me.hp or me.hp >= me.max_hp * 0.6:
                 return False
             mine = [d for d in (damage(me, foe, mv) for mv in me.moves if mv.power and mv.pp > 0) if d]
-            if any(d[0] >= foe.hp and d[2] >= 0.9 for d in mine):
+            if not has_status(me, "SLP", "FRZ") and any(d[0] >= foe.hp and d[2] >= 0.9 for d in mine):
                 return False
             pots = [v for n, v in HEAL_HP.items() if bag_count(st, (n,))]
             return bool(pots) and min(me.max_hp, me.hp + max(pots)) > worst

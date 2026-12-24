@@ -423,7 +423,8 @@ def _cut(s: str, spans: list[tuple[int, int]]) -> str:
     a, b = spans[0]
     # 1) 꾸미는 말만: 'a super effective Rock Throw' -> 'a Rock Throw'
     if re.match(r"(?:[24]x |super|ultra|extra|doubly|very|highly|extremely|really|incredibly|especially|not )", body[a:b], re.I) \
-            and re.match(r"\s+(?:moves?|attacks?|hits?|damage|options?|choices?|[A-Z]\w+)\b", body[b:]):
+            and re.match(r"\s+(?:moves?|attacks?|hits?|damage|options?|choices?|[A-Z]\w+)\b", body[b:]) \
+            and not re.search(r"(?:\b(?:is|was|are|were|be|being)|'s|'re)\s+(?:an?|the|my|our|such an?)\s+$", body[:a], re.I):
         return _tidy(body[:a] + body[b:].lstrip()) + end
     # 피드백(game4): 'GLITCH mode activated: KADABRA is weak to ..., but I'm going to try SECRET POWER' 가
     # 'GLITCH mode activated?' 만 남음 -> 쌍점 앞의 짧은 머리말은 문장으로 치지 않고, 남는 뒷부분에 다시 붙인다

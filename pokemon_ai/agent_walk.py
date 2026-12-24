@@ -1247,11 +1247,30 @@ class WalkMixin:
                     return False
                 trip.replans += 1                     # 트레이너 대사 등으로 0 칸: 몇 번만 다시 계산
                 return trip.replans <= 3 and self._replan(trip)
-        self.bridge.press(d, hold=6, wait=10)
+        # 피드백(game2 STUCK, 12번도로 잠만보): 'Want to use the POKe FLUTE?' 창이 열린 채 다시 go_to -> DOWN 이 커서를 NO 로
+        # 옮기고 A 로 거절, 을 반복. 이미 그쪽을 보고 있으면 방향키는 누르지 않는다
+        if self._facing() != d:
+            self.bridge.press(d, hold=6, wait=10)
         self.bridge.press("A", hold=6, wait=24)
         trip.log.append(f"faced {d} and pressed A")
         trip.path = []
         return False
+
+    def _facing(self) -> str:
+        try:
+            return self.mem.player_facing() or ""
+        except Exception:
+            return ""
+
+    def _wake_snorlax(self) -> str:
+        """잠만보에게 말을 건 뒤 (pret Route12_EventScript_Snorlax): 피리 질문에 YES (기본 커서) -> 연주 -> 배틀"""
+        if not self.mem.state().story.get("poke_flute"):
+            return ""
+        for _ in range(40):
+            if self._in_battle():
+                return " Answered YES and played the POKE FLUTE: SNORLAX woke up and the BATTLE started, use fight."
+            self.bridge.press("A", hold=6, wait=50)
+        return " Pressed A through the text."
 
     def _battle_stops(self, trip: Trip) -> bool:
         """말을 건 트레이너와 배틀이 시작됐으면 여기서 걷기를 끝낸다 (배틀에서 A 는 '첫 번째 기술로 공격' 이다)"""

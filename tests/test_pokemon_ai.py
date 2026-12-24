@@ -1458,6 +1458,50 @@ def test_walking_stops_when_a_trainer_starts_a_battle(tmp_path, monkeypatch):
                 assert not trip.path and "battle started" in trip.log
 
 
+def test_snorlax_gets_a_yes_even_from_the_north(tmp_path, monkeypatch):
+    """피드백(game2 STUCK, 12번도로 (14,69)): 'Want to use the POKe FLUTE?' 창에서 DOWN 이 커서를 NO 로 옮기고 A 로 거절을 반복"""
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "test")
+    from pokemon_ai.agent import Agent
+    from pokemon_ai.agent_walk import Trip
+
+    class Flute(FakeBridge):
+        scene, yes = "field", True
+
+        def press(self, key, hold=6, wait=20):
+            self.pressed.append((self.scene, key))
+            if self.scene == "ask" and key in ("UP", "DOWN"):
+                self.yes = key == "UP"
+            elif key == "A":
+                self.scene = {"field": "text", "text": "ask", "ask": "song" if self.yes else "field",
+                              "song": "woke", "woke": "battle"}.get(self.scene, "battle")
+                self.yes = True
+
+        def u8(self, a):
+            return (2 if self.scene == "battle" else 0) if a == fr.G_MAIN_IN_BATTLE_BYTE else super().u8(a)
+
+    def play(flute):
+        mem, sb1 = build_world()
+        mem.write(sb1, struct.pack("<hhbb", 14, 69, 3, 30))
+        _put_object(mem, 0, 0, 14, 69, 3, 30, player=True, facing=1)            # 아래 (잠만보) 를 보고 있음
+        bridge = Flute(mem, sb1)
+        agent = Agent(bridge, workdir=tmp_path / str(flute))
+        st = _overworld([_mon(6, 46, [53])], map_name="Route12", story={"poke_flute": flute})
+        monkeypatch.setattr(agent.mem, "state", lambda: st)
+        monkeypatch.setattr(agent, "do_go_to", lambda t: agent._trip_talk(Trip("Snorlax", "talk", ["DOWN"]), "DOWN", 1) or
+                            "go_to snorlax: arrived (faced DOWN and pressed A)")
+        for name in ("_teach_pending", "_victory_road_hook"):
+            monkeypatch.setattr(agent, name, lambda *a: ("", "") if name == "_teach_pending" else "")
+        monkeypatch.setattr(agent, "_teach_pending", lambda *a: ("", ""))
+        return bridge, agent.execute("go_to", {"target": "Snorlax"})
+
+    bridge, out = play(True)
+    assert "BATTLE started" in out and bridge.scene == "battle"
+    assert not any(key in ("UP", "DOWN") for _, key in bridge.pressed)
+    assert not any(scene == "battle" for scene, _ in bridge.pressed)              # 배틀에서는 아무것도 안 누름
+    bridge, out = play(False)                                                    # 피리가 없으면 한 번만 말을 건다
+    assert len(bridge.pressed) == 1
+
+
 def test_walk_closes_open_text_box_instead_of_learning_a_wall(tmp_path, monkeypatch):
     """피드백: Pallet Town (13,2) 표지판 아주머니 대화창이 열린 채 UP 만 40번, 그리고 '위는 벽'으로 모두에게 공유됨."""
     monkeypatch.setenv("ANTHROPIC_API_KEY", "test")
@@ -7902,6 +7946,9 @@ def test_potion_when_the_next_hit_would_knock_out():
     assert a._next_hit_kills(st) and "potion was used" in a._battle_heal(st)
     foe.hp = 3                                              # 이번 턴에 끝낼 수 있으면 공격
     assert a._battle_heal(st) == ""
+    me.status = "SLP"                                       # 피드백(game3): 자는 동안은 끝낼 수 없으니 회복
+    assert "potion was used" in a._battle_heal(st)
+    me.status = ""
     foe.hp, me.hp = 30, 60                                  # 한 번은 버틴다
     assert a._battle_heal(st) == ""
     me.hp, st.bag = 32, {}
@@ -9451,6 +9498,18 @@ def test_wrong_type_talk_keeps_the_rest_of_the_sentence():
         "Should I use Secret Power?"
     assert honest("I will use Secret Power, which is super effective on Kadabra, right?", kadabra, use("SECRET POWER")) == \
         "I will use Secret Power."
+
+
+def test_wrong_type_talk_is_not_left_as_an_empty_claim():
+    """피드백(game3/4): '..., as it's an attack.', '..., which was a move against a Poison/Flying type!' 처럼 남음"""
+    from pokemon_ai.typetalk import honest
+    growlithe = _talk_battle("GOLBAT", ["BITE"], "GROWLITHE")
+    zubat = _talk_battle("CHARIZARD", ["FLAMETHROWER"], "ZUBAT")
+    assert honest("SAGE advises: BITE is the best move against GROWLITHE, as it's a super effective attack.", growlithe,
+                  ("fight", {"move": "BITE"})) == "SAGE advises: BITE is the best move against GROWLITHE."
+    assert honest("GLITCH just used FLAMETHROWER and knocked out ZUBAT, which was a super effective move against a "
+                  "Poison/Flying type!", zubat, ("fight", {"move": "FLAMETHROWER"})) == \
+        "GLITCH just used FLAMETHROWER and knocked out ZUBAT!"
 
 
 def test_type_talk_agrees_with_the_chart_for_every_kanto_pokemon():
