@@ -584,11 +584,16 @@ class FightMixin:
     def _switch_outside_battle(self) -> str:
         """피드백(game3 STUCK): 갈색 체육관 입구에서 'switch WARTORTLE' 6번 (배틀 밖). 선두를 바꾸고 싶은 것 ->
         관장 상성으로 가장 좋은 포켓몬을 맨 앞에 두고 공략이 짚은 곳으로 간다"""
-        try:
-            lead = self._ensure_trainee_lead(strongest=True)
-        except Exception:
-            lead = ""
+        self._as_planned()
         guided = self._guided_now()
+        lead = ""
+        if not guided:
+            # 피드백(game3, 홍련 체육관): 여기서 BLASTOISE 를 앞에 세우자마자 go_to 가 GOLBAT 을 앞에 세워 매번 두 번 바꿈
+            # -> 갈 곳이 있으면 go_to 가 맨 앞을 고른다 (관장 앞이면 가장 강한 포켓몬)
+            try:
+                lead = self._ensure_trainee_lead(strongest=True)
+            except Exception:
+                lead = ""
         msg = ("switch works only in battle; outside battle the best Pokemon for the next fight is put first "
                f"for you{(' (' + lead.strip() + ')') if lead else ''}")
         if guided:

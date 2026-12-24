@@ -3154,7 +3154,7 @@ def test_learn_with_nothing_to_learn_follows_the_plan(tmp_path, monkeypatch):
     out = agent.execute("learn", {"forget": "CUT"})
     assert "nothing to learn right now" in out and "went to sign at x=3, y=12 as the plan says: go_to sign at x=3, y=12: arrived" in out
     # 피드백(game3): 방송에는 'forget SURF for a new move' 가 남아 있었다
-    assert agent._doing[0] == "go on with the plan" and agent._learn_idle
+    assert agent._doing[0] == "go on with the plan" and agent._idle_pick
 
 
 def test_far_sign_still_has_a_go_to_route():
@@ -7890,7 +7890,12 @@ def test_switch_outside_battle_sets_lead_and_follows_the_plan(tmp_path, monkeypa
     monkeypatch.setattr(agent, "_guided_now", lambda: "sign or machine at x=9, y=12")
     monkeypatch.setattr(agent, "do_go_to", lambda t: f"go_to {t}: arrived")
     out = agent.execute("switch", {"pokemon": "WARTORTLE"})
-    assert "WARTORTLE now leads" in out and "go_to sign or machine at x=9, y=12: arrived" in out, out
+    # 피드백(game3): 갈 곳이 있으면 맨 앞은 go_to 가 고른다. 둘 다 고르면 매번 두 번 바꾼다
+    assert "WARTORTLE now leads" not in out and "go_to sign or machine at x=9, y=12: arrived" in out, out
+    assert agent._doing[0] == "go on with the plan"
+    monkeypatch.setattr(agent, "_guided_now", lambda: "")
+    with pytest.raises(ValueError, match="WARTORTLE now leads"):
+        agent.execute("switch", {"pokemon": "WARTORTLE"})
 
 
 def test_repeated_go_to_in_battle_fights_instead(tmp_path, monkeypatch):
