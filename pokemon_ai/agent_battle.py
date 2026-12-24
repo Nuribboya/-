@@ -20,6 +20,12 @@ class BattleMixin:
         return (getattr(st, "map_name", "") == "PokemonTower_6F" and foe is not None
                 and str(getattr(foe, "species", "")).upper() == "MAROWAK")
 
+    @staticmethod
+    def _skip_legend(foe) -> bool:
+        """잡지 않기로 한 전설의 새 (guide.SKIP_ARTICUNO)"""
+        from . import guide
+        return guide.SKIP_ARTICUNO and foe.species_id == 144
+
     def _want_catch(self, st) -> bool:
         from .advisor import BALLS, WEAK_BST, bag_count, catch_value
         from .gamedata import SPECIES
@@ -28,7 +34,7 @@ class BattleMixin:
             return False
         if not st.in_battle or "wild" not in st.battle_kind or not foe or foe.hp == 0:
             return False
-        if len(st.party) >= 6 or not bag_count(st, BALLS):
+        if len(st.party) >= 6 or not bag_count(st, BALLS) or self._skip_legend(foe):
             return False
         if foe.species_id in {m.species_id for m in st.party}:
             return False
@@ -377,13 +383,10 @@ class BattleMixin:
         from .advisor import BALLS, bag_count
         foe, me = st.battle_enemy, st.battle_player
         name = foe.species
-        try:
-            from .guide import SKIP_ARTICUNO
-        except Exception:
-            SKIP_ARTICUNO = False
-        if SKIP_ARTICUNO and name.upper() == "ARTICUNO":
+        if self._skip_legend(foe):
             # 사용자 요청: 프리저는 잡지 않는다 (도망치면 FOUGHT 플래그가 안 켜져 새는 그대로 남음)
-            return "Not catching ARTICUNO (the plan skips it and goes to Victory Road), so RUN: " + self.do_run(), None
+            ran = self._run_from(foe)
+            return (ran and "Not catching ARTICUNO (the plan skips it and goes to Victory Road), so RUN: " + ran), None
         balls = dict(st.bag.get("Poke Balls", []))
         if balls.get("MASTER BALL", 0) > 0:
             return f"Legendary {name}! Throwing the MASTER BALL (it never misses): " + self._legend_throw(), None
@@ -394,8 +397,9 @@ class BattleMixin:
             if getattr(st, "money", 0) < need:
                 # 피드백(game2): 공도 돈도 없으면 도망만 반복 -> 쓰러뜨리고 지나간다 (FLAG_FOUGHT_* 가 켜짐)
                 return None, None
-            return (f"No Poke Balls left for the legendary {name}, so RUN (it stays here and you can come back "
-                    "with Poke Balls from the Mart): " + self.do_run()), None
+            ran = self._run_from(foe)
+            return (ran and f"No Poke Balls left for the legendary {name}, so RUN (it stays here and you can come back "
+                            "with Poke Balls from the Mart): " + ran), None
         tries = self.__dict__.setdefault("_legend_status_tries", {})
         key = (foe.species_id, foe.max_hp)
         if not foe.status and tries.get(key, 0) < self.LEGEND_SLEEP_TRIES:
@@ -613,16 +617,24 @@ class BattleMixin:
             # 사용자 요청: 잡아서 키워야 한다. 처음 보는 포켓몬이면 도망 대신 잡는다
             return "Not running: this Pokemon is worth catching. " + self.do_fight("BEST")
         foe = getattr(st, "battle_enemy", None)
-        key = (foe.species_id, foe.level, foe.max_hp, foe.hp) if foe else None
         if foe is not None and foe.species_id == 143:
             # 피드백(game2): 12번도로 잠만보 (피리로 깨운 특별 야생 배틀) 에서 run_away 100번 넘게 반복, 배틀이 안 끝남.
             # 공략대로 싸운다 (잠만보 Lv30, 우리 대표는 40 중반)
             return "Not running: fight the SNORLAX (it blocks the road until the battle ends). " + self.do_fight("BEST")
+        ran = self._run_from(foe)
+        if ran:
+            return ran
+        return (f"RUN did not end this battle after {self._run_tries[self._run_key] - 1} tries, so fighting instead. "
+                + self.do_fight("BEST"))
+
+    def _run_from(self, foe) -> str | None:
+        """도망을 고른다. 같은 상대 (HP 도 그대로) 에게 이미 3번 골랐는데 배틀이 그대로면 None: 도망이 안 되는 배틀로 보고
+        싸운다. do_fight 쪽 (전설의 새) 에서는 do_run 말고 이걸 부른다 (서로 부르며 끝없이 돌았음: RecursionError)"""
+        key = (foe.species_id, foe.level, foe.max_hp, foe.hp) if foe else None
         runs = getattr(self, "_run_tries", {}).get(key, 0) if key == getattr(self, "_run_key", None) else 0
         self._run_key, self._run_tries = key, {key: runs + 1}
         if runs >= 3:
-            # 같은 상대 (HP 도 그대로) 에게 도망을 3번 골랐는데 배틀이 그대로 -> 도망이 안 되는 배틀로 보고 싸운다
-            return (f"RUN did not end this battle after {runs} tries, so fighting instead. " + self.do_fight("BEST"))
+            return None
         self._press_run()
         return "RUN chosen. Press A to read the text."
 

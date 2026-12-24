@@ -4269,7 +4269,7 @@ def test_legendary_battle_master_ball_then_sleep_then_gentle_hits_then_balls(tmp
     a = Agent.__new__(Agent)
     thrown = []
     a.do_catch = lambda: (thrown.append(getattr(a, "_legend_throwing", False)), "Threw a ball")[1]
-    a.do_run = lambda: "ran"
+    a._run_from = lambda foe: "ran"
     venu = _mon(3, 50, [79, 22, 75, 33], hp=150, max_hp=150)    # SLEEP POWDER, VINE WHIP, RAZOR LEAF, TACKLE
     venu.stats = (100, 100, 90, 120, 120)
     zap = _mon(145, 50, [84], hp=160, max_hp=160)
@@ -5439,6 +5439,30 @@ def test_shiny_check_follows_pret_formula():
     assert fr.Mon(1, "B", "", 5, 1, 1, "").shiny is False
 
 
+def test_running_from_a_legend_never_loops_forever(tmp_path, monkeypatch):
+    """비교 시험이 찾은 버그: 전설의 새 앞에서 볼이 없고 도망이 3번 실패하면 '도망 -> 안 되니 싸움 -> 볼이 없으니 도망' 이
+    끝없이 이어져 매번 RecursionError. 잡지 않기로 한 프리저는 볼이 있으면 첫 턴부터 그랬다"""
+    from pokemon_ai import guide
+    zapdos = _mon(145, 50, [65], hp=150, max_hp=150)
+    st = _battle_state([_mon(131, 50, [57, 58], hp=170, max_hp=170)], enemy=zapdos, money=guide.BALL_MONEY + 1000,
+                       map_name="PowerPlant")
+    agent, bridge = _scripted_agent(tmp_path, monkeypatch, [st])
+    for _ in range(3):
+        out = agent.do_fight("BEST")
+        assert "No Poke Balls left" in out and "RUN chosen" in out
+    out = agent.do_fight("BEST")
+    assert "FIGHT ->" in out and "RUN chosen" not in out            # 세 번 해도 못 도망가면 싸운다
+    assert "FIGHT ->" in agent.do_run()                              # 모델이 도망을 골라도 마찬가지
+    # 프리저 (guide.SKIP_ARTICUNO): 볼이 있고 자리가 비어도 잡으려다 도는 일 없이 바로 도망
+    monkeypatch.setattr(guide, "SKIP_ARTICUNO", True)
+    st = _battle_state([_mon(131, 50, [57, 58], hp=170, max_hp=170)], enemy=_mon(144, 50, [58], hp=150, max_hp=150),
+                       bag={"Poke Balls": [("ULTRA BALL", 5)]}, map_name="SeafoamIslands_B4F")
+    for act in ("do_run", "do_fight"):
+        agent, bridge = _scripted_agent(tmp_path / act, monkeypatch, [st])
+        out = agent.do_run() if act == "do_run" else agent.do_fight("BEST")
+        assert out.count("RUN chosen") == 1 and "worth catching" not in out
+
+
 def test_legend_that_flew_away_comes_back_when_the_floor_is_entered_again():
     """피드백(game3): 프리저에게서 도망친 뒤 B4F (9,1) 에서 'walk UP' 만 반복. pret EventScript_MonFlewAway 가
     FLAG_HIDE_ARTICUNO 를 켜고, 층에 다시 들어오면 OnTransition 이 끈다 -> 한 층 올라갔다 바로 내려온다"""
@@ -5469,7 +5493,7 @@ def test_articuno_runs_for_balls_only_with_ultra_ball_money(monkeypatch):
     monkeypatch.setattr(__import__("pokemon_ai.guide", fromlist=["x"]), "SKIP_ARTICUNO", False)
     from pokemon_ai.agent import Agent
     a = Agent.__new__(Agent)
-    a.do_run = lambda: "ran"
+    a._run_from = lambda foe: "ran"
     lapras = _mon(131, 34, [57], hp=100, max_hp=100)
     art = _mon(144, 50, [58], hp=100, max_hp=160)
     st = _battle_state([lapras], enemy=art, bag={}, money=1100)
@@ -5489,7 +5513,7 @@ def test_skip_articuno_goes_to_the_league_and_trains_lapras():
     art = next(s for s in guide.STAGES if s.key == "articuno")
     assert art.done(st)                                            # 이미 해포석섬에 있어도 건너뛴다
     a = Agent.__new__(Agent)
-    a.do_run = lambda: "ran"
+    a._run_from = lambda foe: "ran"
     art_mon = _mon(144, 50, [58], hp=40, max_hp=160)
     bst = _battle_state([_mon(131, 27, [57], hp=90, max_hp=90)], enemy=art_mon, bag={"Poke Balls": [("ULTRA BALL", 9)]})
     done, pick = a._legend_plan(bst, [], bst.battle_player.moves)
