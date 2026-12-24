@@ -452,7 +452,9 @@ def _cut(s: str, spans: list[tuple[int, int]]) -> str:
         if re.search(r"\b(?:it|them|that)\b", rest) and not _NAMES.search(rest):
             continue                                      # 'so I use it': 가리키던 말이 사라졌다
         if _whole(rest, 2 if re.match(r"I'(?:m|ll)|let's", rest, re.I) else 3) and _START.match(rest):
-            return (label.group(1) + ": " if label else "") + _tidy(rest) + end
+            # 피드백(game4): "GLITCH says: 'GIGA DRAIN is ..., so I'm ...'" 에서 여는 따옴표만 사라짐
+            quote = re.match(r"\s*([\"'])", body[label.end() if label else 0:])
+            return (label.group(1) + ": " if label else "") + (quote.group(1) if quote else "") + _tidy(rest) + end
     return ""
 
 

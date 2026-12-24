@@ -393,6 +393,12 @@ class HybridAgent(Agent):
         print(f"  [usage] Claude 호출 {self.claude_calls}회, 로컬 호출 {self.local_calls}회, 토큰 {self.usage}")
         return status
 
+    def _fighting(self) -> bool:
+        try:
+            return bool(self.mem.state().in_battle)
+        except Exception:
+            return False
+
     def run(self, max_actions: int = 1000) -> None:
         reason, turns = None, self.coach_turns
         first_time = not self.notes_path.exists()
@@ -461,13 +467,21 @@ class HybridAgent(Agent):
                 # 피드백: game2 가 몇 시간 동안 '로컬 모델 기다리는 중' 만 반복 (상태 보고도 안 됨).
                 # 잘못된 답은 상태에 남기고, 다음 질문에 고쳐 달라고 알린다
                 self.set_doing(f"local model gave no valid action ({fails} in a row): {bad[:40]}")
+                # 피드백(game3): 표에는 '{"thought": "' 까지만 보여 무엇이 틀렸는지 알 수 없었다 -> 끝부분을 남긴다
+                full = self.__dict__.setdefault("recent_full", [])
+                whole = " ".join((msg.get("content") or "").split())
+                full.append(f"(no valid action, {len(whole)} characters, {resp.get('done_reason', '?')}) ...{whole[-200:]}")
+                del full[:-8]
                 try:
                     self.report_status(self.mem.state(), force=True)
                 except Exception:
                     pass
                 notices = ["Your last reply was NOT a valid action, so nothing happened. Reply with ONLY one JSON "
                            "object exactly as the instructions show (tool + its fields), nothing else."]
-                if fails >= 3:
+                if fails >= 3 and self.local_only and self._fighting():
+                    # 배틀에서는 B 로 풀리지 않는다 -> 가장 좋은 기술로 싸운다
+                    action = ("fight", {"move": "BEST"})
+                elif fails >= 3:
                     if self.local_only:  # 코치가 없으면: B 한 번 (열린 메뉴/대화창 닫기) 하고 다시
                         try:
                             self.bridge.press("B")
@@ -477,7 +491,8 @@ class HybridAgent(Agent):
                     else:
                         reason, turns = "the local model failed to produce a valid action 3 times in a row", 4
                     fails = 0
-                continue
+                if action is None:
+                    continue
             name, args = action[0], clean_args(*action)
             try:
                 out = self.execute(name, args)

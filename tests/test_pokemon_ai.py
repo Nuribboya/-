@@ -634,6 +634,22 @@ def test_hybrid_local_only_without_api_key(tmp_path, monkeypatch):
     assert status["actions"] >= 2   # 엉뚱한 답 중에도 상태가 갱신됨
 
 
+def test_three_invalid_replies_in_battle_use_the_best_move(tmp_path, monkeypatch):
+    """피드백(game3): 배틀 중 'no valid action (3 in a row)' -> B 만 누르고 같은 답을 반복. 가장 좋은 기술로 싸운다"""
+    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+    mem, sb1 = build_world()
+    bad = '{"thought": "hm", "tool": "walk", "target": "", "direction": "NONE", "steps": 0, "buttons": []}'
+    fake = FakeOllama([{"message": {"content": bad}, "done_reason": "stop"}] * 3)
+    bridge = FakeBridge(mem, sb1)
+    agent = HybridAgent(bridge, OllamaModel("qwen3-vl:4b", fake.url), workdir=tmp_path, local_only=True)
+    agent.client, done = None, []
+    agent._fighting = lambda: True
+    agent.execute = lambda name, args: done.append((name, args)) or "FIGHT -> SURF (move 1)."
+    agent.run(max_actions=1)
+    assert done == [("fight", {"move": "BEST"})] and bridge.pressed.count("B") == 0
+    assert any("no valid action" in r and '"direction": "NONE"' in r and "stop" in r for r in agent.recent_full)
+
+
 # ---- 플레이 일지 (판 보고서 -> 다음 판 반영) --------------------------------
 from pokemon_ai import journal as jn
 
@@ -9666,6 +9682,14 @@ def test_wrong_type_talk_is_not_left_as_an_empty_claim():
     assert honest("GLITCH just used FLAMETHROWER and knocked out ZUBAT, which was a super effective move against a "
                   "Poison/Flying type!", zubat, ("fight", {"move": "FLAMETHROWER"})) == \
         "GLITCH just used FLAMETHROWER and knocked out ZUBAT!"
+
+
+def test_wrong_type_talk_keeps_the_opening_quote():
+    """피드백(game4): "GLITCH says: 'GIGA DRAIN is my super effective move, so ...'" 에서 여는 따옴표만 사라짐"""
+    from pokemon_ai.typetalk import honest
+    koffing, use = _talk_battle("GLOOM", ["GIGA DRAIN"], "KOFFING"), ("fight", {"move": "GIGA DRAIN"})
+    assert honest("GLITCH says: 'GIGA DRAIN is my super effective move, so I'm going to use it again! No time to waste!'",
+                  koffing, use) == "GLITCH says: 'I'm going to use GIGA DRAIN again! No time to waste!'"
 
 
 def test_wrong_type_talk_leaves_no_bare_fragment():
