@@ -240,7 +240,7 @@ class ItemsMixin:
                 press("DOWN", 10)
             press("A", 60)
         left, hp1 = before, hp0
-        for _ in range(10):                                 # 사용 연출이 끝나야 HP/가방이 바뀐다
+        for _ in range(14):
             self.bridge.wait(30)
             after = self.mem.state()
             left = next((q for n, q in after.bag.get("Items", []) if n == item), 0)
@@ -248,17 +248,33 @@ class ItemsMixin:
                 hp1 = after.party[slot].hp
             if left < before or hp1 > hp0:
                 break
-        for _ in range(2):
-            press("A", 40)                                  # 'HP was restored' 글
-        for _ in range(4):
-            press("B", 30)                                  # 가방, 시작 메뉴 닫기
+            # 피드백(game3, 발전소): HP 53 -> 107 로 찼는데 'NOT used'. 배틀 밖에서는 파티 화면을 닫고 연출을 보여준 뒤 A/B 를
+            # 기다렸다가 (pret pokemon_special_anim.c Task_UseItem_Normal case 12) 약을 쓴다. 안 누르고 기다리기만 해서
+            # 기록에 남은 19번이 모두 실패로 나왔고, 같은 칸에 두 번이면 회복을 그만뒀다. B 는 연출을 넘기기만 한다
+            press("B", 10)
+        self._close_field_menus()
         if left < before or hp1 > hp0:
+            self.__dict__.setdefault("_use_fails", {}).pop((item, slot), None)
             if move_idx is not None or "ELIXIR" in item:
                 return f"Used {item} on {mon.species} (PP restored)."
             return f"Used {item} on {mon.species} (HP {hp0} -> {hp1})."
         fails = self.__dict__.setdefault("_use_fails", {})
         fails[(item, slot)] = fails.get((item, slot), 0) + 1
         return f"{item} was NOT used on {mon.species} (the bag menu did not go as expected)."
+
+    def _close_field_menus(self) -> None:
+        """'HP was restored' 글 (HP 막대가 다 찬 뒤 A/B 를 기다림) -> 가방 -> 시작 메뉴를 B 로 닫는다. A 는 가방에서 다시
+        도구를 고를 수 있어 안 쓴다. 필드 화면이 보이면 시작 메뉴까지 닫고 끝"""
+        ow = getattr(self.mem, "overworld_cb2", None)
+        for _ in range(14):
+            self._tap("B", 30)
+            try:
+                if isinstance(ow, int) and self.mem.u32(G_MAIN_CB2) == ow:
+                    break
+            except Exception:
+                pass
+        for _ in range(2):
+            self._tap("B", 24)
 
     # 사용자 요청: 배틀 중 기력의조각은 포켓몬리그 (사천왕/챔피언 방) 에서만. 레벨 상위 두 마리 중 기절한 포켓몬이 있고,
     # 지금 싸우는 포켓몬이 HP 절반 이상 (한 턴 버틸 수 있음) 일 때 한 턴을 써서 살린다.

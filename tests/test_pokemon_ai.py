@@ -3818,6 +3818,43 @@ def test_start_menu_has_retire_on_top_in_the_safari_zone(tmp_path, monkeypatch):
             assert p[i + 1:p.index("A", i)] == ["DOWN"] * bag_row, (where, p[:12])
 
 
+def test_potion_outside_battle_waits_through_the_animation(tmp_path, monkeypatch):
+    """피드백(game3): 회복이 됐는데 'NOT used' -> 두 번이면 그만둠. pret pokemon_special_anim.c: 연출이 끝나면 A/B 를 기다린다"""
+    hurt, full = _mon(42, 38, [17], hp=53, max_hp=107), _mon(42, 38, [17], hp=107, max_hp=107)
+    world = {n: _overworld([m], bag={"Items": [("HYPER POTION", q)]}, map_name="PowerPlant")
+             for n, m, q in (("before", hurt, 6), ("after", full, 5))}
+    agent, bridge = _scripted_agent(tmp_path, monkeypatch, [world["before"]])
+    agent.mem.u8 = lambda addr: 0
+    agent.mem.overworld_cb2 = 0x08056535
+    game = {"screen": "field", "frames": 0}
+    order = ["field", "start", "bag", "use", "party", "animation", "text"]
+
+    def press(key, hold=6, wait=20):
+        bridge.pressed.append(key)
+        now = game["screen"]
+        if key == "START" and now == "field":
+            game["screen"] = "start"
+        elif key == "A" and now in ("start", "bag", "use", "party"):
+            game["screen"] = order[order.index(now) + 1]
+        elif now == "animation" and key in ("A", "B"):         # 기다리기만 하면 영원히 그대로
+            game["screen"] = "text"
+        elif now == "text" and key in ("A", "B"):
+            game["screen"] = "bag"
+        elif key == "B" and now in ("start", "bag", "use", "party"):
+            game["screen"] = {"use": "bag", "party": "bag", "bag": "start", "start": "field"}[now]
+            game["used"] = game.get("used")
+        if game["screen"] == "text":
+            game["used"] = True
+    bridge.press, bridge.wait = press, lambda n: None
+    agent._party_cursor_fix = lambda slot: None
+    agent.mem.state = lambda *a, **k: world["after" if game.get("used") else "before"]
+    agent.mem.u32 = lambda addr: 0x08056535 if game["screen"] in ("field", "start") else 0x08107EE1
+    agent._use_fails = {("HYPER POTION", 0): 1}
+    out = agent.do_use_item("HYPER POTION", 0)
+    assert "HP 53 -> 107" in out and agent._use_fails == {}
+    assert game["screen"] == "field" and bridge.pressed.count("A") == 4      # 가방에서 다시 A 를 누르지 않는다
+
+
 def test_surf_from_the_safari_zone_comes_before_koga_for_a_weak_water_attacker():
     """피드백(game3): BLASTOISE Lv43 이 WATER GUN 만으로 독수에게 두 번 전멸"""
     from pokemon_ai import guide
