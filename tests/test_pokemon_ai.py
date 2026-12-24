@@ -4374,6 +4374,65 @@ def test_gym_leader_gets_sleep_powder_first(tmp_path, monkeypatch):
     assert "SLEEP POWDER" not in agent.execute("fight", {"move": "RAZOR LEAF"})   # 길가 트레이너는 그냥
 
 
+def test_rival_and_giovanni_get_sleep_powder_first_and_the_loss_is_reported(tmp_path, monkeypatch):
+    """피드백(game1): 실프 7층 라이벌에게 계속 전멸. SLEEP POWDER 가 있는데 체육관이 아니라 안 썼고, 진 과정도 안 남았다"""
+    from pokemon_ai import guide
+    venu = _mon(3, 45, [15, 79, 216, 75], hp=140, max_hp=140)          # CUT, SLEEP POWDER, RETURN, RAZOR LEAF
+    gyara = _mon(130, 35, [44], hp=115, max_hp=115)
+    for number in (434, 349, 348, 326):                                # pret opponents.h: 라이벌, 비주기
+        st = _battle_state([venu], kind="trainer", enemy=gyara, map_name="SilphCo_7F")
+        st.foe_trainer = number
+        agent, _ = _scripted_agent(tmp_path, monkeypatch, [st])
+        assert "SLEEP POWDER first" in agent.execute("fight", {"move": "RETURN"})
+    st.foe_trainer = 336                                               # 로켓단원
+    agent, _ = _scripted_agent(tmp_path, monkeypatch, [st])
+    assert "SLEEP POWDER" not in agent.execute("fight", {"move": "RETURN"})
+
+    monkeypatch.setitem(guide.GYM_LOSSES, "SilphCo_7F", 2)
+    st.foe_trainer = 434
+    agent._doing = ("use RETURN", 0)
+    agent._note_gym_turn(st)
+    agent._record_gym_loss(st)
+    assert guide.GYM_LOSSES["SilphCo_7F"] == 3 and not guide.loss_level(st, "SilphCo_7F")
+    monkeypatch.setattr(guide, "current", lambda s: (0, next(x for x in guide.STAGES if x.key == "silph")))
+    text = agent._gym_loss_text(st)
+    assert text.startswith("loss 3: ") and "vs Gyarados35 115/115" in text
+
+
+def test_sleep_tries_start_over_in_the_next_battle(tmp_path, monkeypatch):
+    """한 번 진 상대에게는 (종, 레벨, 최대 HP 가 같아서) 다시는 재우기를 안 썼다"""
+    venu = _mon(3, 45, [22, 79, 75, 33], hp=150, max_hp=150)
+    st = _battle_state([venu], kind="trainer", enemy=_mon(110, 43, [120], hp=120, max_hp=120), map_name="FuchsiaCity_Gym")
+    agent, _ = _scripted_agent(tmp_path, monkeypatch, [st])
+    for _ in range(2):
+        assert agent._boss_sleep(st, venu.moves)
+    assert agent._boss_sleep(st, venu.moves) is None
+    agent.after_action("lost")                                          # 아직 배틀 중: 그대로
+    assert agent._boss_sleep(st, venu.moves) is None
+    agent.mem.state = lambda: _overworld([venu], map_name="FuchsiaCity_PokemonCenter_1F")
+    agent.after_action("woke up")
+    assert agent._boss_sleep(st, venu.moves)
+
+
+def test_strongest_pokemon_leads_on_the_rivals_floor(tmp_path, monkeypatch):
+    """피드백(game1): 실프 7층 라이벌 앞에서는 훈련용 약한 포켓몬 대신 가장 센 포켓몬을 맨 앞에"""
+    from pokemon_ai import guide
+    st = _overworld([_mon(92, 21, [122], hp=50, max_hp=50), _mon(3, 45, [75], hp=140, max_hp=140)], map_name="SilphCo_7F")
+    agent, _ = _scripted_agent(tmp_path, monkeypatch, [st])
+    asked = []
+    monkeypatch.setattr(agent, "_ensure_trainee_lead", lambda strongest=False, toward="": asked.append(strongest) or "")
+    monkeypatch.setattr(agent, "_vr_strong_lead", lambda s: False)
+    stage = {k: next(x for x in guide.STAGES if x.key == k) for k in ("silph", "sabrina")}
+    monkeypatch.setattr(guide, "current", lambda s: (0, stage["silph"]))
+    agent.execute("go_to", {"target": "SilphCo_11F"})
+    st.map_name = "SilphCo_5F"
+    agent.execute("go_to", {"target": "SilphCo_3F"})
+    st.map_name = "SilphCo_7F"
+    monkeypatch.setattr(guide, "current", lambda s: (0, stage["sabrina"]))      # 라이벌과 비주기를 이긴 뒤
+    agent.execute("go_to", {"target": "SilphCo_3F"})
+    assert asked[0] is True and asked[-1] is False and asked.count(True) == 1
+
+
 def test_map_edge_skips_rows_where_the_next_map_is_a_wall():
     """피드백(game3): 연분홍시티 (47,23) 에서 'go_to Route15' 가 RIGHT 0 반복. pret: 15번도로 연결 offset 10 이라
     연분홍 y=23 은 15번도로 (0,13) 벽. 동쪽으로 건널 수 있는 줄은 y=20..22"""

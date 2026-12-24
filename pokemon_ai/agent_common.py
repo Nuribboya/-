@@ -244,6 +244,14 @@ LEGEND_MAPS = {"SeafoamIslands_B4F": 144, "PowerPlant": 145, "MtEmber_Summit": 1
 # 재우는 기술: SING, SLEEP POWDER, HYPNOSIS, LOVELY KISS, SPORE, GRASSWHISTLE / 마비: STUN SPORE, THUNDER WAVE, GLARE
 LEGEND_SLEEP = frozenset({47, 79, 95, 142, 147, 320})
 LEGEND_PARA = frozenset({78, 86, 137})
+# pret opponents.h: 체육관 밖에서 만나는 센 트레이너. 라이벌 (연구소, 22번도로, 블루시티, 상트앙느호, 포켓몬타워, 실프) 과
+# 비주기 (로켓단 아지트 348, 실프 349)
+STRONG_TRAINERS = frozenset((*range(326, 335), *range(426, 438), 348, 349))
+
+
+def boss_battle(st) -> bool:
+    """진 과정을 남길 배틀: 체육관과 센 트레이너"""
+    return str(st.map_name).endswith("_Gym") or getattr(st, "foe_trainer", 0) in STRONG_TRAINERS
 
 
 def _where(e: Exception) -> str:

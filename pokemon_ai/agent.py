@@ -309,7 +309,7 @@ class Agent(WalkMixin, FightMixin, BattleMixin, ItemsMixin, MovesMixin, EventsMi
         """피드백(game2): 이슬에게 5번 졌는데 어떻게 졌는지 기록이 없음 -> 체육관 배틀의 턴마다 한 줄, 지면 파일로 남긴다"""
         try:
             log = self.__dict__.setdefault("_gym_turns", [])
-            if not (st.in_battle and str(st.map_name).endswith("_Gym")):
+            if not (st.in_battle and boss_battle(st)):
                 log.clear()
                 return
             me, foe = st.battle_player, st.battle_enemy
@@ -849,6 +849,7 @@ class Agent(WalkMixin, FightMixin, BattleMixin, ItemsMixin, MovesMixin, EventsMi
         self._boss_prev = state
         if not state.in_battle:
             self._matchup_swaps = set()       # 상대마다 한 번 교체는 배틀마다 새로 (다음 도전의 같은 상대도 다시 본다)
+            self._boss_sleep_tries = {}       # 재우기도: 안 지우면 한 번 진 상대에게는 다시 쓰지 않았다
         self.push_meter()
         party = [f"{m.species} Lv{m.level}" for m in state.party]
         self.log(event="state", actions=self.actions, map=state.map_name, x=state.x, y=state.y,

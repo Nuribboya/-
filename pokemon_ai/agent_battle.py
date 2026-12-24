@@ -361,9 +361,11 @@ class BattleMixin:
     def _boss_sleep(self, st, moves):
         """피드백(game2/4): 독수에게 VENUSAUR 51 혼자 계속 짐. 풀/독 기술은 독 타입에 반감이라 오래 끌다 TOXIC,
         SMOKESCREEN, SELFDESTRUCT (pret trainer_parties.h 독수) 에 당함. 체육관/사천왕 방에서는 상대가 멀쩡하면
-        SLEEP POWDER 같은 재우기 기술을 먼저 (잠든 상대는 아무것도 못 함). 상대마다 2번까지"""
+        SLEEP POWDER 같은 재우기 기술을 먼저 (잠든 상대는 아무것도 못 함). 상대마다 한 배틀에 2번까지.
+        피드백(game1): 실프 7층 라이벌에게 하루 3번 전멸 (VENUSAUR 45 는 SLEEP POWDER 가 있는데 체육관이 아니라 안 씀) -> 라이벌과 비주기에게도.
+        모의 배틀에서 이길 확률이 5% -> 42%"""
         foe = st.battle_enemy
-        boss_room = st.map_name.endswith("_Gym") or st.map_name.startswith("PokemonLeague_")
+        boss_room = boss_battle(st) or st.map_name.startswith("PokemonLeague_")
         if not foe or not boss_room or foe.status or foe.hp <= foe.max_hp * 0.5:
             return None
         slot = next((i for i, m in enumerate(moves) if m.id in LEGEND_SLEEP and m.pp > 0), None)
@@ -490,10 +492,10 @@ class BattleMixin:
 
     def _record_gym_loss(self, st) -> None:
         """피드백(game2/4): 이슬에게 몇 번이고 전멸 (돈 $0). 체육관에서 진 횟수를 남겨 공략이 먼저 훈련시키게 한다
-        (전멸 대사 동안 이 함수가 여러 번 불려도 한 번만 센다)"""
+        (전멸 대사 동안 이 함수가 여러 번 불려도 한 번만 센다). 라이벌과 비주기에게 진 것도 맵 이름으로 남긴다"""
         import time
         from . import guide
-        if not str(st.map_name).endswith("_Gym") or time.time() - self.__dict__.get("_loss_at", 0) < 120:
+        if not boss_battle(st) or time.time() - self.__dict__.get("_loss_at", 0) < 120:
             return
         self._loss_at = time.time()
         guide.GYM_LOSSES[st.map_name] = guide.GYM_LOSSES.get(st.map_name, 0) + 1

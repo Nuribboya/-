@@ -1066,11 +1066,20 @@ class WalkMixin:
         try:
             # 피드백(game1/2/4): 독수 앞에서 'switch VENUSAUR' (배틀 밖이라 에러) 반복, game2 는 독수에게 짐. 훈련용으로
             # 약한 포켓몬을 맨 앞에 세운 채 관장에게 가면 첫 턴을 교체에 쓰고 센 포켓몬이 공짜로 맞는다
-            boss = any(b in target.lower() for b in self.BOSSES)
-            lead = self._ensure_trainee_lead(strongest=boss or self._vr_strong_lead(self.mem.state()), toward=target)
+            now = self.mem.state()
+            boss = any(b in target.lower() for b in self.BOSSES) or self._rival_near(now)
+            lead = self._ensure_trainee_lead(strongest=boss or self._vr_strong_lead(now), toward=target)
         except Exception:
             lead = ""
         return (lead + self.do_go_to(target) if lead else ""), target
+
+    @staticmethod
+    def _rival_near(st) -> bool:
+        """피드백(game1): 실프 7층은 워프에서 세 걸음이면 (2,4)/(2,5) 에서 라이벌이 말을 건다 (pret SilphCo_7F coord_events).
+        훈련용 약한 포켓몬 (GASTLY Lv21) 이 맨 앞이면 첫 턴을 교체에 쓰고, 들어온 VENUSAUR 가 한 대를 공짜로 맞는다"""
+        from .guide import current
+        stage = current(st)[1]
+        return st.map_name == "SilphCo_7F" and stage is not None and stage.key == "silph"
 
     def _go_to_by_air(self, target: str, hm: str) -> str:
         """날아갈 수 있으면 날아간다. hm = 아직 못 가르친 HM. 못 날면 ''"""
