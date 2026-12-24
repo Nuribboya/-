@@ -6294,6 +6294,27 @@ def test_route2_north_end_cuts_the_tree_to_the_east_path():
     assert "x=18, y=26" in guide._route2_south(st) or "Route2_EastBuilding" in guide._route2_south(st)
 
 
+def test_hyper_potions_are_bought_on_cinnabar_before_the_last_two_leaders():
+    """피드백(game1): 회복약 0개, $44976 인 채 비주기에게 감. 상록시티 상점에는 POTION 뿐"""
+    from pokemon_ai import guide
+    at = lambda where, stage, money=44976, **bag: guide.now_line(stage, _money(_overworld(
+        [_mon(3, 50, [75])], map_name=where, bag={"Items": [(k.replace("_", " "), n) for k, n in bag.items()],
+                                                  "Key Items": [("SECRET KEY", 1)]}), money))
+
+    def _money(st, n):
+        st.money = n
+        return st
+    for stage in ("blaine", "giovanni"):
+        assert "go_to CinnabarIsland_Mart" in at("CinnabarIsland", stage) and "HYPER POTION and quantity 5" in at(
+            "CinnabarIsland", stage)
+        assert "use buy with item HYPER POTION" in at("CinnabarIsland_Mart", stage)
+        assert "leave with go_to CinnabarIsland" in at("CinnabarIsland_Mart", stage, HYPER_POTION=5)
+        assert "Mart" not in at("CinnabarIsland", stage, HYPER_POTION=5) and "Mart" not in at("CinnabarIsland", stage, 900)
+    assert "go_to NORTH" in at("CinnabarIsland", "giovanni", HYPER_POTION=5)
+    assert "CinnabarIsland_Gym" in at("CinnabarIsland", "blaine", HYPER_POTION=5)
+    assert "ViridianCity_Gym" in at("ViridianCity", "giovanni")
+
+
 def test_return_is_valued_by_its_real_power_when_a_move_is_given_up():
     """피드백(game4): CHARIZARD 가 DIG 를 배우며 RETURN (친밀도로 위력 90) 을 지우고 SECRET POWER/SLASH (70) 를 남김.
     기술 표에는 RETURN 이 위력 1 로 적혀 있다"""

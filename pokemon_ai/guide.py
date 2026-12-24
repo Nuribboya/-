@@ -2116,13 +2116,21 @@ def _pallet_south(st):
     return "go_to SOUTH: it crosses the water by itself with SURF (Route 21) to Cinnabar Island."
 
 
+def _cinnabar_shop(st) -> str:
+    """피드백(game1): 회복약 0개, $44976 로 비주기에게 가는 중. 상록시티 상점에는 POTION (20) 뿐이고 홍련섬에는 HYPER POTION 이
+    있다 (pret 상점 목록) -> 홍련섬을 떠나거나 강연에게 가기 전에 산다"""
+    plan = _potion_plan(st, "CinnabarIsland_Mart")
+    return (f"buy potions first: go_to CinnabarIsland_Mart (x=19, y=11) and use buy with item {plan[0]} and quantity "
+            f"{plan[1]}. In the leader battle, use the heal tool when your strongest Pokemon's HP is low." if plan else "")
+
+
 def _cinnabar(st):
     if _hurt(st):
         return "your Pokemon are hurt: go_to CinnabarIsland_PokemonCenter_1F (x=14, y=11) and talk to the Nurse."
     if not (_key(st, "SECRET KEY") or _s(st, "secret_key")):
         return ("the gym is locked. go_to PokemonMansion_1F (the burned house at x=8, y=3): the SECRET KEY is in its "
                 "basement.")
-    return "go_to CinnabarIsland_Gym (x=20, y=4): the SECRET KEY opens it."
+    return _cinnabar_shop(st) or "go_to CinnabarIsland_Gym (x=20, y=4): the SECRET KEY opens it."
 
 
 STAGE_NOW["blaine"] = {
@@ -2150,6 +2158,7 @@ STAGE_NOW["blaine"] = {
     "Route21_North": "go_to SOUTH (keep surfing to Cinnabar Island).",
     "Route21_South": "go_to SOUTH (Cinnabar Island).",
     "CinnabarIsland": _cinnabar,
+    "CinnabarIsland_Mart": _mart_before_gym("CinnabarIsland"),
     "CinnabarIsland_PokemonCenter_1F": _center("CinnabarIsland"),
     "CinnabarIsland_Gym": _cinnabar_gym,
 }
@@ -2195,14 +2204,15 @@ STAGE_NOW["blaine"].update({
 STAGE_NOW["giovanni"] = {
     "CinnabarIsland_Gym": "you have the Volcano Badge: leave with go_to CinnabarIsland.",
     "CinnabarIsland": lambda st: ("your Pokemon are hurt: go_to CinnabarIsland_PokemonCenter_1F first." if _hurt(st)
-                                  else "go_to NORTH: it surfs up Route 21 to Pallet Town by itself."),
+                                  else _cinnabar_shop(st) or
+                                  "go_to NORTH: it surfs up Route 21 to Pallet Town by itself."),
+    "CinnabarIsland_Mart": _mart_before_gym("CinnabarIsland"),
     "CinnabarIsland_PokemonCenter_1F": _center("CinnabarIsland"),
     "Route21_South": "go_to NORTH (keep surfing to Pallet Town).",
     "Route21_North": "go_to NORTH (Pallet Town).",
     "PalletTown": "go_to NORTH (Route 1), then Viridian City.",
     "Route1": "go_to NORTH (Viridian City).",
-    "ViridianCity": _town_with_gym("ViridianCity_PokemonCenter_1F", "ViridianCity_Gym", "ViridianCity_Mart"),
-    "ViridianCity_Mart": _mart_before_gym("ViridianCity"),
+    "ViridianCity": _town_with_gym("ViridianCity_PokemonCenter_1F", "ViridianCity_Gym"),   # 상점엔 POTION (20) 뿐
     "ViridianCity_PokemonCenter_1F": _center("ViridianCity"),
     "ViridianCity_Gym": lambda st: (
         _gym("ViridianCity", "Giovanni")(st) + " The arrow tiles slide you: go_to finds the way around them."),
