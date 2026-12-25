@@ -44,8 +44,6 @@ button[aria-pressed=true]{background:var(--sky);color:#06222a;border-color:var(-
 ol{list-style:none;margin:0;padding:0;display:grid;gap:4px}
 ol button{width:100%;text-align:left;display:grid;grid-template-columns:24px minmax(0,1fr) auto;gap:8px;background:none;border-color:transparent;border-bottom-color:var(--line);border-radius:0;padding:6px 8px}
 ol button[aria-pressed=true]{border-radius:6px}ol small{font-size:14px;opacity:.85;font-weight:400}
-.scroll{overflow-x:auto;margin-top:16px}
-table{border-collapse:collapse;width:100%}th{text-align:left;color:var(--dim);font-size:14px;font-weight:500}
 th,td{padding:8px 12px 8px 0;border-bottom:1px solid var(--line);white-space:nowrap}
 #toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:var(--ink);color:#06222a;padding:10px 18px;border-radius:6px;display:flex;gap:12px;align-items:center;z-index:9;max-width:92vw}
 #toast button{background:none;border-color:#06222a}
@@ -79,12 +77,12 @@ body.game #game{display:flex;flex-direction:column;gap:clamp(8px,1.3cqh,14px);fl
 .gl{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:6px 12px;margin-bottom:-4px}.gl .row{gap:6px}.gl button{padding:8px 11px}#gcol:empty{display:none}
 #glist{flex:0 1 auto;min-height:0;overflow:hidden;align-content:start;gap:2px}
 #glist button{grid-template-columns:24px minmax(0,auto) minmax(0,1fr) auto;align-items:baseline;gap:12px;font-size:clamp(15px,1.05cqw,19px)}#glist small{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.gfoot{display:flex;flex-wrap:wrap;gap:8px;justify-content:space-between;margin-top:auto}
+.gfoot{display:flex;flex-wrap:wrap;gap:8px;justify-content:flex-end;margin-top:auto}
 @container (max-width:700px){body.game #key{display:none}}
 @container (max-width:1000px){.gbar .maps{flex-basis:200px;grid-template-columns:repeat(4,minmax(0,1fr))}.spot p{font-size:14px}}
 @container (max-height:700px){.spot .dim{display:none}.spot{grid-template-columns:130px minmax(0,1fr)}.gl button,#glist button{min-height:36px;padding-top:4px;padding-bottom:4px}}
 @container (max-aspect-ratio:11/10){body.game #find{flex-direction:column}body.game #map{width:min(100cqw,54cqh);align-self:center}.lead h2{font-size:clamp(28px,5.6cqw,62px)}.lead p,.tone{font-size:clamp(16px,2.2cqw,24px)}.spot{grid-template-columns:clamp(110px,min(22cqw,12cqh),230px) minmax(0,1fr)}}
-@container (min-width:2200px) and (min-height:1100px){.gbar button,.gbar a,.gfoot button,#mtools button{font-size:20px;min-height:54px}.gbar .maps i{font-size:15px}#track button{font-size:23px;min-height:54px}#track span,#gfb span,#gcol,body.game #key{font-size:18px}body.game #key{max-width:min(50%,620px)}
+@container (min-width:2200px) and (min-height:1100px){.gbar button,.gbar a,.gfoot button,#mtools button{font-size:20px;min-height:54px}.gbar .maps i{font-size:15px}#track button{font-size:23px;min-height:54px}#track span,#gcol,body.game #key{font-size:18px}body.game #key{max-width:min(50%,620px)}
  #names span{font-size:19px}#names .was{font-size:21px}body.game .pin{width:42px;height:42px;margin:-21px 0 0 -21px;font-size:20px}body.game .pin[aria-pressed=true]{width:54px;height:54px;margin:-27px 0 0 -27px;font-size:24px}
  body.game #say{font-size:32px}#next{font-size:40px;min-height:88px}.lead svg{width:130px;height:130px}.lead h2{font-size:86px}.lead p{font-size:31px}.tone{font-size:28px}.spot h3{font-size:28px}.spot p{font-size:20px}.spot .bar{grid-template-columns:136px minmax(0,1fr) 68px;font-size:22px;margin-top:8px}
  .gl h2,.gl h3,.gl b{font-size:24px}#glist button{grid-template-columns:32px minmax(0,auto) minmax(0,1fr) auto;font-size:24px;min-height:58px}#glist small{font-size:19px}}
@@ -92,7 +90,7 @@ body.game #game{display:flex;flex-direction:column;gap:clamp(8px,1.3cqh,14px);fl
 @media(max-width:900px){#find{grid-template-columns:minmax(0,1fr)}}
 @media(max-width:520px){#card{grid-template-columns:minmax(0,1fr)}nav a{padding:10px}}
 </style></head><body>
-<header><h1>나만의 배그 앱</h1><nav><a href="#find">존버 자리</a><a href="#game">게임 중 화면</a><a href="#log">내 기록</a></nav></header>
+<header><h1>나만의 배그 앱</h1><nav><a href="#find">존버 자리</a><a href="#game">게임 중 화면</a></nav></header>
 <main>
 <section id="v-find"><div id="find">
  <div id="map"><div id="world"><img id="img" alt=""><img id="hi" alt="" hidden><canvas id="heat" width="273" height="273"></canvas><svg id="svg" viewBox="0 0 100 100" aria-hidden="true"></svg><div id="names" aria-hidden="true"></div><div id="pins"></div></div>
@@ -104,17 +102,16 @@ body.game #game{display:flex;flex-direction:column;gap:clamp(8px,1.3cqh,14px);fl
   <div id="goal" aria-live="polite"></div>
   <div class="gl"><div class="row" id="gsort"></div><div class="row" id="gtypes"></div><span class="dim" id="gcol"></span></div>
   <ol id="glist"></ol>
-  <div class="gfoot"><div class="row" id="gfb"></div><div class="row"><button id="undo">되돌리기</button><button id="fresh">새 판</button></div></div>
+  <div class="gfoot"><div class="row"><button id="undo">되돌리기</button><button id="fresh">새 판</button></div></div>
  </div>
  <div class="side">
   <div><div class="maps" id="maps"></div><p class="dim" id="rot" style="margin-top:6px"></p></div>
   <div class="step"><button id="s0">1. 낙하 전</button><button id="s1">2. 자기장 뜬 뒤</button></div>
   <div><div class="row" id="tools"></div><p class="dim" id="hint" style="margin-top:6px"></p></div>
   <div><h3 style="margin-bottom:6px">자기장 예측</h3><div class="row" id="views"></div><p id="fcast" style="margin-top:6px;font-size:15px"></p></div>
-  <div id="card" aria-live="polite"><canvas id="zoom" width="380" height="380"></canvas><div id="info"></div><div class="wide row" id="fb"></div><div class="wide" id="plan"></div></div>
+  <div id="card" aria-live="polite"><canvas id="zoom" width="380" height="380"></canvas><div id="info"></div><div class="wide" id="plan"></div></div>
   <div><div class="row" style="justify-content:space-between"><div class="row" id="sort"></div><div class="row" id="types"></div></div><ol id="list" style="margin-top:6px"></ol></div>
  </div></div></section>
-<section id="v-log" hidden><h2>내 기록</h2><p class="dim" id="store">저장소에 연결하는 중입니다.</p><p style="margin-top:12px">추천 자리 옆의 ‘조용했음’이나 ‘사람 만남’을 누르면 여기에 쌓이고, 그 근처 점수에 바로 반영됩니다.</p><div class="scroll" id="rows"></div></section>
 </main>
 <div id="toast" role="status" hidden></div>
 <footer>개인용 비공식 팬 도구입니다. 지도 이미지 © KRAFTON, <a href="https://github.com/pubg/api-assets">PUBG 공식 API 자료</a>. 경기 기록 <a href="https://documentation.pubg.com/en/index.html">PUBG 공식 API</a>.</footer>
@@ -136,7 +133,7 @@ const load=(k,d)=>{try{return JSON.parse(localStorage.getItem('bg-'+k))??d}catch
 let tT;const toast=(t,b,fn)=>{const e=$('toast');e.textContent=t;if(b){const x=document.createElement('button');x.textContent=b;x.onclick=()=>{e.hidden=true;fn()};e.append(x)}e.hidden=false;clearTimeout(tT);tT=setTimeout(()=>e.hidden=true,7000)};
 const W0={q:50,s:50,c:20,z:30};
 let S=Object.assign({map:'erangel',step:0,w:{...W0},reach:1.5,type:'all',view:'zone',ph:1,old:[],line:null,ring:null,me:null},load('zone',{}));if(!M[S.map])S.map='erangel';/* 비중과 비행 거리는 정해 둔 값만 쓴다 */const fixed=()=>{S.w={...W0};S.reach=1.5;if(S.view==='score')S.view='zone'};fixed();
-S.old=S.old||[];let D={},spots=[],sel=0,picked=false,tool=null,start=null,route=null,score=null,logs=[];
+S.old=S.old||[];let D={},spots=[],sel=0,picked=false,tool=null,start=null,route=null,score=null;
 const keep=()=>save('zone',S);
 
 /* 맵 자료: 칸 1바이트 = 엄폐0-7 | 초록8 | 건물<<4 | 길64 | 갈 수 없음128 */
@@ -187,13 +184,11 @@ const LIVE=[[.12,.53,-.11,.2,-.28],[.2,.45,-.24,.3],[-.21,.92,-.1,.7],[-.35,.93,
 function compute(then){
  const m=M[S.map],d=D[S.map];if(!d)return;const u=m.km/100,cell=100/N,pre=S.step===0,ring=pre?null:S.ring,me=pre?null:S.me;
  const late=ring&&S.ph>1,rim=ring&&S.ph>3?RIM[Math.min(7,S.ph)-4]:null,fc=forecast(),Z2=new Float32Array(K);
- const mine=logs.filter(l=>l.map===S.map&&Number.isFinite(l.x)&&Number.isFinite(l.y));
  const wz=S.w.z,tot=S.w.q+S.w.c+wz+S.w.s||1,a=new Float32Array(K).fill(-1),Q=new Float32Array(K),Z=new Float32Array(K),C=new Float32Array(K),V=new Float32Array(K),P=new Float32Array(K),U=new Float32Array(K),lv=ring?LIVE[S.ph-1]:null,wk=me?walk(me):null,ws=S.w.s,ids=[],zm=Math.max(.01,d.z.reduce((p,v)=>v>p?v:p,0));
  for(let y=2;y<N-2;y++)for(let x=2;x<N-2;x++){const i=y*N+x;if(d.g[i]&128)continue;const X=(x+.5)*cell,Y=(y+.5)*cell;
   /* 실제 경기에서 200m 안을 지난 평균 인원. 낙하 전은 비행기 경로, 4번째 원부터는 원 안 위치를 반영한다 */
   const h=(y>>1)*137+(x>>1);let c=(late?d.m:d.e)[h];if(pre&&S.line)c*=far(d,lineD(X,Y));
   if(rim){const q=Math.min(4.99,(Math.hypot(X-ring[0],Y-ring[1])/ring[2])**2*5);c*=rim[q|0]}
-  let e=0;for(const l of mine){const q=Math.hypot(X-l.x,Y-l.y)*u/.4;if(q<3)e+=(l.met?1:-.5)*Math.exp(-q)}c=e>0?c*(1+e)+e:c*Math.exp(e);
   C[i]=c;V[i]=d.p[h];ids.push(i)}
  /* 한적함 = 맵 전체에서의 순위(0~1) */
  ids.sort((p,q)=>C[q]-C[p]).forEach((i,n)=>Q[i]=n/ids.length);
@@ -320,7 +315,7 @@ function play(p,o,rest){
  if(p)crop($('gzoom'),p);
  $('gcol').textContent=hs?'':on?S.ph<8?(S.ph<6?S.ph+3+'번째 원까지':'마지막까지')+' 산 비율'+(o&&o.out<=0&&o.live?`(지금 자리 ${pc(o.live)})`:''):'':D[S.map]?`${D[S.map].t}분 넘게 산 비율`:'';
  $('glist').innerHTML=spots.slice(0,5).map((o,i)=>{const q=me?head(me,[o.x,o.y]):null;return`<li><button data-i="${i}" aria-pressed="${i===sel&&!rest}"><b>${i+1}</b><span>${q?`${q.d} ${mtr(q.m)}`:where(o)}</span><small>${mid?'원 한가운데':hs?`${kn(o)}, 다음 원 ${pc(score.Z[o.i])}`:q?where(o):KN[o.k]}</small><b>${o.h?`<small>안 들킴</small> ${pc(o.h.q)}`:hs?'<small>숨은 기록 없음</small>':!on?pc(score.V[o.i]/200):mid?'':pc(score.P[o.i])}</b></button></li>`}).join('');
- $('gfb').innerHTML=p?FB:'';trim()}
+ trim()}
 /* 창이 낮으면 아래 순위부터 접어서 한 화면에 맞춘다 */
 const DOTS=()=>near()&&D[S.map]?.h.length?' 흰 점은 실제 경기에서 사람들이 숨었던 자리입니다.':'';
 const trim=()=>{const g=$('game'),l=$('glist');while(l.children.length>1&&(l.scrollHeight>l.clientHeight+1||g.scrollHeight>g.clientHeight+1))l.lastChild.remove()};
@@ -340,14 +335,13 @@ const seen=p=>{const d=D[S.map],h=(p.gy>>1)*137+(p.gx>>1),c=score.C[p.i],t=S.ste
  return`${p.h?hid(p.h):''}${t} 200m 안을 지나는 사람은 한 판에 평균 ${c<.05?'0.1명 미만':c.toFixed(1)+'명'}입니다. ${S.step===0||!S.ring?(d.s[h]<255?`이 근처에 내린 약 ${r}명 중 ${d.s[h]}%가 ${d.t}분 넘게 살았습니다(맵 평균 ${d.a}%). `:'이 근처에 내린 사람이 적어 생존은 추정치입니다. '):''}`};
 const bars=p=>{const on=S.step&&S.ring,z=score.Z[p.i],bar=(t,v,u)=>`<div class="bar"><span>${t}</span><div><i style="width:${Math.min(100,v*100)}%"></i></div><b>${Math.round(v*100)}${u||''}</b></div>`;
  return(p.h?bar('안 들킴',p.h.q,'%'):'')+bar('한적함',score.Q[p.i])+(on?'':bar(D[S.map].t+'분 생존',score.V[p.i]/200,'%'))+(p.h?'':bar('엄폐',D[S.map].cov[p.i]))+(on&&S.ph>=8?bar('가운데에 가까움',z):bar(on?'다음 원 확률':'첫 원 확률',z,'%')+bar(on?'그다음 원':'두 번째 원',score.Z2[p.i],'%'))};
-const FB='<span class="dim">가 보니 어땠나요?</span><button data-m="0">조용했음</button><button data-m="1">사람 만남</button>';
 /* 그 자리 확대 그림. 숨을 자리는 가로 300m, 그 밖에는 선명한 지도가 있으면 맵 폭의 5%, 없으면 7.5%를 보여 준다. 가는 선은 게임 지도의 100m 칸, 흰 점은 숨을 자리 */
 function crop(e,p){const c=e.getContext('2d'),q=e.width/380,h=hires(S.map),im=h||$('img'),k=S.map,go=()=>{if(!im.naturalWidth||e.p!==p||S.map!==k)return;const w=im.naturalWidth,z=w*(p.h?Math.min(.075,300/wide()):h?.05:.075),m=wide()*z/w,b=m>=300?100:m>=150?50:20,L=b/m*380,X=v=>190+(v-p.x)/100*w/z*380,Y=v=>190+(v-p.y)/100*w/z*380,g=10/M[k].km;c.setTransform(q,0,0,q,0,0);c.fillStyle='#061d23';c.fillRect(0,0,380,380);c.imageSmoothingQuality='high';c.drawImage(im,p.x/100*w-z/2,p.y/100*w-z/2,z,z,0,0,380,380);c.strokeStyle='rgba(255,255,255,.22)';c.lineWidth=1;c.beginPath();for(let i=Math.ceil((p.x-z/w*50)/g);X(i*g)<380;i++){c.moveTo(X(i*g),0);c.lineTo(X(i*g),380)}for(let i=Math.ceil((p.y-z/w*50)/g);Y(i*g)<380;i++){c.moveTo(0,Y(i*g));c.lineTo(380,Y(i*g))}c.stroke();c.fillStyle='#fff';c.strokeStyle='#06222a';for(const o of D[k]?.h||[]){const x=X(o.x),y=Y(o.y);if(o!==p.h&&x>0&&y>0&&x<380&&y<380){c.beginPath();c.arc(x,y,3.5,0,7);c.fill();c.stroke()}}c.strokeStyle='#e23b3b';c.lineWidth=4;c.beginPath();c.arc(190,190,p.h?14:26,0,7);c.stroke();c.fillStyle='#fff';c.fillRect(16,360,L,4);c.font='500 22px sans-serif';c.strokeStyle='#061d23';c.strokeText(b+'m',16,350);c.fillText(b+'m',16,350)};
  e.p=p;im.complete&&im.naturalWidth?go():im.addEventListener('load',go,{once:true})}
 function card(p){
  $('card').hidden=!p;if(!p)return;
  $('info').innerHTML=`<h2>${where(p)}</h2><p class="dim" style="margin-bottom:8px">${kn(p)}${S.step===0&&S.line?`, 비행기 경로에서 ${lineD(p.x,p.y).toFixed(1)}km`:''}${route?`, 가는 길 ${mtr(route.km*1000)} (뛰어서 ${took(route.sec)}${route.wet>20?', 물을 건넘':''})`:S.step&&S.me?', 걸어서 갈 길을 찾지 못했습니다':''}${S.step===0&&isle(p.x,p.y)?'. 원이 육지로 잡히면 다리를 건너야 합니다':''}. ${seen(p)}</p>${bars(p)}`;
- $('fb').innerHTML=FB;crop($('zoom'),p);
+ crop($('zoom'),p);
  if(S.step||!D[S.map].h.length){$('plan').innerHTML='';return}
  const f=around(p),o=f[side4],W=['북쪽','동쪽','남쪽','서쪽'];
  $('plan').innerHTML=`<h3>자기장 따라 옮겨 숨을 자리</h3><p class="dim">자기장이 잡힌 쪽을 누르면 숨을 자리가 나옵니다. 미리 보고 외워 두세요.</p><div class="four">${W.map((t,i)=>f[i]?`<button data-d="${i}" aria-pressed="${o===f[i]}">${t} ${mtr(f[i].m)}<small>${kn(f[i])}, 안 들킴 ${pc(f[i].h.q)}</small></button>`:'').join('')}</div>${o?`<div class="spot"><canvas id="pzoom" width="380" height="380"></canvas><div><h3>${where(o)}</h3><p>${W[side4]} ${mtr(o.m)}, 나침반 ${o.c}</p><p class="dim">${kn(o)}. ${hid(o.h)}이 자리와 근처 기록을 합치면 ${pc(o.h.q)}가 맞지 않고 떠났습니다.</p></div></div>`:''}`;if(o)crop($('pzoom'),o)}
@@ -384,26 +378,9 @@ $('types').onclick=$('gtypes').onclick=e=>{const b=e.target.closest('button');if
 $('sort').onclick=$('gsort').onclick=e=>{const b=e.target.closest('button');if(b&&score){S.near=b.dataset.o==='1';keep();pick(aim)}};
 $('views').onclick=e=>{const b=e.target.closest('button');if(!b)return;if(b.dataset.v)S.view=b.dataset.v;else{S.ph=Math.max(1,Math.min(8,S.ph+ +b.dataset.p));keep();compute();return}keep();draw()};
 
-/* 기록 */
-let col=null,ready=false;const nid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,7);
-const changed=()=>{show();if(score){const o=spots[sel];compute();const j=o?spots.findIndex(s=>s.i===o.i):-1;if(j>0){sel=j;draw()}}};
-async function put(id,d){if(col)await col.doc(id).set(d);else{logs=[...logs.filter(l=>l.id!==id),{id,...d}];save('logs',logs);changed()}}
-async function del(id){if(col)await col.doc(id).delete();else{logs=logs.filter(l=>l.id!==id);save('logs',logs);changed()}}
-const fail=()=>toast('저장하지 못했습니다. 잠시 후 다시 시도해 주세요.');
-$('fb').onclick=$('gfb').onclick=async e=>{const b=e.target.closest('button'),q=spots[sel],o=game()?plan(q):null,p=o?.stay&&!picked?{...q,x:S.me[0],y:S.me[1]}:q;if(!b||!p)return;if(!ready){toast('저장소에 연결하는 중입니다. 잠시만 기다려 주세요.');return}
- const id=nid(),d={t:Date.now(),map:S.map,x:p.x,y:p.y,place:where(p),met:b.dataset.m==='1'};try{await put(id,d);toast(d.met?'사람 만난 자리로 기록하고 근처 점수를 내렸습니다.':'조용했던 자리로 기록하고 근처 점수를 올렸습니다.','되돌리기',()=>del(id).catch(fail))}catch{fail()}};
-function show(){const a=[...logs].sort((p,q)=>(+q.t||0)-(+p.t||0)).slice(0,200);$('rows').innerHTML=a.length?`<table><thead><tr><th>날짜</th><th>맵</th><th>자리</th><th>결과</th><th></th></tr></thead><tbody>${a.map(l=>`<tr><td>${esc(new Date(+l.t||0).toLocaleDateString('ko-KR',{month:'numeric',day:'numeric'}))}</td><td>${esc(M[l.map]?.n||(l.map==='vikendi'?'비켄디':''))}</td><td>${esc(l.place)}</td><td>${l.rank!=null?esc(l.rank)+'위, '+esc(l.kill)+'킬':l.met?'사람 만남':'조용했음'}</td><td><button data-d="${esc(l.id)}">삭제</button></td></tr>`).join('')}</tbody></table>`:'<p class="dim">아직 기록이 없습니다.</p>'}
-$('rows').onclick=async e=>{const b=e.target.closest('button'),l=b&&logs.find(x=>x.id===b.dataset.d);if(!l)return;const{id,...d}=l;try{await del(id);toast('기록을 지웠습니다.','되돌리기',()=>put(id,d).catch(fail))}catch{fail()}};
-function local(t){ready=true;logs=load('logs',[]);$('store').textContent=t;changed()}
-(async()=>{const bad=()=>$('store').textContent='저장소에 연결하지 못했습니다. 페이지를 다시 열어 주세요.';try{
- if(!window.claude?.use){local('이 브라우저에만 저장됩니다.');return}
- const[db,user]=await Promise.all([claude.use('db'),claude.use('user')]),id=db&&user?await user.id():null;if(!id){local('이 브라우저에만 저장됩니다.');return}
- const c=db.collection('data/users/'+id),late=setTimeout(()=>{if(!ready)$('store').textContent='저장소 연결이 늦어지고 있습니다. 계속 시도하는 중입니다.'},10000);
- c.onSnapshot(s=>{clearTimeout(late);col=c;ready=true;logs=s.docs.map(d=>({...d.data(),id:d.id}));$('store').textContent='내 계정에 저장됩니다. 다른 기기에서 열어도 그대로 있습니다.';changed()},()=>{clearTimeout(late);bad()});
-}catch{bad()}})();
-function route_(){const h={'#log':'log','#game':'game'}[location.hash]||'find';document.body.classList.toggle('game',h==='game');$('v-find').hidden=h==='log';$('v-log').hidden=h!=='log';document.querySelectorAll('nav a').forEach(a=>a.hash==='#'+h?a.setAttribute('aria-current','page'):a.removeAttribute('aria-current'));arm();aim();draw()}
+function route_(){const h=location.hash==='#game'?'game':'find';document.body.classList.toggle('game',h==='game');document.querySelectorAll('nav a').forEach(a=>a.hash==='#'+h?a.setAttribute('aria-current','page'):a.removeAttribute('aria-current'));arm();aim();draw()}
 addEventListener('hashchange',route_);
-const hot=window.claude?.hot;function boot(d){if(d?.S&&M[d.S.map]){S={...S,...d.S};fixed()}show();route_();refresh();facts()}
+const hot=window.claude?.hot;function boot(d){if(d?.S&&M[d.S.map]){S={...S,...d.S};fixed()}route_();refresh();facts()}
 hot?.snapshot(()=>({S}));hot?.ready?hot.ready(boot):boot(hot?.data);
 }
 </script></body></html>
