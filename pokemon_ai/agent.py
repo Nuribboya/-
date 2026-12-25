@@ -291,6 +291,7 @@ class Agent(WalkMixin, FightMixin, BattleMixin, ItemsMixin, MovesMixin, EventsMi
                               # 사용자 요청: 라프라스가 ICE BEAM 을 배웠는지 같은 기술 배치를 피드백에서 확인
                               moves="; ".join(f"{m.species.title()}{m.level}: " + "/".join(mv.name.title() for mv in m.moves)
                                               for m in state.party)
+                              + self._pp_note(state)
                               + (f" | last teach: {self._teach_log}" if getattr(self, "_teach_log", "") else "")
                               # 피드백 진단: 박스에 간 전설 포켓몬을 왜 못 꺼냈는지 (game1 의 썬더)
                               + (f" | pc: {self._pc_note[:200]}" if getattr(self, "_pc_note", "") else "")
@@ -308,6 +309,14 @@ class Agent(WalkMixin, FightMixin, BattleMixin, ItemsMixin, MovesMixin, EventsMi
                               # 피드백 진단: 상태표만으로는 같은 구간을 맴도는 이유(go_to 가 어디서 멈추는지)가 안 보임
                               recent=[str(r)[:300] for r in list(getattr(self, "recent_full", None) or getattr(self, "recent", None)
                                                                   or self.learn.progress.recent)[-3:]])
+
+    @staticmethod
+    def _pp_note(st) -> str:
+        """피드백용: 레벨 상위 두 마리의 공격기 PP 와 가방의 TM (사천왕 뒤쪽에서 PP 가 바닥나는지 보려고)"""
+        top = sorted(st.party, key=lambda m: -m.level)[:2]
+        pp = ", ".join(f"{m.species.title()} " + "/".join(str(mv.pp) for mv in m.moves if mv.power) for m in top)
+        tms = " ".join(n for n, q in st.bag.get("TMs & HMs", []) if q > 0 and n.startswith("TM"))
+        return f" | attack PP: {pp}; TMs: {tms or 'none'}"
 
     _chat_checked = 0.0
 

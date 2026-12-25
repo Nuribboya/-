@@ -224,11 +224,12 @@ class MovesMixin:
                 return move
         # 사용자 요청: 가장 효율적인 기술 배치 -> 가방의 모든 TM 을 앞으로의 상대 (다음 체육관 / 사천왕+챔피언) 기준으로
         # 누구에게 무엇을 지우고 가르칠지 계산 (advisor.plan_tm). 실패한 TM 은 다시 고르지 않는다
-        from .advisor import plan_tm, stab_tm_plan
+        from .advisor import plan_tm, spare_tm_plan, stab_tm_plan
         banned = self.__dict__.setdefault("_tm_banned", set())
         try:
             # 사용자(2회차): 리자몽/거북왕 포함 모든 포켓몬이 자속 공격기를 갖게 (없으면 먼저), 그다음 팀 전체 최적 배치
-            plan = stab_tm_plan(st, banned=banned) or plan_tm(st, banned=banned)
+            plan = (stab_tm_plan(st, banned=banned) or plan_tm(st, banned=banned)
+                    or spare_tm_plan(st, banned=banned))
         except Exception:
             plan = None
         if plan:

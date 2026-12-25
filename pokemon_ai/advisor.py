@@ -892,6 +892,48 @@ def _drop_value(mon, mid, kept=()) -> float:
     return value
 
 
+SLEEP_MOVES = frozenset(("SLEEP POWDER", "SPORE", "HYPNOSIS", "SING", "LOVELY KISS"))
+# 사천왕 연속전에서 못 미더운 기술: 쉬는 턴, 약해짐, 위력을 알 수 없음
+UNSTEADY = frozenset(("HYPER BEAM", "SOLAR BEAM", "SOLARBEAM", "FOCUS PUNCH", "OVERHEAT", "FRUSTRATION", "HIDDEN POWER",
+                      "DREAM EATER", "SKULL BASH", "SNORE"))
+
+
+def spare_tm_plan(state, banned=()):
+    """피드백(game4, 목호): ZAPDOS 의 공격기가 THUNDER 10번 + DRILL PECK 20번뿐이라 망나뇽 앞에서 PP 가 0. 나머지 두 칸은
+    DETECT/THUNDER WAVE. 사천왕 앞에서는 레벨 상위 두 마리의 공격기가 3개 미만이면 변화기 자리에 가방의 공격 TM 을 가르쳐
+    쓸 수 있는 횟수를 늘린다 (재우는 기술과 HM 은 남김). PP 까지 넣은 모의전: SHOCK WAVE 를 더하면 목호까지 이기는 비율이
+    game1 22 -> 84%, game4 2 -> 32%. plan_tm 은 가장 센 한 수만 재서 이런 TM 을 안 고른다"""
+    gym = next_gym(state)
+    if gym and gym[0] != "league":
+        return None
+    party = list(getattr(state, "party", []) or [])
+    tms = [n for n, q in (getattr(state, "bag", {}) or {}).get("TMs & HMs", []) if q > 0 and n.startswith("TM")]
+    _who, foes = plan_foes(state)
+    item_of = {v: k for k, v in ITEM_NAMES.items() if k in TM_MOVE}
+    for i, mon in sorted(enumerate(party), key=lambda im: -im[1].level)[:2]:
+        if sum(1 for mv in mon.moves if (mv.power or 0) >= 40) >= 3:
+            continue
+        idle = [k for k, mv in enumerate(mon.moves)
+                if not mv.power and mv.id not in HM_MOVES and mv.name.upper() not in SLEEP_MOVES]
+        if len(mon.moves) >= 4 and not idle:
+            continue
+        found = []
+        for tm in tms:
+            item = item_of.get(tm)
+            mid = TM_MOVE.get(item)
+            if (mid not in MOVES or (tm, mid) in banned or item not in TM_LEARN.get(mon.species_id, [])
+                    or any(mv.id == mid for mv in mon.moves) or MOVES[mid][0] in UNSTEADY or MOVES[mid][4] < 10):
+                continue
+            if MOVES[mid][2] and _real_power(mid, mon) >= 60:
+                found.append((sum(_move_hit(mid, mon, ft) for ft in foes), tm, mid))
+        if found:
+            _v, tm, mid = max(found)
+            drop = idle[-1] if len(mon.moves) >= 4 else None
+            lost = f", replaces {mon.moves[drop].name}" if drop is not None else ""
+            return 50.0, tm, mid, i, drop, f"{MOVES[mid][0]} for {mon.species} (more attacks for the Elite Four{lost})"
+    return None
+
+
 def stab_tm_plan(state, banned=()):
     """사용자(2회차): 썬더/라프라스만이 아니라 모든 포켓몬이 자기 타입 공격기를 갖게. 레벨 높은 순으로, 자기 타입
     (두 타입이면 첫 타입부터 각각) 의 데미지 기술이 없으면 가방의 그 타입 TM (pret tmhm_learnsets.h 로 배울 수 있는 것)

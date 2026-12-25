@@ -11784,3 +11784,29 @@ def test_growlithe_paras_and_the_eevee_stones(plan):
     plan.WANT = plan.PLANS[2]
     assert plan.stone_for(_mon(133, 25, [33])) == "THUNDER STONE" and "JOLTEON" in at("hideout", "CeladonCity")
     assert "THUNDER STONE and quantity 1" in at("hideout", "CeladonCity_DepartmentStore_4F", [_mon(133, 25, [33])])
+
+
+def test_a_third_attack_is_taught_before_the_elite_four(tmp_path, monkeypatch):
+    """피드백(game4, 목호): 썬더의 공격기가 번개/회전부리뿐이라 망나뇽 앞에서 PP 0 -> 변화기 자리에 가방의 공격 TM"""
+    from pokemon_ai import advisor
+    from pokemon_ai.advisor import spare_tm_plan
+    gym = {g[0]: g for g in advisor.GYMS}
+    monkeypatch.setattr(advisor, "next_gym", lambda st: gym["league"])
+    zap = _mon(145, 69, [86, 87, 197, 65], 200, 227)                     # THUNDER WAVE/THUNDER/DETECT/DRILL PECK
+    party = [zap, _mon(3, 64, [15, 79, 216, 75], 189, 189), _mon(131, 39, [58, 34, 109, 57], 158, 158)]
+    bag = {"TMs & HMs": [("TM06", 1), ("TM15", 1), ("TM34", 1), ("TM43", 1)], "Key Items": [("TM CASE", 1)]}
+    st = _overworld(party, bag=bag, map_name="IndigoPlateau_PokemonCenter_1F")
+    plan = spare_tm_plan(st)
+    assert plan[1:5] == ("TM34", 351, 0, 2) and "replaces DETECT" in plan[5]
+    assert spare_tm_plan(st, banned={("TM34", 351)})[1] == "TM43"
+    agent, _ = _scripted_agent(tmp_path, monkeypatch, [st])
+    assert agent._tm_to_teach(st) == "SHOCK WAVE" and agent._teach_plan(st, "SHOCK WAVE", "BEST") == ("TM34", 351, 0, 2)
+    assert "attack PP: Zapdos 10/10, Venusaur 10/10/10; TMs: TM06 TM15 TM34 TM43" in agent._pp_note(st)
+    monkeypatch.setattr(advisor, "next_gym", lambda st: gym["blaine"])
+    assert spare_tm_plan(st) is None                                     # 체육관이 남았으면 원래 계획대로
+    monkeypatch.setattr(advisor, "next_gym", lambda st: gym["league"])
+    zap.moves[2] = _mon(145, 69, [351]).moves[0]
+    assert spare_tm_plan(st) is None                                     # 이미 셋. 이상해꽃도 셋이라 수면가루를 안 지운다
+    st.party = [_mon(3, 64, [15, 79, 75, 77], 189, 189)]
+    st.party[0].moves[3] = _mon(3, 64, [73]).moves[0]
+    assert spare_tm_plan(st)[4] == 3                                     # 수면가루가 아니라 씨뿌리기
