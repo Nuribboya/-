@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="ko"><head><meta charset="utf-8">
 <title>나만의 배그 앱</title>
-<meta name="claude:search" content="배틀그라운드(PUBG) 맨몸 존버 자리 찾기. 맵 7개를 칸 단위로 분석해 사람이 적고, 숲이나 바위나 외딴 건물이 있고, 첫 자기장에 들 확률이 높은 자리를 순위로 보여 준다. 비행기 경로, 자기장 원, 내 위치를 지도에 표시하면 다음 자리와 걸어갈 길을 다시 계산한다. 짙은 바다색 화면에 큰 지도와 번호 핀이 있는 존버 지도, 낙하지점 추천기.">
+<meta name="claude:search" content="배틀그라운드(PUBG) 맨몸 존버 자리 찾기. 맵 7개를 칸 단위로 분석해 사람이 적고, 숲이나 바위나 외딴 건물이 있고, 첫 자기장에 들 확률이 높은 자리를 순위로 보여 준다. 비행기 경로, 자기장 원, 내 위치를 지도에 표시하면 다음 원과 마지막 원의 확률, 다음 자리와 걸어갈 길을 다시 계산한다. 짙은 바다색 화면에 큰 지도와 번호 핀이 있는 존버 지도, 낙하지점 추천기.">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <link href="https://fonts.googleapis.com/css2?family=Black+Han+Sans&family=IBM+Plex+Sans+KR:wght@400;500;700&display=swap" rel="stylesheet">
 <style>
@@ -61,14 +61,16 @@ footer{padding:16px max(16px,3vw);background:var(--deep);color:var(--dim);font-s
   <div><div class="maps" id="maps"></div><p class="dim" id="rot" style="margin-top:6px"></p></div>
   <div class="step"><button id="s0">1. 낙하 전</button><button id="s1">2. 자기장 뜬 뒤</button></div>
   <div><div class="row" id="tools"></div><p class="dim" id="hint" style="margin-top:6px"></p></div>
+  <div><h3 style="margin-bottom:6px">자기장 예측</h3><div class="row" id="views"></div><p id="fcast" style="margin-top:6px;font-size:15px"></p></div>
   <div id="card" aria-live="polite"><canvas id="zoom" width="380" height="380"></canvas><div id="info"></div><div class="wide row" id="fb"></div></div>
   <div><div class="row" style="justify-content:space-between"><h3>추천 자리</h3><div class="row" id="types"></div></div><ol id="list" style="margin-top:6px"></ol></div>
-  <div><h3 style="margin-bottom:6px">뭘 더 중요하게 볼까요?</h3><div id="wts"></div><div class="row" style="margin-top:8px"><button id="heatb">점수 색칠 보기</button><button id="wreset">처음 값으로</button></div></div>
+  <div><h3 style="margin-bottom:6px">뭘 더 중요하게 볼까요?</h3><div id="wts"></div><div class="row" style="margin-top:8px"><button id="wreset">처음 값으로</button></div></div>
   <details><summary>점수는 어떻게 매기나요?</summary>
    <p><b>한적함</b>: 유명 낙하지, 건물이 몰린 곳, 찻길에서 멀수록 높습니다. 낙하 비율이 8% 이상인 곳은 주변 1km 안쪽(작은 맵은 더 좁게) 점수를 크게 깎습니다. 낙하 비율은 PUBGEOS와 PUBG.ARMY가 실제 경기에서 집계한 값을 검색으로 확인해 넣었고, 두 곳이 다르면 높은 쪽을 썼습니다. 자료가 없는 지역은 건물 밀도로 추정하고, 밀리터리 베이스, 아시엔다, 파라다이스 리조트는 핫플로 가정했습니다. 90이면 맵의 90%보다 한적하다는 뜻입니다. 카라킨은 낙하 비율 자료가 없어 전부 추정입니다.</p>
    <p>세 점수를 곱하는 방식이라 하나라도 많이 낮으면 순위에서 밀립니다. 에란겔 밀리터리 베이스 섬은 다리를 건너야 할 수 있어 낙하 전 점수를 25% 깎습니다.</p>
    <p><b>엄폐</b>: 공식 지도에서 바위, 나무, 굴곡이 많은 칸일수록 높습니다. 위에서 본 그림이라 풀 높이나 건물 안쪽, 실제 폐허인지는 알 수 없습니다. 확대 그림을 보고 고르세요.</p>
-   <p><b>자기장</b>: 낙하 전에는 첫 원이 놓일 수 있는 자리를 전부 따져 그 안에 들어갈 확률입니다. 원 반경은 맵 너비의 28%, 원의 절반 이상이 땅이라고 가정했습니다. 원을 그린 뒤에는 다음 원(반경 55% 가정)에 들어갈 확률입니다. 게임이 실제로 쓰는 방식은 공개되지 않아 추정치입니다.</p>
+   <p><b>자기장</b>: 남은 원을 6,000번 굴려 본 확률입니다. 새 원은 지금 원 안에 완전히 들어가고 절반 이상이 땅이라고 가정했습니다. 원 크기는 pubg.gs의 일반전 값(2번째 55%, 3~4번째 60%, 5번째부터 65%, 미라마는 65% 뒤 50%)을 모든 맵에 썼고, 첫 원 반경은 맵 너비의 28%로 잡았습니다. 경쟁전이나 일부 맵은 다를 수 있습니다.</p>
+   <p>게임이 원의 위치를 정하는 공식은 공개되지 않았습니다. 그래서 정답을 맞히는 기능이 아니라, 어디가 유리한지 확률로 보는 기능입니다. 이전 원이 움직인 방향으로 다음 원을 맞힐 수 있다는 근거는 찾지 못해 반영하지 않았습니다.</p>
    <p>비켄디는 공식 지도 그림의 지명이 최근 낙하 자료와 맞지 않아 뺐고, 파라모는 판마다 배치가 바뀌어 뺐습니다.</p></details>
  </div></div></section>
 <section id="v-log" hidden><h2>내 기록</h2><p class="dim" id="store">저장소에 연결하는 중입니다.</p><p style="margin-top:12px">존버 자리 화면에서 ‘조용했음’이나 ‘사람 만남’을 누르면 여기에 쌓이고, 그 근처 점수에 바로 반영됩니다.</p><div class="scroll" id="rows"></div></section>
@@ -92,8 +94,8 @@ const N=273,K=N*N;
 const load=(k,d)=>{try{return JSON.parse(localStorage.getItem('bg-'+k))??d}catch{return d}},save=(k,v)=>{try{localStorage.setItem('bg-'+k,JSON.stringify(v))}catch{}};
 let tT;const toast=(t,b,fn)=>{const e=$('toast');e.textContent=t;if(b){const x=document.createElement('button');x.textContent=b;x.onclick=()=>{e.hidden=true;fn()};e.append(x)}e.hidden=false;clearTimeout(tT);tT=setTimeout(()=>e.hidden=true,7000)};
 const W0={q:50,c:20,z:30};
-let S=Object.assign({map:'erangel',step:0,w:{...W0},reach:2,type:'all',heat:false,line:null,ring:null,me:null},load('zone',{}));if(!M[S.map])S.map='erangel';
-let D={},spots=[],sel=0,tool=null,start=null,route=null,score=null,logs=[];
+let S=Object.assign({map:'erangel',step:0,w:{...W0},reach:2,type:'all',view:'zone',ph:1,old:[],line:null,ring:null,me:null},load('zone',{}));if(!M[S.map])S.map='erangel';
+S.old=S.old||[];let D={},spots=[],sel=0,tool=null,start=null,route=null,score=null,logs=[];
 const keep=()=>save('zone',S);
 
 /* 맵 자료: 칸 1바이트 = 엄폐0-7 | 초록8 | 건물<<4 | 길64 | 갈 수 없음128 */
@@ -105,19 +107,38 @@ function prep(g,m){
  const f=h=>{const a=new Float32Array(K);for(let i=0;i<K;i++)a[i]=h(g[i]);return a};
  const b=f(v=>v>>4&3),land=f(v=>v&128?0:1);
  const edge=blur(f(v=>v&128?1:0),2),cov=blur(f(v=>v&128?0:(v&7)/7),1);for(let i=0;i<K;i++)cov[i]*=Math.max(0,1-edge[i]*4);
- return{g,land,edge,cov,bn:blur(b,2),bw:blur(b,8),rd:blur(f(v=>v&64?1:0),3),z:firstZone(land)}}
+ return{g,land,edge,cov,bn:blur(b,2),bw:blur(b,8),rd:blur(f(v=>v&64?1:0),3),...firstZone(land)}}
 /* 첫 원에 들어갈 확률: 가능한 원 중심을 전부 놓아 본다 */
 function firstZone(land){
  const q=4,n=Math.floor(N/q),L=new Float32Array(n*n);for(let y=0;y<n;y++)for(let x=0;x<n;x++){let s=0;for(let j=0;j<q;j++)for(let i=0;i<q;i++)s+=land[(y*q+j)*N+x*q+i];L[y*n+x]=s/q/q}
  const R=.28*n,o=[];for(let j=-Math.ceil(R);j<=R;j++)for(let i=-Math.ceil(R);i<=R;i++)if(i*i+j*j<=R*R)o.push([i,j]);
- const A=new Float32Array(n*n);let c=0;for(let y=Math.ceil(R);y<n-R;y++)for(let x=Math.ceil(R);x<n-R;x++){let s=0;for(const[i,j]of o)s+=L[(y+j)*n+x+i]||0;if(s/o.length<.5)continue;c++;for(const[i,j]of o){const X=x+i,Y=y+j;if(X>=0&&Y>=0&&X<n&&Y<n)A[Y*n+X]++}}
- const z=new Float32Array(K);for(let y=0;y<N;y++)for(let x=0;x<N;x++)z[y*N+x]=c?A[Math.min(n-1,y/q|0)*n+Math.min(n-1,x/q|0)]/c:0;return z}
-/* 다음 원(반경 .55R)이 거리 d인 점을 덮을 확률 = 두 원이 겹치는 넓이 비율 */
-function nextZone(d,R){const r=.55*R,s=.45*R;if(d<=r-s)return 1;if(d>=r+s)return 0;const c=v=>Math.acos(Math.max(-1,Math.min(1,v)));
- return(r*r*c((d*d+r*r-s*s)/(2*d*r))+s*s*c((d*d+s*s-r*r)/(2*d*s))-.5*Math.sqrt(Math.max(0,(-d+r+s)*(d+r-s)*(d-r+s)*(d+r+s))))/(Math.PI*s*s)}
+ const A=new Float32Array(n*n);let c=0;const cs=[];for(let y=Math.ceil(R);y<n-R;y++)for(let x=Math.ceil(R);x<n-R;x++){let s=0;for(const[i,j]of o)s+=L[(y+j)*n+x+i]||0;if(s/o.length<.5)continue;c++;cs.push([(x+.5)*100/n,(y+.5)*100/n]);for(const[i,j]of o){const X=x+i,Y=y+j;if(X>=0&&Y>=0&&X<n&&Y<n)A[Y*n+X]++}}
+ const z=new Float32Array(K);for(let y=0;y<N;y++)for(let x=0;x<N;x++)z[y*N+x]=c?A[Math.min(n-1,y/q|0)*n+Math.min(n-1,x/q|0)]/c:0;return{z,cs}}
+/* 자기장 예측: 남은 단계를 여러 번 굴려 본다. 새 원은 이전 원 안에 완전히 들어가고, 절반 이상이 땅일 때만 받는다 */
+const SHR={miramar:[.65,.5,.5,.5,.5,.5,.5]},SH=[.55,.6,.6,.65,.65,.65,.65],shr=(m,ph)=>ph>=8?.001:(SHR[m]||SH)[ph-1];
+const G=72;let fkey='',F=null;
+function forecast(){
+ const ring=S.step?S.ring:null,key=JSON.stringify([S.map,ring,ring&&S.ph]);if(key===fkey)return F;fkey=key;
+ const d=D[S.map];let sd=12345;const rnd=()=>((sd=Math.imul(sd,1664525)+1013904223>>>0)/4294967296);
+ const land=(x,y,r)=>{let n=0;for(let i=0;i<24;i++){const q=r*Math.sqrt((i+.5)/24),t=i*2.39996,X=(x+q*Math.cos(t))/100*N|0,Y=(y+q*Math.sin(t))/100*N|0;if(X>=0&&Y>=0&&X<N&&Y<N&&!(d.g[Y*N+X]&128))n++}return n/24};
+ const runs=6000,x0=ring?ring[0]-ring[2]:0,y0=ring?ring[1]-ring[2]:0,sz=ring?ring[2]*2:100,at=(x,y)=>{const i=(x-x0)/sz*G|0,j=(y-y0)/sz*G|0;return i>=0&&j>=0&&i<G&&j<G?j*G+i:-1};
+ const H=[0,1,2].map(()=>new Float32Array(G*G)),R=[0,0];
+ for(let n=0;n<runs;n++){let x,y,r,ph;if(ring){[x,y,r]=ring;ph=S.ph}else{[x,y]=d.cs[rnd()*d.cs.length|0];r=28;ph=1}
+  for(let st=0;ph<=8;ph++,st++){const k=shr(S.map,ph),R2=r*k;let X=x,Y=y;for(let t=0;t<25;t++){const q=(r-R2)*Math.sqrt(rnd()),a=rnd()*6.28318;X=x+q*Math.cos(a);Y=y+q*Math.sin(a);if(land(X,Y,Math.max(R2,.2))>=.5)break}
+   const r0=r;x=X;y=Y;r=R2;if(st<2){R[st]=ph>=8?r0*.35:r;const c=at(x,y);if(c>=0)H[st][c]++}}
+  const c=at(x,y);if(c>=0)H[2][c]++}
+ /* 중심 분포 -> 덮일 확률 */
+ const cover=(h,r)=>{const o=[],q=r/sz*G,m=Math.ceil(q),A=new Float32Array(G*G);for(let j=-m;j<=m;j++)for(let i=-m;i<=m;i++)if(i*i+j*j<=Math.max(.5,q*q))o.push(i,j);
+  for(let y=0;y<G;y++)for(let x=0;x<G;x++){const v=h[y*G+x]/runs;if(v)for(let k=0;k<o.length;k+=2){const X=x+o[k],Y=y+o[k+1];if(X>=0&&Y>=0&&X<G&&Y<G)A[Y*G+X]+=v}}return A};
+ const p1=cover(H[0],R[0]),p2=S.ph>=8&&ring?p1:cover(H[1],R[1]),last=cover(H[2],sz/G*2.2);
+ /* 마지막 원이 절반 확률로 끝나는 구역 */
+ const o=[...last.keys()].sort((a,b)=>last[b]-last[a]);let acc=0,cut=0;for(const i of o){acc+=H[2][i]/runs;if(acc>=.5){cut=last[i];break}}
+ return F={x0,y0,sz,p1,p2,last,cut,at,r1:R[0]}}
+const read=(f,A,x,y)=>{const u=(x-f.x0)/f.sz*G-.5,v=(y-f.y0)/f.sz*G-.5,i=Math.floor(u),j=Math.floor(v),g=(a,b)=>a<0||b<0||a>=G||b>=G?0:A[b*G+a];return Math.min(1,(g(i,j)*(1-u+i)+g(i+1,j)*(u-i))*(1-v+j)+(g(i,j+1)*(1-u+i)+g(i+1,j+1)*(u-i))*(v-j))};
 const lineD=(x,y)=>{const[a,b,c,d]=S.line;return Math.abs((d-b)*x-(c-a)*y+c*b-d*a)/Math.hypot(c-a,d-b)*M[S.map].km/100};
 function compute(){
  const m=M[S.map],d=D[S.map];if(!d)return;const u=m.km/100,cell=100/N,sc=Math.sqrt(m.km/8),fall=.62*sc,pre=S.step===0,ring=pre?null:S.ring,me=pre?null:S.me;
+ const fc=forecast(),Z2=new Float32Array(K);
  const mine=logs.filter(l=>l.map===S.map&&Number.isFinite(l.x)&&Number.isFinite(l.y));
  /* 비행기에서 먼 유명 낙하지는 덜 붐빈다 */
  const T=m.p.map(p=>({x:p.x,y:p.y,hot:p.w>=8,w:(.25+.75*Math.min(1,p.w/10))*(pre&&S.line?Math.max(.3,Math.exp(-((lineD(p.x,p.y)/2.5)**2))):1)}));
@@ -129,10 +150,10 @@ function compute(){
  /* 한적함 = 맵 전체에서의 순위(0~1) */
  ids.sort((p,q)=>C[q]-C[p]).forEach((i,n)=>Q[i]=n/ids.length);
  for(const i of ids){const X=(i%N+.5)*cell,Y=((i/N|0)+.5)*cell;if(pre&&S.line&&lineD(X,Y)>S.reach)continue;let rd=0;if(ring){rd=Math.hypot(X-ring[0],Y-ring[1]);if(rd>ring[2]*.98)continue}
-  Z[i]=ring?nextZone(rd,ring[2]):d.z[i];
-  let s=Math.exp((S.w.q*Math.log(Q[i]+.01)+S.w.c*Math.log(d.cov[i]+.01)+wz*Math.log((ring?Z[i]:Z[i]/zm)+.01))/tot);if(d.edge[i]>.04)s*=.6;if(pre&&isle(X,Y))s*=.75;
+  Z[i]=ring?read(fc,fc.p1,X,Y):d.z[i];Z2[i]=read(fc,ring?fc.p2:fc.p1,X,Y);const zz=ring?.65*Z[i]+.35*Z2[i]:Z[i]/zm;
+  let s=Math.exp((S.w.q*Math.log(Q[i]+.01)+S.w.c*Math.log(d.cov[i]+.01)+wz*Math.log(zz+.01))/tot);if(d.edge[i]>.04)s*=.6;if(pre&&isle(X,Y))s*=.75;
   if(me)s*=1-Math.min(.6,Math.hypot(X-me[0],Y-me[1])*u/m.km*1.2);if(d.g[i]&64)s*=.6;a[i]=s}
- score={a,Q,Z};pick()}
+ score={a,Q,Z,Z2,fc};pick()}
 const isle=(x,y)=>S.map==='erangel'&&x>35&&x<79&&y>64.5;
 const kind=i=>{const d=D[S.map];return d.bn[i]>.1&&d.bw[i]<.16?'b':d.bn[i]>.03?'':d.g[i]&8?'g':'r'};
 const KN={b:'외딴 건물',g:'수풀',r:'바위·언덕','':'건물 근처'};
@@ -157,40 +178,51 @@ function draw(){
  $('rot').textContent=r?`이번 주 표시는 PC 스팀 AS 서버 일반전 기준, ${new Date(r[1]).toLocaleDateString('ko-KR',{month:'long',day:'numeric'})}까지입니다.`:'';
  $('s0').setAttribute('aria-pressed',pre);$('s1').setAttribute('aria-pressed',!pre);
  const B=(id,t,on)=>`<button data-t="${id}" aria-pressed="${!!on}">${t}</button>`;
- $('tools').innerHTML=pre?B('line','비행기 경로 긋기',tool==='line')+(S.line?B('noline','경로 지우기'):''):B('ring','흰 원 그리기',tool==='ring')+B('me','내 위치 찍기',tool==='me')+(S.ring||S.me?B('noring','새 판 시작'):'');
- $('hint').textContent=tool==='line'?'지도에서 비행기가 지나가는 방향으로 드래그하세요.':tool==='ring'?'원 가운데에서 바깥쪽으로 드래그하세요.':tool==='me'?'지금 있는 곳을 지도에서 누르세요.':pre?(S.line?'경로에서 닿는 곳만 추천합니다. 유명 낙하지가 경로에서 멀면 그쪽은 덜 붐빈다고 봅니다.':'비행기 경로를 그으면 내릴 수 있는 곳만 남깁니다.'):!S.ring?'게임에 뜬 흰 원을 똑같이 그리면 그 안에서 다음 자리를 찾습니다.':!S.me?'내 위치를 찍으면 걸어갈 길도 그려 줍니다.':'원이 줄어들 때마다 새 원과 내 위치를 다시 표시하세요.';
+ $('tools').innerHTML=pre?B('line','비행기 경로 긋기',tool==='line')+(S.line?B('noline','경로 지우기'):''):B('ring',S.ring?'새 흰 원 그리기':'흰 원 그리기',tool==='ring')+B('me','내 위치 찍기',tool==='me')+(S.ring||S.me?B('noring','새 판 시작'):'');
+ $('hint').textContent=tool==='line'?'지도에서 비행기가 지나가는 방향으로 드래그하세요.':tool==='ring'?'원 가운데에서 바깥쪽으로 드래그하세요.':tool==='me'?'지금 있는 곳을 지도에서 누르세요.':pre?(S.line?'경로에서 닿는 곳만 추천합니다. 유명 낙하지가 경로에서 멀면 그쪽은 덜 붐빈다고 봅니다.':'비행기 경로를 그으면 내릴 수 있는 곳만 남깁니다.'):!S.ring?'게임에 뜬 흰 원을 똑같이 그리면 그 안에서 다음 자리를 찾습니다.':!S.me?'내 위치를 찍으면 걸어갈 길도 그려 줍니다.':'새 흰 원이 뜨면 다시 그리세요. 단계는 자동으로 올라갑니다.';
  const src='maps/'+S.map+'.jpg';if($('img').getAttribute('src')!==src)$('img').src=src;$('img').alt=m.n+' 지도';$('map').classList.toggle('tool',!!tool);
  const p=spots[sel];route=!pre&&S.me&&p&&score?path(S.me,p):null;
  let s='';const g=100/m.km;for(let i=1;i<m.km;i++)s+=`<path d="M${i*g} 0V100M0 ${i*g}H100" stroke="#fff" stroke-opacity=".16" stroke-width=".12"/>`;
  if(pre&&S.line){const[a,b,c,d]=S.line,q=Math.hypot(c-a,d-b),u=(c-a)/q*200,v=(d-b)/q*200,at=`x1="${a-u}" y1="${b-v}" x2="${a+u}" y2="${b+v}"`;s+=`<line ${at} stroke="#8fd6e8" stroke-opacity=".16" stroke-width="${S.reach*2*g}"/><line ${at} stroke="#fff" stroke-width=".5" stroke-dasharray="2 1"/>`}
+ if(!pre)for(const o of S.old)s+=`<circle cx="${o[0]}" cy="${o[1]}" r="${o[2]}" fill="none" stroke="#fff" stroke-opacity=".35" stroke-width=".3"/>`;
  if(!pre&&S.ring)s+=`<circle cx="${S.ring[0]}" cy="${S.ring[1]}" r="${S.ring[2]}" fill="none" stroke="#fff" stroke-width=".5"/>`;
  if(route)s+=`<polyline points="${route.pts.map(q=>q.map(v=>v.toFixed(2)).join()).join(' ')}" fill="none" stroke="#06222a" stroke-width="1.3"/><polyline points="${route.pts.map(q=>q.map(v=>v.toFixed(2)).join()).join(' ')}" fill="none" stroke="#ffe14d" stroke-width=".6"/>`;
  if(!pre&&S.me)s+=`<circle cx="${S.me[0]}" cy="${S.me[1]}" r="1.3" fill="#ffe14d" stroke="#06222a" stroke-width=".4"/>`;$('svg').innerHTML=s;
  $('pins').innerHTML=spots.map((o,i)=>`<button class="pin" data-i="${i}" aria-pressed="${i===sel}" aria-label="${i+1}순위 ${where(o)}" style="left:${o.x}%;top:${o.y}%">${i+1}</button>`).join('');
  $('list').innerHTML=spots.length?spots.map((o,i)=>`<li><button data-i="${i}" aria-pressed="${i===sel}"><b>${i+1}</b><span>${where(o)}<br><small>${KN[o.k]}</small></span><b>${Math.round(o.s*100)}점</b></button></li>`).join(''):`<li class="dim">${score?'조건에 맞는 자리가 없습니다. 종류를 전체로 바꾸거나 거리를 늘려 보세요.':'지도를 분석하는 중입니다.'}</li>`;
  $('types').innerHTML=[['all','전체'],['b','외딴 건물'],['g','수풀'],['r','바위']].map(([k,t])=>`<button data-k="${k}" aria-pressed="${S.type===k}">${t}</button>`).join('');
- $('heatb').setAttribute('aria-pressed',S.heat);paint();card(p)}
+ $('views').innerHTML=[['zone',pre||!S.ring?'첫 원':'다음 원'],['last','마지막 원'],['score','추천 점수'],['off','끄기']].map(([k,t])=>`<button data-v="${k}" aria-pressed="${S.view===k}">${t}</button>`).join('')+(!pre&&S.ring?`<span class="row" style="gap:4px"><button data-p="-1" aria-label="단계 내리기">−</button><b>지금 ${S.ph}번째 원</b><button data-p="1" aria-label="단계 올리기">+</button></span>`:'');
+ $('fcast').textContent=told();paint();card(p)}
+function told(){if(!score)return'';const f=score.fc,on=!S.step?null:S.ring,pc=v=>Math.round(v*100)+'%';
+ const v={zone:on?'진한 곳일수록 다음 원에 들 확률이 높습니다. 흰 선 안쪽이 50% 이상입니다.':'진한 곳일수록 첫 원에 들 확률이 높습니다. 흰 선 안쪽이 50% 이상입니다.',last:'마지막 원은 절반의 확률로 흰 선 안쪽에서 끝납니다.',score:'진한 곳일수록 존버 점수가 높습니다.',off:''}[S.view]||'';
+ if(on&&S.ph>=8)return'마지막 원입니다. 이제 한 점으로 줄어드니 가운데 쪽 엄폐물에 붙으세요.';if(!on||!S.me)return v;const[x,y]=S.me,a=read(f,f.p1,x,y),b=read(f,f.p2,x,y);return`지금 자리에 그대로 있으면 다음 원 ${pc(a)}, 그다음 원 ${pc(b)}입니다. ${a>=.7?'서둘러 움직일 필요는 적습니다.':a>=.4?'반반이니 갈 자리를 정해 두세요.':'원이 뜨기 전에 안쪽으로 붙는 편이 좋습니다.'} ${v}`}
 const wtDraw=()=>{$('wts').innerHTML=[['q','한적함',0,100,1],['c','엄폐',0,100,1],['z','자기장',0,100,1]].map(([k,t,a,b,s])=>`<label>${t}<input id="w-${k}" type="range" min="${a}" max="${b}" step="${s}" value="${S.w[k]}"><b>${S.w[k]}</b></label>`).join('')+`<label>비행 거리<input id="w-reach" type="range" min="0.3" max="4" step="0.1" value="${S.reach}"><b>${S.reach.toFixed(1)}km</b></label>`};
-function paint(){const c=$('heat').getContext('2d');c.clearRect(0,0,N,N);if(!S.heat||!score)return;const im=c.createImageData(N,N),v=[...score.a].filter(x=>x>0).sort((a,b)=>a-b),lo=v[v.length*.5|0],hi=v[v.length*.995|0];for(let i=0;i<K;i++){const t=(score.a[i]-lo)/(hi-lo);if(t>0){im.data[i*4]=255;im.data[i*4+1]=230-150*Math.min(1,t);im.data[i*4+2]=60;im.data[i*4+3]=Math.min(1,t)*190}}c.putImageData(im,0,0)}
+function paint(){const c=$('heat').getContext('2d');c.clearRect(0,0,N,N);if(!score||S.view==='off')return;const im=c.createImageData(N,N),d=D[S.map],f=score.fc,A=new Float32Array(K);let lo=0,hi=1,cut=2;
+ if(S.view==='score'){A.set(score.a);const v=[...A].filter(x=>x>0).sort((a,b)=>a-b);lo=v[v.length*.5|0]||0;hi=v[v.length*.995|0]||1}
+ else{const src=S.view==='last'?f.last:f.p1;let m=0;for(let y=0;y<N;y++)for(let x=0;x<N;x++){const v=S.view==='zone'&&!(S.step&&S.ring)?d.z[y*N+x]:read(f,src,(x+.5)*100/N,(y+.5)*100/N);A[y*N+x]=v;if(v>m)m=v}hi=m;cut=S.view==='last'?f.cut:.5}
+ for(let i=0;i<K;i++){const t=Math.min(1,(A[i]-lo)/(hi-lo));let o=i*4;if(t>0&&!(d.g[i]&128)){im.data[o]=255;im.data[o+1]=225-155*t;im.data[o+2]=60;im.data[o+3]=t*165}
+  if(A[i]>=cut&&(A[i-1]<cut||A[i+1]<cut||A[i-N]<cut||A[i+N]<cut)){im.data[o]=im.data[o+1]=im.data[o+2]=255;im.data[o+3]=235}}c.putImageData(im,0,0)}
 function card(p){
  $('card').hidden=!p;if(!p)return;const q=score.Q[p.i],z=score.Z[p.i],cv=D[S.map].cov[p.i],bar=(t,v,u)=>`<div class="bar"><span>${t}</span><div><i style="width:${Math.min(100,v*100)}%"></i></div><b>${Math.round(v*100)}${u||''}</b></div>`;
- $('info').innerHTML=`<h2>${where(p)}</h2><p class="dim" style="margin-bottom:8px">${KN[p.k]}${S.step===0&&S.line?`, 비행기 경로에서 ${lineD(p.x,p.y).toFixed(1)}km`:''}${route?`, 걸어서 ${route.km.toFixed(1)}km (전력 질주 약 ${Math.max(1,Math.round(route.km*1000/6.3/60))}분)`:S.step&&S.me?', 걸어서 갈 길을 찾지 못했습니다':''}${S.step===0&&isle(p.x,p.y)?'. 원이 육지로 잡히면 다리를 건너야 합니다':''}</p>${bar('한적함',q)}${bar('엄폐',cv)}${bar(S.step&&S.ring?'다음 원 확률':'첫 원 확률',z,'%')}`;
+ $('info').innerHTML=`<h2>${where(p)}</h2><p class="dim" style="margin-bottom:8px">${KN[p.k]}${S.step===0&&S.line?`, 비행기 경로에서 ${lineD(p.x,p.y).toFixed(1)}km`:''}${route?`, 걸어서 ${route.km.toFixed(1)}km (전력 질주 약 ${Math.max(1,Math.round(route.km*1000/6.3/60))}분)`:S.step&&S.me?', 걸어서 갈 길을 찾지 못했습니다':''}${S.step===0&&isle(p.x,p.y)?'. 원이 육지로 잡히면 다리를 건너야 합니다':''}</p>${bar('한적함',q)}${bar('엄폐',cv)}${S.step&&S.ring&&S.ph>=8?bar('가운데 유리함',z,'%'):bar(S.step&&S.ring?'다음 원 확률':'첫 원 확률',z,'%')+(S.step&&S.ring?bar('그다음 원',score.Z2[p.i],'%'):bar('두 번째 원',score.Z2[p.i],'%'))}`;
  $('fb').innerHTML='<span class="dim">가 보니 어땠나요?</span><button data-m="0">조용했음</button><button data-m="1">사람 만남</button>';
  const c=$('zoom').getContext('2d'),im=$('img'),go=()=>{if(!im.naturalWidth||spots[sel]!==p)return;const w=im.naturalWidth,z=Math.max(46,w*.075);c.fillStyle='#061d23';c.fillRect(0,0,380,380);c.imageSmoothingQuality='high';c.drawImage(im,p.x/100*w-z/2,p.y/100*w-z/2,z,z,0,0,380,380);c.strokeStyle='#e23b3b';c.lineWidth=4;c.beginPath();c.arc(190,190,26,0,7);c.stroke();const L=.1/M[S.map].km*w/z*380;c.fillStyle='#fff';c.fillRect(16,360,L,4);c.font='500 22px sans-serif';c.strokeStyle='#061d23';c.strokeText('100m',16,350);c.fillText('100m',16,350)};
  im.complete&&im.naturalWidth?go():im.addEventListener('load',go,{once:true})}
 
+let prev=null;const ringOnly=()=>{let c=$('svg').querySelector('#drag');if(!c){c=document.createElementNS('http://www.w3.org/2000/svg','circle');c.id='drag';c.setAttribute('fill','none');c.setAttribute('stroke','#fff');c.setAttribute('stroke-width','.5');$('svg').append(c)}['cx','cy','r'].forEach((k,i)=>c.setAttribute(k,S.ring[i]))};
 let run=0;async function refresh(){const id=++run,k=S.map;if(!D[k]){score=null;spots=[];draw()}try{await get(k)}catch{if(id===run)$('list').innerHTML='<li>지도 자료를 불러오지 못했습니다. 페이지를 새로고침해 주세요.</li>';return}if(id===run)compute()}
-$('maps').onclick=e=>{const b=e.target.closest('button');if(!b||b.dataset.k===S.map)return;S.map=b.dataset.k;S.line=S.ring=S.me=null;tool=null;S.step=0;keep();refresh()};
+$('maps').onclick=e=>{const b=e.target.closest('button');if(!b||b.dataset.k===S.map)return;S.map=b.dataset.k;S.line=S.ring=S.me=null;S.old=[];S.ph=1;tool=null;S.step=0;keep();refresh()};
 $('s0').onclick=$('s1').onclick=e=>{S.step=e.currentTarget.id==='s1'?1:0;tool=null;keep();refresh()};
-$('tools').onclick=e=>{const t=e.target.closest('button')?.dataset.t;if(!t)return;if(t==='noline'){S.line=null;tool=null;keep();compute()}else if(t==='noring'){S.ring=S.me=S.line=null;S.step=0;tool=null;keep();compute()}else{tool=tool===t?null:t;draw()}};
+$('tools').onclick=e=>{const t=e.target.closest('button')?.dataset.t;if(!t)return;if(t==='noline'){S.line=null;tool=null;keep();compute()}else if(t==='noring'){S.ring=S.me=S.line=null;S.old=[];S.ph=1;S.step=0;tool=null;keep();compute()}else{tool=tool===t?null:t;draw()}};
 const pt=e=>{const r=$('map').getBoundingClientRect();return[(e.clientX-r.left)/r.width*100,(e.clientY-r.top)/r.height*100]};
-$('map').onpointerdown=e=>{if(!tool||!score)return;e.preventDefault();start=pt(e);$('map').setPointerCapture(e.pointerId);if(tool==='me'){S.me=start;start=tool=null;keep();compute()}else if(tool==='ring'){S.ring=[...start,S.ring?S.ring[2]*.55:28];draw()}};
-$('map').onpointermove=e=>{if(!start)return;const q=pt(e),d=Math.hypot(q[0]-start[0],q[1]-start[1]);if(d<1.5)return;if(tool==='line')S.line=[...start,...q];else S.ring=[...start,Math.min(60,d)];draw()};
-$('map').onpointerup=$('map').onpointercancel=()=>{if(!start)return;start=null;if(tool==='line'&&!S.line)return;const was=tool;tool=was==='ring'&&!S.me?'me':null;keep();compute()};
+$('map').onpointerdown=e=>{if(!tool||!score)return;e.preventDefault();start=pt(e);$('map').setPointerCapture(e.pointerId);prev=S.ring;if(tool==='me'){S.me=start;start=tool=null;keep();compute()}else if(tool==='ring'){S.ring=[...start,S.ring?S.ring[2]*shr(S.map,S.ph):28];ringOnly()}};
+$('map').onpointermove=e=>{if(!start)return;const q=pt(e),d=Math.hypot(q[0]-start[0],q[1]-start[1]);if(d<1.5)return;if(tool==='line')S.line=[...start,...q];else{S.ring=[...start,Math.min(60,d)];ringOnly();return}draw()};
+$('map').onpointerup=$('map').onpointercancel=()=>{if(!start)return;start=null;if(tool==='line'&&!S.line)return;const was=tool;if(was==='ring'){if(prev&&S.ring[2]<prev[2]*.85){S.old.push(prev);S.ph=Math.min(8,S.ph+1)}else if(!prev){S.ph=1;S.old=[]}if(prev)S.me=null}tool=was==='ring'&&!S.me?'me':null;keep();compute()};
 for(const i of['pins','list'])$(i).onclick=e=>{const b=e.target.closest('button');if(b){sel=+b.dataset.i;draw()}};
 $('types').onclick=e=>{const b=e.target.closest('button');if(b&&score){S.type=b.dataset.k;keep();pick()}};
 let wt;$('wts').oninput=e=>{const k=e.target.id.slice(2),v=+e.target.value;if(k==='reach')S.reach=v;else S.w[k]=v;e.target.nextElementSibling.textContent=k==='reach'?v.toFixed(1)+'km':v;clearTimeout(wt);wt=setTimeout(()=>{keep();compute()},120)};
-$('wreset').onclick=()=>{S.w={...W0};S.reach=2;wtDraw();keep();compute()};$('heatb').onclick=()=>{S.heat=!S.heat;keep();draw()};
+$('wreset').onclick=()=>{S.w={...W0};S.reach=2;wtDraw();keep();compute()};
+$('views').onclick=e=>{const b=e.target.closest('button');if(!b)return;if(b.dataset.v)S.view=b.dataset.v;else{S.ph=Math.max(1,Math.min(8,S.ph+ +b.dataset.p));keep();compute();return}keep();draw()};
 
 /* 기록 */
 let col=null,ready=false;const nid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,7);
