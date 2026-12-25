@@ -1,0 +1,52 @@
+# 나만의 배그 앱.exe 를 진짜 윈도우와 진짜 엣지에서 만들어 눌러 본다. 매주 자료만 바뀔 때는 돌지 않는다
+name: baegeu-app-exe
+on:
+  push:
+    branches: [claude/quirky-dijkstra-pgo7ji]
+    paths: ['pubg_companion/exe/**', 'pubg_companion/index.html', 'pubg_companion/*.go', 'pubg_companion/go.*', '.github/workflows/baegeu-app-exe.yml']
+permissions:
+  contents: read
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    defaults:
+      run: { shell: pwsh, working-directory: pubg_companion }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with: { go-version: '1.27.5', cache-dependency-path: pubg_companion/go.sum }
+      - name: 만들기
+        shell: bash
+        run: sh exe/build.sh && sha256sum dist/BaegeuApp.exe
+      - name: 시험용 두 번째 모니터
+        continue-on-error: true
+        timeout-minutes: 2
+        run: |
+          Invoke-WebRequest https://www.amyuni.com/downloads/usbmmidd_v2.zip -OutFile $env:RUNNER_TEMP\m.zip
+          Expand-Archive $env:RUNNER_TEMP\m.zip $env:RUNNER_TEMP\m
+          cd (Get-ChildItem $env:RUNNER_TEMP\m -Recurse -Filter deviceinstaller64.exe).DirectoryName
+          Get-ChildItem *.cat,*.dll,*.exe | Get-AuthenticodeSignature | Format-List Path,Status,@{n='Signer';e={$_.SignerCertificate.Subject}}
+          .\deviceinstaller64.exe install usbmmidd.inf usbmmidd
+          .\deviceinstaller64.exe enableidd 1
+          Start-Sleep 3
+          Add-Type -A System.Windows.Forms; [Windows.Forms.Screen]::AllScreens | Format-List DeviceName,Primary,Bounds,WorkingArea
+      - name: 눌러 보기
+        env: { BG_EXE: '${{ github.workspace }}\pubg_companion\dist\BaegeuApp.exe', BG_SHOTS: '${{ runner.temp }}' }
+        run: go test -v -count=1 ./exe
+      - name: 엣지로 전체 화면 점검
+        if: always()
+        run: |
+          $env:PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD = 1; npm install --no-save --no-package-lock --silent playwright
+          $env:BROWSER = 'msedge'; node tools/check.js "$env:LOCALAPPDATA\BaegeuApp"
+      - name: 백신 검사
+        if: always()
+        run: |
+          $m = "$env:ProgramFiles\Windows Defender\MpCmdRun.exe"
+          & $m -SignatureUpdate
+          Get-MpComputerStatus | Format-List AMRunningMode,AntivirusEnabled,AntivirusSignatureVersion,AntivirusSignatureLastUpdated
+          & $m -Scan -ScanType 3 -File (Resolve-Path dist\BaegeuApp.exe).Path -DisableRemediation
+          exit $LASTEXITCODE
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: result, path: '${{ runner.temp }}/*.png', retention-days: 3 }

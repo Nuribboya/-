@@ -1,6 +1,7 @@
 /* 화면 점검: 맵 7개를 열어 오류, 빈 숫자, 화면 넘침을 보고 추천 자리를 뽑는다. 이어서 준비 화면과 게임 중 화면에서 비행기 경로부터 8번째 원까지 눌러 본다.
-   사용: node check.js <앱 폴더> [picks]  → JSON {errors, picks, names}. picks 를 붙이면 맵 7개만 보고 눌러 보기는 건너뛴다. 오류가 있으면 종료 코드 1 */
-const http = require('http'), fs = require('fs'), path = require('path'), { chromium } = require('playwright');
+   사용: node check.js <앱 폴더> [picks]  → JSON {errors, picks, names}. picks 를 붙이면 맵 7개만 보고 눌러 보기는 건너뛴다. 오류가 있으면 종료 코드 1
+   폴더에 app.html 이 있으면 exe가 풀어 놓은 것이므로 서버 없이 파일로 연다. BROWSER=msedge 처럼 주면 그 브라우저로 본다 */
+const http = require('http'), fs = require('fs'), path = require('path'), { pathToFileURL } = require('url'), { chromium } = require('playwright');
 const root = path.resolve(process.argv[2]), type = { '.html': 'text/html; charset=utf-8', '.json': 'application/json', '.jpg': 'image/jpeg', '.webp': 'image/webp' };
 const server = http.createServer((q, r) => {
   const f = path.join(root, decodeURIComponent(q.url.split('?')[0]).replace(/\/$/, '/index.html'));
@@ -11,6 +12,7 @@ const errors = [], picks = {}, names = {}, bad = (m, t) => errors.push(`${m}: ${
 async function open(browser, url, m, width = 1366, height = 900) {
   const p = await browser.newPage({ viewport: { width, height } });
   p.on('pageerror', e => bad(m, e.message));
+  p.on('requestfailed', r => { if (r.url().startsWith('file:')) bad(m, '파일을 못 읽음: ' + r.url().split('/').pop()); });
   p.on('response', r => { if (r.url().startsWith(url) && r.status() >= 400 && !r.url().endsWith('favicon.ico')) bad(m, `${r.status()} ${r.url().slice(url.length)}`); });
   await p.addInitScript(m => localStorage.setItem('bg-zone', JSON.stringify({ map: m })), m);
   await p.goto(url); await p.waitForSelector('.pin', { timeout: 20000 }); await p.waitForSelector('#val td', { state: 'attached', timeout: 10000 }); await p.waitForTimeout(200);
@@ -69,7 +71,7 @@ async function game(browser, url, m, w, h) {
   await p.close();
 }
 server.listen(0, async () => {
-  const url = `http://127.0.0.1:${server.address().port}/`, browser = await chromium.launch(), safe = (m, f) => f.catch(e => bad(m, e.message.split('\n')[0]));
+  const app = path.join(root, 'app.html'), url = fs.existsSync(app) ? pathToFileURL(app).href : `http://127.0.0.1:${server.address().port}/`, browser = await chromium.launch({ channel: process.env.BROWSER }), safe = (m, f) => f.catch(e => bad(m, e.message.split('\n')[0]));
   await Promise.all(['erangel', 'miramar', 'taego', 'rondo', 'sanhok', 'deston', 'karakin'].map(m => safe(m, map(browser, url, m))));
   if (process.argv[3] !== 'picks') await Promise.all([safe('눌러 보기', play(browser, url)), ...[['erangel', 1920, 950], ['miramar', 1366, 650], ['taego', 1920, 1080], ['rondo', 2560, 1440], ['sanhok', 1080, 1920], ['deston', 1600, 780], ['karakin', 1280, 930]].map(a => safe(a[0] + ' 게임 중 화면', game(browser, url, ...a)))]);
   await browser.close(); server.close(); console.log(JSON.stringify({ errors, picks, names })); process.exitCode = errors.length ? 1 : 0;
