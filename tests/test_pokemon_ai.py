@@ -11474,3 +11474,192 @@ def test_blizzard_trip_never_gets_lost_in_the_mansion():
                 floor, x, y, on = moves[xy]
                 trail.append((floor, x, y, on))
             assert got or hurt, trail
+
+
+# ---- 스타팅별 추천 엔트리 (사용자: '3회차에 추천 엔트리 넣기') ----------------------------------------------------
+@pytest.fixture
+def plan(monkeypatch):
+    """begin() 이 켜는 모듈 전역을 시험마다 처음으로"""
+    from pokemon_ai import entry_plan
+    for k, v in (("WANT", ()), ("BOXED", set()), ("HUNTS", 0)):
+        monkeypatch.setattr(entry_plan, k, v)
+    return entry_plan
+
+
+def _nearby(st, *exits):
+    st.nearby = [f"EXIT to there at x={x}, y={y} (walk: UP 1)" for x, y in exits]
+    return st
+
+
+def test_wanted_team_starts_only_in_a_new_run(tmp_path, plan):
+    """진행 중인 2회차는 그대로 두고, 스타팅을 받기 전부터 본 판만 켠다. 다시 켜도 이어진다"""
+    running = _overworld([_mon(9, 70, [57])], story={"starter": True})
+    plan.begin(tmp_path, "SQUIRTLE", "core", running)
+    assert plan.WANT == () and not plan.line("misty", running) and plan.note(running) == "" and plan.text() == ""
+    plan.begin(tmp_path, "SQUIRTLE", "core", fr.GameState(**{**vars(running), "story": {}, "party": []}))   # 인트로
+    assert plan.WANT == ()
+    plan.begin(tmp_path, "SQUIRTLE", "core", _overworld([], story={"starter": False}))
+    assert [plan.NAMES[f] for f in plan.WANT] == ["BLASTOISE", "ZAPDOS", "NIDOKING"]
+    plan.WANT = ()
+    plan.begin(tmp_path, "SQUIRTLE", "even", running)                    # AI 가 다시 켜졌다
+    assert len(plan.WANT) == 6 and "missing ZAPDOS, NIDOKING" in plan.note(running)
+
+
+def test_wanted_team_can_be_had_without_trading():
+    from pokemon_ai import entry_plan, personas
+    from pokemon_ai.gamedata import SPECIES
+    from pokemon_ai.viewer_requests import family
+    assert set(entry_plan.PLANS) == set(personas.STARTERS) == set(personas.STARTER_BALL_X)
+    for starter, team in entry_plan.PLANS.items():
+        assert len(set(team)) == 6 and SPECIES[team[0]][0] == starter
+        assert all({family(s) for s in entry_plan.LINES[f]} == {f} for f in team)
+
+
+def test_wanted_pokemon_are_caught_by_every_team_style(tmp_path, monkeypatch, plan):
+    """3마리만 키우는 판도, 파티가 꽉 찬 판도 추천 엔트리는 잡고, 나머지는 자리를 비워 둔다. 마스터볼은 쓰지 않는다"""
+    party = [_mon(7, 12, [55]), _mon(16, 9, [33]), _mon(19, 8, [33])]
+    st = _battle_state(party, bag={"Poke Balls": [("POKE BALL", 3)]})
+    st.battle_enemy = _mon(32, 6, [64])
+    agent, _ = _scripted_agent(tmp_path, monkeypatch, [st])
+    agent.team, agent.TEAM_TARGET = "core", 3
+    assert not agent._want_catch(st)                                     # 2회차: 3마리면 그만
+    plan.WANT = plan.PLANS["SQUIRTLE"][:3]
+    assert agent._want_catch(st)
+    from pokemon_ai.advisor import catch_tips
+    assert "CATCH THIS NIDORAN" in catch_tips(st, st.battle_enemy)[0]
+    st.party = party + [_mon(21, 9, [64]), _mon(46, 9, [10]), _mon(41, 9, [44])]
+    assert agent._want_catch(st) and catch_tips(st, st.battle_enemy)
+    st.bag = {"Poke Balls": [("MASTER BALL", 1)]}
+    assert not agent._want_catch(st)
+    st.bag, plan.BOXED = {"Poke Balls": [("POKE BALL", 3)]}, {32}
+    assert not agent._want_catch(st)                                     # 이미 박스에 있다
+    agent.team, agent.TEAM_TARGET, st.party = "even", 6, party
+    st.battle_enemy = _mon(63, 12, [93])
+    assert not agent._want_catch(st)                                     # 목록에 없는 새 타입
+    plan.WANT = ()
+    assert agent._want_catch(st)
+
+
+def test_wanted_team_trips_follow_the_original_maps(plan):
+    from pokemon_ai import guide
+    plan.WANT = plan.PLANS["BULBASAUR"]
+    team = [_mon(3, 40, [75], hp=100, max_hp=100)]
+    at = lambda stage, where, *exits, **kw: guide.now_line(stage, _nearby(_at(where, **kw), *exits))
+
+    def _at(where, bag=None, story=None, money=9000, party=team):
+        st = _overworld(party, bag=bag or {}, map_name=where, story={"starter": True, "poke_flute": True, **(story or {})})
+        st.money = money
+        return st
+    assert "POKE BALL and quantity 8" in at("misty", "PewterCity")
+    ball = {"Poke Balls": [("POKE BALL", 8)], "Items": [("POTION", 6)]}
+    assert "EAST" in at("misty", "PewterCity", bag=ball) and "NIDORAN" in at("misty", "Route3", bag=ball)
+    plan.HUNTS = plan.HUNT_TRIES
+    assert "NIDORAN" not in at("misty", "Route3", bag=ball)
+    assert "x=3, y=2" in at("misty", "MtMoon_1F") and "x=5, y=6" in at("misty", "MtMoon_1F", story={"moon_stone": True})
+    assert "GREAT BALL and quantity 12" in at("koga", "LavenderTown")
+    assert "SOUTH" in at("koga", "LavenderTown", story={"snorlax12": True})
+    M, D = "CeladonCity_Condominiums_", "CeladonCity_DepartmentStore_"
+    for where, ex, up, down in (("1F", (4, 2), M + "2F at x=4, y=2", "CeladonCity at x=2, y=1"),
+                                ("2F", (4, 2), M + "3F at x=2, y=2", M + "1F at x=4, y=2"),
+                                ("3F", (2, 2), M + "Roof at x=4, y=2", M + "2F at x=2, y=2"),
+                                ("Roof", (4, 2), M + "RoofRoom at x=2, y=12", M + "3F at x=4, y=2"),
+                                ("RoofRoom", (4, 7), "Poke Ball at x=7, y=3", M + "Roof at x=4, y=7")):
+        assert "go_to " + up in at("hideout", M + where, ex)
+        assert "go_to " + down in at("hideout", M + where, ex, story={"got_eevee": True})
+    assert "RoofRoom" not in at("tower", M + "1F")                       # 앞문 쪽은 TEA 를 받는 곳
+    eevee = [*team, _mon(133, 25, [33])]
+    got = dict(story={"got_eevee": True}, party=eevee)
+    pots = {"Items": [("SUPER POTION", 6)]}
+    for where, up in (("CeladonCity", D + "1F"), (D + "1F", D + "2F"), (D + "2F", D + "3F"), (D + "3F", D + "4F"),
+                      (D + "4F", "FIRE STONE and quantity 1")):
+        assert up in at("hideout", where, (48, 11), bag=pots, **got), where
+    done = {"Items": [("SUPER POTION", 6), ("FIRE STONE", 1)]}
+    for where, dn in ((D + "4F", D + "3F"), (D + "3F", D + "2F"), (D + "2F", D + "1F"), (D + "1F", "CeladonCity")):
+        assert "go_to " + dn in at("hideout", where, bag=done, **got) and dn in at("tower", where, bag=done, **got)
+    assert "FIRE STONE" not in at("hideout", "CeladonCity", bag=pots, money=2000, **got)
+
+
+def test_wanted_team_comes_out_of_the_box_and_helpers_go_in(tmp_path, monkeypatch, plan):
+    plan.WANT = plan.PLANS["BULBASAUR"]
+    party = [_mon(3, 40, [75]), _mon(34, 38, [30]), _mon(19, 12, [15]), _mon(46, 20, [10]), _mon(41, 18, [44]), _mon(74, 22, [88])]
+    st = _overworld(party, map_name="LavenderTown_PokemonCenter_1F")
+    agent, _ = _scripted_agent(tmp_path, monkeypatch, [st])
+    agent.mem.read_boxes = lambda: (0, [(0, 0, 21), (0, 1, 143)])
+    agent.mem.species_name = lambda sid: "SNORLAX"
+    took = []
+
+    def swap(pick, teach=True):
+        took.append((pick, teach))
+        st.party[agent._deposit_slot(st)] = _mon(143, 30, [29])
+        return "(done)"
+    agent.do_pc_swap = swap
+    assert "SNORLAX out of the PC box into the party: it is on the wanted team" in agent._pc_hook(st)
+    assert took == [((0, 1, 143), False)] and [m.species_id for m in st.party] == [3, 34, 19, 46, 143, 74]
+    st.party[3], st.party[5] = _mon(131, 25, [57]), _mon(136, 30, [52])
+    assert agent._deposit_slot(st) == 2                                  # CUT 은 이상해꽃/니드킹이 배울 수 있다
+    st.party[2] = _mon(81, 30, [148])                                    # FLASH 는 다시 가르칠 줄 모른다
+    assert agent._deposit_slot(st) is None
+    st.party[2], st.bag = _mon(145, 50, [65]), {"TMs & HMs": [("HM01", 1)]}
+    assert agent._hm_to_teach(st) == "CUT"
+    plan.WANT = ()
+    assert agent._hm_to_teach(st) == ""
+
+
+def test_evolution_stones_are_used_on_the_wanted_team(tmp_path, monkeypatch, plan):
+    st = _overworld([_mon(1, 18, [22]), _mon(33, 17, [24])], bag={"Items": [("POTION", 1), ("MOON STONE", 1)]})
+    agent, _ = _scripted_agent(tmp_path, monkeypatch, [st])
+    used = []
+
+    def use(item, slot, k=None):
+        used.append((item, slot))
+        st.party[slot], st.bag = _mon(34, 17, [24]), {"Items": [("POTION", 1)]}
+        return "ok"
+    agent.do_use_item = use
+    assert agent._use_stone(st) == "" and not used                       # 목록이 없는 판은 돌을 쓰지 않는다
+    plan.WANT = plan.PLANS["CHARMANDER"]
+    assert "NIDORINO evolved into NIDOKING" in agent._use_stone(st) and used == [("MOON STONE", 1)]
+    assert agent._use_stone(st) == ""
+
+
+def test_snorlax_is_weakened_and_caught_without_the_master_ball(tmp_path, monkeypatch, plan):
+    """한 번뿐이고 포획률이 25 라 전설처럼 재우고 깎아서 던진다"""
+    plan.WANT = plan.PLANS["CHARMANDER"]
+    st = _battle_state([_mon(5, 38, [52, 79])], bag={"Poke Balls": [("MASTER BALL", 1), ("GREAT BALL", 9)]})
+    st.battle_player, st.battle_enemy = st.party[0], _mon(143, 30, [29], hp=150, max_hp=150)
+    agent, _ = _scripted_agent(tmp_path, monkeypatch, [st])
+    agent.do_catch = lambda: "threw"
+    moves = st.battle_player.moves
+    out, slot = agent._wild_plan(st, [(80, 0), (0, 1)], moves)
+    assert out is None and slot[0] == 1 and "Wanted SNORLAX" in slot[1]   # 수면가루부터
+    st.battle_enemy.status, st.battle_enemy.hp = "SLP", 20
+    assert "threw" in agent._wild_plan(st, [(80, 0), (0, 1)], moves)[0]
+    st.bag = {"Poke Balls": [("MASTER BALL", 1)]}
+    assert "threw" not in str(agent._wild_plan(st, [(80, 0), (0, 1)], moves)[0])
+
+
+def test_wanted_team_is_trained_first(tmp_path, monkeypatch, plan):
+    party = [_mon(9, 50, [57], 99, 99), _mon(41, 40, [44], 99, 99), _mon(46, 39, [10], 99, 99), _mon(34, 30, [30], 99, 99)]
+    st = _overworld(party, badges=["Boulder"])
+    agent, _ = _scripted_agent(tmp_path, monkeypatch, [st])
+    agent.team, agent.TEAM_TARGET = "core", 3
+    assert agent._core(st) == {(9, 50), (41, 40), (46, 39)}
+    plan.WANT = plan.PLANS["SQUIRTLE"][:3]
+    assert agent._core(st) == {(9, 50), (34, 30), (41, 40)} and agent._trainee_slot(st) == 3
+
+
+def test_nidoran_hunt_on_route3_ends(tmp_path, monkeypatch, plan):
+    """14% 라 풀숲에서 기다리되, 잡았거나 공이 없거나 40번 돌았으면 길을 간다"""
+    st = _overworld([_mon(7, 14, [55], 30, 40)], bag={"Poke Balls": [("POKE BALL", 5)]}, badges=["Boulder"], map_name="Route3",
+                    story={"starter": True, "pokedex": True})
+    agent, _ = _scripted_agent(tmp_path, monkeypatch, [st])
+    walks = []
+    agent._grass_train = lambda s, grass, label, done, note=None, trainee=True: walks.append((label, done(s))) or "walked"
+    assert agent._victory_road_hook() == "" and not walks                # 목록이 없는 판
+    plan.WANT = plan.PLANS["SQUIRTLE"][:3]
+    assert agent._victory_road_hook() == "walked" and walks == [("Route 3", False)]
+    plan.HUNTS = plan.HUNT_TRIES
+    assert agent._victory_road_hook() == ""
+    plan.HUNTS, plan.BOXED = 0, {33}
+    assert agent._victory_road_hook() == ""
+    plan.BOXED, st.bag = set(), {}
+    assert agent._victory_road_hook() == ""

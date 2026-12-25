@@ -352,6 +352,14 @@ class WalkMixin:
                                              lambda s: "looking for an ODDISH or MEOWTH to learn CUT: use catch on "
                                                        "one, fight anything else", trainee=False)
                 return ""
+            if st.map_name == "Route3" and entry_plan.WANT and not st.in_battle:
+                from .guide import current
+                if getattr(current(st)[1], "key", "") != "misty" or not entry_plan.hunting(st):
+                    return ""
+                entry_plan.HUNTS += 1
+                return self._grass_train(st, entry_plan.ROUTE3_GRASS, "Route 3", lambda s: not entry_plan.hunting(s),
+                                         lambda s: "looking for a NIDORAN♂: use catch on it, fight anything else",
+                                         trainee=False)
             if st.map_name == "Route25" and not st.in_battle:
                 from .guide import (current, gym_train_level, _hurt, route25_next_trainer, ROUTE25_GRASS)
                 if (current(st)[1] is not None and current(st)[1].key == "misty"
@@ -1090,7 +1098,7 @@ class WalkMixin:
         if flown:
             return flown, target
         try:
-            patch = self._field_patch_up(self.mem.state())
+            patch = (self._use_stone(self.mem.state()) if entry_plan.WANT else "") or self._field_patch_up(self.mem.state())
         except (ValueError, AttributeError, IndexError):
             patch = ""
         if patch:

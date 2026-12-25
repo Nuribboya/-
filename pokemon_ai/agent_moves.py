@@ -187,7 +187,9 @@ class MovesMixin:
         tms = [n for n, q in st.bag.get("TMs & HMs", []) if q > 0]
         for move, (hm, mid), species in (("SURF", self.HMS["SURF"], self.SURF_SPECIES),
                                          ("STRENGTH", self.HMS["STRENGTH"], self.STRENGTH_SPECIES),
-                                         ("FLY", self.HMS["FLY"], self.FLY_SPECIES)):
+                                         ("FLY", self.HMS["FLY"], self.FLY_SPECIES),
+                                         # 추천 엔트리를 모으며 CUT 담당을 박스에 맡겼을 때
+                                         *([("CUT", self.HMS["CUT"], self.CUT_SPECIES)] if entry_plan.WANT else [])):
             if (hm in tms and not any(mv.id == mid for m in st.party for mv in m.moves)
                     and any(m.species_id in species for m in st.party)):
                 return move

@@ -34,6 +34,10 @@ class BattleMixin:
             return False
         if not st.in_battle or "wild" not in st.battle_kind or not foe or foe.hp == 0:
             return False
+        if entry_plan.wants(st, foe.species_id):
+            # 추천 엔트리 (3회차): 파티가 꽉 찼어도 (박스로 간다), 3마리만 키우는 판이어도 잡는다. 마스터볼은 썬더 몫
+            me = st.battle_player
+            return entry_plan._balls(st) > 0 and not (me and me.max_hp and me.hp < me.max_hp * 0.25)
         if len(st.party) >= 6 or not bag_count(st, BALLS) or self._skip_legend(foe):
             return False
         if foe.species_id in {m.species_id for m in st.party}:
@@ -52,6 +56,8 @@ class BattleMixin:
         if getattr(self, "team", "") == "core" and len(st.party) >= self.TEAM_TARGET:
             return False   # 사용자: 센 3마리만 키우는 판
         value = catch_value(st, foe.species_id)[0]
+        if entry_plan.WANT and len(st.party) >= 3 and value < 2:
+            return False   # 추천 엔트리를 모으는 판: 나머지 자리는 비워 둔다
         if len(st.party) >= 3 and value < 2:
             # 사용자(2회차): 다양하게 잡기 -> 팀에 이미 있는 타입뿐이면 굳이 안 잡고, 레벨도 스타팅 포켓몬과 가까운 쪽을 잡는다
             # (너무 낮으면 키우느라 오래 걸림). 관장 대비로 꼭 필요한 포켓몬(점수 2)은 예외
@@ -67,7 +73,7 @@ class BattleMixin:
         """team=core: 키울 3마리 (레벨 높은 순 3마리). even 이면 None (모두 키움)"""
         if getattr(self, "team", "even") != "core" or not st.party:
             return None
-        best = sorted(st.party, key=lambda m: -m.level)[:self.TEAM_TARGET]
+        best = sorted(st.party, key=lambda m: (not entry_plan.line_of(m.species_id), -m.level))[:self.TEAM_TARGET]
         return {(m.species_id, m.level) for m in best}
 
     def _trainees(self, st, foe) -> list:
@@ -96,6 +102,7 @@ class BattleMixin:
             if core is not None and (m.species_id, m.level) not in core:
                 continue   # 사용자: 센 3마리만 키우는 판
             out.append(m)
+        out = [m for m in out if entry_plan.line_of(m.species_id)] or out     # 추천 엔트리를 먼저 키운다
         # 피드백(game1): 사천왕 준비 중인데 배틀 안 훈련은 가장 낮은 VENONAT Lv29 를 내보냄 -> Lv50 4마리째가 될
         # 포켓몬 (Lv50 아래 가장 높은 쪽) 을 먼저
         lt = None
@@ -128,6 +135,7 @@ class BattleMixin:
         core = self._core(st)
         if core is not None:
             cands = [(i, m) for i, m in cands if (m.species_id, m.level) in core]
+        cands = [(i, m) for i, m in cands if entry_plan.line_of(m.species_id)] or cands
         try:
             from .guide import LEAGUE_LEVEL, current, league_ready
             league = current(st)[1] is not None and current(st)[1].key == "league" and not league_ready(st)
@@ -392,8 +400,8 @@ class BattleMixin:
         foe, me = st.battle_enemy, st.battle_player
         if not foe or not me:
             return None, None
-        if foe.species_id in LEGEND_FLAGS:
-            return self._legend_plan(st, scores, moves)
+        if foe.species_id in LEGEND_FLAGS or (foe.species_id == entry_plan.SNORLAX and self._want_catch(st)):
+            return self._legend_plan(st, scores, moves)          # 잠만보도 한 번뿐이고 포획률 25: 재우고 깎아서 던진다
         key = (foe.species_id, foe.level, foe.max_hp)
         fails = getattr(self, "_catch_fails", {})
         self._catch_fails = fails
@@ -474,13 +482,14 @@ class BattleMixin:
         from .advisor import BALLS, bag_count
         foe, me = st.battle_enemy, st.battle_player
         name = foe.species
+        what_is = "Legendary" if foe.species_id in LEGEND_FLAGS else "Wanted"
         if self._skip_legend(foe):
             # 사용자 요청: 프리저는 잡지 않는다 (도망치면 FOUGHT 플래그가 안 켜져 새는 그대로 남음)
             ran = self._run_from(foe)
             return (ran and "Not catching ARTICUNO (the plan skips it and goes to Victory Road), so RUN: " + ran), None
         balls = dict(st.bag.get("Poke Balls", []))
-        if balls.get("MASTER BALL", 0) > 0:
-            return f"Legendary {name}! Throwing the MASTER BALL (it never misses): " + self._legend_throw(), None
+        if balls.get("MASTER BALL", 0) > 0 and foe.species_id in LEGEND_FLAGS:
+            return f"{what_is} {name}! Throwing the MASTER BALL (it never misses): " + self._legend_throw(), None
         if not bag_count(st, BALLS):
             from .guide import BALL_MONEY
             # 프리저는 연분홍 상점의 하이퍼볼 (1200) 로 다녀온다 (guide._art_ball_trip 과 같은 기준)
@@ -499,7 +508,7 @@ class BattleMixin:
                 if slot is not None:
                     tries[key] = tries.get(key, 0) + 1
                     what = "put it to sleep" if want is LEGEND_SLEEP else "paralyze it"
-                    return None, (slot, f" (legendary {name}: {what} first, it is much easier to catch)")
+                    return None, (slot, f" ({what_is} {name}: {what} first, it is much easier to catch)")
             # 피드백(game4): 프리저 HP 32/160 에서 LAPRAS 로 울트라볼만 수십 번 (포획 확률 약 2%). 나와 있는 포켓몬에게
             # 재우기/마비 기술이 없으면 그 기술이 있는 동료로 한 번 바꾼다 (잠 2배, 마비 1.5배: pret CalcCatchRate)
             swaps = self.__dict__.setdefault("_legend_status_swaps", {})
@@ -511,16 +520,16 @@ class BattleMixin:
                     if mate:
                         swaps[key] = swaps.get(key, 0) + 1
                         what = "put it to sleep" if want is LEGEND_SLEEP else "paralyze it"
-                        return (f"Legendary {name}: {mate.species} can {what} (much easier to catch), so it comes "
+                        return (f"{what_is} {name}: {mate.species} can {what} (much easier to catch), so it comes "
                                 "in: " + self.do_switch(f"{mate.species} Lv{mate.level}")), None
         if foe.hp > foe.max_hp * 0.2:
             safe = [x for x in scores if moves[x[1]].pp > 0 and moves[x[1]].power and x[0] > 0
                     and 2 * self._max_damage(me, foe, moves[x[1]]) < foe.hp]   # 급소(2배)여도 안 쓰러짐
             if safe:
                 best = max(safe)
-                return None, (best[1], f" (legendary {name}: weakening it gently, even a critical hit cannot "
+                return None, (best[1], f" ({what_is} {name}: weakening it gently, even a critical hit cannot "
                                        "knock it out)")
-        return (f"Legendary {name} (HP {foe.hp}/{foe.max_hp}" + (f", {foe.status}" if foe.status else "")
+        return (f"{what_is} {name} (HP {foe.hp}/{foe.max_hp}" + (f", {foe.status}" if foe.status else "")
                 + "): throwing a ball: " + self._legend_throw()), None
 
     def _legend_throw(self) -> str:

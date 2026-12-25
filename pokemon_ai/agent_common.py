@@ -16,7 +16,7 @@ from pathlib import Path
 import anthropic
 from PIL import Image
 
-from . import journal, sevii
+from . import entry_plan, journal, sevii
 from .advisor import map_key as plain
 from .bridge import MGBABridge
 from .firered import FireRedMemory, GameState, G_MAIN, G_MAIN_IN_BATTLE_BYTE, G_SAVE_BLOCK1_PTR

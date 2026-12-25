@@ -47,6 +47,9 @@ MART_ITEMS = {
 # pret IndigoPlateau_PokemonCenter_1F: 센터 안 왼쪽 점원 (0,7). 고급상처약은 안 판다 (풀회복약/풀회복/기력의조각)
 MART_ITEMS["IndigoPlateau_PokemonCenter_1F"] = ["ULTRA BALL", "GREAT BALL", "FULL RESTORE", "MAX POTION", "REVIVE",
                                                 "FULL HEAL", "MAX REPEL"]
+# pret CeladonCity_DepartmentStore_4F_Items (추천 엔트리의 불꽃의돌)
+MART_ITEMS["CeladonCity_DepartmentStore_4F"] = ["POKE DOLL", "RETRO MAIL", "FIRE STONE", "THUNDER STONE", "WATER STONE",
+                                                "LEAF STONE"]
 MART_CLERK = {"CeladonCity_DepartmentStore_2F": "shop clerk at x=1, y=6",
               "IndigoPlateau_PokemonCenter_1F": "shop clerk at x=0, y=7"}   # 점원이 여럿인 가게: MART_ITEMS 를 파는 점원
 # 같은 가게의 둘째 점원 (물건 목록, 점원). pret CeladonCity_DepartmentStore_2F_Items / map.json 점원 (1,8)
@@ -57,7 +60,8 @@ PRICES = {"TM05": 1000, "TM15": 7500, "TM28": 2000, "TM31": 3000, "TM43": 3000, 
           "POKE BALL": 200, "GREAT BALL": 600, "ULTRA BALL": 1200, "POTION": 300, "SUPER POTION": 700,
           "HYPER POTION": 1200, "REVIVE": 1500, "FULL HEAL": 600, "ANTIDOTE": 100, "PARLYZ HEAL": 200,
           "AWAKENING": 250, "BURN HEAL": 250, "ICE HEAL": 250, "ESCAPE ROPE": 550, "REPEL": 350, "SUPER REPEL": 500,
-          "MAX REPEL": 700, "FULL RESTORE": 3000, "MAX POTION": 2500}
+          "MAX REPEL": 700, "POKE DOLL": 1000, "RETRO MAIL": 50,
+          "FIRE STONE": 2100, "THUNDER STONE": 2100, "WATER STONE": 2100, "LEAF STONE": 2100, "FULL RESTORE": 3000, "MAX POTION": 2500}
 
 BALLS = ("POKE BALL", "GREAT BALL", "ULTRA BALL", "MASTER BALL", "SAFARI BALL", "NET BALL", "DIVE BALL",
          "NEST BALL", "REPEAT BALL", "TIMER BALL", "LUXURY BALL", "PREMIER BALL")
@@ -436,6 +440,9 @@ def catch_value(state, sid: int) -> tuple[int, str]:
     owned = {m.species_id for m in state.party}
     if sid in owned:
         return 0, "already in your team"
+    from . import entry_plan
+    if entry_plan.wants(state, sid):
+        return 2, f"it is on your wanted team ({entry_plan.NAMES[entry_plan.line_of(sid)]})"
     if bst < WEAK_BST:  # MAGIKARP, CATERPIE 처럼 처음엔 싸우지 못하는 포켓몬
         return 0, "too weak to fight with for now"
     gym = next_gym(state)
@@ -459,7 +466,8 @@ def catch_value(state, sid: int) -> tuple[int, str]:
 
 def catch_tips(state, foe) -> list[str]:
     score, why = catch_value(state, foe.species_id)
-    if len(state.party) >= 6:
+    from . import entry_plan
+    if len(state.party) >= 6 and not entry_plan.wants(state, foe.species_id):
         return []
     if score == 0:
         # 성격별 잡기 기준(탐험가/와일드카드는 새 종류도 잡음)을 따를 수 있게 '처음 보는 종류' 인지만 알려 준다

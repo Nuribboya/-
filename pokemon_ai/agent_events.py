@@ -24,6 +24,11 @@ class EventsMixin:
         return not any(m.species_id in self.SURF_SPECIES or any(mv.id == self.SURF_ID for mv in m.moves)
                        for m in st.party)
 
+    def _surfer_first(self, st) -> bool:
+        """센터의 PC 를 서핑 포켓몬에게 먼저 쓸지. 추천 엔트리를 모으는 판은 라프라스를 받기 전에도 박스를 쓴다"""
+        from .guide import _s
+        return self._needs_surfer(st) and not (entry_plan.WANT and not _s(st, "lapras"))
+
     PC_RETRY_AFTER = 1200   # 3번 실패 뒤 20분 지나면 다시 시도
 
     LEGENDS = (145, 144, 146, 150)    # ZAPDOS, ARTICUNO, MOLTRES, MEWTWO
@@ -35,7 +40,11 @@ class EventsMixin:
         _cur, mons = self.mem.read_boxes()
         have = {m.species_id for m in st.party}
         viewer = self.__dict__.get("_viewer")
-        return next(((b, i, sp) for want in self.LEGENDS for b, i, sp in mons if sp == want and sp not in have
+        entry_plan.BOXED = {sp for _b, _i, sp in mons}
+        team = {entry_plan.line_of(sp) for sp in have}
+        # 추천 엔트리 (3회차): 파티가 꽉 차 박스로 간 포켓몬도 전설처럼 꺼낸다
+        want = [*self.LEGENDS, *(sp for f in entry_plan.WANT if f not in team for sp in entry_plan.LINES[f])]
+        return next(((b, i, sp) for w in want for b, i, sp in mons if sp == w and sp not in have
                      and not (viewer and viewer.benched(sp))), None), len(mons)
 
     def _legend_watch(self, st) -> None:
@@ -48,7 +57,7 @@ class EventsMixin:
         self._legend_watch_at = now + 600
         try:
             # 서핑 포켓몬이 없으면 센터의 PC 는 그쪽을 먼저 꺼낸다 (_pc_hook)
-            room = not self._needs_surfer(st) and (len(st.party) < 6 or self._deposit_slot(st) is not None)
+            room = not self._surfer_first(st) and (len(st.party) < 6 or self._deposit_slot(st) is not None)
             pick = self._boxed_legend(st)[0] if room else None
             guide.PC_WAITING = self.mem.species_name(pick[2]) if pick else ""
         except Exception:
@@ -74,10 +83,12 @@ class EventsMixin:
             self._pc_note = f"no legendary Pokemon waiting ({count} in the boxes)"
             return ""
         name = self.mem.species_name(pick[2])
-        out = self.do_pc_swap(pick)
+        planned = entry_plan.line_of(pick[2]) and pick[2] not in self.LEGENDS
+        out = self.do_pc_swap(pick, teach=False) if planned else self.do_pc_swap(pick)
         if any(m.species_id == pick[2] for m in self.mem.state().party):
             self._legend_fails, self._pc_note = 0, f"took {name} out"
-            return f"(Took {name} out of the PC box into the party: it is much stronger than the others.) " + out
+            why = "it is on the wanted team" if entry_plan.line_of(pick[2]) else "it is much stronger than the others"
+            return f"(Took {name} out of the PC box into the party: {why}.) " + out
         self._legend_fails = getattr(self, "_legend_fails", 0) + 1
         self._pc_note = f"{name} is in box {pick[0] + 1}, try {self._legend_fails} failed: {out.strip('() ')}"
         if self._legend_fails >= 2:
@@ -95,7 +106,7 @@ class EventsMixin:
             if guide.PC_GAVE_UP and time.time() - getattr(self, "_pc_gave_up_at", 0) > self.PC_RETRY_AFTER:
                 guide.PC_GAVE_UP, self._pc_fails = False, 0          # 포기는 영원하지 않게: 시간이 지나면 다시 시도
             if (not getattr(st, "in_battle", True) and str(getattr(st, "map_name", "")).endswith("_PokemonCenter_1F")
-                    and not self._needs_surfer(st)):
+                    and not self._surfer_first(st)):
                 return self._legend_hook(st)
             if (getattr(st, "in_battle", True) or not str(getattr(st, "map_name", "")).endswith("_PokemonCenter_1F")
                     or not self._needs_surfer(st) or guide.PC_GAVE_UP or not guide._s(st, "lapras")):
@@ -131,9 +142,25 @@ class EventsMixin:
     def _deposit_slot(self, st):
         """맡길 포켓몬: HM 기술이 없고 가장 레벨이 낮은 포켓몬 (가장 센 포켓몬은 빼고). 같으면 뒤쪽"""
         top = max(m.level for m in st.party)
+        if entry_plan.WANT:
+            return self._deposit_unplanned(st)
         cands = [(m.level, -i, i) for i, m in enumerate(st.party)
                  if not any(mv.id in self.HM_MOVE_IDS for mv in m.moves) and m.level < top]
         return min(cands)[2] if cands else None
+
+    def _deposit_unplanned(self, st):
+        """추천 엔트리를 모으는 판: 목록에 없는 포켓몬만 맡긴다. 비전기술을 아는 포켓몬은 남은 포켓몬이 그 기술을 알거나
+        배울 수 있을 때만 (그러면 _hm_to_teach 가 다시 가르친다)"""
+        teach = {self.HMS[k][1]: v for k, v in self.TEACH_SPECIES.items() if k in self.HMS}
+        out = []
+        for i, m in enumerate(st.party):
+            if entry_plan.line_of(m.species_id):
+                continue
+            rest = [o for k, o in enumerate(st.party) if k != i]
+            hms = [mv.id for mv in m.moves if mv.id in self.HM_MOVE_IDS]
+            if all(any(o.species_id in teach.get(h, ()) or any(mv.id == h for mv in o.moves) for o in rest) for h in hms):
+                out.append((bool(hms), m.level, -i, i))
+        return min(out)[3] if out else None
 
     def do_pc_swap(self, pick, drop: int | None = None, teach: bool = True) -> str:
         """pick 을 꺼낸다 (파티가 꽉 찼으면 한 마리 맡기고). pick=None 이면 drop 칸만 맡긴다 (시청자 부탁)"""
@@ -465,7 +492,8 @@ class EventsMixin:
                 else f" Tried to answer {ans} to quiz {idx + 1}, but the door did not open yet.")
 
     # (맵, 사람 좌표) -> 받으면 켜지는 story 플래그
-    GIFT_MONS = {("SilphCo_7F", 0, 7): ("lapras", "LAPRAS")}
+    GIFT_MONS = {("SilphCo_7F", 0, 7): ("lapras", "LAPRAS"),
+                 ("CeladonCity_Condominiums_RoofRoom", 7, 3): ("got_eevee", "EEVEE")}
 
     def _gift_mon_text(self, target: str) -> str:
         """선물 포켓몬: pret SilphCo_7F LaprasGuy 는 givemon 뒤 'Give a nickname?' YES/NO (기본 YES) 를 묻고 마지막에야

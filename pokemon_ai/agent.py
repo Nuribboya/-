@@ -148,7 +148,7 @@ class Agent(WalkMixin, FightMixin, BattleMixin, ItemsMixin, MovesMixin, EventsMi
 
     def style_block(self) -> str:
         from .personas import TEAM_TEXT
-        team = TEAM_TEXT.get(getattr(self, "team", ""), "")
+        team = TEAM_TEXT.get(getattr(self, "team", ""), "") + entry_plan.text()
         if getattr(self, "starter", ""):
             team += f"\nStarter: take {self.starter} in Oak's lab (not the others)."
         if not self.persona:
@@ -286,7 +286,7 @@ class Agent(WalkMixin, FightMixin, BattleMixin, ItemsMixin, MovesMixin, EventsMi
                               # 피드백 진단: 박스에 간 전설 포켓몬을 왜 못 꺼냈는지 (game1 의 썬더)
                               + (f" | pc: {self._pc_note[:200]}" if getattr(self, "_pc_note", "") else "")
                               + (f" | lead: {self._lead_note}" if getattr(self, "_lead_note", "") else "")
-                              + self._evolution_note(state)
+                              + self._evolution_note(state) + entry_plan.note(state)
                               # 사용자 요청 (사천왕 도전): 돈을 기력의조각/회복약에 나눠 샀는지 피드백에서 확인
                               + f" | ${getattr(state, 'money', 0)} " + self._league_bag_note(state)
                               + (f" | last league shop: {self._shop_log}" if getattr(self, "_shop_log", "") else "")
@@ -707,6 +707,7 @@ class Agent(WalkMixin, FightMixin, BattleMixin, ItemsMixin, MovesMixin, EventsMi
             return scene + "Continue with your plan."
         if last is not None and name not in ("fight", "catch", "run_away", "switch", "heal", "learn"):
             self._last_state = None
+            entry_plan.begin(self.workdir, self.starter, self.team, last)
             pc = self._viewer_pc(last) or self._pc_hook(last)
             if pc:
                 return pc

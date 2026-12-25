@@ -132,6 +132,8 @@ STORY_FLAGS = {
     "hideout_giovanni": 0x038,  # FLAG_HIDE_HIDEOUT_GIOVANNI: 로켓 아지트 지오반니를 이기면 사라짐
     "fuji": 0x23C,              # FLAG_RESCUED_MR_FUJI
     "poke_flute": 0x23D,        # FLAG_GOT_POKE_FLUTE
+    "got_eevee": 0x263,         # FLAG_GOT_EEVEE (무지개시티 저택 옥상 방)
+    "moon_stone": 0x15E,        # FLAG_HIDE_MT_MOON_1F_MOON_STONE: 달맞이산 1층 (3,2) 의 달의돌을 주우면 설정
     "tea": 0x2A6,               # FLAG_GOT_TEA
     "silph_freed": 0x053,       # FLAG_HIDE_SILPH_ROCKETS: 실프 11층 지오반니를 이기면 사라짐
     "secret_key": 0x1A8,        # FLAG_HIDE_POKEMON_MANSION_B1F_SECRET_KEY: 열쇠를 주우면 설정

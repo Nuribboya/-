@@ -45,10 +45,11 @@ class ItemsMixin:
         legend = st.battle_enemy is not None and st.battle_enemy.species_id in LEGEND_FLAGS
         if legend and not getattr(self, "_legend_throwing", False):
             return "Legendary battle: " + self.do_fight("BEST")     # _legend_plan 이 깎을지 던질지 정한다
-        if not legend and getattr(self, "team", "") == "core" and len(st.party) >= self.TEAM_TARGET:
+        planned = st.battle_enemy is not None and entry_plan.wants(st, st.battle_enemy.species_id)
+        if not (legend or planned) and getattr(self, "team", "") == "core" and len(st.party) >= self.TEAM_TARGET:
             return (f"Not catching: this game keeps {self.TEAM_TARGET} strong Pokemon only, so it fights for EXP instead. "
                     + self.do_fight("BEST"))
-        swap = None if legend else self._switch_plan(st, ("trainee",))
+        swap = None if legend or planned else self._switch_plan(st, ("trainee",))
         if swap:
             return swap
         if len(st.party) >= 6:
@@ -96,6 +97,9 @@ class ItemsMixin:
         s3 = self.mem.state()
         if foe and not s3.in_battle and (foe.species_id in {m.species_id for m in s3.party} - before_ids
                                          or len(s3.party) == len(st.party) == 6):
+            if entry_plan.line_of(foe.species_id):
+                entry_plan.BOXED.add(foe.species_id)            # 파티가 꽉 찼으면 박스로 갔다: 곧바로 꺼내러 가게
+                self._legend_watch_at = self._legend_quiet_until = 0
             if foe.species_id in LEGEND_FLAGS:
                 self.caption("say", f"The legendary {foe.species} was CAUGHT!")
             return f"Threw a {name}{note}: {foe.species} was CAUGHT! ({left} balls left)"
@@ -262,6 +266,24 @@ class ItemsMixin:
         fails[(item, slot)] = fails.get((item, slot), 0) + 1
         return f"{item} was NOT used on {mon.species} (the bag menu did not go as expected)."
 
+    def _use_stone(self, st) -> str:
+        """추천 엔트리: 가방의 달의돌/불꽃의돌을 그 포켓몬에게 쓴다. 진화 화면에서는 B 가 막혀 있다 (_guard_evolution)"""
+        bag = dict(st.bag.get("Items", []))
+        fails = self.__dict__.setdefault("_use_fails", {})
+        for i, m in enumerate(st.party):
+            stone = entry_plan.STONES.get(m.species_id)
+            if (st.in_battle or not stone or not bag.get(stone) or not entry_plan.line_of(m.species_id)
+                    or fails.get((stone, i), 0) >= 3):
+                continue
+            out = self.do_use_item(stone, i)
+            if self._finish_evolution():
+                self._close_field_menus()                       # 진화가 끝나면 가방 화면으로 돌아온다
+            now = self.mem.state()
+            if i < len(now.party) and now.party[i].species_id != m.species_id:
+                return f"Used the {stone}: {m.species} evolved into {now.party[i].species}!"
+            return out
+        return ""
+
     def _close_field_menus(self) -> None:
         """'HP was restored' 글 (HP 막대가 다 찬 뒤 A/B 를 기다림) -> 가방 -> 시작 메뉴를 B 로 닫는다. A 는 가방에서 다시
         도구를 고를 수 있어 안 쓴다. 필드 화면이 보이면 시작 메뉴까지 닫고 끝"""
@@ -338,7 +360,8 @@ class ItemsMixin:
         if getattr(self, "_in_detour", False):
             return ""
         st = self.mem.state()
-        if st.in_battle or st.map_name.startswith("PalletTown_ProfessorOaksLab") or "poke ball" in target.lower():
+        if st.in_battle or st.map_name.startswith(
+                ("PalletTown_ProfessorOaksLab", "CeladonCity_Condominiums_RoofRoom")) or "poke ball" in target.lower():
             return ""
         self.mem.state()                                    # surroundings() 가 경로를 채운다
         routes = getattr(self.mem, "routes", {}) or {}

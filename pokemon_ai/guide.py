@@ -13,7 +13,7 @@ import re
 from dataclasses import dataclass
 from typing import Callable
 
-from . import sevii
+from . import entry_plan, sevii
 from .firered import GameState
 
 
@@ -1334,7 +1334,8 @@ def _boxed_legend_line(state) -> str:
     if not PC_WAITING or town not in PC_TOWNS or not any(
             f"{town}_PokemonCenter_1F" in n and "no walkable" not in n for n in getattr(state, "nearby", []) or []):
         return ""
-    return (f"{PC_WAITING} is waiting in the PC box and is much stronger than your weakest Pokemon: go_to "
+    why = "is on your wanted team" if PC_WAITING in entry_plan.names() else "is much stronger than your weakest Pokemon"
+    return (f"{PC_WAITING} is waiting in the PC box and {why}: go_to "
             f"{town}_PokemonCenter_1F. The PC is used by itself in there.")
 
 
@@ -1343,6 +1344,8 @@ def now_line(stage_key: str, state: GameState) -> str:
         return f"RIGHT NOW ({state.map_name}): {trip}"      # 섬에서는 어느 단계든 심부름을 끝내야 관동으로 돌아간다
     if not getattr(state, "in_battle", False) and (boxed := _boxed_legend_line(state)):
         return f"RIGHT NOW ({state.map_name}): {boxed}"
+    if not getattr(state, "in_battle", False) and (side := entry_plan.line(stage_key, state)):
+        return f"RIGHT NOW ({state.map_name}): {side}"
     if stage_key in SURF_STAGES and not getattr(state, "in_battle", False):
         surf = _surfer_line(state)
         if surf:
