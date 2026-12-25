@@ -96,12 +96,17 @@ func TestPrepare(t *testing.T) {
 	if err := prepare(dir); err != nil || *n != 2 {
 		t.Fatal("그대로인데 다시 받음", *n, err)
 	}
-	// 화면 파일이 지워졌으면 다시 만든다
+	// 화면 파일이 지워졌거나, 새 자료로 바꾸는 도중에 꺼졌으면 다시 만든다
 	os.Remove(filepath.Join(dir, "app.html"))
 	if err := prepare(dir); err != nil {
 		t.Fatal(err)
 	}
 	read(t, dir, "app.html")
+	r["data/meta.json"] = `{"made":"2027-01-13"}`
+	update(dir)
+	if err := prepare(dir); err != nil || read(t, dir, "data/meta.json.js") != `bgData["data/meta.json"]={"made":"2027-01-13"};` {
+		t.Fatal("바꾸는 도중에 꺼진 뒤 옛 자료로 열림", err)
+	}
 }
 
 func TestBadDownload(t *testing.T) {

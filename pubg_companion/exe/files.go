@@ -128,13 +128,13 @@ type entry struct{ Path, Type, Sha string }
 func update(dir string) (int, error) {
 	ctx, stop := context.WithTimeout(context.Background(), 12*time.Second)
 	defer stop()
+	quick, stop := context.WithTimeout(ctx, 4*time.Second) // 목록이 늦으면 기다리지 않고 있는 자료로 연다
+	defer stop()
 	var need []entry
 	err := errors.New("목록 없음")
 	for _, ref := range refs {
 		var b []byte
-		quick, stop := context.WithTimeout(ctx, 3*time.Second)
 		b, err = get(quick, "/trees/"+url.PathEscape(ref+":pubg_companion")+"?recursive=1", "application/vnd.github+json")
-		stop()
 		if err == nil {
 			need, err = diff(dir, b)
 			break
@@ -158,6 +158,9 @@ func update(dir string) (int, error) {
 	wg.Wait()
 	if err := errors.Join(errs...); err != nil {
 		return 0, err
+	}
+	if len(need) > 0 { // 바꾸는 도중에 꺼지면 다음에 처음부터 다시 푼다
+		os.Remove(filepath.Join(dir, "build.txt"))
 	}
 	for i, e := range need {
 		if err := put(dir, e.Path, got[i]); err != nil {
