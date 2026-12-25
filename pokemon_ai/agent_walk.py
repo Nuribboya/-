@@ -1046,6 +1046,12 @@ class WalkMixin:
                 return f"({away} would lead away from the goal, so went to {guided} as the plan says) " + self.go_and_act(guided)
             note = f"({away} would lead away from the goal, so went to {guided} instead, as the plan says) "
             self._went = guided
+        spot = self._position()
+        lead = self._lead_for(self._went)
+        if lead or self._position() != spot:                # 메뉴를 여닫은 뒤의 자리에서 길을 다시 찾는다
+            note, (key, route) = lead + note, self._find_route(self._went)
+            if route is None:
+                return note + self._no_route(self._went)
         gang = self._fight_bikers(self._went)
         if gang:
             return note + gang
@@ -1061,7 +1067,7 @@ class WalkMixin:
 
     # ---- go_to: 떠나기 전에 ----
     def _go_to_errands(self, target: str) -> tuple[str, str]:
-        """걷기 전에 먼저 할 일 (가르치기, 장보기, 날아가기, 회복, 줍기, 선두 바꾸기). (한 일, 목표): 한 일이 있으면 그걸로 끝"""
+        """걷기 전에 먼저 할 일 (가르치기, 장보기, 날아가기, 회복, 줍기). (한 일, 목표): 한 일이 있으면 그걸로 끝"""
         if "tree" in target.lower():
             st = self.mem.state()
             if not st.in_battle and self._cut_to_teach(st):
@@ -1093,16 +1099,27 @@ class WalkMixin:
             return detour, target
         self._battle_heals = 0   # 배틀 밖에서 걸으면 다음 배틀의 회복약 횟수를 새로 센다
         self._bag_failed, self._bag_fails = set(), {}
-        target = self._guide_exit(target)
+        return "", self._guide_exit(target)
+
+    def _lead_for(self, dest: str) -> str:
+        """걷기 직전, 정말로 갈 곳에 맞는 포켓몬을 맨 앞에 세운다.
+        피드백(game1/2/4): 독수 앞에서 'switch VENUSAUR' (배틀 밖이라 에러) 반복, game2 는 독수에게 짐. 훈련용으로 약한
+        포켓몬을 맨 앞에 세운 채 관장에게 가면 첫 턴을 교체에 쓰고 센 포켓몬이 공짜로 맞는다.
+        피드백(game1, 칸나 방): 'go_to PokeMart' 를 공략대로 칸나 방으로 보내면서 선두는 모델이 말한 이름 (상점) 으로 골라
+        키우는 중인 LAPRAS Lv37 이 앞에 섬 -> 바뀐 목적지로 고르고, 사천왕 방 안에서는 어디로 가든 가장 센 포켓몬"""
+        from .bossbook import LEAGUE_TYPES
         try:
-            # 피드백(game1/2/4): 독수 앞에서 'switch VENUSAUR' (배틀 밖이라 에러) 반복, game2 는 독수에게 짐. 훈련용으로
-            # 약한 포켓몬을 맨 앞에 세운 채 관장에게 가면 첫 턴을 교체에 쓰고 센 포켓몬이 공짜로 맞는다
             now = self.mem.state()
-            boss = any(b in target.lower() for b in self.BOSSES) or self._rival_near(now)
-            lead = self._ensure_trainee_lead(strongest=boss or self._vr_strong_lead(now), toward=target)
+            boss = (any(b in dest.lower() for b in self.BOSSES) or now.map_name in LEAGUE_TYPES
+                    or self._rival_near(now) or self._vr_strong_lead(now))
+            for _ in range(2 if boss else 1):
+                fails = self.__dict__.get("_lead_fails", 0)
+                lead = self._ensure_trainee_lead(strongest=boss, toward=dest)
+                if lead or self.__dict__.get("_lead_fails", 0) == fails:
+                    return lead                             # 바꿨거나 바꿀 필요가 없다. 실패했으면 한 번 더
         except Exception:
-            lead = ""
-        return (lead + self.do_go_to(target) if lead else ""), target
+            pass
+        return ""
 
     @staticmethod
     def _rival_near(st) -> bool:

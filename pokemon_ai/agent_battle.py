@@ -267,6 +267,8 @@ class BattleMixin:
             from .bossbook import LEAGUE_TYPES
             # 피드백(game3): 시바 방에서 국화 방으로 가며 시바(격투/바위) 상성으로 LAPRAS 를 선두로 -> 국화전에 LAPRAS 선두.
             # 다음 사천왕 방으로 가는 길이면 그 방의 타입으로 고른다
+            # 공략의 목표에는 자리가 붙는다 ('PokemonLeague_AgathasRoom at x=6, y=2') -> 방 이름만 비교한다
+            toward = toward.split(" at x=")[0]
             room = toward if toward in LEAGUE_TYPES else st.map_name if st.map_name in LEAGUE_TYPES else (
                 "PokemonLeague_LoreleisRoom" if st.map_name == "IndigoPlateau_PokemonCenter_1F" else "")
             if room:
@@ -297,23 +299,39 @@ class BattleMixin:
             return ""
         mon = st.party[slot]
         self._open_party_slot(st, slot)
-        press = self._tap
-        press("A", 40)                                      # SUMMARY, 필드 기술..., SWITCH, ITEM, CANCEL
-        n_field = sum(1 for mv in mon.moves if mv.id in self.FIELD_MOVE_IDS)
-        for _ in range(1 + n_field):
-            press("DOWN", 8)
-        press("A", 40)                                      # SWITCH -> 바꿀 칸 고르기
-        press("LEFT", 12)                                   # 첫 칸
-        press("A", 120)                                     # 맞바꾸기
+        press, shown = self._tap, self._menu_shown()
+        if shown != "the map":                              # 메뉴가 안 열렸으면 A 를 누르지 않는다 (앞사람에게 말을 건다)
+            press("A", 40)                                  # SUMMARY, 필드 기술..., SWITCH, ITEM, CANCEL
+            n_field = sum(1 for mv in mon.moves if mv.id in self.FIELD_MOVE_IDS)
+            for _ in range(1 + n_field):
+                press("DOWN", 8)
+            press("A", 40)                                  # SWITCH -> 바꿀 칸 고르기
+            press("LEFT", 12)                               # 첫 칸
+            press("A", 120)                                 # 맞바꾸기
         for _ in range(4):
             press("B", 40)
         after = self.mem.state().party
         ok = bool(after) and after[0].species_id == mon.species_id and after[0].level == mon.level
         if not ok:
-            self._lead_retry_at = self.actions + 50
+            # 피드백(game2, 칸나 방): PARASECT Lv28 이 선두인 채 사천왕전. 한 번 실패하면 50번 행동 동안 다시 안 해서 배틀이
+            # 시작돼 버린다 -> 관장/사천왕 앞에서는 바로 다시 하고, 세 번 이어서 안 되면 쉰다
+            self._lead_fails = fails = self.__dict__.get("_lead_fails", 0) + 1
+            self._lead_retry_at = self.actions + (0 if strongest and fails % 3 else 50)
+            self._lead_note = f"{fails}x {mon.species.title()}{mon.level} not put first at {st.map_name} ({shown})"
             return ""
+        self._lead_fails = 0
         why = "as a viewer asked" if slot != planned else "for the leader battle" if strongest else "to share battle EXP"
         return f"({mon.species} Lv{mon.level} was put first in the party {why}) "
+
+    def _menu_shown(self) -> str:
+        """포켓몬 목록을 연 뒤 실제로 떠 있는 화면 (피드백에 남긴다). START 가 안 먹었으면 'the map'."""
+        try:
+            if self._party_open():
+                return "party screen"
+            cb, ow = self._cb2(), getattr(self.mem, "overworld_cb2", None)
+            return "the map" if cb and isinstance(ow, int) and cb == ow & ~1 else f"screen {cb:#x}"
+        except Exception:
+            return "screen unknown"
 
     def _wild_plan(self, st, scores, moves):
         """야생 배틀에서 잡기/키우기. (응답 문자열 또는 None, 쓸 기술 칸 또는 None)"""

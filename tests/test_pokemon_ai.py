@@ -4648,6 +4648,9 @@ def test_strongest_pokemon_leads_on_the_rivals_floor(tmp_path, monkeypatch):
     st = _overworld([_mon(92, 21, [122], hp=50, max_hp=50), _mon(3, 45, [75], hp=140, max_hp=140)], map_name="SilphCo_7F")
     agent, _ = _scripted_agent(tmp_path, monkeypatch, [st])
     asked = []
+    agent.mem.routes = {"silphco_11f": ("exit", ["UP"]), "silphco_3f": ("exit", ["UP"])}
+    monkeypatch.setattr(agent, "_walk_trip", lambda trip: None)
+    monkeypatch.setattr(agent, "_off_plan_exit", lambda t, k, kind: "")
     monkeypatch.setattr(agent, "_ensure_trainee_lead", lambda strongest=False, toward="": asked.append(strongest) or "")
     monkeypatch.setattr(agent, "_vr_strong_lead", lambda s: False)
     stage = {k: next(x for x in guide.STAGES if x.key == k) for k in ("silph", "sabrina")}
@@ -7859,12 +7862,75 @@ def test_lead_for_the_next_league_room_uses_that_rooms_types(tmp_path, monkeypat
     agent, _ = _scripted_agent(tmp_path, monkeypatch, [st])
     picked = []
     agent._party_cursor_fix = lambda slot: picked.append(slot)
-    agent._ensure_trainee_lead(strongest=True, toward="PokemonLeague_AgathasRoom")
+    agent._ensure_trainee_lead(strongest=True, toward="PokemonLeague_AgathasRoom at x=6, y=2")     # 공략이 쓰는 이름 그대로
     assert picked == [1], picked                   # 국화 방으로: VENUSAUR (EARTHQUAKE: 독에 2배)
     picked.clear()
     agent._lead_retry_at = 0                       # 가짜 브리지라 첫 교체가 '실패' 로 보여 잠깐 막힘
     agent._ensure_trainee_lead(strongest=True, toward="PokemonLeague_LancesRoom")
     assert picked == [2], picked                   # 목호 방으로: LAPRAS (ICE BEAM)
+
+
+def _at_the_league_door(tmp_path, monkeypatch, map_name="IndigoPlateau_PokemonCenter_1F"):
+    """game2 의 팀이 석영고원 센터 (또는 칸나 방) 에 있다. 공략은 칸나에게 가라고 한다"""
+    from pokemon_ai import guide
+    team = [_mon(47, 28, [147, 202, 77, 91], hp=79, max_hp=79), _mon(131, 36, [58, 34, 109, 57], hp=147, max_hp=147),
+            _mon(145, 53, [87, 97, 197, 65], hp=159, max_hp=159), _mon(6, 58, [332, 15, 53, 70], hp=170, max_hp=170)]
+    st = _overworld(team, map_name=map_name)
+    agent, bridge = _scripted_agent(tmp_path, monkeypatch, [st])
+    agent.team = "core"
+    monkeypatch.setattr(guide, "current", lambda s: (19, next(x for x in guide.STAGES if x.key == "league")))
+    agent.mem.routes = {"pokemonleague_loreleisroom at x=4, y=1": ("exit", ["UP"]), "indigoplateau_exterior": ("exit", ["DOWN"]),
+                        "lorelei": ("talk", ["UP"]), "person at x=6, y=5": ("talk", ["UP"])}
+    walked = []
+    monkeypatch.setattr(agent, "_walk_trip", lambda trip: walked.append(trip.key))
+    return agent, bridge, st, walked
+
+
+def test_the_first_pokemon_fits_where_the_ai_really_goes(tmp_path, monkeypatch):
+    """피드백(game1, 칸나 방): 'go_to PokeMart' 를 공략대로 칸나 방으로 보냈는데, 선두는 모델이 말한 상점으로 골라
+    키우는 중인 LAPRAS Lv37 이 칸나 앞에 섰다. 정말로 갈 곳으로 고른다"""
+    agent, _, st, walked = _at_the_league_door(tmp_path, monkeypatch)
+    asked = []
+    monkeypatch.setattr(agent, "_ensure_trainee_lead",
+                        lambda strongest=False, toward="": asked.append((strongest, toward.split(" at x=")[0])) or "")
+    for said in ("PokeMart", "IndigoPlateau_Exterior", "PokemonLeague_LoreleisRoom at x=4, y=1"):
+        agent.do_go_to(said)
+        assert asked == [(True, "PokemonLeague_LoreleisRoom")] and walked == ["pokemonleague_loreleisroom at x=4, y=1"], (said, asked)
+        asked.clear(), walked.clear()
+    st.map_name = "PokemonLeague_LoreleisRoom"                # 방 안에서는 사람 이름을 몰라도 가장 센 포켓몬
+    agent.do_go_to("person at x=6, y=5")
+    assert asked[0][0] is True and len(asked) == 1, asked
+
+
+def test_a_failed_order_change_before_a_boss_is_tried_again_at_once(tmp_path, monkeypatch):
+    """피드백(game2, 칸나 방): PARASECT Lv28 이 맨 앞인 채 사천왕전. 순서 바꾸기가 한 번 실패하면 50번 행동 동안 다시
+    하지 않았다. START 가 안 먹었을 때는 A 도 누르지 않는다 (앞사람에게 말을 걸게 된다)"""
+    agent, bridge, st, walked = _at_the_league_door(tmp_path, monkeypatch)
+    FIELD, PARTY = 0x08056645, agent.CB2_PARTY[0] | 1
+    game = {"screen": FIELD, "eat": 1, "cur": 0, "keys": []}
+    agent.mem.overworld_cb2 = FIELD
+    monkeypatch.setattr(agent, "_cb2", lambda: game["screen"] & ~1)
+    monkeypatch.setattr(agent, "_party_open", lambda wait=False: game["screen"] == PARTY)
+    monkeypatch.setattr(agent, "_party_cursor_fix", lambda slot, force=False: game.update(cur=slot))
+
+    def start_menu(s, row):
+        if game["eat"]:
+            game["eat"] -= 1                                  # 장면이 진행 중이라 START 가 안 먹음
+        else:
+            game["screen"] = PARTY
+    monkeypatch.setattr(agent, "_open_start_menu", start_menu)
+
+    def tap(key, wait=0):
+        game["keys"].append((key, game["screen"] == PARTY))
+        if game["screen"] == PARTY and key == "A" and [k for k, _ in game["keys"][-4:]] == ["A", "DOWN", "A", "LEFT", "A"][-4:]:
+            st.party[0], st.party[game["cur"]] = st.party[game["cur"]], st.party[0]
+        if key == "B":
+            game["screen"] = FIELD
+    monkeypatch.setattr(agent, "_tap", tap)
+    out = agent.do_go_to("PokemonLeague_LoreleisRoom at x=4, y=1")
+    assert st.party[0].species == "ZAPDOS" and "ZAPDOS Lv53 was put first" in out and len(walked) == 1, (out, game)
+    assert ("A", False) not in game["keys"], game["keys"]
+    assert "not put first at IndigoPlateau_PokemonCenter_1F (the map)" in agent._lead_note
 
 
 def test_no_second_switch_right_after_a_switch_in(tmp_path, monkeypatch):

@@ -263,6 +263,7 @@ class Agent(WalkMixin, FightMixin, BattleMixin, ItemsMixin, MovesMixin, EventsMi
                               + (f" | last teach: {self._teach_log}" if getattr(self, "_teach_log", "") else "")
                               # 피드백 진단: 박스에 간 전설 포켓몬을 왜 못 꺼냈는지 (game1 의 썬더)
                               + (f" | pc: {self._pc_note[:200]}" if getattr(self, "_pc_note", "") else "")
+                              + (f" | lead: {self._lead_note}" if getattr(self, "_lead_note", "") else "")
                               + self._evolution_note(state)
                               # 사용자 요청 (사천왕 도전): 돈을 기력의조각/회복약에 나눠 샀는지 피드백에서 확인
                               + f" | ${getattr(state, 'money', 0)} " + self._league_bag_note(state)
