@@ -19,14 +19,15 @@ jobs:
       - name: 만들기
         shell: bash
         run: sh exe/build.sh && sha256sum dist/BaegeuApp.exe
-      - name: 눌러 보기
-        env: { BG_EXE: '${{ github.workspace }}\pubg_companion\dist\BaegeuApp.exe' }
-        run: go test -v -count=1 ./exe
+      - name: 눌러 보기 (사용자 이름이 한글이고 띄어쓰기가 있는 컴퓨터처럼)
+        run: |
+          $env:GOCACHE = go env GOCACHE; $env:LOCALAPPDATA = 'C:\홍 길동'
+          $env:BG_EXE = (Resolve-Path dist\BaegeuApp.exe).Path; go test -v -count=1 ./exe
       - name: 엣지로 전체 화면 점검
         if: always()
         run: |
           $env:PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD = 1; npm install --no-save --no-package-lock --silent playwright
-          $env:BROWSER = 'msedge'; node tools/check.js "$env:LOCALAPPDATA\BaegeuApp"
+          $env:BROWSER = 'msedge'; node tools/check.js 'C:\홍 길동\BaegeuApp'
       - name: 백신 검사
         if: always()
         run: |

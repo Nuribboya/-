@@ -63,7 +63,7 @@ func run() error {
 	}
 	to := monitor()
 	c := exec.Command(exe, "--app="+page(dir), "--user-data-dir="+profile, "--no-first-run", "--no-default-browser-check", "--disable-sync",
-		"--disable-background-mode", "--hide-crash-restore-bubble", fmt.Sprintf("--window-position=%d,%d", to.Left+40, to.Top+40))
+		"--lang=ko", "--disable-background-mode", "--hide-crash-restore-bubble", fmt.Sprintf("--window-position=%d,%d", to.Left+40, to.Top+40))
 	c.Dir = dir
 	if err := c.Start(); err != nil {
 		return err
