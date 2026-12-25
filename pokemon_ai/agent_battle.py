@@ -119,7 +119,8 @@ class BattleMixin:
             # 피드백(game1): 라프라스가 쓰러지자 챔피언로드에서 PARASECT Lv27 을 훈련으로 내보냄 -> 리그 준비 중엔
             # 리그용으로 키우는 그 포켓몬만 (사용자: 라프라스를 키워서 밀기)
             out = [m for m in out if (m.species_id, m.level) == pick]
-        return sorted(out, key=lambda m: ((m.species_id, m.level) != pick, m.species_id != self.FOCUS_TRAINEE, m.level))
+        focus = None if entry_plan.WANT else self.FOCUS_TRAINEE
+        return sorted(out, key=lambda m: ((m.species_id, m.level) != pick, m.species_id != focus, m.level))
 
     # pret src/data/party_menu.h sFieldMoves: 파티 화면 하위 메뉴는 SUMMARY, (기술 순서대로) 필드 기술, SWITCH, ITEM, CANCEL
     FIELD_MOVE_IDS = frozenset({148, 15, 19, 70, 57, 249, 127, 100, 91, 208, 135, 230})
@@ -154,6 +155,8 @@ class BattleMixin:
                 return max(below, key=lambda im: (im[1].level, -im[0]))[0]
         if not cands:
             return None
+        if entry_plan.WANT:              # 추천 엔트리: 가장 뒤처진 포켓몬부터 (높은 쪽부터 키우면 나머지는 그대로 남는다)
+            return min(cands, key=lambda im: (not any(mv.power for mv in im[1].moves), im[1].level))[0]
         try:
             from .advisor import mult, next_gym, types_of
             gym = next_gym(st)
@@ -283,7 +286,7 @@ class BattleMixin:
 
     def _change_for_free(self, st):
         """'Will you change POKeMON?' 이 떠 있을 때: 다음 상대에게 훨씬 나은 포켓몬이 있으면 YES 를 누르고 바꾼다.
-        바꾸러 갔으면 (포켓몬, 다음 상대). 아니면 None (B = NO 로 넘긴다)"""
+        그런 포켓몬이 없으면 키울 포켓몬 (_share_next). 바꾸러 갔으면 (포켓몬, 다음 상대, 까닭). 아니면 None (B = NO 로 넘긴다)"""
         from .advisor import free_switch
         me, foe = st.battle_player, self._next_foe()
         if not me or me.hp == 0 or foe is None:
@@ -291,9 +294,9 @@ class BattleMixin:
         book = getattr(self, "bossbook", None) if str(st.map_name).startswith("PokemonLeague_") else None
         better = free_switch(st.party, me, foe, (lambda m: book.foe_factor(foe.species, m.species)) if book else None,
                              self._viewer_benched)
-        if not better:
+        mon, why = (better[0], "free") if better else (self._share_next(st, me, foe), "share")
+        if mon is None:
             return None
-        mon = better[0]
         guess = [m for m in st.party if m is not next((x for x in st.party if x.species_id == me.species_id
                                                        and x.level == me.level), None)].index(mon) + 1
         self.bridge.press("A", hold=6, wait=40)             # YES
@@ -306,7 +309,28 @@ class BattleMixin:
             return None
         self.bridge.press("A", hold=6, wait=40)             # SHIFT / SUMMARY / CANCEL
         self.bridge.press("A", hold=6, wait=60)             # SHIFT
-        return mon, foe
+        return mon, foe, why
+
+    SHARE_HP = 0.6           # 센 포켓몬이 다시 들어오며 한 대 맞으니, 이보다 HP 가 적으면 그냥 이어서 싸운다
+
+    def _share_next(self, st, me, foe):
+        """사용자: 레벨 분배가 잘 안 됨 (2회차 게임2: 리자몽 36 -> 55 동안 꼬렛은 14 -> 19). 경험치를 받을 명단은 상대가 한 마리
+        나올 때마다 새로 만들어진다 (pret battle_util.c OpponentSwitchInResetSentPokesToOpponentValue: 그때 나와 있는 포켓몬만).
+        그래서 키울 포켓몬이 맨 앞에 나왔다가 바뀌면 첫 상대의 경험치만 나눠 받았다 -> 보통 트레이너와 싸울 때는 다음 상대
+        앞에도 공짜로 내보낸다. 상대가 세면 _switch_plan 이 바로 센 포켓몬과 바꾼다 (맞는 쪽은 센 포켓몬)"""
+        top = max(m.level for m in st.party)
+        if ("trainer" not in (st.battle_kind or "") or "double" in st.battle_kind or boss_battle(st)
+                or str(st.map_name).startswith("PokemonLeague_") or me.level <= top - self.TRAIN_GAP
+                or me.hp < me.max_hp * self.SHARE_HP):
+            return None
+        core = self._core(st)
+        weak = [m for m in st.party if m.hp >= m.max_hp * 0.5 and m.level <= top - self.TRAIN_GAP
+                and (core is None or (m.species_id, m.level) in core) and not self._viewer_benched(m)
+                # 레벨 차가 작아 _switch_plan 이 바꿔 주지 않는 포켓몬은 스스로 싸울 만한 상대에게만
+                and (foe.level <= m.level + 4 or m.level <= top - self.STRONG_GAP)
+                and any(mv.power and mv.pp > 0 for mv in m.moves)]
+        weak = [m for m in weak if entry_plan.line_of(m.species_id)] or weak
+        return min(weak, key=lambda m: m.level, default=None)
 
     def _ensure_trainee_lead(self, strongest: bool = False, toward: str = "") -> str:
         """길을 걷기 전에 키울 포켓몬을 맨 앞으로 (START -> POKeMON -> 그 포켓몬 -> SWITCH -> 첫 칸).
@@ -683,15 +707,19 @@ class BattleMixin:
             else:
                 st = self._skim()
         if swap:
-            mon, foe = swap
+            mon, foe, why = swap
             me = st.battle_player
             if me and (me.species_id, me.level) == (mon.species_id, mon.level):
-                self._switch_lock = (mon.species_id, mon.level, foe.species_id, foe.max_hp)
-                self.__dict__.setdefault("_matchup_swaps", set()).add((foe.species_id, foe.level, foe.max_hp))
-                self._count_switch("free", f"{mon.species.title()}{mon.level} vs {foe.species.title()}{foe.level}")
-                said.append(f"{mon.species} came in for free, before {foe.species} was sent out.")
+                if why == "free":        # 경험치를 나누러 나온 포켓몬은 센 포켓몬과 다시 바꿀 수 있어야 한다
+                    self._switch_lock = (mon.species_id, mon.level, foe.species_id, foe.max_hp)
+                    self.__dict__.setdefault("_matchup_swaps", set()).add((foe.species_id, foe.level, foe.max_hp))
+                else:                    # 똑같은 상대가 이어서 나와도 (같은 종류, 레벨, HP) '이미 바꿨다' 로 갇히지 않게
+                    self.__dict__.setdefault("_matchup_swaps", set()).discard((foe.species_id, foe.level, foe.max_hp))
+                self._count_switch(why, f"{mon.species.title()}{mon.level} vs {foe.species.title()}{foe.level}")
+                said.append(f"{mon.species} came in for free, before {foe.species} was sent out"
+                            + (", to share the EXP." if why == "share" else "."))
             else:
-                self._count_switch("free failed", f"{mon.species.title()}{mon.level} vs {foe.species.title()}{foe.level}")
+                self._count_switch(f"{why} failed", f"{mon.species.title()}{mon.level} vs {foe.species.title()}{foe.level}")
         grew = [f"{b.species} grew to Lv{b.level}." if b.species_id == a.species_id else f"{a.species} evolved into {b.species}!"
                 for a, b in zip(before, st.party) if (b.species_id, b.level) != (a.species_id, a.level)]
         if not end:         # 여섯 번 이어지면 막힘으로 신고된다: 어디서 멈췄는지 보이게

@@ -11296,6 +11296,55 @@ def test_no_free_switch_without_a_better_pokemon(tmp_path, monkeypatch):
     assert "Next foe" in agent.execute("fight", {"move": "BEST"}) and not game.done
 
 
+def test_a_weak_pokemon_shares_the_exp_of_every_foe(tmp_path, monkeypatch):
+    """사용자: 레벨 분배. 트레이너의 다음 상대마다 키울 포켓몬이 공짜로 먼저 나오고, 센 포켓몬과 다시 바꿀 수 있다"""
+    turtle, low, mid = _fighter(), _fighter(19, 20, (33,), 60), _fighter(41, 30, (44,), 80)
+    foes = [_weak(41, 40, 40), _weak(41, 40, 40), _weak(41, 40, 40)]                # 셋이 똑같다
+    agent, game = _text_battle(tmp_path, monkeypatch, [turtle, mid, low], foes)
+    agent._matchup_swaps = {(41, 40, 40)}
+    out = agent.execute("fight", {"move": "BEST"})
+    assert game.me is low and "RATTATA came in for free, before ZUBAT was sent out, to share the EXP." in out, out
+    assert agent._switch_note().startswith(" | switches: share 1")
+    monkeypatch.setattr(agent, "do_switch", lambda who: "to " + who)
+    assert agent._switch_plan(agent.mem.state()).endswith("to BLASTOISE Lv55")       # 바로 센 포켓몬이 맞아 준다
+
+
+def test_no_exp_sharing_when_it_would_cost_the_battle(tmp_path, monkeypatch):
+    from types import SimpleNamespace as NS
+    turtle, low, foe = _fighter(), _fighter(19, 20, (33,), 60), _weak(41, 40, 40)
+    agent, _ = _text_battle(tmp_path, monkeypatch, [turtle, low], [_weak()])
+
+    def pick(party=(turtle, low), me=turtle, foe=foe, **kw):
+        st = NS(party=list(party), battle_kind=kw.get("kind", "trainer"), map_name=kw.get("where", "Route3"), foe_trainer=kw.get("who", 0))
+        return agent._share_next(st, me, foe)
+    assert pick() is low
+    assert pick(where="PewterCity_Gym") is None and pick(where="PokemonLeague_LancesRoom") is None
+    assert pick(kind="wild") is None and pick(kind="trainer double") is None
+    hurt = _fighter(); hurt.hp = 100
+    assert pick((hurt, low), hurt) is None                                          # 센 포켓몬의 HP 가 적다
+    tired = _fighter(19, 20, (33,), 60); tired.hp = 29
+    assert pick((turtle, tired)) is None and pick((turtle, _fighter(19, 20, (45,), 60))) is None
+    near = _fighter(19, 51, (33,), 90)                                              # 다시 바꿔 주지 않는 레벨 차
+    assert pick((turtle, near)) is near and pick((turtle, near), foe=_weak(41, 56, 40)) is None
+    assert pick((turtle, _fighter(19, 54, (33,), 90))) is None                      # 이미 고르다
+    monkeypatch.setattr(agent, "_viewer_benched", lambda m: m.species == "RATTATA")
+    assert pick() is None
+
+
+def test_the_lowest_of_the_wanted_team_is_trained_first(tmp_path, monkeypatch, plan):
+    from pokemon_ai.agent import Agent
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "test")
+    agent = Agent(FakeBridge(*build_world()), workdir=tmp_path)
+    party = [_fighter(6, 40), _fighter(131, 33), _fighter(50, 22, (89,)), _fighter(96, 27), _fighter(19, 5, (33,))]
+    st = _overworld(party)
+    agent.team, agent.TEAM_TARGET = "core", 5
+    plan.WANT = (4, 131, 50, 96)
+    assert agent._trainee_slot(st) == 2
+    assert agent._trainees(_battle_state(party, "wild", active=party[0], enemy=_weak(41, 20, 40)), _weak(41, 20, 40))[0].species_id == 50
+    plan.WANT = ()
+    assert agent._trainee_slot(st) == 1                                              # 추천 엔트리가 없는 판은 그대로
+
+
 def test_free_switch_backs_out_when_the_cursor_is_lost(tmp_path, monkeypatch):
     """커서가 안 움직이면 엉뚱한 포켓몬을 고르지 않고 나가서 그대로 싸운다"""
     zap, turtle = _bird_and_turtle()
