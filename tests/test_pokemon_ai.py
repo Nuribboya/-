@@ -6257,6 +6257,11 @@ def test_hm02_is_skipped_when_it_would_send_the_game_back(monkeypatch):
     assert "FLY" not in guide.now_line("league", st)
     st.map_name = "SaffronCity"
     assert "FLY" not in guide.now_line("league", st) and "Route6_NorthEntrance" in guide.now_line("league", st)
+    # 피드백(game4, 디그다굴 (68,53)): 굴 안이면 되돌아가는 쪽이 짧고 (456 / 601 걸음), 2번도로로 나왔으면 그냥 간다
+    cave = _before_blaine("DiglettsCave_B1F")
+    assert guide.current(cave)[1].key == "hm02" and "DiglettsCave_SouthEntrance" in guide.now_line("hm02", cave)
+    for here in ("Route2", "Route2_EastBuilding", "ViridianCity", "Route1", "PalletTown", "Route21_North"):
+        assert guide.current(_before_blaine(here))[1].key == "blaine", here
     # 날 포켓몬이나 나무를 벨 포켓몬이 없으면 건너뛴다
     for party in ([_mon(131, 39, [57]), _mon(44, 33, [15])], [_mon(145, 50, [65]), _mon(131, 39, [57])]):
         assert guide.current(_before_blaine("SaffronCity", party))[1].key == "blaine"

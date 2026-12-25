@@ -54,9 +54,16 @@ def _has_cutter(st) -> bool:
                for m in getattr(st, "party", []) or [])
 
 
+# 디그다굴을 북쪽으로 나온 뒤 (2번도로부터 남쪽 바다까지). 원작 지도로 재면 굴 가운데 (33,29) 에서 반반이고, 나온 뒤에는
+# 되돌아가는 쪽이 더 길다
+_NEAR_CINNABAR = ("Route2_", "ViridianCity", "PalletTown", "Route21_")
+
+
 def _hm02_done(st) -> bool:
-    """받았거나, 받아도 쓸 수 없거나, 홍련섬에 이미 가서 되돌아가면 손해일 때"""
+    """받았거나, 받아도 쓸 수 없거나, 홍련섬에 이미 갔거나 다 와서 되돌아가면 손해일 때"""
+    here = str(getattr(st, "map_name", "") or "")
     return bool(_s(st, "hm02") or _s(st, "map_CinnabarIsland") or _past_route23(st)
+                or here in ("Route1", "Route2") or here.startswith(_NEAR_CINNABAR)
                 or not _has_flyer(st) or not _has_cutter(st))
 
 
