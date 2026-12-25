@@ -291,6 +291,7 @@ class Agent(WalkMixin, FightMixin, BattleMixin, ItemsMixin, MovesMixin, EventsMi
                               + f" | ${getattr(state, 'money', 0)} " + self._league_bag_note(state)
                               + (f" | last league shop: {self._shop_log}" if getattr(self, "_shop_log", "") else "")
                               + self._count_league_trip(state) + self._pace_note()
+                              + (self.local.time_note() if hasattr(getattr(self, "local", None), "time_note") else "")
                               + (f" | learned leads: {self.bossbook.summary()}"
                                  if getattr(self, "bossbook", None) and self.bossbook.summary() else ""),
                               gym_loss=self._gym_loss_text(state),

@@ -108,6 +108,35 @@ class OllamaModel:
         self.num_ctx = num_ctx  # 문맥 크기: 작을수록 그래픽 메모리를 덜 씀 (한 턴 프롬프트는 보통 2~3천 토큰)
         # 답(JSON 한 줄)의 최대 길이. thinking 모델이 생각만 길게 하다 문맥을 다 쓰는 것도 막는다
         self.num_predict = num_predict
+        self.answers: list[tuple] = []      # 최근 답들: (걸린 초, 불러오기, 읽기, 쓰기, 읽은 토큰, 쓴 토큰)
+        self._gpu, self._gpu_at = "", 0.0
+
+    def _note_time(self, took: float, resp: dict) -> None:
+        sec = lambda k: (resp.get(k) or 0) / 1e9
+        self.answers.append((took, sec("load_duration"), sec("prompt_eval_duration"), sec("eval_duration"),
+                             resp.get("prompt_eval_count") or 0, resp.get("eval_count") or 0))
+        del self.answers[:-40]
+
+    def _gpu_share(self) -> str:
+        """모델이 그래픽카드에 얼마나 올라가 있나 (100% 아래면 나머지는 CPU 가 해서 크게 느려진다). 10분에 한 번만 묻는다"""
+        if not self._gpu_at or time.time() - self._gpu_at > 600:
+            self._gpu, self._gpu_at = "", time.time()
+            try:
+                with urllib.request.urlopen(self.url + "/api/ps", timeout=2) as r:
+                    m = next(m for m in json.loads(r.read())["models"] if m.get("name", "").startswith(self.model))
+                self._gpu = f", GPU {m.get('size_vram', 0) / m['size']:.0%}"
+            except (OSError, ValueError, LookupError, StopIteration, TypeError, AttributeError):
+                pass
+        return self._gpu
+
+    def time_note(self) -> str:
+        """피드백(12-25): 행동은 빨라졌는데 AI 답이 4.9초 -> 11초. 줄을 선 것인지 그래픽카드가 느려진 것인지 나눠 본다"""
+        if not self.answers:
+            return ""
+        took, load, read, write, r_tok, w_tok = (sum(c) / len(self.answers) for c in zip(*self.answers))
+        queue = max(took - load - read - write, 0)
+        return (f" | model: {took:.1f}s per answer = queue {queue:.1f} + load {load:.1f} + read {read:.1f} ({r_tok:.0f} tokens)"
+                f" + write {write:.1f} ({w_tok:.0f} tokens){self._gpu_share()}")
 
     temperature = 0.3  # 판마다 다르게 (성격별) 바뀐다
 
@@ -163,9 +192,11 @@ class OllamaModel:
             body["think"] = self.think
         req = urllib.request.Request(self.url + "/api/chat", data=json.dumps(body).encode(),
                                      headers={"Content-Type": "application/json"})
+        t0 = time.time()
         try:
             with urllib.request.urlopen(req, timeout=self.timeout) as r:
                 resp = json.loads(r.read().decode())
+            self._note_time(time.time() - t0, resp)
             self._make_room(resp, len(user_text))
             return resp
         except urllib.error.HTTPError as e:

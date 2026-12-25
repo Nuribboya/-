@@ -10874,6 +10874,42 @@ def test_status_report_shows_the_pace(tmp_path, monkeypatch):
     assert agent._pace_note() == ""
 
 
+def test_status_report_splits_the_model_time(monkeypatch):
+    """AI 답 시간을 줄 서기/불러오기/읽기/쓰기로 나눈다. Ollama 가 숫자를 안 주거나 꺼져 있어도 보고는 나간다"""
+    import io
+    from pokemon_ai import hybrid
+    clock, asked = [1000.0], []
+    answer = {"message": {"content": "{}"}, "load_duration": 0, "prompt_eval_duration": 1_500_000_000,
+              "eval_duration": 2_500_000_000, "prompt_eval_count": 2300, "eval_count": 90}
+    ps = {"models": [{"name": "qwen3-vl:4b-instruct", "size": 200, "size_vram": 150}]}
+
+    def urlopen(req, timeout):
+        url = getattr(req, "full_url", req)
+        asked.append(url.rsplit("/", 1)[1])
+        if url.endswith("/api/ps"):
+            if ps is None:
+                raise hybrid.urllib.error.URLError("off")
+            return io.BytesIO(json.dumps(ps).encode())
+        clock[0] += 10
+        return io.BytesIO(json.dumps(answer).encode())
+    monkeypatch.setattr(hybrid.urllib.request, "urlopen", urlopen)
+    monkeypatch.setattr(hybrid.time, "time", lambda: clock[0])
+    m = hybrid.OllamaModel("qwen3-vl:4b-instruct")
+    assert m.time_note() == "" and asked == []
+    for _ in range(50):
+        m.chat("s", "u", None)
+    want = " | model: 10.0s per answer = queue 6.0 + load 0.0 + read 1.5 (2300 tokens) + write 2.5 (90 tokens)"
+    assert m.time_note() == m.time_note() == want + ", GPU 75%"
+    assert len(m.answers) == 40 and asked.count("ps") == 1             # 10분에 한 번만 묻는다
+    clock[0] += 601
+    ps = None
+    assert m.time_note() == want
+    answer = {"message": {"content": "{}"}}
+    m.answers.clear()
+    m.chat("s", "u", None)
+    assert m.time_note().startswith(" | model: 10.0s per answer = queue 10.0 + load 0.0")
+
+
 # ---- 상대가 쓰러진 뒤의 글을 한 행동 안에서 끝까지 ----------------------------------------------
 class _TextBattle(FakeBridge):
     """배틀의 글과 질문을 프레임 단위로 흉내 (pret battle_scripts_1.s, battle_script_commands.c 의 순서와 버튼 규칙).
