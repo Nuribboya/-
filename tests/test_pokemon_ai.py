@@ -10894,15 +10894,18 @@ def test_status_report_splits_the_model_time(monkeypatch):
         return io.BytesIO(json.dumps(answer).encode())
     monkeypatch.setattr(hybrid.urllib.request, "urlopen", urlopen)
     monkeypatch.setattr(hybrid.time, "time", lambda: clock[0])
+    card = ["97, 1905, 2100, 71, 7900, 8188, 118.20, 120.00\n"]
+    monkeypatch.setattr(hybrid.subprocess, "run", lambda *a, **k: SimpleNamespace(stdout=card[0]))
     m = hybrid.OllamaModel("qwen3-vl:4b-instruct")
     assert m.time_note() == "" and asked == []
     for _ in range(50):
         m.chat("s", "u", None)
     want = " | model: 10.0s per answer = queue 6.0 + load 0.0 + read 1.5 (2300 tokens) + write 2.5 (90 tokens)"
-    assert m.time_note() == m.time_note() == want + ", GPU 75%"
+    assert m.time_note() == m.time_note() == want + (
+        ", GPU 75% (card: busy 97%, 1905/2100 MHz, 71 C, memory 7900/8188 MB, 118.20/120.00 W)")
     assert len(m.answers) == 40 and asked.count("ps") == 1             # 10분에 한 번만 묻는다
     clock[0] += 601
-    ps = None
+    ps, card[0] = None, ""                                             # Ollama 가 꺼졌고 NVIDIA 카드도 아니다
     assert m.time_note() == want
     answer = {"message": {"content": "{}"}}
     m.answers.clear()

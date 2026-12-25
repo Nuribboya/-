@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import json
 import re
+import subprocess
 import time
 import urllib.error
 import urllib.request
@@ -127,7 +128,22 @@ class OllamaModel:
                 self._gpu = f", GPU {m.get('size_vram', 0) / m['size']:.0%}"
             except (OSError, ValueError, LookupError, StopIteration, TypeError, AttributeError):
                 pass
+            self._gpu += self._card_note()
         return self._gpu
+
+    @staticmethod
+    def _card_note() -> str:
+        """피드백(12-25): 모델은 100% 그래픽카드에 있는데 1초에 9토큰만 씀 (줄 서기는 2초뿐). 다른 프로그램이 카드를 쓰는지,
+        뜨거워서 느려졌는지, 메모리가 꽉 찼는지 본다. NVIDIA 가 아니면 빈칸. 프로그램 이름은 적지 않는다 (공개되는 보고서)"""
+        try:
+            out = subprocess.run(["nvidia-smi", "--query-gpu=utilization.gpu,clocks.sm,clocks.max.sm,temperature.gpu,"
+                                  "memory.used,memory.total,power.draw,power.limit", "--format=csv,noheader,nounits"],
+                                 capture_output=True, text=True, timeout=5,
+                                 creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0)).stdout
+            busy, mhz, top, heat, used, total, watt, limit = [v.strip() for v in out.splitlines()[0].split(",")]
+            return f" (card: busy {busy}%, {mhz}/{top} MHz, {heat} C, memory {used}/{total} MB, {watt}/{limit} W)"
+        except (OSError, ValueError, IndexError, subprocess.SubprocessError):
+            return ""
 
     def time_note(self) -> str:
         """피드백(12-25): 행동은 빨라졌는데 AI 답이 4.9초 -> 11초. 줄을 선 것인지 그래픽카드가 느려진 것인지 나눠 본다"""
