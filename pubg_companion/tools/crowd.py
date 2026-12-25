@@ -3,7 +3,7 @@
 s: 250m 안에 내린 사람 중 t분 넘게 산 비율(%), 255 = 자료 부족. l: 그 표본 수 = (b/4)^2. 내린 뒤 4분 동안 15m도 안 움직인 사람(잠수)은 뺀다
 p: 그 자리의 예상 생존 비율(%) x2. 150m 가우시안 평균을 붐빔 순위별 생존 비율 쪽으로 50명만큼 당긴 값
 f: 비행기 경로에서 250m 멀어질 때마다의 인원 배수. k: 판 수, a: 맵 평균 생존 비율
-z, sh: 자기장 값(zones.py). 여기서는 그대로 둔다
+z, sh, gap: 자기장 값(zones.py). 여기서는 그대로 둔다
 사용: python3 crowd.py <fetch 폴더> <map> [시작 비율 끝 비율 출력 폴더]   (경기를 시간순으로 놓고 그 구간만 쓴다)"""
 import sys,os,json,glob,base64
 import numpy as np
@@ -53,6 +53,6 @@ def main(folder,m,a=0.,b=1.,out=HERE+'/data'):
     f=nu/np.maximum(de,1e-9);f=np.where(de>de.sum()*.002,f,np.nan);f/=np.nanmax(f);last=.02
     for i in range(16):last=f[i]=last if np.isnan(f[i]) else max(.02,f[i])
     f=np.minimum.accumulate(f);b64=lambda z:base64.b64encode(np.round(z).clip(0,255).astype(np.uint8).tobytes()).decode()
-    j={'n':src['n'],'g':src['g'],'e':b64(32*np.sqrt(E)),'m':b64(32*np.sqrt(Q)),'s':b64(s),'l':b64(4*np.sqrt(T)),'p':b64(200*PS),'t':tm,'f':[round(float(v),2) for v in f],'k':k,'a':round(100*ok.mean()),'d':[L[0][0]['at'][:10],L[-1][0]['at'][:10]]}|{q:src[q] for q in('z','sh') if q in src}
+    j={'n':src['n'],'g':src['g'],'e':b64(32*np.sqrt(E)),'m':b64(32*np.sqrt(Q)),'s':b64(s),'l':b64(4*np.sqrt(T)),'p':b64(200*PS),'t':tm,'f':[round(float(v),2) for v in f],'k':k,'a':round(100*ok.mean()),'d':[L[0][0]['at'][:10],L[-1][0]['at'][:10]]}|{q:src[q] for q in('z','sh','gap') if q in src}
     json.dump(j,open(f'{out}/{m}.json','w'));print(m,k,'판, 착지',len(l),'생존',j['a'],'% 경로배수',j['f'],j['d'],flush=True)
 if __name__=='__main__':main(sys.argv[1],sys.argv[2],*[float(v) if i<2 else v for i,v in enumerate(sys.argv[3:])])

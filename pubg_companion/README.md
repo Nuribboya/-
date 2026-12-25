@@ -3,7 +3,8 @@
 PC용 PUBG 맨몸 존버 자리 찾기 (비공식 팬 도구).
 
 - 낙하 전: 한적함, 실제 생존 비율, 엄폐, 첫 자기장 확률로 맵 전체를 점수 매겨 8곳 추천. 비행기 경로로 거를 수 있음
-- 자기장 뜬 뒤: 흰 원과 내 위치를 표시하면 다음 자리와 걸어갈 길을 계산
+- 자기장 뜬 뒤: 흰 원과 내 위치를 표시하면 다음 자리와 걸어갈 길을 계산. 점수는 실제 경기에서 조용히 걷던 사람이 세 단계 뒤까지 산 비율에 맞춤 (`LIVE`, `tools/ingame.py`)
+- 게임 중 화면(`#game`): 두 번째 모니터에 한 장으로 띄워 두는 화면. 실제 크기 원을 눌러서 놓으면 "그대로 / 어느 쪽 몇 m", 나침반 숫자, 자기장이 닫히는 시간을 크게 보여 줌. 게임 화면 위에 겹치거나 게임을 읽는 기능은 넣지 않음(운영정책 위반)
 - 자기장 예측: 남은 원을 6,000번 모의로 굴려 다음 원, 마지막 원 확률을 지도에 표시 (`forecast`)
 - 내 기록: 조용했음 / 사람 만남을 남기면 근처 점수에 반영
 
@@ -24,13 +25,14 @@ PUBG_API_KEY=... python3 tools/refresh.py /tmp/bg-$(date +%F)
 |---|---|
 | `tools/refresh.py` | 아래를 순서대로 돌리고 문제가 없을 때만 자료 교체 |
 | `tools/fetch.py` | PUBG 공식 API에서 경기를 받아 원, 착지, 이동 위치만 추림. 계정 정보는 저장하지 않음 |
-| `tools/zones.py` | 맵별 첫 원 크기와 줄어드는 비율 |
+| `tools/zones.py` | 맵별 첫 원 크기, 줄어드는 비율, 닫히는 시간 |
 | `tools/crowd.py` | 붐비는 정도, 생존 비율, 비행기 경로 영향 |
-| `tools/check.js` | 맵 7개를 열어 오류와 화면 넘침 확인, 추천 자리 추출 |
+| `tools/check.js` | 맵 7개를 열어 오류와 화면 넘침 확인, 추천 자리 추출, 게임 중 화면을 모니터 크기 7가지로 눌러 보기 |
+| `tools/ingame.py` | 자기장이 뜬 뒤 점수(`LIVE`)와 "그대로 있기 / 옮기기" 판단의 근거. 매주 돌리지 않음 |
 | `tools/analyze.py` | 공식 지도 그림에서 엄폐, 건물, 길, 물 추출. 지도가 바뀔 때만 |
 
 `data/<맵>.json`의 `g`는 273x273 칸 지형(칸 1바이트: 엄폐 0-7, 초록 8, 건물 단계 <<4, 길 64, 갈 수 없음 128)이고 나머지는 `tools/crowd.py` 맨 위에 설명이 있습니다. 맵 지명은 `index.html`의 `M`에 있습니다.
 
 로컬 실행: 이 폴더에서 `python3 -m http.server` 후 http://localhost:8000
 
-지도: https://github.com/pubg/api-assets (© KRAFTON).
+지도: https://github.com/pubg/api-assets (© KRAFTON). `maps/`는 저해상도 그림(지명 있음), `maps/hi/`는 고해상도 그림(지명 없음, 8192px)을 4096px WebP(품질 62)로 줄인 것입니다. 고해상도 원본은 `https://media.githubusercontent.com/media/pubg/api-assets/master/Assets/Maps/<맵>_Main_No_Text_High_Res.png`에서 받습니다.

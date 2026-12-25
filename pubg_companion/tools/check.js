@@ -1,15 +1,15 @@
-/* 화면 점검: 맵 7개를 열어 오류, 빈 숫자, 화면 넘침을 보고 추천 자리를 뽑는다. 이어서 비행기 경로부터 8번째 원까지 눌러 본다.
-   사용: node check.js <앱 폴더>  → JSON {errors, picks, names}. 오류가 있으면 종료 코드 1 */
+/* 화면 점검: 맵 7개를 열어 오류, 빈 숫자, 화면 넘침을 보고 추천 자리를 뽑는다. 이어서 준비 화면과 게임 중 화면에서 비행기 경로부터 8번째 원까지 눌러 본다.
+   사용: node check.js <앱 폴더> [picks]  → JSON {errors, picks, names}. picks 를 붙이면 맵 7개만 보고 눌러 보기는 건너뛴다. 오류가 있으면 종료 코드 1 */
 const http = require('http'), fs = require('fs'), path = require('path'), { chromium } = require('playwright');
-const root = path.resolve(process.argv[2]), type = { '.html': 'text/html; charset=utf-8', '.json': 'application/json', '.jpg': 'image/jpeg' };
+const root = path.resolve(process.argv[2]), type = { '.html': 'text/html; charset=utf-8', '.json': 'application/json', '.jpg': 'image/jpeg', '.webp': 'image/webp' };
 const server = http.createServer((q, r) => {
   const f = path.join(root, decodeURIComponent(q.url.split('?')[0]).replace(/\/$/, '/index.html'));
   if (!f.startsWith(root + path.sep) || !fs.existsSync(f)) { r.writeHead(404); return r.end(); }
   r.writeHead(200, { 'Content-Type': type[path.extname(f)] || 'application/octet-stream' }); fs.createReadStream(f).pipe(r);
 });
 const errors = [], picks = {}, names = {}, bad = (m, t) => errors.push(`${m}: ${t}`);
-async function open(browser, url, m) {
-  const p = await browser.newPage({ viewport: { width: 1366, height: 900 } });
+async function open(browser, url, m, width = 1366, height = 900) {
+  const p = await browser.newPage({ viewport: { width, height } });
   p.on('pageerror', e => bad(m, e.message));
   p.on('response', r => { if (r.url().startsWith(url) && r.status() >= 400 && !r.url().endsWith('favicon.ico')) bad(m, `${r.status()} ${r.url().slice(url.length)}`); });
   await p.addInitScript(m => localStorage.setItem('bg-zone', JSON.stringify({ map: m })), m);
@@ -43,9 +43,34 @@ async function play(browser, url) {
   await p.click('[data-t=noring]'); await p.waitForTimeout(150); if (!/첫 원/.test(await p.innerText('#views'))) bad(m, '새 판 시작이 안 됨');
   await p.close();
 }
+/* 게임 중 화면: 맵마다 다른 모니터 크기로 8번째 원까지 놓아 보고, 한 화면에 다 들어오는지 본다 */
+async function game(browser, url, m, w, h) {
+  const n = `${m} 게임 중 화면 ${w}x${h}`, p = await open(browser, url + '#game', m, w, h), text = s => p.innerText(s);
+  const tap = async (x, y, x2, y2) => { const q = await p.locator('#map').boundingBox(), at = (a, b) => [q.x + q.width * a, q.y + q.height * b]; await p.mouse.move(...at(x, y)); await p.mouse.down(); if (x2) await p.mouse.move(...at(x2, y2), { steps: 4 }); await p.mouse.up(); await p.waitForTimeout(260); };
+  const fit = async t => {
+    const r = await p.evaluate(() => {
+      const o = [], g = document.getElementById('game'), d = document.documentElement;
+      if (d.scrollHeight > innerHeight || d.scrollWidth > innerWidth) o.push('페이지가 넘침');
+      if (g.scrollHeight > g.clientHeight + 1) o.push(`오른쪽 칸이 ${g.scrollHeight - g.clientHeight}px 넘침`);
+      for (const e of g.querySelectorAll('button,a,h2')) { const r = e.getBoundingClientRect(); if (r.width && (r.right > innerWidth + 1 || r.bottom > innerHeight + 1 || e.scrollWidth > e.clientWidth + 1)) o.push('잘림: ' + e.textContent.slice(0, 15)); }
+      if (/undefined|NaN|Infinity|null|\[object/.test(g.innerText)) o.push('이상한 글자');
+      if (!g.querySelector('#glist li')) o.push('추천이 없음'); return o;
+    }); if (r.length) bad(n, `${t}: ${r.join(', ')}`);
+  };
+  await p.waitForFunction(() => { const i = document.getElementById('hi'); return !i.hidden && i.complete && i.naturalWidth > 0; }, null, { timeout: 20000 });
+  await fit('처음'); await tap(.1, .3, .9, .6); await fit('비행기 경로');
+  for (let i = 1; i <= 8; i++) {
+    await p.click('#next'); await tap(.5 + .05 * Math.cos(i * 2), .5 + .05 * Math.sin(i * 2)); await fit(`${i}번째 원`);
+    if (await text('#track [aria-pressed=true]') !== String(i)) bad(n, `${i}번째 원이 안 놓임`);
+    if (i === 1) { await tap(.12, .5); await fit('내 위치'); if (!/쪽|그대로/.test(await text('#goal h2'))) bad(n, '갈 방향이 안 나옴'); }
+  }
+  await p.click('#undo'); if (await text('#track [aria-pressed=true]') !== '7') bad(n, '되돌리기가 안 됨');
+  await p.click('#fresh'); if (!/낙하 전/.test(await text('#track [aria-pressed=true]'))) bad(n, '새 판이 안 됨');
+  await p.close();
+}
 server.listen(0, async () => {
   const url = `http://127.0.0.1:${server.address().port}/`, browser = await chromium.launch(), safe = (m, f) => f.catch(e => bad(m, e.message.split('\n')[0]));
   await Promise.all(['erangel', 'miramar', 'taego', 'rondo', 'sanhok', 'deston', 'karakin'].map(m => safe(m, map(browser, url, m))));
-  await safe('눌러 보기', play(browser, url));
+  if (process.argv[3] !== 'picks') await Promise.all([safe('눌러 보기', play(browser, url)), ...[['erangel', 1920, 950], ['miramar', 1366, 650], ['taego', 1920, 1080], ['rondo', 2560, 1440], ['sanhok', 1080, 1920], ['deston', 1600, 780], ['karakin', 1280, 930]].map(a => safe(a[0] + ' 게임 중 화면', game(browser, url, ...a)))]);
   await browser.close(); server.close(); console.log(JSON.stringify({ errors, picks, names })); process.exitCode = errors.length ? 1 : 0;
 });

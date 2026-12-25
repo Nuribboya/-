@@ -36,8 +36,8 @@ def grade(t):
     land=np.pad((by('g').reshape(273,273)&128)==0,((0,1),(0,1)),'edge').reshape(n,2,n,2).mean((1,3))>.5;rank=lambda v:np.argsort(np.argsort(v[land]))
     return m,{'games':len(L),'near':float(U[(P[:,1]*n).astype(int),(P[:,0]*n).astype(int)].mean()),'land':float(U[Y,X].mean()),'corr':float(np.corrcoef(rank(by('e').reshape(n,n).astype(float)),rank(U))[0,1]),
         'val':[round(100*float(ok[by_pick].mean())) if c>=20 else None,round(100*float(ok.mean())),c]}
-def look(d):
-    r=subprocess.run(['node',HERE+'/tools/check.js',d],capture_output=True,text=True,timeout=300)
+def look(d,*quick):
+    r=subprocess.run(['node',HERE+'/tools/check.js',d,*quick],capture_output=True,text=True,timeout=300)
     try:return json.loads(r.stdout.strip().split('\n')[-1])
     except Exception:return {'errors':['점검을 실행하지 못함: '+(r.stderr or r.stdout)[-300:]],'picks':{},'names':{}}
 def rotation(rot):
@@ -60,18 +60,19 @@ def main():
     Z={};end=[]
     with Pool(4) as p:ms=p.starmap(zones.measure,[(RAW,m) for m in use],1)
     for m,z in zip(use,ms):
-        a,b=old[m]['z'],old[m]['sh'];sh=z['sh']+b[len(z['sh']):];same=abs(z['z'][0]-a[0])<=.004 and all(abs(x-y)<=.015 for x,y in zip(sh,b));Z[m]={'z':a,'sh':b} if same else {'z':z['z'],'sh':sh};end.append(z['end'])
+        a,b=old[m]['z'],old[m]['sh'];sh=z['sh']+b[len(z['sh']):];same=abs(z['z'][0]-a[0])<=.004 and all(abs(x-y)<=.015 for x,y in zip(sh,b));og=old[m].get('gap',[]);gap=z['gap']+og[len(z['gap']):];Z[m]=({'z':a,'sh':b} if same else {'z':z['z'],'sh':sh})|{'gap':gap};end.append(z['end'])
+        if og and any(abs(x-y)>10 for x,y in zip(gap,og)):note.append(f'{m}: 자기장이 닫히는 시간이 바뀜. {og} -> {gap}초')
         if not same:note.append(f"{m}: 자기장이 바뀜. 첫 원 {a[0]} -> {z['z'][0]}, 줄어드는 비율 {b} -> {sh}")
-        if not .1<z['z'][0]<.6 or len(z['sh'])<4:bad.append(f'{m}: 자기장 값이 이상함 {z}')
+        if not .1<z['z'][0]<.6 or len(z['sh'])<4 or len(gap)!=8 or not all(20<v<900 for v in gap):bad.append(f'{m}: 자기장 값이 이상함 {z}')
     n=sum(e[0] for e in end);inside=sum(e[0]*e[2] for e in end)/max(1,n)
     if n>=100 and inside<.97:bad.append(f'마지막 원이 한가운데로 닫히지 않음({inside:.0%}). index.html 의 8번째 원 계산을 고쳐야 함')
     cal=zones.calibrate(RAW,use)
     if any(abs(p-a)>6 for p,a in cal['p']):bad.append(f'자기장 확률이 실제와 다름: {cal}')
     stub={'rot':rot,'n':1,'near':[0,0],'land':[0,0],'end':[1,1],'cal':{'n':1,'p':[[30,30]]},'val':{'erangel':[[1,1,1]]}};dirs={f:site(f,stub) for f in('A','B','new')}
     with Pool(4) as p:p.map(train,[(m,*FOLD.get(f,(0,1))[:2],dirs[f],Z[m]) for m in use for f in dirs],1)
-    before=look(DATA+'/..');G={}
+    before=look(DATA+'/..','picks');G={}
     for f in FOLD:
-        s=look(dirs[f]);bad+=[f'시험 {f} 화면: {e}' for e in s['errors']]
+        s=look(dirs[f],'picks');bad+=[f'시험 {f} 화면: {e}' for e in s['errors']]
         if s['errors']:continue
         with Pool(4) as p:G[f]=dict(p.map(grade,[(m,*FOLD[f][2:],dirs[f],s['picks'][m]) for m in use],1))
     if len(G)<2:return finish(bad,note,{})
