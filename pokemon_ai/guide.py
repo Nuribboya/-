@@ -2925,3 +2925,45 @@ for _m, _door in (("Route16", ""), ("CeladonCity", ""), ("Route7", ""), ("Route1
     STAGE_NOW["blaine"][_m] = _air_blaine(_m, _WALK_HOME[_m], _door)
 for _m in ("SaffronCity", "Route6", "VermilionCity", "Route11", "Route2", "Route5", "CeruleanCity"):
     STAGE_NOW["blaine"][_m] = _air_blaine(_m, STAGE_NOW["blaine"][_m])
+
+
+# ---- 22번도로 라이벌에게 졌고 센 회복약이 없으면 홍련섬에서 고급상처약을 산다. 피드백(game1): $38192 를 두고 회복약 0개로
+# 두 번 전멸 (마지막 리자몽 16/161). 상록시티 상점은 POTION 뿐이고 (pret), 석영고원은 라이벌 뒤다. 남은 약은 사천왕전에 쓴다
+RIVAL_POTIONS, RIVAL_BUY = 3, 20
+
+
+def rival_shop(st) -> int:
+    """살 고급상처약 개수 (0 = 안 간다)"""
+    from .advisor import PRICES, bag_count
+    if (not _s(st, "route22_rival") or not GYM_LOSSES.get("Route22") or "CinnabarIsland_Mart" in MART_GAVE_UP
+            or getattr(st, "bag", None) is None or bag_count(st, STRONG_POTIONS) >= RIVAL_POTIONS or _no_surfer(st)):
+        return 0
+    n = min(RIVAL_BUY, getattr(st, "money", 0) // PRICES["HYPER POTION"])
+    return n if n >= 5 else 0
+
+
+_TO_CINNABAR = {"Route22": "EAST (Viridian City)", "ViridianCity": "SOUTH (Route 1)", "Route1": "SOUTH (Pallet Town)",
+                "PalletTown": "SOUTH (it surfs down Route 21)", "Route21_North": "SOUTH (keep surfing)",
+                "Route21_South": "SOUTH (Cinnabar Island)"}
+_WHY_SHOP = "your rival on Route 22 is hard to beat without strong potions, so buy HYPER POTIONs on Cinnabar Island first: "
+
+
+def _rival_stop(m: str, orig):
+    def now(st):
+        n = rival_shop(st)
+        if n and not (m.endswith(("City", "Island")) and _hurt(st)):
+            if m == "CinnabarIsland_Mart":
+                return f"use buy with item HYPER POTION and quantity {n}, then leave with go_to CinnabarIsland."
+            if m == "CinnabarIsland":
+                return _WHY_SHOP + "go_to CinnabarIsland_Mart (x=19, y=11)."
+            if _flies(st) and _s(st, "map_CinnabarIsland") and not m.startswith("Route21"):
+                return _WHY_SHOP + "go_to CinnabarIsland: FLY takes you there."
+            return _WHY_SHOP + f"go_to {_TO_CINNABAR[m]}."
+        return orig(st) if callable(orig) else orig
+    return now
+
+
+for _m in (*_TO_CINNABAR, "CinnabarIsland", "CinnabarIsland_Mart"):
+    STAGE_NOW["league"][_m] = _rival_stop(_m, STAGE_NOW["league"].get(_m) or (
+        "done shopping: leave with go_to CinnabarIsland." if _m == "CinnabarIsland_Mart" else STAGE_NOW["giovanni"][_m]))
+STAGE_NOW["league"].setdefault("CinnabarIsland_PokemonCenter_1F", _center("CinnabarIsland"))

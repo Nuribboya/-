@@ -6267,6 +6267,32 @@ def test_hm02_is_skipped_when_it_would_send_the_game_back(monkeypatch):
         assert guide.current(_before_blaine("SaffronCity", party))[1].key == "blaine"
 
 
+def test_hyper_potions_are_bought_after_losing_to_the_route22_rival(monkeypatch):
+    """피드백(game1): 회복약 0개, $38192 로 22번도로 라이벌에게 두 번 짐 (마지막 리자몽 16/161)"""
+    from pokemon_ai import guide
+    monkeypatch.setattr(guide, "FLY_GAVE_UP", False)
+    monkeypatch.setattr(guide, "GYM_LOSSES", {"Route22": 2})
+    monkeypatch.setattr(guide, "MART_GAVE_UP", set())
+    st = _before_blaine("ViridianCity", map_CinnabarIsland=True, route22_rival=True)
+    st.badges = st.badges + ["Volcano", "Earth"]
+    st.money, st.bag = 38192, {"Items": []}
+    now = lambda here: (setattr(st, "map_name", here), guide.now_line("league", st))[1]
+    for here in ("Route22", "ViridianCity", "Route1", "PalletTown", "Route21_North", "Route21_South", "CinnabarIsland"):
+        assert "HYPER POTION" in now(here) and "FLY" not in now(here), here
+    assert "SOUTH" in now("ViridianCity") and "CinnabarIsland_Mart" in now("CinnabarIsland")
+    assert "item HYPER POTION and quantity 20" in now("CinnabarIsland_Mart")
+    # 산 뒤에는 같은 길을 거꾸로
+    st.bag = {"Items": [("HYPER POTION", 20)]}
+    assert "leave" in now("CinnabarIsland_Mart") and "NORTH" in now("CinnabarIsland") and "NORTH" in now("PalletTown")
+    assert "WEST (Route 22)" in now("ViridianCity") and "Route22_NorthEntrance" in now("Route22")
+    # 라이벌을 이겼거나 진 적이 없으면 가지 않는다
+    st.bag, st.story["route22_rival"] = {"Items": []}, False
+    assert "Route22_NorthEntrance" in now("Route22")
+    st.story["route22_rival"] = True
+    guide.GYM_LOSSES.clear()
+    assert "Route22_NorthEntrance" in now("Route22")
+
+
 def test_loss_to_the_route22_rival_is_reported(tmp_path, monkeypatch):
     """피드백(game2): 22번도로에서 두 번 전멸했는데 보고에 배틀 과정이 없었다"""
     st = _before_blaine("Route22", map_CinnabarIsland=True)

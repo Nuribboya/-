@@ -710,6 +710,9 @@ class FireRedMemory:
             # pret CinnabarIsland/scripts.inc: 강연을 이기고 나오면 VAR_MAP_SCENE_CINNABAR_ISLAND (0x4071) = 1 이고 이수재가
             # 'Come with me to One Island?' YES/NO 를 묻는다. 답하면 2
             st.puzzle = {"bill_asks": self.var(sb1, 0x4071) == 1}
+        if all_flags and not in_intro:
+            # pret Route22/map.json: 배지 8개 뒤 VAR_MAP_SCENE_ROUTE22 (0x4054) = 3 이면 (33,4..6) 에서 라이벌이 기다린다 (이기면 4)
+            st.story["route22_rival"] = self.var(sb1, 0x4054) == 3
         if sevii.town(st.map_name) and all_flags:
             st.puzzle = {k: self.var(sb1, v) for k, v in sevii.VARS.items()}
         if st.map_name == "RocketHideout_B1F" and all_flags:

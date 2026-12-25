@@ -623,6 +623,8 @@ class ItemsMixin:
                 plan = guide.league_shop(st, st.map_name)
                 if plan is None:
                     raise ValueError("nothing more to buy for the Elite Four here (not enough money). Leave the Mart.")
+            if plan is None and stage and stage.key == "league" and st.map_name == "CinnabarIsland_Mart" and guide.rival_shop(st):
+                plan = ("HYPER POTION", guide.rival_shop(st))
             if plan is None and "buy with item" in line:
                 plan = guide._potion_plan(st, st.map_name)
             if plan:
