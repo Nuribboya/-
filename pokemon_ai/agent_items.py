@@ -399,8 +399,10 @@ class ItemsMixin:
             return
 
     # 피드백(game4): 돌산터널에서 SUPER POTION 7개와 REVIVE 를 든 채 두 번 전멸 (배틀 밖 회복이 사천왕 방에서만 켜져 있었다).
-    # 센터가 먼 던전에서는 제일 센 둘만, 절반 아래일 때 쓴다. 챔피언로드는 뺀다: 거기서 든 약은 사천왕전 몫
+    # 센터가 먼 던전에서는 제일 센 둘만, 절반 아래일 때 쓴다. 챔피언로드도: 전엔 사천왕전 몫이라 뺐는데 세 게임이 거기서
+    # 전멸해 $5000 안팎씩 잃고 상록시티부터 다시 걸었다 (고급상처약 4개 값)
     DUNGEONS = ("MtMoon_", "RockTunnel_", "PokemonTower_", "RocketHideout_", "SilphCo_", "PokemonMansion_", "SeafoamIslands_",
+                "VictoryRoad_",
                 "PowerPlant",    # 피드백(game1): VENUSAUR 8/145 인데 HYPER POTION 6개를 든 채 발전소 안을 걸음
                 # 피드백(game1): 14번도로에서 VENUSAUR 2/122 인데 SUPER POTION 6개를 그대로 둠 -> 센터가 먼 긴 도로도
                 "Route9", "Route12", "Route13", "Route14", "Route15", "Route17", "Route18", "Route19", "Route20", "Route21")
@@ -618,13 +620,13 @@ class ItemsMixin:
             _i, stage = guide.current(st)
             line = guide.now_line(stage.key, st) if stage else ""
             plan = None
-            if stage and stage.key == "league" and st.map_name in guide.LEAGUE_MARTS:
+            if stage and stage.key == "league" and st.map_name in guide.LEAGUE_MARTS and st.map_name != "CinnabarIsland_Mart":
                 # 피드백(game2): 노랑시티 상점에서 item 없이 buy -> 사천왕 계획 대신 가장 싼 공 (GREAT BALL 2개) 을 삼
                 plan = guide.league_shop(st, st.map_name)
                 if plan is None:
                     raise ValueError("nothing more to buy for the Elite Four here (not enough money). Leave the Mart.")
-            if plan is None and stage and stage.key == "league" and st.map_name == "CinnabarIsland_Mart" and guide.rival_shop(st):
-                plan = ("HYPER POTION", guide.rival_shop(st))
+            if plan is None and stage and stage.key == "league" and st.map_name == "CinnabarIsland_Mart":
+                plan = guide.cinnabar_shop(st)
             if plan is None and "buy with item" in line:
                 plan = guide._potion_plan(st, st.map_name)
             if plan:

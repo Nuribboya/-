@@ -2339,7 +2339,8 @@ TRAIN_CAVE = "go_to VictoryRoad_2F at x=18, y=28 (the cave mouth just south) to 
 STRONG_POTIONS = ("HYPER POTION", "MAX POTION", "FULL RESTORE")
 
 
-LEAGUE_MARTS = {"IndigoPlateau_PokemonCenter_1F": "MAX POTION", "SaffronCity_Mart": "HYPER POTION"}
+LEAGUE_MARTS = {"IndigoPlateau_PokemonCenter_1F": "MAX POTION", "SaffronCity_Mart": "HYPER POTION",
+                "CinnabarIsland_Mart": "HYPER POTION"}
 
 
 def league_shop(st, mart: str = "IndigoPlateau_PokemonCenter_1F"):
@@ -2942,18 +2943,36 @@ def rival_shop(st) -> int:
     return n if n >= 5 else 0
 
 
+def cinnabar_shop(st):
+    """홍련섬에서 (살 것, 개수) 또는 None. 라이벌에게 졌거나, 라이벌은 넘었는데 석영고원에 못 가 본 채 센 회복약이 없을 때.
+    피드백(세 게임): 회복약 0개, $30000~$60000 로 챔피언로드에서 전멸. 석영고원의 풀회복약은 2500, 여기 고급상처약은 1200"""
+    from .advisor import bag_count
+    n = rival_shop(st)
+    if n:
+        return "HYPER POTION", n
+    if (not _s(st, "route22_rival_beaten") or _s(st, "map_IndigoPlateau") or getattr(st, "bag", None) is None
+            or bag_count(st, STRONG_POTIONS) >= RIVAL_POTIONS or _no_surfer(st)):
+        return None
+    if getattr(st, "money", 0) < CAVE_MONEY and not bag_count(st, ("REVIVE",)):
+        return None
+    plan = league_shop(st, "CinnabarIsland_Mart")
+    return plan and (plan[0], min(plan[1], RIVAL_BUY))
+
+
+CAVE_MONEY = 10000
 _TO_CINNABAR = {"Route22": "EAST (Viridian City)", "ViridianCity": "SOUTH (Route 1)", "Route1": "SOUTH (Pallet Town)",
                 "PalletTown": "SOUTH (it surfs down Route 21)", "Route21_North": "SOUTH (keep surfing)",
                 "Route21_South": "SOUTH (Cinnabar Island)"}
-_WHY_SHOP = "your rival on Route 22 is hard to beat without strong potions, so buy HYPER POTIONs on Cinnabar Island first: "
+_WHY_SHOP = ("your rival on Route 22 and Victory Road are hard to beat without strong potions, so buy HYPER POTIONs on "
+             "Cinnabar Island first: ")
 
 
 def _rival_stop(m: str, orig):
     def now(st):
-        n = rival_shop(st)
-        if n and not (m.endswith(("City", "Island")) and _hurt(st)):
+        shop = cinnabar_shop(st)
+        if shop and not (m.endswith(("City", "Island")) and _hurt(st)):
             if m == "CinnabarIsland_Mart":
-                return f"use buy with item HYPER POTION and quantity {n}, then leave with go_to CinnabarIsland."
+                return f"use buy with item {shop[0]} and quantity {shop[1]}, then leave with go_to CinnabarIsland."
             if m == "CinnabarIsland":
                 return _WHY_SHOP + "go_to CinnabarIsland_Mart (x=19, y=11)."
             if _flies(st) and _s(st, "map_CinnabarIsland") and not m.startswith("Route21"):

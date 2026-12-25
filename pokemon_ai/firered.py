@@ -713,6 +713,7 @@ class FireRedMemory:
         if all_flags and not in_intro:
             # pret Route22/map.json: 배지 8개 뒤 VAR_MAP_SCENE_ROUTE22 (0x4054) = 3 이면 (33,4..6) 에서 라이벌이 기다린다 (이기면 4)
             st.story["route22_rival"] = self.var(sb1, 0x4054) == 3
+            st.story["route22_rival_beaten"] = self.var(sb1, 0x4054) >= 4
         if sevii.town(st.map_name) and all_flags:
             st.puzzle = {k: self.var(sb1, v) for k, v in sevii.VARS.items()}
         if st.map_name == "RocketHideout_B1F" and all_flags:

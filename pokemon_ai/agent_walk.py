@@ -643,6 +643,14 @@ class WalkMixin:
             return ""
         if floor == "2F" and in_2f_exit_area(st.x, st.y) and not league_ready(st):
             return self._vr2_train(st)
+        # 바위 밀기는 go_to 의 회복 (_go_to_errands) 보다 먼저 돌아서, 여기서 부르지 않으면 챔피언로드에선 약을 안 쓴다
+        try:
+            patch = self._field_patch_up(st)
+        except (ValueError, AttributeError, IndexError):
+            patch = ""
+        if patch:
+            return patch
+        self._battle_heals = 0
         log, pushes = [], 0
         # 피드백(game1): 챔피언로드를 지나는 동안 선두가 VENONAT Lv29 (예전 훈련 선두) 그대로 -> 사천왕 준비로 키울
         # 포켓몬 (Lv50 아래 가장 높은 쪽, 예: 라프라스) 을 맨 앞으로. 바위 밀기 hook 은 go_to 의 선두 정리보다 먼저 돈다

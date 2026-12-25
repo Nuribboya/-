@@ -6293,6 +6293,46 @@ def test_hyper_potions_are_bought_after_losing_to_the_route22_rival(monkeypatch)
     assert "Route22_NorthEntrance" in now("Route22")
 
 
+def test_potions_are_bought_after_a_wipe_in_victory_road(tmp_path, monkeypatch):
+    """피드백(세 게임): 회복약 없이 챔피언로드에서 전멸 -> 상록시티. 홍련섬에서 기력의조각과 고급상처약을 산다"""
+    from pokemon_ai import guide
+    monkeypatch.setattr(guide, "FLY_GAVE_UP", False)
+    monkeypatch.setattr(guide, "GYM_LOSSES", {})
+    monkeypatch.setattr(guide, "MART_GAVE_UP", set())
+    st = _before_blaine("ViridianCity", map_CinnabarIsland=True, route22_rival=False, route22_rival_beaten=True)
+    st.badges = st.badges + ["Volcano", "Earth"]
+    st.money, st.bag = 62208, {"Items": []}
+    now = lambda here: (setattr(st, "map_name", here), guide.now_line("league", st))[1]
+    assert "SOUTH" in now("ViridianCity") and "EAST" in now("Route22")
+    # 살 것이 없어질 때까지 실제 순서대로 사 본다
+    bag = {}
+    for _ in range(10):
+        plan = guide.cinnabar_shop(st)
+        if plan is None:
+            break
+        assert f"item {plan[0]} and quantity {plan[1]}" in now("CinnabarIsland_Mart") and plan[1] <= 20
+        bag[plan[0]] = bag.get(plan[0], 0) + plan[1]
+        st.money -= plan[1] * {"REVIVE": 1500, "HYPER POTION": 1200}[plan[0]]
+        st.bag = {"Items": list(bag.items())}
+    assert st.money >= 0 and bag["REVIVE"] >= 15 and bag["HYPER POTION"] >= 15, bag
+    assert "leave" in now("CinnabarIsland_Mart") and "WEST" in now("ViridianCity")
+    # 석영고원에 가 봤거나 돈이 없으면 가지 않는다
+    st.bag, st.money = {"Items": []}, 5000
+    assert "WEST" in now("ViridianCity")
+    st.money, st.story["map_IndigoPlateau"] = 62208, True
+    assert "HYPER POTION" not in now("ViridianCity")
+    # 산 약은 챔피언로드에서 걷는 동안 가장 센 둘에게 쓴다
+    agent, _ = _scripted_agent(tmp_path, monkeypatch, [st])
+    used = []
+    monkeypatch.setattr(agent, "do_use_item", lambda item, slot, *a: used.append((item, slot)) or "ok")
+    st.map_name, st.bag = "VictoryRoad_2F", {"Items": [("HYPER POTION", 5)]}
+    strong = max(range(len(st.party)), key=lambda i: st.party[i].level)
+    st.party[strong].hp = max(1, st.party[strong].max_hp // 4)
+    # 바위 밀기가 go_to 보다 먼저 돌므로 거기서도 회복이 먼저다
+    st.in_battle = False
+    assert "HYPER POTION was used" in agent._victory_road(st) and used == [("HYPER POTION", strong)]
+
+
 def test_loss_to_the_route22_rival_is_reported(tmp_path, monkeypatch):
     """피드백(game2): 22번도로에서 두 번 전멸했는데 보고에 배틀 과정이 없었다"""
     st = _before_blaine("Route22", map_CinnabarIsland=True)
@@ -6698,7 +6738,7 @@ def test_potions_are_used_in_dungeons_far_from_a_center(tmp_path, monkeypatch):
     assert used("RockTunnel_B1F", 5, 60, 0) == []                          # 약한 포켓몬이나 덜 다쳤을 때는 아낀다
     assert used("RockTunnel_B1F", 34, 30, 63, items={}) == []
     assert used("RockTunnel_B1F", 34, 30, 63, battle=True) == []
-    assert used("VictoryRoad_1F", 34, 30, 63) == [] and used("Route6", 34, 30, 63) == []
+    assert used("VictoryRoad_1F", 34, 30, 63) == [("SUPER POTION", 1)] and used("Route6", 34, 30, 63) == []
     assert used("Route14", 34, 2, 63) == [("SUPER POTION", 1)] and used("Route1", 34, 2, 63) == []
 
 
