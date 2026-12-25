@@ -36,9 +36,6 @@ button[aria-pressed=true]{background:var(--sky);color:#06222a;border-color:var(-
 .maps{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px}
 .maps button{padding:4px 2px;font-size:15px;line-height:1.2}.maps i{display:block;font-style:normal;font-size:13px;opacity:.85}
 .step{display:grid;grid-template-columns:1fr 1fr;gap:6px}.step button{font-weight:700}
-label{display:grid;grid-template-columns:120px minmax(0,1fr) 62px;gap:10px;align-items:center;font-size:15px}
-label b{text-align:right;font-variant-numeric:tabular-nums}
-input[type=range]{width:100%;min-height:32px;margin:0;accent-color:var(--red)}
 #card{background:var(--deep);border-radius:8px;padding:16px;display:grid;grid-template-columns:190px minmax(0,1fr);gap:16px}
 #card canvas{width:100%;aspect-ratio:1;border-radius:6px;display:block}
 #card h2{font-size:26px;margin-bottom:4px}#card .wide{grid-column:1/-1}
@@ -47,7 +44,6 @@ input[type=range]{width:100%;min-height:32px;margin:0;accent-color:var(--red)}
 ol{list-style:none;margin:0;padding:0;display:grid;gap:4px}
 ol button{width:100%;text-align:left;display:grid;grid-template-columns:24px minmax(0,1fr) auto;gap:8px;background:none;border-color:transparent;border-bottom-color:var(--line);border-radius:0;padding:6px 8px}
 ol button[aria-pressed=true]{border-radius:6px}ol small{font-size:14px;opacity:.85;font-weight:400}
-details{border-top:1px solid var(--line);padding-top:12px}summary{cursor:pointer;min-height:32px;font-weight:500}details p{margin:8px 0;max-width:70ch;font-size:15px}
 .scroll{overflow-x:auto;margin-top:16px}
 table{border-collapse:collapse;width:100%}th{text-align:left;color:var(--dim);font-size:14px;font-weight:500}
 th,td{padding:8px 12px 8px 0;border-bottom:1px solid var(--line);white-space:nowrap}
@@ -94,9 +90,9 @@ body.game #game{display:flex;flex-direction:column;gap:clamp(8px,1.3cqh,14px);fl
  .gl h2,.gl h3,.gl b{font-size:24px}#glist button{grid-template-columns:32px minmax(0,auto) minmax(0,1fr) auto;font-size:24px;min-height:58px}#glist small{font-size:19px}}
 @media(prefers-reduced-motion:reduce){body.game #world{transition:none}}
 @media(max-width:900px){#find{grid-template-columns:minmax(0,1fr)}}
-@media(max-width:520px){#card{grid-template-columns:minmax(0,1fr)}label{grid-template-columns:96px minmax(0,1fr) 56px}nav a{padding:10px}}
+@media(max-width:520px){#card{grid-template-columns:minmax(0,1fr)}nav a{padding:10px}}
 </style></head><body>
-<header><h1>나만의 배그 앱</h1><nav><a href="#find">존버 자리</a><a href="#game">게임 중 화면</a><a href="#log">내 기록</a></nav><button id="install" hidden>PC에 앱으로 설치</button></header>
+<header><h1>나만의 배그 앱</h1><nav><a href="#find">존버 자리</a><a href="#game">게임 중 화면</a><a href="#log">내 기록</a></nav></header>
 <main>
 <section id="v-find"><div id="find">
  <div id="map"><div id="world"><img id="img" alt=""><img id="hi" alt="" hidden><canvas id="heat" width="273" height="273"></canvas><svg id="svg" viewBox="0 0 100 100" aria-hidden="true"></svg><div id="names" aria-hidden="true"></div><div id="pins"></div></div>
@@ -117,20 +113,6 @@ body.game #game{display:flex;flex-direction:column;gap:clamp(8px,1.3cqh,14px);fl
   <div><h3 style="margin-bottom:6px">자기장 예측</h3><div class="row" id="views"></div><p id="fcast" style="margin-top:6px;font-size:15px"></p></div>
   <div id="card" aria-live="polite"><canvas id="zoom" width="380" height="380"></canvas><div id="info"></div><div class="wide row" id="fb"></div><div class="wide" id="plan"></div></div>
   <div><div class="row" style="justify-content:space-between"><div class="row" id="sort"></div><div class="row" id="types"></div></div><ol id="list" style="margin-top:6px"></ol></div>
-  <div><h3 style="margin-bottom:6px">뭘 더 중요하게 볼까요?</h3><div id="wts"></div><div class="row" style="margin-top:8px"><button id="wreset">처음 값으로</button></div></div>
-  <details><summary>점수는 어떻게 매기나요?</summary>
-   <p><b>한적함</b>: 스팀 실제 경기 <span data-f="n">-</span>판(일반전, 경쟁전)에서 사람들이 다닌 위치로 계산합니다. 맵마다 최근 2주 자료를 쓰고, 그동안 많이 열리지 않은 맵은 마지막으로 모은 자료를 씁니다. 칸마다 200m 안을 지난 사람 수를 세어 맵 안에서 순위를 매겼고, 90이면 맵의 90%보다 한적하다는 뜻입니다. 비행기 경로를 그으면 경로에서 먼 곳의 인원을 실제 비율만큼 줄입니다.</p>
-   <p><b>생존</b>: 근처에 내린 사람이 15분(카라킨은 10분) 넘게 산 비율입니다. 내린 뒤 4분 동안 거의 움직이지 않은 잠수 유저는 뺐습니다. 내린 사람이 적은 자리는 비슷하게 한적한 곳들의 평균 쪽으로 당겨 잡습니다. 숨어 있던 사람만 센 비율은 아닙니다.</p>
-   <p><b>자기장이 뜬 뒤</b>: 같은 경기에서 차를 타지 않고 조용히 걸어 다니던 사람(잠수 제외)이 세 단계 뒤까지 살았는지에 맞춰 점수를 냅니다. 1, 2번째 원에서는 한적한 곳일수록 오래 살았고, 한적한 곳끼리는 다음 원에 들 확률이 높은 쪽이 나았습니다. 3번째 원부터는 다음 원에 들 확률이 생존을 갈랐고, 4번째 원부터는 붐비는 정도가 생존과 거의 관계없었습니다. 2번째 원부터 흰 원 밖에 있던 사람은 바로 움직인 쪽이 더 오래 살았습니다. 흰 원 안에서 다음 원 확률이 40%를 넘는 자리에 있던 사람은 가만히 있는 쪽이 더 오래 살았습니다. 확률이 그보다 낮으면 2, 3번째 원에서는 차이가 없었고, 4번째 원부터는 미리 옮긴 쪽이 조금 더 오래 살았습니다. 엄폐는 평균 생존에 뚜렷한 차이가 없어 취향으로만 조금 반영합니다. 새 흰 원은 자기장이 이전 원까지 다 닫히는 순간에 뜨므로, 닫히는 시간은 그 간격으로 잽니다(일반전과 경쟁전 중 짧은 쪽).</p>
-   <p><b>숨을 자리</b>: 같은 경기들에서 1분 전부터 쏘지도 맞지도 않은 사람이 40초 넘게 한자리에 있던 기록을 모아, 서로 다른 2판 이상이 6m 안에서 겹친 곳만 남겼습니다. 지도 그림에는 바위가 안 보여도 사람들이 실제로 숨었던 바위틈이나 담벼락이 이렇게 잡힙니다. ‘안 들킴’은 그 자리에 숨은 사람 중 맞지 않고 떠난 비율이고, 기록이 적은 자리는 근처 평균 쪽으로 당겨 잡습니다. 자리를 만들 때 쓰지 않은 경기로 확인하니, 이런 자리에 숨은 <span data-f="hin">-</span>명은 <span data-f="hih">-</span>가 거기서 맞았고 4분 뒤 <span data-f="hia">-</span>가 살아 있었습니다. 다른 곳에 숨은 <span data-f="hon">-</span>명은 <span data-f="hoh">-</span>가 맞았고 <span data-f="hoa">-</span>가 살아 있었습니다. 추천 순은 이 비율에 다음 원 확률, 주변 인원, 걸어갈 거리를 더해 정하고, 가까운 순은 안 들킨 비율이 맵 평균 이상인 자리를 걸어서 빨리 닿는 것부터 보여 줍니다. 수풀과 바위는 지도 색으로 나눈 것이라 실제로 무엇이 있는지는 게임에서 보세요.</p>
-   <p><b>검증</b>: 경기를 시간순으로 나눠 75%로 추천을 만들고 남은 25%로 채점하는 일을 두 번(마지막 25%, 처음 25%) 합니다. 추천 자리에서 200m 안을 지난 사람은 8km 맵에서 한 판에 <span data-f="near">-</span>명이었고, 사람들이 보통 내리는 곳은 <span data-f="land">-</span>명이었습니다. 아래는 추천 자리 300m 안에 내린 사람이 15분(카라킨은 10분) 넘게 산 비율입니다. 두 결과가 크게 다르거나 사람 수가 적은 맵은 참고만 하세요.</p>
-   <div class="scroll"><table id="val"></table></div>
-   <p>점수 비중은 2026년 12월 자료를 보고 정한 값이고, 그 뒤 자료로 다시 맞추지 않습니다.</p>
-   <p>낙하 전 점수는 곱하는 방식이라 하나라도 많이 낮으면 순위에서 밀립니다. 에란겔 밀리터리 베이스 섬은 다리를 건너야 할 수 있어 낙하 전 점수를 25% 깎습니다.</p>
-   <p><b>엄폐</b>: 공식 지도에서 바위, 나무, 굴곡이 많은 칸일수록 높습니다. 위에서 본 그림이라 풀 높이나 건물 안쪽, 실제 폐허인지는 알 수 없습니다. 확대 그림을 보고 고르세요.</p>
-   <p><b>자기장</b>: 남은 원을 6,000번 굴려 본 확률입니다. 원 크기와 놓이는 방식은 같은 실제 경기에서 맵별로 쟀습니다. 다음 원은 지금 원 안에서 고르게 무작위로 잡히고, 이전 원이 움직인 방향과는 관계가 없었습니다. 그래서 정답을 찍을 수는 없고 유리한 쪽을 고르는 용도입니다. 예측을 실제 경기 <span data-f="caln">-</span>판과 비교하면 <span data-f="cal">-</span>가 다음 원에 들었습니다.</p>
-   <p>8번째 원은 무작위가 아니었습니다. 끝까지 간 <span data-f="end">-</span> 그 원의 한가운데(15m 이내)로 닫혔습니다. 4번째 원부터는 가장자리 쪽이 가운데보다 1.5~2배 붐볐습니다(2026년 12월 자료). 둘 다 추천에 반영합니다.</p>
-   <p>비켄디는 공식 지도 그림의 지명이 최근 낙하 자료와 맞지 않아 뺐고, 파라모는 판마다 배치가 바뀌어 뺐습니다.</p></details>
  </div></div></section>
 <section id="v-log" hidden><h2>내 기록</h2><p class="dim" id="store">저장소에 연결하는 중입니다.</p><p style="margin-top:12px">추천 자리 옆의 ‘조용했음’이나 ‘사람 만남’을 누르면 여기에 쌓이고, 그 근처 점수에 바로 반영됩니다.</p><div class="scroll" id="rows"></div></section>
 </main>
@@ -153,7 +135,7 @@ const N=273,K=N*N;
 const load=(k,d)=>{try{return JSON.parse(localStorage.getItem('bg-'+k))??d}catch{return d}},save=(k,v)=>{try{localStorage.setItem('bg-'+k,JSON.stringify(v))}catch{}};
 let tT;const toast=(t,b,fn)=>{const e=$('toast');e.textContent=t;if(b){const x=document.createElement('button');x.textContent=b;x.onclick=()=>{e.hidden=true;fn()};e.append(x)}e.hidden=false;clearTimeout(tT);tT=setTimeout(()=>e.hidden=true,7000)};
 const W0={q:50,s:50,c:20,z:30};
-let S=Object.assign({map:'erangel',step:0,w:{...W0},reach:1.5,type:'all',view:'zone',ph:1,old:[],line:null,ring:null,me:null},load('zone',{}));if(!M[S.map])S.map='erangel';S.reach=Math.min(2,S.reach);S.w={...W0,...S.w};
+let S=Object.assign({map:'erangel',step:0,w:{...W0},reach:1.5,type:'all',view:'zone',ph:1,old:[],line:null,ring:null,me:null},load('zone',{}));if(!M[S.map])S.map='erangel';/* 비중과 비행 거리는 정해 둔 값만 쓴다 */const fixed=()=>{S.w={...W0};S.reach=1.5;if(S.view==='score')S.view='zone'};fixed();
 S.old=S.old||[];let D={},spots=[],sel=0,picked=false,tool=null,start=null,route=null,score=null,logs=[];
 const keep=()=>save('zone',S);
 
@@ -267,10 +249,7 @@ function path(A,B){const{T,pr}=walk(A),g=D[S.map].g,r=[];let L=0,wet=0;const t=c
 
 /* 매주 바뀌는 값(data/meta.json): 이번 주 맵 일정, 경기 수, 채점 결과 */
 let R=[];const day=t=>{const[,m,d]=t.split('-');return`${+m}월 ${+d}일`},span=(a,b)=>`${day(a)}~${a.slice(5,7)===b.slice(5,7)?+b.slice(8)+'일':day(b)}`,num=n=>n.toLocaleString('ko-KR');
-async function facts(){try{const j=await(await fetch('data/meta.json',{cache:'no-cache'})).json(),two=a=>a[0]===a[1]?a[0]:a.join('~');R=j.rot;
- const f={n:num(j.n),near:two(j.near),land:two(j.land),end:num(j.end[0])+(j.end[1]===1?'판 모두':`판 중 ${(j.end[1]*100).toFixed(1)}%가`),caln:num(j.cal.n),cal:j.cal.p.map(([p,a])=>`${p}% 안팎으로 본 곳은 ${a}%`).join(', ')};(j.hide||[]).forEach((v,i)=>['n','h','a'].forEach((k,x)=>f['h'+'io'[i]+k]=x?v[x]+'%':num(v[x])));
- document.querySelectorAll('[data-f]').forEach(e=>e.textContent=f[e.dataset.f]);
- $('val').innerHTML='<thead><tr><th>맵</th><th>추천 자리</th><th>맵 평균</th><th>채점한 사람</th></tr></thead><tbody>'+Object.keys(M).filter(k=>j.val[k]).map(k=>{const v=j.val[k];return`<tr><td>${M[k].n}</td><td>${v.map(a=>a[0]==null?'-':a[0]+'%').join(', ')}</td><td>${v.map(a=>a[1]+'%').join(', ')}</td><td>${num(v.reduce((s,a)=>s+a[2],0))}명</td></tr>`}).join('')+'</tbody>';draw()}catch{}}
+async function facts(){try{R=(await(await fetch('data/meta.json',{cache:'no-cache'})).json()).rot;document.body.dataset.meta=1;draw()}catch{}}
 
 /* 보는 범위: 게임 중 화면에서는 원에 맞춰 지도를 확대한다. 값은 지도 폭을 100으로 본 것 */
 const near=()=>V.w<=250/M[S.map].km,game=()=>document.body.classList.contains('game'),big=()=>game()||V.w<99,full={x:0,y:0,w:100},clamp=(v,a,b)=>Math.max(a,Math.min(b,v));let V=full,putN=1,hold=null,hist=[];
@@ -312,7 +291,7 @@ function side(m,r,p){const pre=S.step===0;
  $('tools').innerHTML=pre?B('line','비행기 경로 긋기',tool==='line')+(S.line?B('noline','경로 지우기'):''):B('ring',S.ring?'새 흰 원 그리기':'흰 원 그리기',tool==='ring')+B('me','내 위치 찍기',tool==='me')+(S.ring||S.me?B('noring','새 판 시작'):'');
  $('hint').textContent=tool==='line'?'지도에서 비행기가 지나가는 방향으로 드래그하세요.':tool==='ring'?'원 가운데에서 바깥쪽으로 드래그하세요.':tool==='me'?'지금 있는 곳을 지도에서 누르세요.':pre?(S.line?'경로에서 닿는 곳만 추천합니다. 경로에서 먼 곳일수록 한산하다고 봅니다.':'비행기 경로를 그으면 내릴 수 있는 곳만 남깁니다.'):!S.ring?'게임에 뜬 흰 원을 똑같이 그리면 그 안에서 다음 자리를 찾습니다.':!S.me?'내 위치를 찍으면 걸어갈 길도 그려 줍니다.':'새 흰 원이 뜨면 다시 그리세요. 단계는 자동으로 올라갑니다.';
  $('list').innerHTML=spots.length?spots.map((o,i)=>`<li><button data-i="${i}" aria-pressed="${i===sel}"><b>${i+1}</b><span>${hs&&S.me?(q=>`${q.d} ${mtr(q.m)}`)(head(S.me,[o.x,o.y])):where(o)}<br><small>${kn(o)}${hs?`, 다음 원 ${pc(score.Z[o.i])}`:''}</small></span><b>${o.h?`<small>안 들킴</small> ${pc(o.h.q)}`:hs?'<small>숨은 기록 없음</small>':Math.round(o.s*100)+'점'}</b></button></li>`).join(''):`<li class="dim">${score?'조건에 맞는 자리가 없습니다. 종류를 전체로 바꾸거나 거리를 늘려 보세요.':'지도를 분석하는 중입니다.'}</li>`;
- $('views').innerHTML=[['zone',pre||!S.ring?'첫 원':'다음 원'],['last','마지막 원'],['score','추천 점수'],['off','끄기']].map(([k,t])=>`<button data-v="${k}" aria-pressed="${S.view===k}">${t}</button>`).join('')+(!pre&&S.ring?`<span class="row" style="gap:4px"><button data-p="-1" aria-label="단계 내리기">−</button><b>지금 ${S.ph}번째 원</b><button data-p="1" aria-label="단계 올리기">+</button></span>`:'');
+ $('views').innerHTML=[['zone',pre||!S.ring?'첫 원':'다음 원'],['last','마지막 원'],['off','끄기']].map(([k,t])=>`<button data-v="${k}" aria-pressed="${S.view===k}">${t}</button>`).join('')+(!pre&&S.ring?`<span class="row" style="gap:4px"><button data-p="-1" aria-label="단계 내리기">−</button><b>지금 ${S.ph}번째 원</b><button data-p="1" aria-label="단계 올리기">+</button></span>`:'');
  $('fcast').textContent=(pre&&big()?'':told())+DOTS();card(p)}
 /* 둘레 두 칸까지 전부 물인가 */
 const sea=i=>{const g=D[S.map].g;for(let y=-2;y<3;y++)for(let x=-2;x<3;x++)if(!(g[i+y*N+x]&128))return false;return true};
@@ -346,13 +325,12 @@ function play(p,o,rest){
 const DOTS=()=>near()&&D[S.map]?.h.length?' 흰 점은 실제 경기에서 사람들이 숨었던 자리입니다.':'';
 const trim=()=>{const g=$('game'),l=$('glist');while(l.children.length>1&&(l.scrollHeight>l.clientHeight+1||g.scrollHeight>g.clientHeight+1))l.lastChild.remove()};
 function told(){if(!score)return'';const f=score.fc,on=!S.step?null:S.ring,pc=v=>Math.round(v*100)+'%';
- const v={zone:on?'진한 곳일수록 다음 원에 들 확률이 높습니다. 주황 선 안쪽이 50% 이상입니다.':`진한 곳일수록 첫 원에 들 확률이 높습니다. 제일 높은 곳이 약 ${pc(score.zm)}이고, 주황 선 안쪽은 ${pc(score.zc)} 이상입니다.`,last:'마지막 원은 절반의 확률로 주황 선 안쪽에서 끝납니다.',score:'진한 곳일수록 존버 점수가 높습니다.',off:''}[S.view]||'';
+ const v={zone:on?'진한 곳일수록 다음 원에 들 확률이 높습니다. 주황 선 안쪽이 50% 이상입니다.':`진한 곳일수록 첫 원에 들 확률이 높습니다. 제일 높은 곳이 약 ${pc(score.zm)}이고, 주황 선 안쪽은 ${pc(score.zc)} 이상입니다.`,last:'마지막 원은 절반의 확률로 주황 선 안쪽에서 끝납니다.',off:''}[S.view]||'';
  if(on&&S.ph>=8)return'마지막 원입니다. 실제 경기에서는 언제나 이 원의 한가운데로 닫혔으니 가운데 쪽 엄폐물에 붙으세요.';const tip=on&&S.ph>3?' 이 단계부터는 원 가장자리가 가운데보다 붐빕니다.':'';if(!on||!S.me)return v+tip;const o=plan(spots[sel]);if(!o)return v+tip;return`${o.out>0?shut(o.out,o.gap):`지금 자리에 그대로 있으면 다음 원 ${pc(o.a)}, 그다음 원 ${pc(read(f,f.p2,...S.me))}입니다. ${o.wet?'물 위이니 뭍으로 나오세요.':o.early?S.ph===1?`급하지 않지만 추천 자리가 ${o.calm?'더 한적합니다':'다음 원에 들기 더 쉽습니다'}.`:'조용할 때 가운데 쪽으로 미리 옮기는 편이 낫습니다.':'흰 원 안이니 다음 원이 뜰 때까지 그대로 있어도 됩니다.'}`} ${v}${tip}`}
-const wtDraw=()=>{$('wts').innerHTML=[['q','한적함',0,100,1],['s','생존',0,100,1],['c','엄폐',0,100,1],['z','자기장',0,100,1]].map(([k,t,a,b,s])=>`<label>${t}<input id="w-${k}" type="range" min="${a}" max="${b}" step="${s}" value="${S.w[k]}"><b>${S.w[k]}</b></label>`).join('')+`<label>비행 거리<input id="w-reach" type="range" min="0.3" max="2" step="0.1" value="${S.reach}"><b>${S.reach.toFixed(1)}km</b></label>`};
 function paint(){const g=game(),b=big(),n=b?420:N,h=$('heat'),c=h.getContext('2d');if(h.width!==n)h.width=h.height=n;Object.assign(h.style,{left:V.x+'%',top:V.y+'%',width:V.w+'%',height:V.w+'%'});c.clearRect(0,0,n,n);if(!score||S.view==='off'||!g&&!S.step&&V.w<99)return;
  const vw=g?'zone':S.view,im=c.createImageData(n,n),d=D[S.map],f=score.fc,A=new Float32Array(n*n),L=new Uint8Array(n*n),on=S.step&&S.ring,z0=vw==='zone'&&!on?g?d.zs??=blur(d.z,3):d.z:null,src=vw==='last'?f.last:f.p1;let lo=0,hi=0,cut=2;
- for(let y=0;y<n;y++)for(let x=0;x<n;x++){const X=V.x+(x+.5)/n*V.w,Y=V.y+(y+.5)/n*V.w,i=Math.min(N-1,Y/100*N|0)*N+Math.min(N-1,X/100*N|0),v=vw==='score'?score.a[i]:z0?g?bil(z0,X,Y):z0[i]:read(f,src,X,Y);A[y*n+x]=v;L[y*n+x]=d.g[i]&128?0:1;if(v>hi)hi=v}
- if(vw==='score'){const v=[...score.a].filter(x=>x>0).sort((a,b)=>a-b);lo=v[v.length*.5|0]||0;hi=v[v.length*.995|0]||1}else cut=vw==='last'?f.cut:on?.5:g?9:score.zc;
+ for(let y=0;y<n;y++)for(let x=0;x<n;x++){const X=V.x+(x+.5)/n*V.w,Y=V.y+(y+.5)/n*V.w,i=Math.min(N-1,Y/100*N|0)*N+Math.min(N-1,X/100*N|0),v=z0?g?bil(z0,X,Y):z0[i]:read(f,src,X,Y);A[y*n+x]=v;L[y*n+x]=d.g[i]&128?0:1;if(v>hi)hi=v}
+ cut=vw==='last'?f.cut:on?.5:g?9:score.zc;
  for(let i=0;i<n*n;i++){const t=Math.min(1,(A[i]-lo)/(hi-lo));let o=i*4;if(t>0&&L[i]){im.data[o]=255;im.data[o+1]=225-155*t;im.data[o+2]=60;im.data[o+3]=t*(b?125:165)}
   if(b){const gx=A[i+1]-A[i-1],gy=A[i+n]-A[i-n],q=Math.abs(A[i]-cut)*2/Math.hypot(gx,gy);if(q<1.6){im.data[o]=255;im.data[o+1]=176;im.data[o+2]=72;im.data[o+3]=Math.min(1,1.6-q)*255}}
   else if(A[i]>=cut&&(A[i-1]<cut||A[i+1]<cut||A[i-n]<cut||A[i+n]<cut)){im.data[o]=255;im.data[o+1]=176;im.data[o+2]=72;im.data[o+3]=255}}c.putImageData(im,0,0)}
@@ -404,8 +382,6 @@ $('map').onpointerup=$('map').onpointercancel=e=>{if(game())return gup(e);if(!st
 for(const i of['pins','list','glist'])$(i).onclick=e=>{const b=e.target.closest('button');if(b&&b.dataset.i){sel=+b.dataset.i;picked=true;if(!game()&&!S.step){side4=-1;look(full)}draw()}};
 $('types').onclick=$('gtypes').onclick=e=>{const b=e.target.closest('button');if(b&&score){S.type=b.dataset.k;keep();pick(aim)}};
 $('sort').onclick=$('gsort').onclick=e=>{const b=e.target.closest('button');if(b&&score){S.near=b.dataset.o==='1';keep();pick(aim)}};
-let wt;$('wts').oninput=e=>{const k=e.target.id.slice(2),v=+e.target.value;if(k==='reach')S.reach=v;else S.w[k]=v;e.target.nextElementSibling.textContent=k==='reach'?v.toFixed(1)+'km':v;clearTimeout(wt);wt=setTimeout(()=>{keep();compute()},120)};
-$('wreset').onclick=()=>{S.w={...W0};S.reach=1.5;wtDraw();keep();compute()};
 $('views').onclick=e=>{const b=e.target.closest('button');if(!b)return;if(b.dataset.v)S.view=b.dataset.v;else{S.ph=Math.max(1,Math.min(8,S.ph+ +b.dataset.p));keep();compute();return}keep();draw()};
 
 /* 기록 */
@@ -425,10 +401,9 @@ function local(t){ready=true;logs=load('logs',[]);$('store').textContent=t;chang
  const c=db.collection('data/users/'+id),late=setTimeout(()=>{if(!ready)$('store').textContent='저장소 연결이 늦어지고 있습니다. 계속 시도하는 중입니다.'},10000);
  c.onSnapshot(s=>{clearTimeout(late);col=c;ready=true;logs=s.docs.map(d=>({...d.data(),id:d.id}));$('store').textContent='내 계정에 저장됩니다. 다른 기기에서 열어도 그대로 있습니다.';changed()},()=>{clearTimeout(late);bad()});
 }catch{bad()}})();
-(async()=>{try{const d=await window.claude?.use?.('desktop');if(d&&!d.fs&&await d.install?.state()==='available'){$('install').hidden=false;$('install').onclick=()=>d.install.request().catch(()=>toast('설치를 시작하지 못했습니다.'))}}catch{}})();
 function route_(){const h={'#log':'log','#game':'game'}[location.hash]||'find';document.body.classList.toggle('game',h==='game');$('v-find').hidden=h==='log';$('v-log').hidden=h!=='log';document.querySelectorAll('nav a').forEach(a=>a.hash==='#'+h?a.setAttribute('aria-current','page'):a.removeAttribute('aria-current'));arm();aim();draw()}
 addEventListener('hashchange',route_);
-const hot=window.claude?.hot;function boot(d){if(d?.S&&M[d.S.map]){S={...S,...d.S};S.w={...W0,...S.w}}wtDraw();show();route_();refresh();facts()}
+const hot=window.claude?.hot;function boot(d){if(d?.S&&M[d.S.map]){S={...S,...d.S};fixed()}show();route_();refresh();facts()}
 hot?.snapshot(()=>({S}));hot?.ready?hot.ready(boot):boot(hot?.data);
 }
 </script></body></html>

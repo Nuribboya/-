@@ -15,7 +15,7 @@ async function open(browser, url, m, width = 1366, height = 900) {
   p.on('requestfailed', r => { if (r.url().startsWith('file:')) bad(m, '파일을 못 읽음: ' + r.url().split('/').pop()); });
   p.on('response', r => { if (r.url().startsWith(url) && r.status() >= 400 && !r.url().endsWith('favicon.ico')) bad(m, `${r.status()} ${r.url().slice(url.length)}`); });
   await p.addInitScript(m => localStorage.setItem('bg-zone', JSON.stringify({ map: m })), m);
-  await p.goto(url); await p.waitForSelector('.pin', { timeout: 20000 }); await p.waitForSelector('#val td', { state: 'attached', timeout: 10000 }); await p.waitForTimeout(200);
+  await p.goto(url); await p.waitForSelector('.pin', { timeout: 20000 }); await p.waitForSelector('body[data-meta]', { state: 'attached', timeout: 10000 }); await p.waitForTimeout(200);
   return p;
 }
 async function map(browser, url, m) {
@@ -25,10 +25,8 @@ async function map(browser, url, m) {
   if (picks[m].length < 5) bad(m, `추천이 ${picks[m].length}곳뿐`);
   const dirs = await p.$$('#plan [data-d]'); if (!dirs.length) bad(m, '옮겨 숨을 자리가 없음');
   else { await dirs[0].click(); await p.waitForTimeout(150); if (!await p.$('.pin.to') || !await p.$('#pzoom') || !await p.$('#svg circle[fill="#fff"]')) bad(m, '옮겨 숨을 자리를 눌러도 안 나옴'); }
-  await p.click('summary');
   const t = await p.innerText('main'), odd = t.match(/undefined|NaN|Infinity|null|\[object/);
   if (odd) bad(m, `이상한 글자 ${odd[0]}`);
-  if (await p.$$eval('[data-f]', a => a.some(e => !/\d/.test(e.textContent)))) bad(m, '설명에 빈 숫자');
   if (!await p.$eval('#img', e => e.complete && e.naturalWidth > 0)) bad(m, '지도 그림이 안 뜸');
   for (const w of [360, 390, 768]) { await p.setViewportSize({ width: w, height: 800 }); await p.waitForTimeout(60); const s = await p.evaluate(() => document.documentElement.scrollWidth); if (s > w) bad(m, `${w}px 화면에서 ${s}px로 넘침`); }
   await p.close();
