@@ -66,13 +66,15 @@ footer{padding:16px max(16px,3vw);background:var(--deep);color:var(--dim);font-s
   <div><div class="row" style="justify-content:space-between"><h3>추천 자리</h3><div class="row" id="types"></div></div><ol id="list" style="margin-top:6px"></ol></div>
   <div><h3 style="margin-bottom:6px">뭘 더 중요하게 볼까요?</h3><div id="wts"></div><div class="row" style="margin-top:8px"><button id="wreset">처음 값으로</button></div></div>
   <details><summary>점수는 어떻게 매기나요?</summary>
-   <p><b>한적함</b>: 2026년 12월 11일~24일 스팀 실제 경기 8,026판(일반전, 경쟁전)에서 사람들이 다닌 위치로 계산합니다. 칸마다 200m 안을 지난 사람 수를 세어 맵 안에서 순위를 매겼고, 90이면 맵의 90%보다 한적하다는 뜻입니다. 비행기 경로를 그으면 경로에서 먼 곳의 인원을 실제 비율만큼 줄입니다.</p>
-   <p><b>검증</b>: 경기를 시간순으로 나눠 75%로 추천을 만들고 남은 25%로 채점하는 일을 두 번(마지막 25%, 처음 25%) 했습니다. 추천 자리에서 200m 안을 지난 사람은 8km 맵에서 한 판에 0.2~0.4명이었고, 사람들이 보통 내리는 곳은 1.7~3.8명이었습니다. 추천 자리 근처에 내린 사람의 생존 비율은 에란겔 53~54%(맵 평균 43%), 태이고 51~56%(36%), 미라마 56~68%(48~49%), 사녹 44~48%(31~34%)였습니다. 데스턴은 70~77%(47~50%)지만 43명과 89명뿐이고, 론도는 39%와 62%(40~43%)로 들쭉날쭉했습니다. 카라킨은 39~42%(37~39%)로 평균과 거의 같았습니다. 생존 비중은 첫 채점을 보고 정했고, 두 번째 채점에서도 효과가 유지됐습니다.</p>
+   <p><b>한적함</b>: 스팀 실제 경기 <span data-f="n">-</span>판(일반전, 경쟁전)에서 사람들이 다닌 위치로 계산합니다. 맵마다 최근 2주 자료를 쓰고, 그동안 많이 열리지 않은 맵은 마지막으로 모은 자료를 씁니다. 칸마다 200m 안을 지난 사람 수를 세어 맵 안에서 순위를 매겼고, 90이면 맵의 90%보다 한적하다는 뜻입니다. 비행기 경로를 그으면 경로에서 먼 곳의 인원을 실제 비율만큼 줄입니다.</p>
    <p><b>생존</b>: 근처에 내린 사람이 15분(카라킨은 10분) 넘게 산 비율입니다. 내린 뒤 4분 동안 거의 움직이지 않은 잠수 유저는 뺐습니다. 내린 사람이 적은 자리는 비슷하게 한적한 곳들의 평균 쪽으로 당겨 잡습니다. 숨어 있던 사람만 센 비율은 아닙니다. 자기장이 뜬 뒤 추천에는 쓰지 않습니다.</p>
+   <p><b>검증</b>: 경기를 시간순으로 나눠 75%로 추천을 만들고 남은 25%로 채점하는 일을 두 번(마지막 25%, 처음 25%) 합니다. 추천 자리에서 200m 안을 지난 사람은 8km 맵에서 한 판에 <span data-f="near">-</span>명이었고, 사람들이 보통 내리는 곳은 <span data-f="land">-</span>명이었습니다. 아래는 추천 자리 300m 안에 내린 사람이 15분(카라킨은 10분) 넘게 산 비율입니다. 두 결과가 크게 다르거나 사람 수가 적은 맵은 참고만 하세요.</p>
+   <div class="scroll"><table id="val"></table></div>
+   <p>점수 비중은 2026년 12월 자료를 보고 정한 값이고, 그 뒤 자료로 다시 맞추지 않습니다.</p>
    <p>점수를 곱하는 방식이라 하나라도 많이 낮으면 순위에서 밀립니다. 에란겔 밀리터리 베이스 섬은 다리를 건너야 할 수 있어 낙하 전 점수를 25% 깎습니다.</p>
    <p><b>엄폐</b>: 공식 지도에서 바위, 나무, 굴곡이 많은 칸일수록 높습니다. 위에서 본 그림이라 풀 높이나 건물 안쪽, 실제 폐허인지는 알 수 없습니다. 확대 그림을 보고 고르세요.</p>
-   <p><b>자기장</b>: 남은 원을 6,000번 굴려 본 확률입니다. 원 크기와 놓이는 방식은 같은 실제 경기에서 맵별로 쟀습니다. 다음 원은 지금 원 안에서 고르게 무작위로 잡히고, 이전 원이 움직인 방향과는 관계가 없었습니다. 그래서 정답을 찍을 수는 없고 유리한 쪽을 고르는 용도입니다. 예측을 실제 경기 4,000판과 비교하면 30% 안팎으로 본 곳은 29%, 70% 안팎은 71%, 90% 안팎은 90%가 다음 원에 들었습니다.</p>
-   <p>8번째 원은 무작위가 아니었습니다. 끝까지 간 3,455판 모두 그 원의 한가운데(15m 이내)로 닫혔습니다. 4번째 원부터는 가장자리 쪽이 가운데보다 1.5~2배 붐볐습니다. 둘 다 추천에 반영합니다.</p>
+   <p><b>자기장</b>: 남은 원을 6,000번 굴려 본 확률입니다. 원 크기와 놓이는 방식은 같은 실제 경기에서 맵별로 쟀습니다. 다음 원은 지금 원 안에서 고르게 무작위로 잡히고, 이전 원이 움직인 방향과는 관계가 없었습니다. 그래서 정답을 찍을 수는 없고 유리한 쪽을 고르는 용도입니다. 예측을 실제 경기 <span data-f="caln">-</span>판과 비교하면 <span data-f="cal">-</span>가 다음 원에 들었습니다.</p>
+   <p>8번째 원은 무작위가 아니었습니다. 끝까지 간 <span data-f="end">-</span> 그 원의 한가운데(15m 이내)로 닫혔습니다. 4번째 원부터는 가장자리 쪽이 가운데보다 1.5~2배 붐볐습니다(2026년 12월 자료). 둘 다 추천에 반영합니다.</p>
    <p>비켄디는 공식 지도 그림의 지명이 최근 낙하 자료와 맞지 않아 뺐고, 파라모는 판마다 배치가 바뀌어 뺐습니다.</p></details>
  </div></div></section>
 <section id="v-log" hidden><h2>내 기록</h2><p class="dim" id="store">저장소에 연결하는 중입니다.</p><p style="margin-top:12px">존버 자리 화면에서 ‘조용했음’이나 ‘사람 만남’을 누르면 여기에 쌓이고, 그 근처 점수에 바로 반영됩니다.</p><div class="scroll" id="rows"></div></section>
@@ -82,17 +84,16 @@ footer{padding:16px max(16px,3vw);background:var(--deep);color:var(--dim);font-s
 <script>
 {
 const $=i=>document.getElementById(i),esc=s=>String(s??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
-/* p: 이름,x%,y% | z: 첫 원 [반지름, 중심이 맵 끝에서 떨어진 최소 거리, 최소 땅 비율] | sh: 다음 원으로 갈 때 줄어드는 비율. z, sh는 실제 경기에서 잰 값 */
+/* p: 이름,x%,y% */
 const P=s=>s.split('|').map(t=>{const a=t.split(',');return{n:a[0],x:+a[1],y:+a[2]}});
-const S8=[.55,.6,.6,.65,.65,.65,.65];
 const M={
-erangel:{n:'에란겔',km:8,z:[.235,.15,.5],sh:S8,p:P('자르키,14.5,15|세베르니,46.5,15|슈팅 레인지,41.5,20.5|스탈버,70,15|카메슈키,81,12|게오르고폴(북),21,26.5|게오르고폴(남),22,33.5|야스나야 폴랴나,66,29|로족,49,35|병원,18.5,38.5|보트 창고,42,38.5|폐허,38.5,40|학교,52,40|맨션,76,37|리포브카,86.5,40|가트카,26.5,48|포친키,44.5,49.5|셸터,69.5,48|감옥,76.5,45.5|밀타 발전소,88.5,52.5|농장,66,55.5|밀타,73.5,58.5|채석장,20.5,64|페리 선착장,34.5,69.5|프리모스크,19.5,74.5|밀리터리 베이스,55.5,78.5|노보레프노예,74.5,73.5')},
-miramar:{n:'미라마',km:8,z:[.235,.19,.5],sh:S8,p:P('오아시스,45,8|캄포 밀리타르,72.5,7.5|티에라 브롱카,81.5,14.5|라 코브레리아,31,16.5|크루스 델 바예,67,17|알칸타라,10.5,26.5|크레이터 필드,25.5,24.5|워터 트리트먼트,53,23|엘 포소,21,35|엘 아사하르,79,31|산 마르틴,46,35.5|아시엔다 델 파트론,53.5,35|트럭 스톱,74.5,40|파워 그리드,39.5,43|그레이브야드,55,45|미나스 헤네랄레스,63.5,44.5|몬테 누에보,24,49|페카도,45,52.5|칸테라,62.5,52|브릭 야드,23.5,58|임팔라,78,57|추마세라,32.5,64.5|로스 레오네스,58.5,66.5|바예 델 마르,19,73.5|푸에르토 파라이소,76.5,77|리조트,56,82|감옥,15,86.5|파르토나,42.5,92.5')},
-taego:{n:'태이고',km:8,z:[.235,.15,.6],sh:S8,p:P('군부대,47.5,13|월송,19.5,20|조선소,74.5,18|해무사,12.5,30|고덕,31,30|용천,55,30|공항,88.5,38|궁전,37.5,44.5|터미널,58,44|낚시터,31,51.5|하포,9,55|강릉,79,55|호산,42,62.5|북산사,61.5,62.5|호산 교도소,23,71.5|오향,71,72.5|학교,38.5,78.5|송암,49.5,82.5|병원,68.5,83.5')},
-rondo:{n:'론도',km:8,z:[.235,.17,.8],sh:S8,p:P('민 후,14,10.5|난 촨,28.5,11|라이 안,47.5,11|무 호 판,72.5,18.5|헤메이 타운,86,18|베이 리,13.5,22|스타디움,34.5,30|밤부,46.5,32|자오 틴,20.5,41|로 화 싱,72,37.5|테스트 트랙,54.5,43.5|네옥스 팩토리,59.5,45.5|메이 란,79.5,41.5|유 린,37.5,54.5|펑 툰,12.5,61.5|단 칭,60,63|자데나 시티,88,70.5|훙 산,45,78|린 장,34,86|롱 호,18,86.5|인 롱 가든,60.5,88')},
-sanhok:{n:'사녹',km:4,z:[.36,.24,.4],sh:[.7,.6,.5,.5,.5,.5,.5],p:P('카오,57,18|탓 목,54.5,23.5|몽나이,77.5,19.5|하 틴,32,28|파라다이스 리조트,61.5,33.5|캠프 알파,19.5,40.5|캠프 브라보,84.5,38|부트캠프,47.5,48|반,72,48.5|라카위,85.5,54.5|채석장,66,60|유적,30,63.5|파이 난,46,66.5|캄퐁,84,70|탐방,19,70.5|동굴,65,75|나 캄,28,81|삼미,36,87.5|캠프 찰리,58.5,84.5|선착장,80.5,85|반 타이,59,91.5')},
-deston:{n:'데스턴',km:8,z:[.235,.13,.55],sh:S8,p:P('텐 포츠,34,6|카펜터스 엔드,64.5,12|로스 아르코스,25,20.5|콘서트,63,23.5|어셈블리,82,23|벅슬리,57,34.5|건설 현장,38,33.5|바클리프트,20,42.5|투리타,40,44.5|윈드 팜,90,36|아레나,57,50|카발라,21,56.5|로지,47,57|수력 발전 댐,22.5,61|립튼,77,57|산카르나,45,70.5|엘 코로,17,77|홀스턴 메도우즈,69,78')},
-karakin:{n:'카라킨',km:2,z:[.402,.24,.3],sh:[.7,.6,.6,.6,.5,.5,.5],p:P('바르 사히르,32,24.5|알 하바르,72.5,22|바샤라,18,57|하디카 네모,71.5,62|알 하이크,48,82.5|화물선,11.5,83.5')}};
+erangel:{n:'에란겔',km:8,p:P('자르키,14.5,15|세베르니,46.5,15|슈팅 레인지,41.5,20.5|스탈버,70,15|카메슈키,81,12|게오르고폴(북),21,26.5|게오르고폴(남),22,33.5|야스나야 폴랴나,66,29|로족,49,35|병원,18.5,38.5|보트 창고,42,38.5|폐허,38.5,40|학교,52,40|맨션,76,37|리포브카,86.5,40|가트카,26.5,48|포친키,44.5,49.5|셸터,69.5,48|감옥,76.5,45.5|밀타 발전소,88.5,52.5|농장,66,55.5|밀타,73.5,58.5|채석장,20.5,64|페리 선착장,34.5,69.5|프리모스크,19.5,74.5|밀리터리 베이스,55.5,78.5|노보레프노예,74.5,73.5')},
+miramar:{n:'미라마',km:8,p:P('오아시스,45,8|캄포 밀리타르,72.5,7.5|티에라 브롱카,81.5,14.5|라 코브레리아,31,16.5|크루스 델 바예,67,17|알칸타라,10.5,26.5|크레이터 필드,25.5,24.5|워터 트리트먼트,53,23|엘 포소,21,35|엘 아사하르,79,31|산 마르틴,46,35.5|아시엔다 델 파트론,53.5,35|트럭 스톱,74.5,40|파워 그리드,39.5,43|그레이브야드,55,45|미나스 헤네랄레스,63.5,44.5|몬테 누에보,24,49|페카도,45,52.5|칸테라,62.5,52|브릭 야드,23.5,58|임팔라,78,57|추마세라,32.5,64.5|로스 레오네스,58.5,66.5|바예 델 마르,19,73.5|푸에르토 파라이소,76.5,77|리조트,56,82|감옥,15,86.5|파르토나,42.5,92.5')},
+taego:{n:'태이고',km:8,p:P('군부대,47.5,13|월송,19.5,20|조선소,74.5,18|해무사,12.5,30|고덕,31,30|용천,55,30|공항,88.5,38|궁전,37.5,44.5|터미널,58,44|낚시터,31,51.5|하포,9,55|강릉,79,55|호산,42,62.5|북산사,61.5,62.5|호산 교도소,23,71.5|오향,71,72.5|학교,38.5,78.5|송암,49.5,82.5|병원,68.5,83.5')},
+rondo:{n:'론도',km:8,p:P('민 후,14,10.5|난 촨,28.5,11|라이 안,47.5,11|무 호 판,72.5,18.5|헤메이 타운,86,18|베이 리,13.5,22|스타디움,34.5,30|밤부,46.5,32|자오 틴,20.5,41|로 화 싱,72,37.5|테스트 트랙,54.5,43.5|네옥스 팩토리,59.5,45.5|메이 란,79.5,41.5|유 린,37.5,54.5|펑 툰,12.5,61.5|단 칭,60,63|자데나 시티,88,70.5|훙 산,45,78|린 장,34,86|롱 호,18,86.5|인 롱 가든,60.5,88')},
+sanhok:{n:'사녹',km:4,p:P('카오,57,18|탓 목,54.5,23.5|몽나이,77.5,19.5|하 틴,32,28|파라다이스 리조트,61.5,33.5|캠프 알파,19.5,40.5|캠프 브라보,84.5,38|부트캠프,47.5,48|반,72,48.5|라카위,85.5,54.5|채석장,66,60|유적,30,63.5|파이 난,46,66.5|캄퐁,84,70|탐방,19,70.5|동굴,65,75|나 캄,28,81|삼미,36,87.5|캠프 찰리,58.5,84.5|선착장,80.5,85|반 타이,59,91.5')},
+deston:{n:'데스턴',km:8,p:P('텐 포츠,34,6|카펜터스 엔드,64.5,12|로스 아르코스,25,20.5|콘서트,63,23.5|어셈블리,82,23|벅슬리,57,34.5|건설 현장,38,33.5|바클리프트,20,42.5|투리타,40,44.5|윈드 팜,90,36|아레나,57,50|카발라,21,56.5|로지,47,57|수력 발전 댐,22.5,61|립튼,77,57|산카르나,45,70.5|엘 코로,17,77|홀스턴 메도우즈,69,78')},
+karakin:{n:'카라킨',km:2,p:P('바르 사히르,32,24.5|알 하바르,72.5,22|바샤라,18,57|하디카 네모,71.5,62|알 하이크,48,82.5|화물선,11.5,83.5')}};
 const N=273,K=N*N;
 const load=(k,d)=>{try{return JSON.parse(localStorage.getItem('bg-'+k))??d}catch{return d}},save=(k,v)=>{try{localStorage.setItem('bg-'+k,JSON.stringify(v))}catch{}};
 let tT;const toast=(t,b,fn)=>{const e=$('toast');e.textContent=t;if(b){const x=document.createElement('button');x.textContent=b;x.onclick=()=>{e.hidden=true;fn()};e.append(x)}e.hidden=false;clearTimeout(tT);tT=setTimeout(()=>e.hidden=true,7000)};
@@ -102,15 +103,15 @@ S.old=S.old||[];let D={},spots=[],sel=0,tool=null,start=null,route=null,score=nu
 const keep=()=>save('zone',S);
 
 /* 맵 자료: 칸 1바이트 = 엄폐0-7 | 초록8 | 건물<<4 | 길64 | 갈 수 없음128 */
-async function get(k){if(D[k])return D[k];const j=await(await fetch('data/'+k+'.json')).json(),s=atob(j.g),g=new Uint8Array(K);for(let i=0;i<K;i++)g[i]=s.charCodeAt(i);const by=t=>Uint8Array.from(atob(t),c=>c.charCodeAt(0)),dec=a=>Float32Array.from(a,v=>(v/32)**2);return D[k]=Object.assign(prep(g,M[k]),{e:dec(by(j.e)),m:dec(by(j.m)),s:by(j.s),l:by(j.l),p:by(j.p),t:j.t,f:j.f,k:j.k,a:j.a,d:j.d})}
+async function get(k){if(D[k])return D[k];const j=await(await fetch('data/'+k+'.json',{cache:'no-cache'})).json(),s=atob(j.g),g=new Uint8Array(K);for(let i=0;i<K;i++)g[i]=s.charCodeAt(i);const by=t=>Uint8Array.from(atob(t),c=>c.charCodeAt(0)),dec=a=>Float32Array.from(a,v=>(v/32)**2);return D[k]=Object.assign(prep(g,j.z),{e:dec(by(j.e)),m:dec(by(j.m)),s:by(j.s),l:by(j.l),p:by(j.p),t:j.t,f:j.f,r1:j.z[0]*100,sh:j.sh,k:j.k,a:j.a,d:j.d})}
 function blur(f,r){ /* 상자 평균 두 번 */
  const S1=(N+1),out=new Float32Array(K);let src=f;for(let t=0;t<2;t++){const I=new Float64Array(S1*S1);for(let y=0;y<N;y++){let a=0;for(let x=0;x<N;x++){a+=src[y*N+x];I[(y+1)*S1+x+1]=I[y*S1+x+1]+a}}
  for(let y=0;y<N;y++)for(let x=0;x<N;x++){const x0=Math.max(0,x-r),x1=Math.min(N,x+r+1),y0=Math.max(0,y-r),y1=Math.min(N,y+r+1);out[y*N+x]=(I[y1*S1+x1]-I[y0*S1+x1]-I[y1*S1+x0]+I[y0*S1+x0])/((2*r+1)**2)}src=out.slice()}return out}
-function prep(g,m){
+function prep(g,z1){
  const f=h=>{const a=new Float32Array(K);for(let i=0;i<K;i++)a[i]=h(g[i]);return a};
  const b=f(v=>v>>4&3),land=f(v=>v&128?0:1);
  const edge=blur(f(v=>v&128?1:0),2),cov=blur(f(v=>v&128?0:(v&7)/7),1);for(let i=0;i<K;i++)cov[i]*=Math.max(0,1-edge[i]*4);
- return{g,land,edge,cov,bn:blur(b,2),bw:blur(b,8),...firstZone(land,m.z)}}
+ return{g,land,edge,cov,bn:blur(b,2),bw:blur(b,8),...firstZone(land,z1)}}
 /* 첫 원에 들어갈 확률: 가능한 원 중심을 전부 놓아 본다 */
 function firstZone(land,[R1,mg,mn]){
  const q=4,n=Math.floor(N/q),L=new Float32Array(n*n);for(let y=0;y<n;y++)for(let x=0;x<n;x++){let s=0;for(let j=0;j<q;j++)for(let i=0;i<q;i++)s+=land[(y*q+j)*N+x*q+i];L[y*n+x]=s/q/q}
@@ -118,7 +119,7 @@ function firstZone(land,[R1,mg,mn]){
  const A=new Float32Array(n*n);let c=0;const cs=[];for(let y=e;y<n-e;y++)for(let x=e;x<n-e;x++){let s=0;for(const[i,j]of o){const X=x+i,Y=y+j;if(X>=0&&Y>=0&&X<n&&Y<n)s+=L[Y*n+X]}if(s/o.length<mn)continue;c++;cs.push([(x+.5)*100/n,(y+.5)*100/n]);for(const[i,j]of o){const X=x+i,Y=y+j;if(X>=0&&Y>=0&&X<n&&Y<n)A[Y*n+X]++}}
  const z=new Float32Array(K);for(let y=0;y<N;y++)for(let x=0;x<N;x++)z[y*N+x]=c?A[Math.min(n-1,y/q|0)*n+Math.min(n-1,x/q|0)]/c:0;return{z,cs}}
 /* 자기장 예측: 남은 단계를 여러 번 굴려 본다. 새 원은 이전 원 안에 완전히 들어가고, 절반 이상이 땅일 때만 받는다. 8번째 원은 언제나 한가운데로 닫힌다 */
-const shr=ph=>ph>=8?.001:M[S.map].sh[ph-1];
+const shr=ph=>ph>=8?.001:D[S.map].sh[ph-1];
 const G=72;let fkey='',F=null;
 function forecast(){
  const ring=S.step?S.ring:null,key=JSON.stringify([S.map,ring,ring&&S.ph]);if(key===fkey)return F;fkey=key;
@@ -126,7 +127,7 @@ function forecast(){
  const land=(x,y,r)=>{let n=0;for(let i=0;i<24;i++){const q=r*Math.sqrt((i+.5)/24),t=i*2.39996,X=(x+q*Math.cos(t))/100*N|0,Y=(y+q*Math.sin(t))/100*N|0;if(X>=0&&Y>=0&&X<N&&Y<N&&!(d.g[Y*N+X]&128))n++}return n/24};
  const runs=6000,x0=ring?ring[0]-ring[2]:0,y0=ring?ring[1]-ring[2]:0,sz=ring?ring[2]*2:100,at=(x,y)=>{const i=(x-x0)/sz*G|0,j=(y-y0)/sz*G|0;return i>=0&&j>=0&&i<G&&j<G?j*G+i:-1};
  const H=[0,1,2].map(()=>new Float32Array(G*G)),R=[0,0];
- for(let n=0;n<runs;n++){let x,y,r,ph;if(ring){[x,y,r]=ring;ph=S.ph}else{[x,y]=d.cs[rnd()*d.cs.length|0];r=M[S.map].z[0]*100;ph=1}
+ for(let n=0;n<runs;n++){let x,y,r,ph;if(ring){[x,y,r]=ring;ph=S.ph}else{[x,y]=d.cs[rnd()*d.cs.length|0];r=d.r1;ph=1}
   for(let st=0;ph<=8;ph++,st++){const k=shr(ph),R2=r*k;let X=x,Y=y;for(let t=0;t<25;t++){const q=ph>=8?0:(r-R2)*rnd()**(ph===7?.75:.5),a=rnd()*6.28318;X=x+q*Math.cos(a);Y=y+q*Math.sin(a);if(land(X,Y,Math.max(R2,.2))>=.5)break}
    const r0=r;x=X;y=Y;r=R2;if(st<2){R[st]=ph>=8?r0*.35:r;const c=at(x,y);if(c>=0)H[st][c]++}}
   const c=at(x,y);if(c>=0)H[2][c]++}
@@ -179,11 +180,16 @@ function path(A,B){
  while(H.length){const[f,i]=pop();if(i===t)break;if(f>G[i]+h(i)+1e-3)continue;const x=i%N,y=i/N|0;for(let j=-1;j<2;j++)for(let k=-1;k<2;k++){if(!j&&!k)continue;const X=x+k,Y=y+j;if(X<0||Y<0||X>=N||Y>=N)continue;const n=Y*N+X;if(d.g[n]&128&&n!==t)continue;const c=(j&&k?1.414:1)*(1+(1-d.cov[n])*.9+d.bn[n]*4+Math.min(2,d.bw[n]*4)+(d.g[n]&64?.8:0)),v=G[i]+c;if(v<G[n]-1e-4){G[n]=v;pr[n]=i;push([v+h(n),n])}}}
  if(pr[t]<0&&s!==t)return null;const r=[];let L=0;for(let i=t;i>=0;i=pr[i]){r.push([(i%N+.5)*100/N,((i/N|0)+.5)*100/N]);if(pr[i]>=0)L+=Math.hypot(i%N-pr[i]%N,(i/N|0)-(pr[i]/N|0))}return{pts:r.reverse(),km:L/N*M[S.map].km}}
 
-const R=[['2026-12-23T02:00Z','2026-12-30T02:00Z','erangel,taego,miramar,sanhok'],['2026-12-30T02:00Z','2027-01-06T02:00Z','erangel,taego,rondo,miramar']];
+/* 매주 바뀌는 값(data/meta.json): 이번 주 맵 일정, 경기 수, 채점 결과 */
+let R=[];const day=t=>{const[,m,d]=t.split('-');return`${+m}월 ${+d}일`},span=(a,b)=>`${day(a)}~${a.slice(5,7)===b.slice(5,7)?+b.slice(8)+'일':day(b)}`,num=n=>n.toLocaleString('ko-KR');
+async function facts(){try{const j=await(await fetch('data/meta.json',{cache:'no-cache'})).json(),two=a=>a[0]===a[1]?a[0]:a.join('~');R=j.rot;
+ const f={n:num(j.n),near:two(j.near),land:two(j.land),end:num(j.end[0])+(j.end[1]===1?'판 모두':`판 중 ${(j.end[1]*100).toFixed(1)}%가`),caln:num(j.cal.n),cal:j.cal.p.map(([p,a])=>`${p}% 안팎으로 본 곳은 ${a}%`).join(', ')};
+ document.querySelectorAll('[data-f]').forEach(e=>e.textContent=f[e.dataset.f]);
+ $('val').innerHTML='<thead><tr><th>맵</th><th>추천 자리</th><th>맵 평균</th><th>채점한 사람</th></tr></thead><tbody>'+Object.keys(M).filter(k=>j.val[k]).map(k=>{const v=j.val[k];return`<tr><td>${M[k].n}</td><td>${v.map(a=>a[0]==null?'-':a[0]+'%').join(', ')}</td><td>${v.map(a=>a[1]+'%').join(', ')}</td><td>${num(v.reduce((s,a)=>s+a[2],0))}명</td></tr>`}).join('')+'</tbody>';draw()}catch{}}
 function draw(){
  const m=M[S.map],r=R.find(r=>Date.now()>=Date.parse(r[0])&&Date.now()<Date.parse(r[1])),wk=r?r[2].split(','):[],pre=S.step===0;
  $('maps').innerHTML=Object.entries(M).map(([k,v])=>`<button data-k="${k}" aria-pressed="${k===S.map}">${v.n}${wk.includes(k)?'<i>이번 주</i>':''}</button>`).join('');
- $('rot').textContent=r?`이번 주 표시는 PC 스팀 AS 서버 일반전 기준, ${new Date(r[1]).toLocaleDateString('ko-KR',{month:'long',day:'numeric'})}까지입니다.`:'';
+ const dt=D[S.map];$('rot').textContent=(r?`이번 주 표시는 PC 스팀 AS 서버 일반전 기준, ${new Date(r[1]).toLocaleDateString('ko-KR',{month:'long',day:'numeric'})}까지입니다. `:'')+(dt?`${m.n} 자료는 ${span(...dt.d)} 실제 경기 ${num(dt.k)}판입니다.`:'');
  $('s0').setAttribute('aria-pressed',pre);$('s1').setAttribute('aria-pressed',!pre);
  const B=(id,t,on)=>`<button data-t="${id}" aria-pressed="${!!on}">${t}</button>`;
  $('tools').innerHTML=pre?B('line','비행기 경로 긋기',tool==='line')+(S.line?B('noline','경로 지우기'):''):B('ring',S.ring?'새 흰 원 그리기':'흰 원 그리기',tool==='ring')+B('me','내 위치 찍기',tool==='me')+(S.ring||S.me?B('noring','새 판 시작'):'');
@@ -225,7 +231,7 @@ $('maps').onclick=e=>{const b=e.target.closest('button');if(!b||b.dataset.k===S.
 $('s0').onclick=$('s1').onclick=e=>{S.step=e.currentTarget.id==='s1'?1:0;tool=null;keep();refresh()};
 $('tools').onclick=e=>{const t=e.target.closest('button')?.dataset.t;if(!t)return;if(t==='noline'){S.line=null;tool=null;keep();compute()}else if(t==='noring'){S.ring=S.me=S.line=null;S.old=[];S.ph=1;S.step=0;tool=null;keep();compute()}else{tool=tool===t?null:t;draw()}};
 const pt=e=>{const r=$('map').getBoundingClientRect();return[(e.clientX-r.left)/r.width*100,(e.clientY-r.top)/r.height*100]};
-$('map').onpointerdown=e=>{if(!tool||!score)return;e.preventDefault();start=pt(e);$('map').setPointerCapture(e.pointerId);prev=S.ring;if(tool==='me'){S.me=start;start=tool=null;keep();compute()}else if(tool==='ring'){S.ring=[...start,S.ring?S.ring[2]*shr(S.ph):M[S.map].z[0]*100];ringOnly()}};
+$('map').onpointerdown=e=>{if(!tool||!score)return;e.preventDefault();start=pt(e);$('map').setPointerCapture(e.pointerId);prev=S.ring;if(tool==='me'){S.me=start;start=tool=null;keep();compute()}else if(tool==='ring'){S.ring=[...start,S.ring?S.ring[2]*shr(S.ph):D[S.map].r1];ringOnly()}};
 $('map').onpointermove=e=>{if(!start)return;const q=pt(e),d=Math.hypot(q[0]-start[0],q[1]-start[1]);if(d<1.5)return;if(tool==='line')S.line=[...start,...q];else{S.ring=[...start,Math.min(60,d)];ringOnly();return}draw()};
 $('map').onpointerup=$('map').onpointercancel=()=>{if(!start)return;start=null;if(tool==='line'&&!S.line)return;const was=tool;if(was==='ring'){if(prev&&S.ring[2]<prev[2]*.85){S.old.push(prev);S.ph=Math.min(8,S.ph+1)}else if(!prev){S.ph=1;S.old=[]}if(prev)S.me=null}tool=was==='ring'&&!S.me?'me':null;keep();compute()};
 for(const i of['pins','list'])$(i).onclick=e=>{const b=e.target.closest('button');if(b){sel=+b.dataset.i;draw()}};
@@ -254,7 +260,7 @@ function local(t){ready=true;logs=load('logs',[]);$('store').textContent=t;chang
 (async()=>{try{const d=await window.claude?.use?.('desktop');if(d&&!d.fs&&await d.install?.state()==='available'){$('install').hidden=false;$('install').onclick=()=>d.install.request().catch(()=>toast('설치를 시작하지 못했습니다.'))}}catch{}})();
 function route_(){const h=location.hash==='#log'?'log':'find';for(const v of['find','log'])$('v-'+v).hidden=v!==h;document.querySelectorAll('nav a').forEach(a=>a.hash==='#'+h?a.setAttribute('aria-current','page'):a.removeAttribute('aria-current'))}
 addEventListener('hashchange',route_);
-const hot=window.claude?.hot;function boot(d){if(d?.S&&M[d.S.map]){S={...S,...d.S};S.w={...W0,...S.w}}wtDraw();show();route_();refresh()}
+const hot=window.claude?.hot;function boot(d){if(d?.S&&M[d.S.map]){S={...S,...d.S};S.w={...W0,...S.w}}wtDraw();show();route_();refresh();facts()}
 hot?.snapshot(()=>({S}));hot?.ready?hot.ready(boot):boot(hot?.data);
 }
 </script></body></html>
