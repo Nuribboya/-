@@ -390,10 +390,23 @@ class MovesMixin:
     def _tap(self, button: str, wait: int) -> None:
         self.bridge.press(button, hold=6, wait=wait)
 
+    TEXT_LOOKS = 90          # 한 번 볼 때 24프레임: 간호사가 회복시켜 주는 동안도 기다린다
+
+    def _free_hands(self) -> bool:
+        """글이나 연출이 조작을 막고 있으면 (간호사, 점원, 전멸한 뒤) 풀릴 때까지 B 로 넘긴다. 풀려 있으면 True.
+        피드백(4게임, 석영고원): 전멸한 뒤의 글이 남은 채로 START 를 눌러 메뉴가 안 열렸다 (pret overworld.c DoCB1_Overworld:
+        잠겨 있으면 버튼을 안 본다). 그렇게 세 번이면 쉬느라, 썬더 대신 이상해꽃이 맨 앞인 채로 칸나에게 가서 졌다"""
+        for _ in range(self.TEXT_LOOKS):
+            if not self.mem.u8(self.FIELD_LOCKED):
+                return True
+            self.bridge.press("B", hold=20, wait=4)
+        return False
+
     def _open_start_menu(self, st, row: int) -> None:
         """열린 창을 닫고 START 메뉴의 row 번째를 고른다 (POKeDEX 0, POKeMON 1, BAG 2). 화면이 바뀔 때까지 기다린다"""
         for _ in range(2):
             self._tap("B", 20)
+        self._free_hands()
         cur = self.mem.u8(self.START_MENU_CURSOR)
         self._tap("START", 40)
         row = self._start_menu_row(st, row)

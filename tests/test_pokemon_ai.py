@@ -7949,7 +7949,42 @@ def test_a_failed_order_change_before_a_boss_is_tried_again_at_once(tmp_path, mo
     out = agent.do_go_to("PokemonLeague_LoreleisRoom at x=4, y=1")
     assert st.party[0].species == "ZAPDOS" and "ZAPDOS Lv53 was put first" in out and len(walked) == 1, (out, game)
     assert ("A", False) not in game["keys"], game["keys"]
-    assert "not put first at IndigoPlateau_PokemonCenter_1F (the map)" in agent._lead_note
+    assert "not put first at IndigoPlateau_PokemonCenter_1F (the map), then it worked" in agent._lead_note
+
+
+def test_start_menu_waits_until_the_nurse_has_finished(tmp_path, monkeypatch):
+    """피드백(4게임, 석영고원): 'ZAPDOS not put first (the map)'. 전멸한 뒤 간호사의 글이 남은 채로 START 를 눌러 안 열렸다"""
+    agent, bridge, st, walked = _at_the_league_door(tmp_path, monkeypatch)
+    left = [7]                                                         # B 일곱 번이면 끝나는 글
+    real = bridge.press
+
+    def press(key, hold=6, wait=20):
+        real(key, hold=hold, wait=wait)
+        if left[0] and key == "B":
+            left[0] -= 1
+            bridge.mem.write(agent.FIELD_LOCKED, bytes([1 if left[0] else 0]))
+        if key == "START":
+            assert not left[0], "START while the text is still open"
+    bridge.press = press
+    bridge.mem.write(agent.FIELD_LOCKED, bytes([1]))
+    agent._open_start_menu(st, 1)
+    assert bridge.pressed[:8] == ["B"] * 7 + ["START"] and bridge.pressed[-1] == "A"
+    left[0], agent.TEXT_LOOKS = 999, 5                                 # 끝나지 않는 글: 포기하고 예전처럼 눌러 본다
+    bridge.mem.write(agent.FIELD_LOCKED, bytes([1]))
+    assert agent._free_hands() is False
+
+
+def test_the_lead_is_tried_again_soon_on_the_way_to_the_league(tmp_path, monkeypatch):
+    """피드백(game1): 순서 바꾸기가 세 번 안 되자 50번 행동 동안 쉬었고, 그 사이 VENUSAUR 를 앞세워 칸나에게 가서 졌다"""
+    agent, bridge, st, walked = _at_the_league_door(tmp_path, monkeypatch)
+    monkeypatch.setattr(agent, "_open_start_menu", lambda s, row: None)
+    tries = []
+    monkeypatch.setattr(agent, "_menu_shown", lambda: tries.append(agent.actions) or "the map")
+    for _ in range(12):
+        agent.actions += 1
+        agent._ensure_trainee_lead(strongest=True, toward="PokemonLeague_LoreleisRoom")
+    first = tries[0]
+    assert [t - first for t in tries] == [0, 1, 2, 7, 8, 9]
 
 
 def test_no_second_switch_right_after_a_switch_in(tmp_path, monkeypatch):
@@ -10452,6 +10487,12 @@ def test_true_type_talk_and_other_talk_stay_word_for_word():
                  "The most effective way to Mt. Moon is Route 3."):
         assert honest(said, away, ("go_to", {"target": "NORTH"})) == said
         assert honest(said, None, None) == said
+    # 피드백(game3): 'too weak to handle' 은 약하다는 말이지 상성 이야기가 아닌데 문장째 빠졌다
+    champ = _talk_battle("LAPRAS", ["BODY SLAM"], "MACHAMP", ["BLASTOISE"])
+    said = "LAPRAS is too weak to handle this MACHAMP; I must switch to a stronger Pokémon."
+    assert honest(said, champ, ("switch", {"pokemon": "BLASTOISE"})) == said
+    assert honest("MACHAMP is weak to Normal, so Body Slam!", champ, ("fight", {"move": "BODY SLAM"})) != \
+        "MACHAMP is weak to Normal, so Body Slam!"
 
 
 def test_wrong_type_talk_keeps_the_rest_of_the_sentence():

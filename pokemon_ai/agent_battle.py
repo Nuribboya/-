@@ -314,11 +314,13 @@ class BattleMixin:
         ok = bool(after) and after[0].species_id == mon.species_id and after[0].level == mon.level
         if not ok:
             # 피드백(game2, 칸나 방): PARASECT Lv28 이 선두인 채 사천왕전. 한 번 실패하면 50번 행동 동안 다시 안 해서 배틀이
-            # 시작돼 버린다 -> 관장/사천왕 앞에서는 바로 다시 하고, 세 번 이어서 안 되면 쉰다
+            # 시작돼 버린다 -> 관장/사천왕 앞에서는 바로 다시 하고, 세 번 이어서 안 되면 쉰다 (사천왕 길에서는 잠깐만)
             self._lead_fails = fails = self.__dict__.get("_lead_fails", 0) + 1
-            self._lead_retry_at = self.actions + (0 if strongest and fails % 3 else 50)
+            self._lead_retry_at = self.actions + (50 if not strongest else 0 if fails % 3 else 5 if room else 50)
             self._lead_note = f"{fails}x {mon.species.title()}{mon.level} not put first at {st.map_name} ({shown})"
             return ""
+        if self.__dict__.get("_lead_fails", 0):
+            self._lead_note += ", then it worked"       # 보고서에 남은 실패가 지금도 그런지 보이게
         self._lead_fails = 0
         why = "as a viewer asked" if slot != planned else "for the leader battle" if strongest else "to share battle EXP"
         return f"({mon.species} Lv{mon.level} was put first in the party {why}) "
