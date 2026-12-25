@@ -20,7 +20,7 @@ func TestExe(t *testing.T) {
 	base, _ := os.UserCacheDir()
 	dir := filepath.Join(base, "BaegeuApp")
 	profile := filepath.Join(dir, "browser")
-	press := func(name string) (h, full uintptr) {
+	press := func(name string) (h uintptr) {
 		start := time.Now()
 		if err := exec.Command(exe).Run(); err != nil {
 			t.Fatal(name, err)
@@ -36,27 +36,27 @@ func TestExe(t *testing.T) {
 		time.Sleep(2 * time.Second)
 		var r rect
 		user32.NewProc("GetWindowRect").Call(h, uintptr(unsafe.Pointer(&r)))
-		full, _, _ = user32.NewProc("IsZoomed").Call(h)
+		full, _, _ := isZoomed.Call(h)
 		all := windowsOf(h)
 		t.Log(name, "/ exe가 켜져 있던 시간", took, "/ 창", r, "/ 꽉 참", full == 1, "/ 뜬 창", all)
 		if len(all) != 1 {
 			t.Error(name, "앱 창 말고 다른 창이 같이 뜸")
 		}
+		if to := monitor(); full == 0 || r.Left < to.Left-20 || r.Right > to.Right+20 {
+			t.Error(name, "정한 모니터에 꽉 차지 않음", to)
+		}
 		return
 	}
-	h, _ := press("처음")
-	place(h, &rect{100, 50, 900, 650}) // 깃허브 컴퓨터는 모니터가 하나라서, 옮겨서 꽉 채우기만 따로 본다
-	if again, full := press("떠 있을 때 또"); again != h || full == 0 {
-		t.Error("창을 새로 띄웠거나 꽉 차지 않음")
+	h := press("처음")
+	if press("떠 있을 때 또") != h {
+		t.Error("창을 새로 띄움")
 	}
 	user32.NewProc("PostMessageW").Call(h, 0x10, 0, 0) // 창 닫기
 	for i := 0; i < 100 && find(profile) != 0; i++ {
 		time.Sleep(100 * time.Millisecond)
 	}
 	time.Sleep(2 * time.Second)
-	if _, full := press("닫고 다시"); full == 0 {
-		t.Error("마지막에 둔 모양으로 뜨지 않음")
-	}
+	press("닫고 다시")
 	if n, err := update(dir); n != 0 || err != nil {
 		t.Error("방금 받았는데 또 받거나 목록을 못 읽음", n, err)
 	}

@@ -23,6 +23,7 @@ var (
 	setWindowPos = user32.NewProc("SetWindowPos")
 	showWindow   = user32.NewProc("ShowWindow")
 	isIconic     = user32.NewProc("IsIconic")
+	isZoomed     = user32.NewProc("IsZoomed")
 	foreground   = user32.NewProc("SetForegroundWindow")
 )
 
@@ -53,37 +54,32 @@ func run() error {
 		foreground.Call(h)
 		return nil
 	}
-	s := load(dir)
-	if err := prepare(dir, &s); err != nil {
-		return err
-	}
-	if err := save(dir, s); err != nil {
+	if err := prepare(dir); err != nil {
 		return err
 	}
 	exe := browser()
 	if exe == "" { // 크로미움 계열이 하나도 없으면 기본 브라우저로 연다
 		return windows.ShellExecute(0, w("open"), w(filepath.Join(dir, "app.html")), nil, nil, windows.SW_SHOWNORMAL)
 	}
-	args := []string{"--app=" + page(dir), "--user-data-dir=" + profile, "--no-first-run", "--no-default-browser-check", "--disable-sync", "--hide-crash-restore-bubble"}
-	side := second()
-	if s.Placed || side == nil {
-		side = nil
-	} else {
-		args = append(args, fmt.Sprintf("--window-position=%d,%d", side.Left+40, side.Top+40))
-	}
-	c := exec.Command(exe, args...)
+	to := monitor()
+	c := exec.Command(exe, "--app="+page(dir), "--user-data-dir="+profile, "--no-first-run", "--no-default-browser-check", "--disable-sync",
+		"--disable-background-mode", "--hide-crash-restore-bubble", fmt.Sprintf("--window-position=%d,%d", to.Left+40, to.Top+40))
 	c.Dir = dir
 	if err := c.Start(); err != nil {
 		return err
 	}
-	// 처음 한 번만 두 번째 모니터에 꽉 차게 놓는다. 그 뒤로는 마지막에 둔 자리에 뜬다
-	for i := 0; side != nil && i < 75; i++ {
+	for i, tried := 0, 0; i < 75; i++ { // 창이 뜨면 그 모니터에 꽉 채우고 끝낸다. 엣지는 앱 창의 자리를 기억하지 않아서 매번 한다
 		time.Sleep(200 * time.Millisecond)
-		if h := find(profile); h != 0 {
-			place(h, side)
-			s.Placed = true
-			return save(dir, s)
+		h := find(profile)
+		if h == 0 {
+			continue
 		}
+		if full, _, _ := isZoomed.Call(h); tried > 0 && full != 0 || tried == 5 {
+			break
+		}
+		setWindowPos.Call(h, 0, uintptr(to.Left+40), uintptr(to.Top+40), uintptr(to.Right-to.Left-80), uintptr(to.Bottom-to.Top-80), 0x14) // 앞뒤 순서와 활성 창은 그대로
+		showWindow.Call(h, windows.SW_MAXIMIZE)
+		tried++
 	}
 	return nil
 }
@@ -136,22 +132,17 @@ func find(profile string) (found uintptr) {
 
 type rect struct{ Left, Top, Right, Bottom int32 }
 
-// place 는 창을 그 자리로 옮긴 다음 그 모니터에 꽉 채운다
-func place(h uintptr, r *rect) {
-	setWindowPos.Call(h, 0, uintptr(r.Left+40), uintptr(r.Top+40), uintptr(r.Right-r.Left-80), uintptr(r.Bottom-r.Top-80), 0x14) // 앞뒤 순서와 활성 창은 그대로
-	showWindow.Call(h, windows.SW_MAXIMIZE)
-}
-
-// second 는 주 모니터가 아닌 첫 모니터에서 작업 표시줄을 뺀 자리다
-func second() (r *rect) {
+// monitor 는 창을 놓을 자리다. 게임이 도는 주 모니터가 아닌 첫 모니터, 모니터가 하나면 그 모니터. 작업 표시줄은 뺀다
+func monitor() (r rect) {
+	found := false
 	monitors.Call(0, 0, windows.NewCallback(func(m, _, _, _ uintptr) uintptr {
 		i := struct {
 			Size      uint32
 			All, Work rect
 			Flags     uint32
 		}{Size: 40}
-		if ok, _, _ := monitorInfo.Call(m, uintptr(unsafe.Pointer(&i))); ok != 0 && i.Flags&1 == 0 && r == nil {
-			r = &i.Work
+		if ok, _, _ := monitorInfo.Call(m, uintptr(unsafe.Pointer(&i))); ok != 0 && !found {
+			r, found = i.Work, i.Flags&1 == 0 // 1 = 주 모니터
 		}
 		return 1
 	}), 0)

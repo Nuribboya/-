@@ -39,23 +39,6 @@ var (
 	icon []byte
 )
 
-// state 는 앱 폴더의 state.json 이다
-type state struct {
-	Build  string `json:"build"`  // 마지막으로 풀어 놓은 exe
-	Placed bool   `json:"placed"` // 두 번째 모니터에 한 번 놓았다. 그 뒤로는 브라우저가 기억하는 자리를 쓴다
-}
-
-func load(dir string) (s state) {
-	b, _ := os.ReadFile(filepath.Join(dir, "state.json"))
-	_ = json.Unmarshal(b, &s)
-	return
-}
-
-func save(dir string, s state) error {
-	b, _ := json.Marshal(s)
-	return put(dir, "state.json", b)
-}
-
 // put 은 다 쓴 다음에 바꿔 놓는다. 중간에 꺼져도 반쪽짜리 파일이 남지 않는다
 func put(dir, name string, b []byte) error {
 	p := filepath.Join(dir, filepath.FromSlash(name))
@@ -77,7 +60,7 @@ func sum(b []byte) string {
 }
 
 // prepare 는 앱 폴더를 최신으로 맞춘다. 인터넷이 안 되면 있는 자료로 연다
-func prepare(dir string, s *state) error {
+func prepare(dir string) error {
 	all := sha1.New()
 	files := map[string][]byte{}
 	err := fs.WalkDir(bgapp.Files, ".", func(p string, d fs.DirEntry, err error) error {
@@ -94,8 +77,9 @@ func prepare(dir string, s *state) error {
 	}
 	fmt.Fprint(all, sum(host), sum(icon))
 	build := hex.EncodeToString(all.Sum(nil))
+	old, _ := os.ReadFile(filepath.Join(dir, "build.txt")) // 마지막으로 풀어 놓은 exe
 	_, lost := os.Stat(filepath.Join(dir, "app.html"))
-	fresh := s.Build != build || lost != nil
+	fresh := string(old) != build || lost != nil
 	if fresh {
 		for p, b := range files {
 			if err := put(dir, p, b); err != nil {
@@ -108,7 +92,7 @@ func prepare(dir string, s *state) error {
 		if err := derive(dir); err != nil {
 			return err
 		}
-		s.Build = build
+		return put(dir, "build.txt", []byte(build))
 	}
 	return nil
 }

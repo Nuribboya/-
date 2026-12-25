@@ -70,12 +70,12 @@ func read(t *testing.T, dir, p string) string {
 }
 
 func TestPrepare(t *testing.T) {
-	r, dir, s := repo(t), t.TempDir(), state{}
+	r, dir := repo(t), t.TempDir()
 	if !strings.Contains(r["index.html"], "<title>"+title+"</title>") {
 		t.Fatal("창 이름이 index.html 의 제목과 다름")
 	}
 	n := serve(t, r, "")
-	if err := prepare(dir, &s); err != nil || *n != 0 {
+	if err := prepare(dir); err != nil || *n != 0 {
 		t.Fatal("exe와 같은 자료인데 다시 받음", *n, err)
 	}
 	if p := read(t, dir, "app.html"); !strings.Contains(p, `<head><script src="host.js"></script>`) {
@@ -87,27 +87,27 @@ func TestPrepare(t *testing.T) {
 	// 매주 갱신: 바뀐 파일만 받고, 화면용 파일도 다시 만든다
 	r["data/meta.json"] = `{"made":"2027-01-06"}`
 	r["maps/new.jpg"] = "새 지도"
-	if err := prepare(dir, &s); err != nil || *n != 2 {
+	if err := prepare(dir); err != nil || *n != 2 {
 		t.Fatal("바뀐 파일 2개만 받아야 함", *n, err)
 	}
 	if read(t, dir, "data/meta.json.js") != `bgData["data/meta.json"]={"made":"2027-01-06"};` || read(t, dir, "maps/new.jpg") != "새 지도" {
 		t.Fatal("새 자료가 안 들어감")
 	}
-	if err := prepare(dir, &s); err != nil || *n != 2 {
+	if err := prepare(dir); err != nil || *n != 2 {
 		t.Fatal("그대로인데 다시 받음", *n, err)
 	}
 	// 화면 파일이 지워졌으면 다시 만든다
 	os.Remove(filepath.Join(dir, "app.html"))
-	if err := prepare(dir, &s); err != nil {
+	if err := prepare(dir); err != nil {
 		t.Fatal(err)
 	}
 	read(t, dir, "app.html")
 }
 
 func TestBadDownload(t *testing.T) {
-	r, dir, s := repo(t), t.TempDir(), state{}
+	r, dir := repo(t), t.TempDir()
 	serve(t, r, "")
-	prepare(dir, &s)
+	prepare(dir)
 	old := read(t, dir, "data/taego.json")
 	r["data/erangel.json"], r["data/taego.json"] = `{"a":1}`, `{"b":1}`
 	serve(t, r, "data/erangel.json")
@@ -115,7 +115,7 @@ func TestBadDownload(t *testing.T) {
 		t.Fatal("하나가 깨졌으면 아무것도 바꾸면 안 됨", n, err)
 	}
 	git = "http://127.0.0.1:1"
-	if err := prepare(dir, &s); err != nil {
+	if err := prepare(dir); err != nil {
 		t.Fatal("인터넷이 안 돼도 열려야 함", err)
 	}
 }
