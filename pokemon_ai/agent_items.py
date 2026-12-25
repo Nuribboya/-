@@ -296,18 +296,21 @@ class ItemsMixin:
         top = sorted((m.level for m in st.party), reverse=True)[:2]
         same = [i for i, m in enumerate(st.party) if m.species_id == me.species_id and m.level == me.level]
         active = next((i for i in same if st.party[i].hp == me.hp), same[0] if same else 0)
-        fails = self.__dict__.setdefault("_use_fails", {})
+        fails, foe = self.__dict__.setdefault("_use_fails", {}), getattr(st.battle_enemy, "species_id", 0)
+        key = lambda i: ("battle revive", i, foe)           # 두 번 안 되면 이 상대에게만 그만둔다
         down = [(i, m) for i, m in enumerate(st.party)
-                if i != active and m.hp == 0 and m.level >= top[-1] and fails.get(("battle revive", i), 0) < 2]
+                if i != active and m.hp == 0 and m.level >= top[-1] and fails.get(key(i), 0) < 2]
         if not down:
             return ""
         idx, mon = max(down, key=lambda im: im[1].level)
         i, name, before = revs[-1] if revs[-1][1] == "MAX REVIVE" else revs[0]
         order = list(range(len(st.party)))
         order[0], order[active] = order[active], order[0]
-        pos = order.index(idx)
         self._open_bag_item("Items", i, len(items))
         self._party_open(wait=True)
+        # 피드백(game2, 칸나 방): REVIVE 16개를 두고 넷이 쓰러진 채 싸움. 교체할 때마다 두 칸이 맞바뀌어 (pret
+        # UpdatePartyOwnerOnSwitch_NonMulti) 두 번째 교체부터는 짐작한 칸이 다른 포켓몬 -> 열린 화면의 순서를 읽는다
+        pos = self._shown_slot(mon, order.index(idx))
         self.bridge.press("LEFT", hold=4, wait=12)          # 파티 화면 첫 칸
         for _ in range(pos):
             self.bridge.press("DOWN", hold=4, wait=12)
@@ -321,7 +324,7 @@ class ItemsMixin:
             if left < before:
                 break
         if left >= before:
-            fails[("battle revive", idx)] = fails.get(("battle revive", idx), 0) + 1
+            fails[key(idx)] = fails.get(key(idx), 0) + 1
             self._back_out()
             return f"Tried {name} on the fainted {mon.species} but it was NOT used. Pressed B to go back."
         return (f"League battle: {mon.species} Lv{mon.level} had fainted, so {name} brought it back "

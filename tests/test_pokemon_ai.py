@@ -6495,6 +6495,37 @@ def test_revive_in_battle_only_in_the_pokemon_league(tmp_path, monkeypatch):
     assert agent2._league_revive(st) == ""
 
 
+def test_revive_in_battle_finds_the_fainted_pokemon_after_many_switches(tmp_path, monkeypatch):
+    """피드백(game2, 칸나 방): REVIVE 16개, 넷이 기절했는데 안 씀. 교체를 여러 번 하면 파티 화면의 칸이 섞인다 (pret:
+    교체할 때마다 나가는 칸과 들어오는 칸이 맞바뀜) -> 다른 포켓몬에게 써서 '효과가 없다' 두 번 -> 그 뒤로 포기"""
+    par, lap = _mon(47, 28, [147, 91], hp=0, max_hp=79), _mon(131, 36, [58, 57], hp=147, max_hp=147)
+    zap, rat = _mon(145, 53, [87, 65], hp=0, max_hp=159), _mon(19, 19, [158], hp=42, max_hp=42)
+    cha = _mon(6, 58, [53], hp=0, max_hp=170)
+    party = [par, lap, zap, rat, cha]
+    # 싸움 순서: PARASECT -> CHARIZARD -> ZAPDOS -> LAPRAS -> RATTATA. 화면의 칸을 게임처럼 맞바꾼다
+    shown = list(party)
+    for mon in (cha, zap, lap, rat):
+        k = shown.index(mon)
+        shown[0], shown[k] = shown[k], shown[0]
+    foe = _mon(80, 52, [57], hp=121, max_hp=176)                             # SLOWBRO
+    st = lambda order, n: _battle_state(order, kind="trainer", map_name="PokemonLeague_LoreleisRoom", active=rat, enemy=foe,
+                                        bag={"Items": [("MAX POTION", 10), ("REVIVE", n)]})
+    agent, bridge = _scripted_agent(tmp_path, monkeypatch, [st(party, 16)])
+    game = {"n": 16, "screen": False, "picked": None}
+    agent.mem.state = lambda: st(shown if game["screen"] else party, game["n"])
+    agent._party_open = lambda wait=False: True
+    agent._party_cursor_fix = lambda pos: game.update(picked=pos)
+    agent._open_bag_item = lambda pocket, i, count: game.update(screen=True)
+
+    def press(key, hold=6, wait=20):
+        if key == "A" and game["screen"] and game["picked"] is not None:      # 이 칸에 쓴다: 쓰러진 포켓몬일 때만 듣는다
+            game["n"] -= shown[game["picked"]].hp == 0
+            game["used"], game["screen"], game["picked"] = shown[game["picked"]].species, False, None
+    bridge.press = press
+    out = agent._league_revive(st(party, 16))
+    assert game["used"] == "CHARIZARD" and game["n"] == 15 and "CHARIZARD Lv58 had fainted, so REVIVE brought it back" in out, (game, out)
+
+
 def test_elite_four_rooms_fill_the_team_to_full_hp(tmp_path, monkeypatch):
     """사용자 요청: 사천왕 방이 끝날 때마다 가능한 한 모두 풀피로 (절반 넘게 남아도 채운다)"""
     ven = _mon(3, 62, [22], hp=160, max_hp=200)           # 80%: 40 깎임 -> SUPER POTION (50) 이 알맞다
