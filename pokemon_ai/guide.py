@@ -142,7 +142,7 @@ STAGES: list[Stage] = [
     Stage("sabrina", "Beat Sabrina (Saffron City)", _badge("Marsh"),
           "Saffron Gym is a maze of warp tiles: step on them to move between rooms. Sabrina uses Psychic types: Bug "
           "and Ghost moves help, Dark types are safe.", 43),
-    Stage("zapdos", "Catch ZAPDOS (Power Plant, Route 10)", lambda st: _s(st, "fought_zapdos"),
+    Stage("zapdos", "Catch ZAPDOS (Power Plant, Route 10)", lambda st: bool(entry_plan.WANT) or _s(st, "fought_zapdos"),
           "A side trip for the legendary bird ZAPDOS (Lv50). From Saffron go NORTH through the gate to Route 5 and "
           "Cerulean City, then EAST on Route 9 to Route 10. Surf down the river south of the Pokemon Center to the "
           "Power Plant. Inside, walk to ZAPDOS (far west side) and press A. Throw the MASTER BALL (from the Silph "
@@ -1955,7 +1955,7 @@ def _silph_11f(st):
     # pret SilphCo_11F President (9,9): FLAG_GOT_MASTER_BALL_FROM_SILPH 0x250 이 없으면 MASTER BALL 을 준다
     if not _s(st, "master_ball"):
         return ("go_to person at x=9, y=9 (the Silph President) and press A through his text: he gives you the "
-                "MASTER BALL. Keep it for the legendary bird ZAPDOS.")
+                "MASTER BALL.")
     return "Silph Co. is free. go_to SilphCo_7F at x=2, y=5 (the warp tile at the top left) to go down."
 
 

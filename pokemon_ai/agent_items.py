@@ -271,8 +271,8 @@ class ItemsMixin:
         bag = dict(st.bag.get("Items", []))
         fails = self.__dict__.setdefault("_use_fails", {})
         for i, m in enumerate(st.party):
-            stone = entry_plan.STONES.get(m.species_id)
-            if (st.in_battle or not stone or not bag.get(stone) or not entry_plan.line_of(m.species_id)
+            stone = entry_plan.stone_for(m)
+            if (st.in_battle or not stone or not bag.get(stone)
                     or fails.get((stone, i), 0) >= 3):
                 continue
             out = self.do_use_item(stone, i)

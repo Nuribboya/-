@@ -81,6 +81,7 @@ class Agent(WalkMixin, FightMixin, BattleMixin, ItemsMixin, MovesMixin, EventsMi
         from . import guide as _guide
         from .personas import starter_for
         self.starter = starter_for(self.workdir.name)
+        entry_plan.begin(self.workdir, self.starter, self.team)     # 추천 엔트리를 모으던 판이면 이어서
         _guide.STARTER = self.starter   # AI 하나가 프로세스 하나라 공략 쪽 전역으로 넘긴다
         self.caption_label = f"Claude {model.replace('claude-', '')}"
         # 방송 비용 계기판: 이 AI 가 쓴 API 비용을 날짜별로 기록 (pokemon_ai_run/costs/)

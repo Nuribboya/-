@@ -35,7 +35,7 @@ class BattleMixin:
         if not st.in_battle or "wild" not in st.battle_kind or not foe or foe.hp == 0:
             return False
         if entry_plan.wants(st, foe.species_id):
-            # 추천 엔트리 (3회차): 파티가 꽉 찼어도 (박스로 간다), 3마리만 키우는 판이어도 잡는다. 마스터볼은 썬더 몫
+            # 추천 엔트리 (3회차): 파티가 꽉 찼어도 (박스로 간다), 3마리만 키우는 판이어도 잡는다. 마스터볼은 안 쓴다
             me = st.battle_player
             return entry_plan._balls(st) > 0 and not (me and me.max_hp and me.hp < me.max_hp * 0.25)
         if len(st.party) >= 6 or not bag_count(st, BALLS) or self._skip_legend(foe):

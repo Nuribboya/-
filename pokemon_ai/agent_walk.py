@@ -352,14 +352,17 @@ class WalkMixin:
                                              lambda s: "looking for an ODDISH or MEOWTH to learn CUT: use catch on "
                                                        "one, fight anything else", trainee=False)
                 return ""
-            if st.map_name == "Route3" and entry_plan.WANT and not st.in_battle:
+            if entry_plan.WANT and st.map_name in entry_plan.SPOTS and not st.in_battle:
                 from .guide import current
-                if getattr(current(st)[1], "key", "") != "misty" or not entry_plan.hunting(st):
+                here = st.map_name
+                _fam, stages, grass, _tries, name = entry_plan.SPOTS[here]
+                if getattr(current(st)[1], "key", "") not in stages or not entry_plan.hunting(st):
                     return ""
-                entry_plan.HUNTS += 1
-                return self._grass_train(st, entry_plan.ROUTE3_GRASS, "Route 3", lambda s: not entry_plan.hunting(s),
-                                         lambda s: "looking for a NIDORAN♂: use catch on it, fight anything else",
-                                         trainee=False)
+                out = self._grass_train(st, grass, here, lambda s: s.map_name != here or not entry_plan.hunting(s),
+                                        lambda s: f"looking for a {name}: use catch on it, fight anything else",
+                                        trainee=False)
+                entry_plan.HUNTS[here] = entry_plan.HUNTS.get(here, 0) + bool(out)
+                return out
             if st.map_name == "Route25" and not st.in_battle:
                 from .guide import (current, gym_train_level, _hurt, route25_next_trainer, ROUTE25_GRASS)
                 if (current(st)[1] is not None and current(st)[1].key == "misty"

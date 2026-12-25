@@ -43,7 +43,7 @@ class EventsMixin:
         entry_plan.BOXED = {sp for _b, _i, sp in mons}
         team = {entry_plan.line_of(sp) for sp in have}
         # 추천 엔트리 (3회차): 파티가 꽉 차 박스로 간 포켓몬도 전설처럼 꺼낸다
-        want = [*self.LEGENDS, *(sp for f in entry_plan.WANT if f not in team for sp in entry_plan.LINES[f])]
+        want = [*(() if entry_plan.WANT else self.LEGENDS), *(sp for f in entry_plan.WANT if f not in team for sp in entry_plan.LINES[f])]
         return next(((b, i, sp) for w in want for b, i, sp in mons if sp == w and sp not in have
                      and not (viewer and viewer.benched(sp))), None), len(mons)
 
