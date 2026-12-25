@@ -168,99 +168,119 @@ class EventsMixin:
         if sevii.town(st.map_name):
             return "(the PC storage does not work on the islands until the errand for Celio is done)"
         box, pos, species = pick or (0, 0, 0)
-        press = lambda b, w, h=6: self.bridge.press(b, hold=h, wait=w)
         name = self.mem.species_name(species) if pick else ""
-        need_room = pick is not None and len(st.party) >= 6
-        if need_room:
+        if pick is not None and len(st.party) >= 6:
             drop = self._deposit_slot(st)
-        if need_room and drop is None:
-            return "(no Pokemon can be left in the PC: every one knows an HM move)"
-        # 1. PC 앞 (11,2) 까지 걷고 위를 본다. 센터 안 사람이 좌우로 걸어 다녀 길을 막으면 다시 길을 찾는다
-        for _attempt in range(4):
-            if tuple(self._position()[2:]) == self.PC_SPOT:
-                break
-            if _attempt:
-                st = self.mem.state()
-            path = (getattr(self.mem, "reach", {}) or {}).get(self.PC_SPOT)
-            if path is None:
-                if _attempt:
-                    self.bridge.wait(60)
-                    continue
-                return f"(no path to the PC spot x=11, y=2 from x={st.x}, y={st.y})"
-            runs = []
-            for d in path:
-                if runs and runs[-1][0] == d:
-                    runs[-1][1] += 1
-                else:
-                    runs.append([d, 1])
-            for d, n in runs:
-                if "moved 0/" in str(self.do_walk(d, n)):
-                    break
-        if tuple(self._position()[2:]) != self.PC_SPOT:
-            return f"(walked toward the PC but stopped at {tuple(self._position()[2:])})"
-        press("UP", 12, 3)
-        ow = self.mem.u32(G_MAIN_CB2)
-        self.mem.overworld_cb2 = ow
-        # 2. 'booted up the PC.' -> 'Which PC?' (SOMEONE'S PC) -> 'Accessed someone's PC.' -> 'Storage System opened.'
-        # 피드백(game4): 'ZAPDOS is in box 1, try 2 failed: the storage menu did not open'. A 를 4번 누르고 기다리는
-        # 식이라 글이 조금만 늦거나 빨라도 한 칸씩 밀렸다 -> 저장 메뉴가 정말 떴는지 메모리로 보고 그때까지 A
-        def menu_open(advance: bool = False) -> bool:
-            for _ in range(40):
-                row = self._storage_row()
-                if row is not None and row >= 0:
-                    return True
-                press("A", 40) if advance and row is None else self.bridge.wait(20)
-            return False
-
-        def enter(want: int) -> bool:
-            for _ in range(8):                            # 커서를 읽으며 맞춘다 (0 꺼내기, 1 맡기기, ... 다섯 줄이 돈다)
-                if self._storage_row() == want:
-                    break
-                press("UP", 20)
-            else:
-                return False
-            press("A", 180)
-            for _ in range(10):
-                if self.mem.u32(G_MAIN_CB2) != ow:
-                    return True
-                self.bridge.wait(30)
-            return False
-
-        def leave_box():
-            press("B", 60)                                # 'Continue Box operations?'
-            press("B", 180)                               # NO -> 저장 메뉴로
-            menu_open()                                   # 화면이 다시 밝아져 메뉴가 뜰 때까지
-
+            if drop is None:
+                return "(no Pokemon can be left in the PC: every one knows an HM move)"
+        why = self._walk_to_pc(st)
+        if why:
+            return why
+        self._pc_press("UP", 12, 3)
+        ow = self.mem.overworld_cb2 = self.mem.u32(G_MAIN_CB2)
         log = []
-        if not menu_open(advance=True):
+        if not self._storage_open(advance=True):
             self._escape_menus()
             return f"(tried the PC{f' to get {name}' if pick else ''}, but the storage menu did not open)"
         if drop is not None:
             dropped = st.party[drop]
-            if not enter(1):                              # DEPOSIT
+            if not self._pc_deposit(drop, ow):
                 self._escape_menus()
                 return "(the PC did not open the box to leave a Pokemon)"
-            self.bridge.wait(60)
-            for _ in range(drop):
-                press("DOWN", 14)
-            press("A", 40)                                # STORE / SUMMARY / MARK / RELEASE / CANCEL
-            press("A", 90)                                # STORE -> 'Deposit in which BOX?'
-            press("A", 150)                               # 지금 박스
-            leave_box()
             log.append(f"put {dropped.species} Lv{dropped.level} in the PC box")
-            cur, mons = self.mem.read_boxes()
-            again = next(((b, i, sp) for b, i, sp in mons if sp == species), None)
-            if again:
-                box, pos = again[0], again[1]
+            _, mons = self.mem.read_boxes()
+            box, pos = next(((b, i) for b, i, sp in mons if sp == species), (box, pos))
         if pick is None:
             for w in (90, 90, 30, 30):                    # 저장 메뉴 -> 'Which PC?' -> 끄기
-                press("B", w)
+                self._pc_press("B", w)
             self._escape_menus()
             gone = len(self.mem.state().party) < len(st.party)
             return f"(At the PC: {log[0]}.) " if gone else f"(PC: {dropped.species} is still in the party, will try again.) "
-        if not enter(0):                                  # WITHDRAW
+        if not self._storage_choose(0, ow):               # WITHDRAW
             self._escape_menus()
             return f"(PC: {', '.join(log) or 'nothing done'}; the box did not open to take out {name})"
+        self._pc_withdraw(box, pos)
+        after = self.mem.state()
+        if not any(m.species_id == species for m in after.party):
+            return f"(PC: {', '.join(log) or 'nothing done'}; {name} is not in the party yet, will try again.)"
+        log.append(f"took {name} out of the box")
+        out = f"(At the PC: {', '.join(log)}.) "
+        if teach and not any(mv.id == self.SURF_ID for m in after.party for mv in m.moves):
+            try:
+                out += self.do_teach_hm("SURF", name)
+            except Exception as e:
+                out += f"Teach SURF with the learn tool next ({e})."
+        return out
+
+    def _pc_press(self, button: str, wait: int, hold: int = 6) -> None:
+        self.bridge.press(button, hold=hold, wait=wait)
+
+    def _walk_to_pc(self, st) -> str:
+        """PC 앞 (11,2) 까지 걷는다. 센터 안 사람이 좌우로 걸어 다녀 길을 막으면 다시 길을 찾는다. 못 가면 그 이유"""
+        for attempt in range(4):
+            if tuple(self._position()[2:]) == self.PC_SPOT:
+                break
+            if attempt:
+                st = self.mem.state()
+            path = (getattr(self.mem, "reach", {}) or {}).get(self.PC_SPOT)
+            if path is None:
+                if attempt:
+                    self.bridge.wait(60)
+                    continue
+                return f"(no path to the PC spot x=11, y=2 from x={st.x}, y={st.y})"
+            for d, same in itertools.groupby(path):
+                if "moved 0/" in str(self.do_walk(d, len(list(same)))):
+                    break
+        here = tuple(self._position()[2:])
+        return "" if here == self.PC_SPOT else f"(walked toward the PC but stopped at {here})"
+
+    def _storage_open(self, advance: bool = False) -> bool:
+        """저장 메뉴가 떴나. advance 면 뜰 때까지 A: 'booted up the PC.' -> 'Which PC?' (SOMEONE'S PC) -> 'Accessed
+        someone's PC.' -> 'Storage System opened.' 피드백(game4): 'try 2 failed: the storage menu did not open'. A 를 4번
+        누르고 기다리는 식이라 글이 조금만 늦거나 빨라도 한 칸씩 밀렸다 -> 메뉴가 정말 떴는지 메모리로 본다"""
+        for _ in range(40):
+            row = self._storage_row()
+            if row is not None and row >= 0:
+                return True
+            self._pc_press("A", 40) if advance and row is None else self.bridge.wait(20)
+        return False
+
+    def _storage_choose(self, want: int, ow: int) -> bool:
+        """저장 메뉴의 줄 (0 꺼내기, 1 맡기기, ... 다섯 줄이 돈다) 을 커서를 읽으며 맞추고 고른다. True = 박스 화면이 열렸다"""
+        for _ in range(8):
+            if self._storage_row() == want:
+                break
+            self._pc_press("UP", 20)
+        else:
+            return False
+        self._pc_press("A", 180)
+        for _ in range(10):
+            if self.mem.u32(G_MAIN_CB2) != ow:
+                return True
+            self.bridge.wait(30)
+        return False
+
+    def _leave_box(self) -> None:
+        self._pc_press("B", 60)                           # 'Continue Box operations?'
+        self._pc_press("B", 180)                          # NO -> 저장 메뉴로
+        self._storage_open()                              # 화면이 다시 밝아져 메뉴가 뜰 때까지
+
+    def _pc_deposit(self, slot: int, ow: int) -> bool:
+        """파티의 slot 칸을 지금 박스에 맡기고 저장 메뉴로 돌아온다"""
+        if not self._storage_choose(1, ow):               # DEPOSIT
+            return False
+        self.bridge.wait(60)
+        for _ in range(slot):
+            self._pc_press("DOWN", 14)
+        self._pc_press("A", 40)                           # STORE / SUMMARY / MARK / RELEASE / CANCEL
+        self._pc_press("A", 90)                           # STORE -> 'Deposit in which BOX?'
+        self._pc_press("A", 150)                          # 지금 박스
+        self._leave_box()
+        return True
+
+    def _pc_withdraw(self, box: int, pos: int) -> None:
+        """열린 박스 화면에서 box 번 박스의 pos 칸을 꺼내고 PC 를 끈다"""
+        press = self._pc_press
         self.bridge.wait(60)
         cur, _ = self.mem.read_boxes()
         start = 0
@@ -280,23 +300,12 @@ class EventsMixin:
             press("RIGHT" if col > 0 else "LEFT", 14)
         press("A", 40)                                    # WITHDRAW / SUMMARY / MARK / RELEASE / CANCEL
         press("A", 150)                                   # WITHDRAW
-        leave_box()
+        self._leave_box()
         press("B", 90)                                    # 저장 메뉴 -> 'Which PC?'
         press("B", 90)                                    # PC 끄기
         for _ in range(2):
             press("B", 30)
         self._escape_menus()
-        after = self.mem.state()
-        if any(m.species_id == species for m in after.party):
-            log.append(f"took {name} out of the box")
-            out = f"(At the PC: {', '.join(log)}.) "
-            if teach and not any(mv.id == self.SURF_ID for m in after.party for mv in m.moves):
-                try:
-                    out += self.do_teach_hm("SURF", name)
-                except Exception as e:
-                    out += f"Teach SURF with the learn tool next ({e})."
-            return out
-        return f"(PC: {', '.join(log) or 'nothing done'}; {name} is not in the party yet, will try again.)"
 
     def _mansion_statue_target(self, target: str) -> str:
         """피드백(game4): 저택 B1F 에서 공략은 '(24,29) 석상' 인데 가까운 (27,5) 만 눌러 켰다 껐다 30번.

@@ -1,6 +1,6 @@
 """Claude 가 화면(스크린샷)과 RAM 정보를 보고 버튼을 눌러 파이어레드를 진행하는 에이전트 루프.
 
-기능별 코드는 agent_walk / agent_fight / agent_battle / agent_items / agent_moves / agent_events 에 있고, Agent 가 모두 물려받는다.
+기능별 코드는 agent_walk / agent_caves / agent_fight / agent_battle / agent_items / agent_moves / agent_events 에 있고, Agent 가 모두 물려받는다.
 상수와 import 는 agent_common."""
 
 from __future__ import annotations
@@ -8,6 +8,7 @@ from __future__ import annotations
 from .agent_common import *  # noqa: F401,F403
 from .agent_common import _where, _version  # noqa: F401
 from .agent_walk import WalkMixin
+from .agent_caves import CavesMixin
 from .agent_battle import BattleMixin
 from .agent_fight import FightMixin
 from .agent_items import ItemsMixin
@@ -16,7 +17,7 @@ from .agent_events import EventsMixin
 from .viewer_requests import ViewerMixin
 
 
-class Agent(WalkMixin, FightMixin, BattleMixin, ItemsMixin, MovesMixin, EventsMixin, ViewerMixin):
+class Agent(WalkMixin, CavesMixin, FightMixin, BattleMixin, ItemsMixin, MovesMixin, EventsMixin, ViewerMixin):
     def __init__(
         self,
         bridge: MGBABridge,
@@ -501,34 +502,28 @@ class Agent(WalkMixin, FightMixin, BattleMixin, ItemsMixin, MovesMixin, EventsMi
     def _escape_menus(self) -> bool:
         """피드백(game1): 13번 목표 중 STRENGTH 가르치기가 실패한 뒤 파티 메뉴의 YES/NO 가 열린 채 남아 8번도로 (8,10)
         에서 'LEFT 칸이 비었는데 못 감' 만 반복. 필드 화면(gMain.callback2, 걸어졌을 때 기억)이 아니면 빠져나온다"""
+        # 피드백(game1, 89d1fac): 갇힌 뒤 새 버전이 떠서 한 칸도 못 걸음 -> 필드 화면 값을 모름. 그때는 키마다 몸 돌리기로
+        # 필드인지 확인한다 (메뉴 안의 UP/DOWN 은 커서만 움직이고, 다음 키는 늘 B 라 해가 없음)
         ow = getattr(self.mem, "overworld_cb2", None)
         if not isinstance(ow, int):
-            # 피드백(game1, 89d1fac): 갇힌 뒤 새 버전이 떠서 한 칸도 못 걸음 -> 필드 화면 값을 모름. 그때는 키마다
-            # 몸 돌리기로 필드인지 확인한다 (메뉴 안의 UP/DOWN 은 커서만 움직이고, 다음 키는 늘 B 라 해가 없음)
-            if self._probe_overworld():
-                return False
-            for key in self.ESCAPE_KEYS:
-                if self._in_battle():
-                    return False        # 배틀 화면은 빠져나올 메뉴가 아니다
-                self.bridge.press(key, hold=6, wait=40)
-                if self._probe_overworld():
-                    for _ in range(2):
-                        self.bridge.press("B", hold=6, wait=24)
-                    return True
-            return False
+            return self._press_out_of_menus(self._probe_overworld)
         try:
-            if self.mem.u32(G_MAIN_CB2) == ow:
-                return False
-            for key in self.ESCAPE_KEYS:
-                if self._in_battle():
-                    return False        # 배틀 화면은 빠져나올 메뉴가 아니다
-                self.bridge.press(key, hold=6, wait=40)
-                if self.mem.u32(G_MAIN_CB2) == ow:
-                    for _ in range(2):
-                        self.bridge.press("B", hold=6, wait=24)   # 다시 열린 START 메뉴 / 남은 글상자
-                    return True
+            return self._press_out_of_menus(lambda: self.mem.u32(G_MAIN_CB2) == ow)
         except Exception:
             return False
+
+    def _press_out_of_menus(self, on_field) -> bool:
+        """필드 화면이 될 때까지 ESCAPE_KEYS 를 누른다. True = 메뉴에서 빠져나왔다 (이미 필드면 False)"""
+        if on_field():
+            return False
+        for key in self.ESCAPE_KEYS:
+            if self._in_battle():
+                return False            # 배틀 화면은 빠져나올 메뉴가 아니다
+            self.bridge.press(key, hold=6, wait=40)
+            if on_field():
+                for _ in range(2):
+                    self.bridge.press("B", hold=6, wait=24)   # 다시 열린 START 메뉴 / 남은 글상자
+                return True
         return False
 
     def _probe_overworld(self) -> bool:
@@ -730,104 +725,121 @@ class Agent(WalkMixin, FightMixin, BattleMixin, ItemsMixin, MovesMixin, EventsMi
             if pc:
                 return pc
             self._legend_watch(last)
-        if name == "press_buttons":
-            buttons = args.get("buttons")
-            if not isinstance(buttons, list) or not all(b in BUTTONS for b in buttons):
-                raise ValueError("buttons must be a list of valid button names")
-            stuck = self._press_idle_redirect(buttons)
-            if stuck:
-                return stuck
-            return self.do_press(buttons)
-        if name == "walk":
-            if args.get("direction") not in DIRECTIONS or not isinstance(args.get("steps"), int):
-                raise ValueError("walk needs direction (UP/DOWN/LEFT/RIGHT) and integer steps")
-            st = self.mem.state()
-            back = self.BACK_DOORS.get((st.map_name, st.x, st.y, args["direction"]))
-            if back and self._find_route(back)[1] is not None:
-                # 피드백(game1/2): 블루시티 경찰 집 뒷문 (31,8) 에서 'walk DOWN' -> 다시 집 안 -> 'go_to CeruleanCity' 왕복
-                return (f"(walking {args['direction']} here goes back through the door you just came out of, so "
-                        f"went to {back} as the plan says) " + self.do_go_to(back))
-            redirect = (self._victory_road_hook() or self._walk_out_wrong_door(st)
-                        or self._walk_into_exit_off_plan(st, args["direction"], args["steps"]))
-            if redirect:
-                return redirect
-            start = self._position()
-            out = self.do_walk(args["direction"], args["steps"])
-            self._step_in(start)
-            dbg = str(self.__dict__.get("_guided_dbg", ""))
-            if " moved 0/" in out and dbg.startswith(("route6 hook", "victory road error")):
-                out += f" [{dbg}]"            # 진단: 왜 풀숲 걷기가 안 켜졌는지 피드백에 남긴다
-            if " moved 0/" in out:
-                # 피드백(game3): 6번도로 (19,29) 에서 막힌 'walk DOWN 9' 만 6번+ (공략은 go_to SOUTH, 경로도 있음).
-                # 같은 자리에서 같은 방향이 두 번 막히면 공략의 RIGHT NOW 가 짚은 목표로 대신 간다
-                here = (self._position(), args["direction"])
-                if getattr(self, "_walk_blocked", None) == here:
-                    guided = self._guided_now()
-                    if guided:
-                        self._walk_blocked = None
-                        return (f"(walking {args['direction']} is blocked here, so went to {guided} as the plan "
-                                f"says) " + self.go_and_act(guided))
-                self._walk_blocked = here
-            else:
+        if name not in self.TOOL_METHODS:
+            raise ValueError(f"unknown tool {name}")
+        return getattr(self, self.TOOL_METHODS[name])(args)
+
+    # 도구 이름 -> 할 일. 인자를 확인하고 do_... 를 부른다
+    TOOL_METHODS = {n: f"_tool_{n}" for n in ("press_buttons", "walk", "go_to", "fight", "run_away", "catch", "heal", "switch",
+                                              "learn", "buy", "record_lesson", "update_notes")}
+
+    def _tool_press_buttons(self, args: dict) -> str:
+        buttons = args.get("buttons")
+        if not isinstance(buttons, list) or not all(b in BUTTONS for b in buttons):
+            raise ValueError("buttons must be a list of valid button names")
+        stuck = self._press_idle_redirect(buttons)
+        if stuck:
+            return stuck
+        return self.do_press(buttons)
+
+    def _tool_walk(self, args: dict) -> str:
+        if args.get("direction") not in DIRECTIONS or not isinstance(args.get("steps"), int):
+            raise ValueError("walk needs direction (UP/DOWN/LEFT/RIGHT) and integer steps")
+        st = self.mem.state()
+        back = self.BACK_DOORS.get((st.map_name, st.x, st.y, args["direction"]))
+        if back and self._find_route(back)[1] is not None:
+            # 피드백(game1/2): 블루시티 경찰 집 뒷문 (31,8) 에서 'walk DOWN' -> 다시 집 안 -> 'go_to CeruleanCity' 왕복
+            return (f"(walking {args['direction']} here goes back through the door you just came out of, so "
+                    f"went to {back} as the plan says) " + self.do_go_to(back))
+        redirect = (self._victory_road_hook() or self._walk_out_wrong_door(st)
+                    or self._walk_into_exit_off_plan(st, args["direction"], args["steps"]))
+        if redirect:
+            return redirect
+        start = self._position()
+        out = self.do_walk(args["direction"], args["steps"])
+        self._step_in(start)
+        dbg = str(self.__dict__.get("_guided_dbg", ""))
+        if " moved 0/" in out and dbg.startswith(("route6 hook", "victory road error")):
+            out += f" [{dbg}]"            # 진단: 왜 풀숲 걷기가 안 켜졌는지 피드백에 남긴다
+        return self._walk_blocked_twice(args["direction"], blocked=" moved 0/" in out) or out
+
+    def _walk_blocked_twice(self, direction: str, blocked: bool) -> str:
+        """피드백(game3): 6번도로 (19,29) 에서 막힌 'walk DOWN 9' 만 6번+ (공략은 go_to SOUTH, 경로도 있음).
+        같은 자리에서 같은 방향이 두 번 막히면 공략의 RIGHT NOW 가 짚은 목표로 대신 간다"""
+        here = (self._position(), direction) if blocked else None
+        if here and getattr(self, "_walk_blocked", None) == here:
+            guided = self._guided_now()
+            if guided:
                 self._walk_blocked = None
-            return out
-        if name == "go_to":
-            if not isinstance(args.get("target"), str) or not args["target"].strip():
-                raise ValueError("go_to needs a target name from the Nearby list")
-            if self.mem.state().in_battle:  # 피드백: 배틀 중 'go to PalletTown' -> 방향키가 배틀 메뉴 커서만 움직임
-                # 피드백(game4 STUCK): 야생 ABRA 앞에서 'go_to PokeMart' 6번 (오류만 반복) -> 두 번째부터는 이 턴을 싸운다
-                if self.__dict__.get("_nav_in_battle"):
-                    return ("go_to does not work in a BATTLE, so you fight this turn first (go there after it): "
-                            + self.do_fight("BEST"))
-                self._nav_in_battle = True
-                raise ValueError("you are in a BATTLE: go_to does not work here. Use fight (move BEST) or, in a "
-                                 "wild battle, run_away")
-            self._nav_in_battle = False
-            # 피드백(4게임): 챔피언로드 안에선 바위 퍼즐이 먼저라 가방의 TM (썬더 SHOCK WAVE) 을 100번 넘게 못 가르침
-            _, taught = self._teach_pending()
-            if taught:
-                return taught
-            vr = self._victory_road_hook()
-            if vr:
-                return vr
-            train = self._gym_training_redirect(args["target"])
-            if train:
-                return train
-            target = self._mansion_statue_target(args["target"])
-            out = self.go_and_act(target)
-            if target != args["target"]:
-                out = f"(the plan's statue is {target[len('sign or machine at '):]}, so went there instead) " + out
-            return out
-        if name == "fight":
-            return self.do_fight(str(args.get("move", "BEST")))
-        if name == "run_away":
-            return self.do_run()
-        if name == "catch":
-            return self.do_catch()
-        if name == "heal":
-            return self.do_heal(str(args.get("item", "BEST")))
-        if name == "switch":
-            return self.do_switch(str(args.get("pokemon", "BEST")), by_model=True)
-        if name == "learn":
-            return self.do_learn(str(args.get("forget", "BEST")))
-        if name == "buy":
-            try:
-                qty = int(args.get("quantity", 5))
-            except (TypeError, ValueError):
-                qty = 5
-            return self.do_buy(qty, str(args.get("item") or ""))
-        if name == "record_lesson":
-            if not isinstance(args.get("lesson"), str) or not isinstance(args.get("situation"), str):
-                raise ValueError("record_lesson needs situation and lesson strings")
-            state = self.mem.state()
-            lid = self.learn.lessons.add(args["lesson"], args["situation"], state.map_name,
-                                         self.learn.context(state), int(args.get("replace_id") or 0))
-            return f"Lesson #{lid} saved."
-        if name == "update_notes":
-            if not isinstance(args.get("notes"), str):
-                raise ValueError("notes must be a string")
-            return self.do_update_notes(args["notes"])
-        raise ValueError(f"unknown tool {name}")
+                return f"(walking {direction} is blocked here, so went to {guided} as the plan says) " + self.go_and_act(guided)
+        self._walk_blocked = here
+        return ""
+
+    def _tool_go_to(self, args: dict) -> str:
+        if not isinstance(args.get("target"), str) or not args["target"].strip():
+            raise ValueError("go_to needs a target name from the Nearby list")
+        if self.mem.state().in_battle:  # 피드백: 배틀 중 'go to PalletTown' -> 방향키가 배틀 메뉴 커서만 움직임
+            # 피드백(game4 STUCK): 야생 ABRA 앞에서 'go_to PokeMart' 6번 (오류만 반복) -> 두 번째부터는 이 턴을 싸운다
+            if self.__dict__.get("_nav_in_battle"):
+                return ("go_to does not work in a BATTLE, so you fight this turn first (go there after it): "
+                        + self.do_fight("BEST"))
+            self._nav_in_battle = True
+            raise ValueError("you are in a BATTLE: go_to does not work here. Use fight (move BEST) or, in a "
+                             "wild battle, run_away")
+        self._nav_in_battle = False
+        # 피드백(4게임): 챔피언로드 안에선 바위 퍼즐이 먼저라 가방의 TM (썬더 SHOCK WAVE) 을 100번 넘게 못 가르침
+        _, taught = self._teach_pending()
+        if taught:
+            return taught
+        vr = self._victory_road_hook()
+        if vr:
+            return vr
+        train = self._gym_training_redirect(args["target"])
+        if train:
+            return train
+        target = self._mansion_statue_target(args["target"])
+        out = self.go_and_act(target)
+        if target != args["target"]:
+            out = f"(the plan's statue is {target[len('sign or machine at '):]}, so went there instead) " + out
+        return out
+
+    def _tool_fight(self, args: dict) -> str:
+        return self.do_fight(str(args.get("move", "BEST")))
+
+    def _tool_run_away(self, args: dict) -> str:
+        return self.do_run()
+
+    def _tool_catch(self, args: dict) -> str:
+        return self.do_catch()
+
+    def _tool_heal(self, args: dict) -> str:
+        return self.do_heal(str(args.get("item", "BEST")))
+
+    def _tool_switch(self, args: dict) -> str:
+        return self.do_switch(str(args.get("pokemon", "BEST")), by_model=True)
+
+    def _tool_learn(self, args: dict) -> str:
+        return self.do_learn(str(args.get("forget", "BEST")))
+
+    def _tool_buy(self, args: dict) -> str:
+        try:
+            qty = int(args.get("quantity", 5))
+        except (TypeError, ValueError):
+            qty = 5
+        return self.do_buy(qty, str(args.get("item") or ""))
+
+    def _tool_record_lesson(self, args: dict) -> str:
+        if not isinstance(args.get("lesson"), str) or not isinstance(args.get("situation"), str):
+            raise ValueError("record_lesson needs situation and lesson strings")
+        state = self.mem.state()
+        lid = self.learn.lessons.add(args["lesson"], args["situation"], state.map_name,
+                                     self.learn.context(state), int(args.get("replace_id") or 0))
+        return f"Lesson #{lid} saved."
+
+    def _tool_update_notes(self, args: dict) -> str:
+        if not isinstance(args.get("notes"), str):
+            raise ValueError("notes must be a string")
+        return self.do_update_notes(args["notes"])
 
     # ---- Claude 호출 ------------------------------------------------------
     def call_claude(self, messages: list) -> anthropic.types.beta.BetaMessage:

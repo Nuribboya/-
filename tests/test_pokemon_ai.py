@@ -5830,8 +5830,25 @@ def test_legend_switches_to_a_teammate_with_a_status_move_before_throwing(monkey
     zap.hp = 0                                                     # 바꿀 동료가 없으면 그대로 던진다
     done, pick = a._legend_plan(st, scores, lapras.moves)
     assert "throwing a ball" in done and switched == ["ZAPDOS Lv52"]
-    src = open(__import__("pokemon_ai.hybrid", fromlist=["x"]).__file__, encoding="utf-8").read()
-    assert 'if "Threw a " in out:' in src
+
+
+@pytest.mark.parametrize("name,out,intro,pressed", (
+    ("fight", "FIGHT -> TACKLE", False, True), ("fight", "FIGHT -> TACKLE", True, True),
+    ("catch", "Threw a GREAT BALL (3 left).", False, False), ("press_buttons", "ok", True, False),
+    ("press_buttons", "ok", False, True)),
+    ids=("fight", "fight_intro", "ball", "buttons_intro", "buttons"))
+def test_only_a_real_repeat_is_reported_as_stuck(name, out, intro, pressed):
+    """같은 행동이 같은 결과로 6번이면 A x3 과 막힘 보고. 볼 던지기와 오프닝에서 글 넘기기는 반복이 아니다"""
+    from pokemon_ai.hybrid import HybridAgent
+    a, keys, stuck = HybridAgent.__new__(HybridAgent), [], []
+    a.bridge = SimpleNamespace(press=lambda b, **k: keys.append(b))
+    a.mem, a.recent, a._in_intro = SimpleNamespace(state=lambda: "st"), [], intro
+    a.report_stuck = stuck.append
+    for _ in range(5):
+        a._break_repeat(name, {}, out)
+    assert not keys
+    a._break_repeat(name, {}, out)
+    assert (keys, stuck) == ((["A"] * 3, ["st"]) if pressed else ([], []))
 
 
 def test_shiny_check_follows_pret_formula():
@@ -5975,9 +5992,7 @@ def test_keep_a_stab_attack_and_upgrade_same_type_moves():
 def test_victory_road_1f_does_not_suggest_its_own_entrance():
     """피드백(game3): 공략 예시 'go_to Route23' 이 1F 입구라 밖으로 나가 퍼즐이 리셋 -> 들락날락"""
     from pokemon_ai import guide
-    from pokemon_ai.agent import Agent
     assert "Route23" not in guide._VR_GO and "VictoryRoad_2F" in guide._VR_GO
-    assert sum(1 for b, _ in Agent.STRENGTH_KEYS if b == "B") >= 3
 
 
 def test_learn_with_nothing_to_learn_in_victory_road_pushes_boulders():

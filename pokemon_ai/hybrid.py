@@ -464,6 +464,92 @@ class HybridAgent(Agent):
         except Exception:
             return False
 
+    def _ask_local(self, user_text: str, image) -> dict:
+        """로컬 모델에게 한 번 묻는다. Ollama 가 잠깐 죽거나(그래픽 메모리, 재시작, 업데이트) 늦으면 기다렸다 다시.
+        AI 를 끄지 않는다"""
+        for attempt in range(LOCAL_RETRIES):
+            self.set_doing(f"waiting for the local model (try {attempt + 1})")
+            try:
+                t0 = time.time()
+                resp = self.local.chat(LOCAL_SYSTEM, user_text, image)
+                self.last_reply_s = time.time() - t0
+                self.think_s += self.last_reply_s
+                print(f"  [로컬] 응답 {self.last_reply_s:.1f}초")
+                return resp
+            except LocalModelError as e:
+                if attempt == LOCAL_RETRIES - 1:
+                    print(f"  [로컬 오류] {e}")
+                    raise
+                wait = min(10 * (attempt + 1), 60)
+                print(f"  [로컬 오류] {str(e)[:160]} -> {wait}초 뒤 다시 ({attempt + 1}/{LOCAL_RETRIES - 1})")
+                self.caption("say", "Waiting for the local model to come back...")
+                time.sleep(wait)
+
+    def _keep_full(self, line: str) -> None:
+        """피드백에 싣는 긴 기록 (최근 8개)"""
+        full = self.__dict__.setdefault("recent_full", [])
+        full.append(line)
+        del full[:-8]
+
+    def _note_bad_reply(self, resp: dict, fails: int) -> None:
+        """올바른 행동이 아닌 답을 화면, 상태, 피드백에 남긴다. 피드백: game2 가 몇 시간 동안 '로컬 모델 기다리는 중' 만
+        반복 (상태 보고도 안 됨)"""
+        msg = resp.get("message") or {}
+        said, why = msg.get("content") or "", resp.get("done_reason", "?")
+        if not said.strip():
+            thinking = msg.get("thinking") or ""
+            print(f"  [로컬] 빈 답 (종료 이유: {why}, 생각 {len(thinking)}자"
+                  f"{', 생각만 하다 끝남 -> --local-think off 확인' if thinking else ''})")
+        bad = said.strip().replace("\n", " ")[:120]
+        print(f"  [로컬] 올바른 행동을 내지 못함 ({fails}회 연속): {bad}")
+        self.set_doing(f"local model gave no valid action ({fails} in a row): {bad[:40]}")
+        # 피드백(game3): 표에는 '{"thought": "' 까지만 보여 무엇이 틀렸는지 알 수 없었다 -> 끝부분을 남긴다
+        whole = " ".join(said.split())
+        self._keep_full(f"(no valid action, {len(whole)} characters, {why}) ...{whole[-200:]}")
+        try:
+            self.report_status(self.mem.state(), force=True)
+        except Exception:
+            pass
+
+    def _break_repeat(self, name: str, args: dict, out: str) -> None:
+        """피드백(game1/game4): 배틀 안에서 'switch IVYSAUR' / 'fight ASTONISH' 가 같은 결과로 수백 번 반복되고 위치도
+        그대로인데, 배틀 행동이라 막힘 알림도 안 뜸. 같은 행동+결과가 계속되면 글/질문 창일 수 있으니 A 로 넘겨 보고,
+        막힘으로 보고한다 (화면 확인용)"""
+        # 피드백(game1 STUCK, 상록숲): METAPOD HP 11->8->6->4 로 진행 중인데 'fight TACKLE' 결과 앞 100자가
+        # '...(TACKLE PP 2' 에서 잘려 6번 같다고 봄 -> 결과 전체를 비교한다
+        sig = (name, json.dumps(args, sort_keys=True), out)
+        self._same = (self._same + 1) if sig == getattr(self, "_same_sig", None) else 1
+        self._same_sig = sig
+        # 피드백(game4): 전설 포켓몬에 볼을 던지는 건 매번 볼이 줄어드는 진행인데 결과 앞 100자가 같아 A x3 이 눌림
+        # (A 는 FIGHT -> 기술이라 HP 32 프리저를 쓰러뜨릴 수 있다). 볼을 던진 결과는 반복으로 세지 않는다
+        # 피드백(새 게임 4개, 13:42): 오프닝 글(오박사 전 안내/대사)은 A 를 계속 누르는 게 정답인데 결과 문구가 같아
+        # 4판 모두 STUCK 로 보고됨. 인트로에서 버튼 누르기는 반복으로 세지 않는다
+        if "Threw a " in out or (name == "press_buttons" and getattr(self, "_in_intro", False)):
+            self._same = 1
+        if self._same not in (6, 30):
+            return
+        try:
+            for key in ("A", "A", "A"):
+                self.bridge.press(key, hold=6, wait=40)
+            self.recent.append(f"(system) the same action gave the same result {self._same} times: pressed A x3")
+            self.report_stuck(self.mem.state())
+        except Exception:
+            pass
+
+    def _coach_reason(self, events: dict, state, since_claude: int) -> tuple:
+        """Claude 코치를 부를 까닭과 몇 턴 맡길지. 부를 일이 없으면 (None, 기본 턴)"""
+        if events["stuck"]:
+            return "STUCK ALERT: no progress for a while. Diagnose why and give a new concrete plan.", self.coach_turns
+        if events["whiteout"]:
+            return "WHITEOUT: all Pokémon fainted. Record why, then plan training/healing.", 4
+        if events["badge"]:
+            return "a new gym badge was just earned. Record what worked and plan the next objective.", 3
+        if events["first_visit"]:
+            return f"entered {state.map_name} for the first time. Plan how to get through it.", 3
+        if since_claude >= self.claude_every:
+            return f"periodic check after {since_claude} local actions. Verify progress and update the plan.", 3
+        return None, self.coach_turns
+
     def run(self, max_actions: int = 1000) -> None:
         reason, turns = None, self.coach_turns
         first_time = not self.notes_path.exists()
@@ -496,52 +582,16 @@ class HybridAgent(Agent):
             self._who_base = f"Local {self.local.model}"
             self.caption("who", self._who_text())
             self.caption("think")
-            resp = None
-            for attempt in range(LOCAL_RETRIES):
-                self.set_doing(f"waiting for the local model (try {attempt + 1})")
-                try:
-                    t0 = time.time()
-                    resp = self.local.chat(LOCAL_SYSTEM, user_text, image)
-                    self.last_reply_s = time.time() - t0
-                    self.think_s += self.last_reply_s
-                    print(f"  [로컬] 응답 {self.last_reply_s:.1f}초")
-                    break
-                except LocalModelError as e:
-                    # Ollama 가 잠깐 죽거나(그래픽 메모리, 재시작, 업데이트) 늦으면 기다렸다 다시. AI 를 끄지 않는다
-                    if attempt == LOCAL_RETRIES - 1:
-                        print(f"  [로컬 오류] {e}")
-                        raise
-                    wait = min(10 * (attempt + 1), 60)
-                    print(f"  [로컬 오류] {str(e)[:160]} -> {wait}초 뒤 다시 ({attempt + 1}/{LOCAL_RETRIES - 1})")
-                    self.caption("say", "Waiting for the local model to come back...")
-                    time.sleep(wait)
+            resp = self._ask_local(user_text, image)
             self.local_calls += 1
             text, action = parse_action(resp)
             if text:
                 print(f"[로컬] {text[:200]}")
                 self.say_thought(text, action, getattr(self, "_asked", None))
             if action is None:
-                msg = resp.get("message") or {}
-                if not (msg.get("content") or "").strip():
-                    thinking = msg.get("thinking") or ""
-                    print(f"  [로컬] 빈 답 (종료 이유: {resp.get('done_reason', '?')}, 생각 {len(thinking)}자"
-                          f"{', 생각만 하다 끝남 -> --local-think off 확인' if thinking else ''})")
                 self.check_update()  # 행동을 못 해도 새 버전은 받는다 (피드백: game2 가 옛 코드에 갇힘)
                 fails += 1
-                bad = (msg.get("content") or "").strip().replace("\n", " ")[:120]
-                print(f"  [로컬] 올바른 행동을 내지 못함 ({fails}회 연속): {bad}")
-                # 피드백: game2 가 몇 시간 동안 '로컬 모델 기다리는 중' 만 반복 (상태 보고도 안 됨).
-                # 잘못된 답은 상태에 남기고, 다음 질문에 고쳐 달라고 알린다
-                self.set_doing(f"local model gave no valid action ({fails} in a row): {bad[:40]}")
-                # 피드백(game3): 표에는 '{"thought": "' 까지만 보여 무엇이 틀렸는지 알 수 없었다 -> 끝부분을 남긴다
-                full = self.__dict__.setdefault("recent_full", [])
-                whole = " ".join((msg.get("content") or "").split())
-                full.append(f"(no valid action, {len(whole)} characters, {resp.get('done_reason', '?')}) ...{whole[-200:]}")
-                del full[:-8]
-                try:
-                    self.report_status(self.mem.state(), force=True)
-                except Exception:
-                    pass
+                self._note_bad_reply(resp, fails)
                 notices = ["Your last reply was NOT a valid action, so nothing happened. Reply with ONLY one JSON "
                            "object exactly as the instructions show (tool + its fields), nothing else."]
                 if fails >= 3 and self.local_only and self._fighting():
@@ -575,39 +625,14 @@ class HybridAgent(Agent):
             self.log(event="action", by="local", tool=name, input=args, result=out, thought=text[:500])
             self.recent.append(f"{name} {json.dumps(args)} -> {out[:100]}")
             # 피드백용 긴 기록 (모델에게 주는 recent 는 짧게 둔다): 실패 이유가 100자에서 잘려 안 보였다
-            full = self.__dict__.setdefault("recent_full", [])
-            full.append(f"{name} {json.dumps(args)} -> {out[:300]}")
-            del full[:-8]
+            self._keep_full(f"{name} {json.dumps(args)} -> {out[:300]}")
             if not out.startswith("Error"):
                 self.count_action()
             else:
                 # 피드백(game2): 'heal' 오류만 반복 -> 행동이 세어지지 않아 업데이트 확인도 안 돌아 몇 시간 옛 코드로 막힘.
                 # 오류여도 새 버전은 확인한다
                 self.check_update()
-            # 피드백(game1/game4): 배틀 안에서 'switch IVYSAUR' / 'fight ASTONISH' 가 같은 결과로 수백 번 반복되고
-            # 위치도 그대로인데, 배틀 행동이라 막힘 알림도 안 뜸. 같은 행동+결과가 계속되면 글/질문 창일 수 있으니
-            # A 로 넘겨 보고, 막힘으로 보고한다 (화면 확인용)
-            # 피드백(game1 STUCK, 상록숲): METAPOD HP 11->8->6->4 로 진행 중인데 'fight TACKLE' 결과 앞 100자가
-            # '...(TACKLE PP 2' 에서 잘려 6번 같다고 봄 -> 결과 전체를 비교한다
-            sig = (name, json.dumps(args, sort_keys=True), out)
-            self._same = (self._same + 1) if sig == getattr(self, "_same_sig", None) else 1
-            self._same_sig = sig
-            # 피드백(game4): 전설 포켓몬에 볼을 던지는 건 매번 볼이 줄어드는 진행인데 결과 앞 100자가 같아 A x3 이 눌림
-            # (A 는 FIGHT -> 기술이라 HP 32 프리저를 쓰러뜨릴 수 있다). 볼을 던진 결과는 반복으로 세지 않는다
-            if "Threw a " in out:
-                self._same = 1
-            # 피드백(새 게임 4개, 13:42): 오프닝 글(오박사 전 안내/대사)은 A 를 계속 누르는 게 정답인데 결과 문구가 같아
-            # 4판 모두 STUCK 로 보고됨. 인트로에서 버튼 누르기는 반복으로 세지 않는다
-            if name == "press_buttons" and getattr(self, "_in_intro", False):
-                self._same = 1
-            if self._same in (6, 30):
-                try:
-                    for key in ("A", "A", "A"):
-                        self.bridge.press(key, hold=6, wait=40)
-                    self.recent.append(f"(system) the same action gave the same result {self._same} times: pressed A x3")
-                    self.report_stuck(self.mem.state())
-                except Exception:
-                    pass
+            self._break_repeat(name, args, out)
             since_claude += 1
 
             state, notices, events = self.after_action(self.action_summary(name, args, out))
@@ -619,16 +644,10 @@ class HybridAgent(Agent):
                 return
             if self.local_only:
                 continue
-            if events["stuck"]:
-                reason, turns = "STUCK ALERT: no progress for a while. Diagnose why and give a new concrete plan.", self.coach_turns
-            elif events["whiteout"]:
-                reason, turns = "WHITEOUT: all Pokémon fainted. Record why, then plan training/healing.", 4
-            elif events["badge"]:
-                reason, turns = "a new gym badge was just earned. Record what worked and plan the next objective.", 3
-            elif events["first_visit"]:
-                reason, turns = f"entered {state.map_name} for the first time. Plan how to get through it.", 3
-            elif since_claude >= self.claude_every:
-                reason, turns = f"periodic check after {since_claude} local actions. Verify progress and update the plan.", 3
+            # 잘못된 행동이 이어져 이미 부르기로 했으면 (reason) 그 까닭을 지우지 않는다
+            why, n = self._coach_reason(events, state, since_claude)
+            if why:
+                reason, turns = why, n
 
         print(f"\n최대 행동 수({max_actions})에 도달해 종료합니다. Claude 호출 {self.claude_calls}회, "
               f"로컬 호출 {self.local_calls}회. 진행 상황은 {self.workdir}/ 에 있습니다.")

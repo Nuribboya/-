@@ -651,126 +651,9 @@ class FireRedMemory:
             {k: bool(all_flags[f // 8] >> (f % 8) & 1) for k, f in STORY_FLAGS.items()},
         )
         if not in_intro:
-            try:
-                h, mi, se = struct.unpack("<HBB", self.r.read(sb2 + SB2_PLAY_TIME, 4))
-                if mi < 60 and se < 60:
-                    st.play_time = f"{h}:{mi:02d}:{se:02d}"
-            except Exception:
-                pass
-        if not in_intro:
-            # pret include/global.h SaveBlock1 /*0x1C*/ struct WarpData lastHealLocation (s8 mapGroup, s8 mapNum)
-            # 피드백(game3): 갈색시티 센터를 안 들러서 상트앤호에서 전멸하면 꽃님시티로 돌아감
-            try:
-                hg, hn = struct.unpack("<bb", self.r.read(sb1 + SB1_LAST_HEAL, 2))
-                st.heal_map = map_name(hg, hn)
-            except Exception:
-                pass
-        if not in_intro:
-            try:
-                st.dex_owned = bytes(self.r.read(sb2 + SB2_DEX_OWNED, 52))
-            except Exception:
-                pass
-        if st.map_name == "VermilionCity_Gym" and all_flags:
-            # pret data/maps/VermilionCity_Gym/scripts.inc: 스위치 번호는 VAR_TEMP_0/1 (SaveBlock1 vars[0], vars[1],
-            # include/global.h /*0x1000*/), 첫 스위치를 찾으면 FLAG_TEMP_1, 둘 다 찾으면 FLAG 0x264.
-            # 쓰레기통 번호 1..15 의 위치는 bg_events: x = 1,3,5,7,9 / y = 10,12,14 (번호 순서대로 줄마다 5개)
-            try:
-                sw1, sw2 = struct.unpack("<HH", self.r.read(sb1 + SB1_VARS, 4))
-                st.puzzle = {"switch1": sw1, "switch2": sw2,
-                             "found_first": bool(all_flags[0] >> 1 & 1),
-                             "found_both": bool(all_flags[0x264 // 8] >> (0x264 % 8) & 1)}
-            except Exception:
-                pass
-        if st.map_name == "Route25" and all_flags:
-            # 피드백(game2/4): 이미 이긴 트레이너들만 차례로 찾아다녀 게임 시간 5시간 동안 레벨이 그대로
-            from .guide import ROUTE25_TRAINERS
-            st.puzzle = {"beaten": {xy for xy, t in ROUTE25_TRAINERS.items()
-                                    if all_flags[(0x500 + t) // 8] >> ((0x500 + t) % 8) & 1}}
-        if st.map_name in ("VermilionCity", "Route11") and all_flags:
-            from .guide import ROUTE11_TRAINERS
-            st.puzzle = {"r11_beaten": {xy for xy, t in ROUTE11_TRAINERS.items()
-                                        if all_flags[(0x500 + t) // 8] >> ((0x500 + t) % 8) & 1}}
-        if st.map_name == "RocketHideout_B4F" and all_flags:
-            # pret RocketHideout_B4F/scripts.inc: 문 앞 단원 GRUNT_16 (16,14) / GRUNT_17 (19,14) 둘 다 이겨야 바리케이드
-            # (17~18, 12~13) 가 열린다. 트레이너 플래그 = TRAINER_FLAGS_START 0x500 + 트레이너 번호 (opponents.h)
-            beaten = lambda f: bool(all_flags[f // 8] >> (f % 8) & 1)
-            st.puzzle = {"door_grunt_16_14": beaten(0x500 + 366), "door_grunt_19_14": beaten(0x500 + 367),
-                         "giovanni": beaten(0x500 + 348)}
-        if st.map_name in ("SilphCo_3F", "SilphCo_5F", "SilphCo_11F") and all_flags:
-            # pret data/scripts/silphco_doors.inc: 층마다 OnLoad 에서 FLAG_SILPH_*_DOOR 가 없으면 문을 setmetatile 로 닫는다.
-            # 카드키로 연 문 = flags.h FLAG_SILPH_3F_DOOR_2 0x27D, 5F_DOOR_2 0x281, 11F_DOOR 0x28D
-            f = {"SilphCo_3F": 0x27D, "SilphCo_5F": 0x281, "SilphCo_11F": 0x28D}[st.map_name]
-            st.puzzle = {"door_open": bool(all_flags[f // 8] >> (f % 8) & 1)}
-        if st.map_name.startswith("PokemonMansion_") and all_flags:
-            # pret data/scripts/pokemon_mansion.inc: 석상 스위치 하나 (FLAG_POKEMON_MANSION_SWITCH_STATE 0x26C) 가 모든 층의
-            # 벽을 바꾼다 (OnLoad PressSwitch_<층>)
-            f = 0x26C
-            st.puzzle = {"switch": bool(all_flags[f // 8] >> (f % 8) & 1)}
-        if st.map_name == "CinnabarIsland_Gym" and all_flags:
-            # pret CinnabarIsland_Gym OnLoad: FLAG_CINNABAR_GYM_QUIZ_1..6 (0x265, 0x267..0x26B) 가 켜진 문만 열린다
-            st.puzzle = {"quiz": [bool(all_flags[f // 8] >> (f % 8) & 1)
-                                  for f in (0x265, 0x267, 0x268, 0x269, 0x26A, 0x26B)]}
-        if st.map_name == "CinnabarIsland" and all_flags:
-            # pret CinnabarIsland/scripts.inc: 강연을 이기고 나오면 VAR_MAP_SCENE_CINNABAR_ISLAND (0x4071) = 1 이고 이수재가
-            # 'Come with me to One Island?' YES/NO 를 묻는다. 답하면 2
-            st.puzzle = {"bill_asks": self.var(sb1, 0x4071) == 1}
-        if all_flags and not in_intro:
-            # pret Route22/map.json: 배지 8개 뒤 VAR_MAP_SCENE_ROUTE22 (0x4054) = 3 이면 (33,4..6) 에서 라이벌이 기다린다 (이기면 4)
-            st.story["route22_rival"] = self.var(sb1, 0x4054) == 3
-            st.story["route22_rival_beaten"] = self.var(sb1, 0x4054) >= 4
-        if sevii.town(st.map_name) and all_flags:
-            st.puzzle = {k: self.var(sb1, v) for k, v in sevii.VARS.items()}
-        if st.map_name == "RocketHideout_B1F" and all_flags:
-            # pret RocketHideout_B1F OnLoad: GRUNT_12 (21,27) 을 이기기 전까지 엘리베이터 쪽과 계단 쪽 사이 바리케이드
-            f = 0x500 + 362
-            st.puzzle = {"grunt_21_27": bool(all_flags[f // 8] >> (f % 8) & 1)}
-        if st.map_name.startswith("SSAnne_") and not in_intro:
-            # pret SSAnne_2F_Corridor/scripts.inc: 라이벌을 이기면 VAR_MAP_SCENE_S_S_ANNE_2F_CORRIDOR (0x405B) = 1
-            try:
-                v = struct.unpack("<H", self.r.read(sb1 + SB1_VARS + 2 * (0x405B - 0x4000), 2))[0]
-                st.puzzle = {"rival_beaten": v >= 1}
-            except Exception:
-                pass
-        if st.map_name == "PalletTown_ProfessorOaksLab":
-            # 피드백(game1/game4): 볼 앞에서 A 만 수십 번, 파티는 그대로. pret PalletTown_ProfessorOaksLab
-            # EventScript_*Ball: VAR_MAP_SCENE_PALLET_TOWN_PROFESSOR_OAKS_LAB (0x4055) 가 2 가 아니면 'Those are POKe BALLS'
-            # 만 나온다. 2 는 오박사가 마을 북쪽에서 붙잡아 데려온 장면(ChooseStarterScene)이 끝나야 된다
-            try:
-                st.puzzle = {"lab_scene": struct.unpack("<H", self.r.read(sb1 + SB1_VARS + 2 * (0x4055 - 0x4000), 2))[0]}
-            except Exception:
-                pass
-        if st.map_name.startswith("VictoryRoad_") and all_flags:
-            # pret VictoryRoad_*F/scripts.inc: 바위가 스위치에 서면 VAR_MAP_SCENE_VICTORY_ROAD_* = 100 (boulders.py)
-            try:
-                from .boulders import FLAG_3F_BOULDER_GONE, FLAG_USE_STRENGTH, VR_VARS
-                bit = lambda f: bool(all_flags[f // 8] >> (f % 8) & 1)
-                pz = {k: struct.unpack("<H", self.r.read(sb1 + SB1_VARS + 2 * (v - 0x4000), 2))[0] == 100
-                      for k, v in VR_VARS.items()}
-                pz.update(fell=bit(FLAG_3F_BOULDER_GONE), strength=bit(FLAG_USE_STRENGTH))
-                st.puzzle = pz
-            except Exception:
-                pass
-        if st.map_name.startswith("SeafoamIslands_") and all_flags:
-            # pret SeafoamIslands_B3F/B4F scripts.inc (boulders.py SEAFOAM_B3F): 구멍에 떨어진 바위는 아래층 숨김 플래그를 끈다
-            try:
-                from .boulders import (FLAG_HIDE_B4F_BOULDER_1, FLAG_HIDE_B4F_BOULDER_2, FLAG_STOPPED_B4F_CURRENT,
-                                       FLAG_USE_STRENGTH)
-                bit = lambda f: bool(all_flags[f // 8] >> (f % 8) & 1)
-                fell6, fell3 = not bit(FLAG_HIDE_B4F_BOULDER_1), not bit(FLAG_HIDE_B4F_BOULDER_2)
-                stopped = bit(FLAG_STOPPED_B4F_CURRENT)
-                st.puzzle = {"fell3": fell3 or stopped, "fell6": fell6 or stopped,
-                             "b3f_done": stopped or (fell3 and fell6), "stopped4": stopped,
-                             "strength": bit(FLAG_USE_STRENGTH)}
-            except Exception:
-                pass
-        if st.map_name.endswith("_Elevator") and not in_intro:
-            # pret include/global.h: SaveBlock1 /*0x14*/ dynamicWarp (mapGroup, mapNum, ...). 엘리베이터 문은 MAP_DYNAMIC
-            # 이라, 탄 층(field_control_avatar.c SetupWarp) 또는 고른 층(setdynamicwarp)이 여기 남는다 -> 내리면 갈 곳
-            try:
-                g, n = struct.unpack("<bb", self.r.read(sb1 + 0x14, 2))
-                st.puzzle = dict(st.puzzle or {}, elevator_to=map_name(g, n))
-            except Exception:
-                pass
+            self._read_records(st, sb1, sb2)
+        from . import map_puzzles
+        map_puzzles.read(self, st, sb1, all_flags)
         if not in_intro and not in_battle and not light:
             try:
                 # pret field_control_avatar.c / fldeff: 파도타기는 SURF 를 아는 포켓몬 + 핑크배지(Soul) 가 있어야 한다
@@ -784,39 +667,63 @@ class FireRedMemory:
             except Exception:
                 pass
         if in_battle and not in_intro:
-            flags = self.u32(G_BATTLE_TYPE_FLAGS)
-            st.battle_kind = (("trainer" if flags & BATTLE_TYPE_TRAINER else "wild")
-                              + (", double" if flags & BATTLE_TYPE_DOUBLE else "")
-                              + (", safari" if flags & BATTLE_TYPE_SAFARI else ""))
-            if flags & BATTLE_TYPE_DOUBLE:
-                try:
-                    more = self.r.read(G_BATTLE_MONS + BATTLE_MON_SIZE * 2, BATTLE_MON_SIZE * 2)
-                    st.battle_partner = self.decode_battle_mon(more[:BATTLE_MON_SIZE])
-                    st.battle_enemy2 = self.decode_battle_mon(more[BATTLE_MON_SIZE:])
-                except Exception:
-                    pass
-            mons = self.r.read(G_BATTLE_MONS, BATTLE_MON_SIZE * 2)
-            st.battle_player = self.decode_battle_mon(mons[:BATTLE_MON_SIZE])
-            st.battle_enemy = self.decode_battle_mon(mons[BATTLE_MON_SIZE:])
-            if flags & BATTLE_TYPE_TRAINER:
-                try:
-                    st.foe_trainer = struct.unpack("<H", self.r.read(G_TRAINER_OPPONENT, 2))[0]
-                except Exception:
-                    pass
-            if light:
-                # pret struct Pokemon: 0x00 personality, 0x04 otId, 0x56 hp, 0x58 maxHP (이 칸들은 암호화되지 않는다)
-                raw = self.r.read(G_ENEMY_PARTY, POKEMON_SIZE * 6)
-                foes = [struct.unpack_from("<HH", raw, i + 0x56) for i in range(0, POKEMON_SIZE * 6, POKEMON_SIZE)
-                        if any(raw[i:i + 8])]
-                foes = [f for f in foes if f[1]]
-                if flags & BATTLE_TYPE_TRAINER:
-                    st.foe_left = (sum(hp > 0 for hp, _ in foes), len(foes))
-                elif foes:
-                    st.foe_shiny = is_shiny(*struct.unpack_from("<II", raw, 0))
+            self._read_battle(st, light)
         if not in_intro and not light:
             from .advisor import tips
             st.advice = tips(st)
         return st
+
+    def _read_records(self, st: GameState, sb1: int, sb2: int) -> None:
+        """세이브에 적힌 기록: 게임 시간, 전멸하면 돌아갈 센터, 잡은 포켓몬. 하나를 못 읽어도 나머지는 읽는다"""
+        try:
+            h, mi, se = struct.unpack("<HBB", self.r.read(sb2 + SB2_PLAY_TIME, 4))
+            if mi < 60 and se < 60:
+                st.play_time = f"{h}:{mi:02d}:{se:02d}"
+        except Exception:
+            pass
+        # pret include/global.h SaveBlock1 /*0x1C*/ struct WarpData lastHealLocation (s8 mapGroup, s8 mapNum)
+        # 피드백(game3): 갈색시티 센터를 안 들러서 상트앤호에서 전멸하면 꽃님시티로 돌아감
+        try:
+            hg, hn = struct.unpack("<bb", self.r.read(sb1 + SB1_LAST_HEAL, 2))
+            st.heal_map = map_name(hg, hn)
+        except Exception:
+            pass
+        try:
+            st.dex_owned = bytes(self.r.read(sb2 + SB2_DEX_OWNED, 52))
+        except Exception:
+            pass
+
+    def _read_battle(self, st: GameState, light: bool) -> None:
+        """배틀 중에만 읽는 것: 종류, 나와 상대 (2:2 면 넷), 상대 트레이너 번호. light (방송 화면) 면 상대 남은 수까지"""
+        flags = self.u32(G_BATTLE_TYPE_FLAGS)
+        st.battle_kind = (("trainer" if flags & BATTLE_TYPE_TRAINER else "wild")
+                          + (", double" if flags & BATTLE_TYPE_DOUBLE else "")
+                          + (", safari" if flags & BATTLE_TYPE_SAFARI else ""))
+        if flags & BATTLE_TYPE_DOUBLE:
+            try:
+                more = self.r.read(G_BATTLE_MONS + BATTLE_MON_SIZE * 2, BATTLE_MON_SIZE * 2)
+                st.battle_partner = self.decode_battle_mon(more[:BATTLE_MON_SIZE])
+                st.battle_enemy2 = self.decode_battle_mon(more[BATTLE_MON_SIZE:])
+            except Exception:
+                pass
+        mons = self.r.read(G_BATTLE_MONS, BATTLE_MON_SIZE * 2)
+        st.battle_player = self.decode_battle_mon(mons[:BATTLE_MON_SIZE])
+        st.battle_enemy = self.decode_battle_mon(mons[BATTLE_MON_SIZE:])
+        if flags & BATTLE_TYPE_TRAINER:
+            try:
+                st.foe_trainer = struct.unpack("<H", self.r.read(G_TRAINER_OPPONENT, 2))[0]
+            except Exception:
+                pass
+        if light:
+            # pret struct Pokemon: 0x00 personality, 0x04 otId, 0x56 hp, 0x58 maxHP (이 칸들은 암호화되지 않는다)
+            raw = self.r.read(G_ENEMY_PARTY, POKEMON_SIZE * 6)
+            foes = [struct.unpack_from("<HH", raw, i + 0x56) for i in range(0, POKEMON_SIZE * 6, POKEMON_SIZE)
+                    if any(raw[i:i + 8])]
+            foes = [f for f in foes if f[1]]
+            if flags & BATTLE_TYPE_TRAINER:
+                st.foe_left = (sum(hp > 0 for hp, _ in foes), len(foes))
+            elif foes:
+                st.foe_shiny = is_shiny(*struct.unpack_from("<II", raw, 0))
 
     def bag(self, sb1: int, key: int) -> dict[str, list[tuple[str, int]]]:
         """가방 (pret include/global.h SaveBlock1: 주머니별 ItemSlot{u16 itemId, u16 quantity^encryptionKey})"""

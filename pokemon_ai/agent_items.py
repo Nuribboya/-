@@ -52,19 +52,16 @@ class ItemsMixin:
         swap = None if legend or planned else self._switch_plan(st, ("trainee",))
         if swap:
             return swap
-        if len(st.party) >= 6:
-            note = " (your party is full: it goes to the PC box)"
-        else:
-            note = ""
+        note = " (your party is full: it goes to the PC box)" if len(st.party) >= 6 else ""
         balls = st.bag.get("Poke Balls", [])
         usable = [(i, n, q) for i, (n, q) in enumerate(balls) if n in BALLS and q > 0]
         if not usable:
             raise ValueError("you have no Poke Balls. Fight or run, then buy balls at a Poke Mart (buy tool).")
-        # 마스터볼은 아껴 둔다 (다른 볼이 있으면)
-        i, name, before = next((u for u in usable if u[1] != "MASTER BALL"), usable[0])
         if legend:
             rank = ("MASTER BALL", "ULTRA BALL", "GREAT BALL", "POKE BALL")
             i, name, before = min(usable, key=lambda u: rank.index(u[1]) if u[1] in rank else 9)
+        else:                                            # 마스터볼은 아껴 둔다 (다른 볼이 있으면)
+            i, name, before = next((u for u in usable if u[1] != "MASTER BALL"), usable[0])
         foe = st.battle_enemy
         for attempt in range(2):
             # 피드백(game2): 배틀 시작 대사('Wild MEOWTH appeared!')가 남아 있을 때 던지면 메뉴 입력이 대사에 먹혀
@@ -81,6 +78,10 @@ class ItemsMixin:
         if after.in_battle and left >= before:
             return (f"catch: the {name} was NOT thrown (the bag menu did not go as expected). Pressed B to go "
                     "back. Use fight or run_away instead, or try catch once more.")
+        return self._after_throw(st, foe, f"Threw a {name}{note}", left)
+
+    def _after_throw(self, st, foe, threw: str, left: int) -> str:
+        """볼을 던진 뒤: 잡혔는지 보고, 잡았으면 도감과 별명 질문을 넘긴다. st 는 던지기 전 상태"""
         hp = f" Its HP was {foe.hp}/{foe.max_hp}." if foe else ""
         # pret battle_scripts_2.s BattleScript_SuccessBallThrow: 'Gotcha' -> (새 종류면 도감 화면) -> '별명을 붙일까요?'
         # YES/NO. A 로 넘기면 이름 입력 화면이 열리므로 B 로 넘긴다 (B = 아니오). 실패하면 배틀 메뉴로 돌아오고, 그때
@@ -102,11 +103,11 @@ class ItemsMixin:
                 self._legend_watch_at = self._legend_quiet_until = 0
             if foe.species_id in LEGEND_FLAGS:
                 self.caption("say", f"The legendary {foe.species} was CAUGHT!")
-            return f"Threw a {name}{note}: {foe.species} was CAUGHT! ({left} balls left)"
+            return f"{threw}: {foe.species} was CAUGHT! ({left} balls left)"
         if s3.in_battle:
-            return (f"Threw a {name}{note} ({left} left).{hp} It broke free: keep weakening it (fight) or throw "
+            return (f"{threw} ({left} left).{hp} It broke free: keep weakening it (fight) or throw "
                     "again (catch).")
-        return f"Threw a {name}{note} ({left} left).{hp} The battle is over."
+        return f"{threw} ({left} left).{hp} The battle is over."
 
     def do_heal(self, item: str) -> str:
         from .advisor import HEAL_HP, CURES
@@ -130,8 +131,8 @@ class ItemsMixin:
         revive = self._league_revive(st) or self._league_pp(st)
         if revive:
             return revive
-        me0 = st.battle_player
-        if me0 is not None and me0.hp == 0 and any(m.hp > 0 for m in st.party):
+        me = st.battle_player
+        if me is not None and me.hp == 0 and any(m.hp > 0 for m in st.party):
             # 피드백(game2 STUCK): 라이벌전에서 ZAPDOS 가 쓰러진 채 'heal POTION' 6번 (기절한 포켓몬엔 못 씀)
             return "Your Pokemon fainted, so it cannot be healed now: " + self.do_switch("BEST")
         items = st.bag.get("Items", [])
@@ -141,8 +142,8 @@ class ItemsMixin:
             # 피드백(game1/2): 거절 메시지 뒤에도 heal/switch 만 반복 -> 그 턴은 바로 싸운다
             return "You have no healing items, so you fight this turn: " + self.do_fight("BEST")
         foe = st.battle_enemy
-        if (me0 is not None and foe is not None and me0.hp > 0 and foe.level * 3 <= me0.level
-                and not (me0.status or "")):
+        if (me is not None and foe is not None and me.hp > 0 and foe.level * 3 <= me.level
+                and not (me.status or "")):
             # 피드백(game2 STUCK): ZAPDOS Lv51 이 야생 MANKEY Lv3 앞에서 POTION 만 시도 -> 한 방이면 끝난다
             return (f"The foe {foe.species} is only Lv{foe.level}, so you attack instead of healing: "
                     + self.do_fight("BEST"))
@@ -151,31 +152,15 @@ class ItemsMixin:
             return ("The bag did not open right twice against this foe, so you fight this turn: "
                     + self.do_fight("BEST"))
         last = getattr(self, "_last_heal", None)
-        if me0 is not None and last == (foe_key, me0.species_id, me0.hp):
+        if me is not None and last == (foe_key, me.species_id, me.hp):
             # 피드백(game2 STUCK): 같은 HP 에서 'heal POTION' 6번 -> HP 가 그대로면 회복약이 안 들어간 것. 그 턴은 싸운다
             self._last_heal = None
             # 피드백(game3 STUCK, 목호 방): 여기서 부른 fight 가 _battle_heal 로 다시 heal 을 불러 가방만 열고 닫기를 6번.
             # 이 턴은 정말로 싸운다
             self._skip_battle_heal = True
             return "The last potion did not raise HP, so you fight this turn: " + self.do_fight("BEST")
-        self._last_heal = (foe_key, me0.species_id, me0.hp) if me0 is not None else None
-        want = plain(item)
-        pick = next((h for h in healers if plain(h[1]) == want), None)
-        if pick is None:
-            me = st.battle_player
-            status = (me.status or "")[:3] if me else ""
-            # BEST: 상태이상이면 그 치료약, 아니면 체력약 중 남은 체력을 가장 알맞게 채우는 것
-            fix = [h for h in healers if status in CURES and h[1] in CURES[status]]
-            pots = [h for h in healers if h[1] in HEAL_HP]
-            if fix and (not me or me.hp / max(me.max_hp, 1) >= 0.3 or not pots):
-                pick = fix[0]
-            elif pots:
-                miss = (me.max_hp - me.hp) if me else 20
-                pick = min(pots, key=lambda h: (HEAL_HP[h[1]] < miss, abs(HEAL_HP[h[1]] - miss)))
-            else:
-                pick = healers[0]
-        i, name, before = pick
-        me = st.battle_player
+        self._last_heal = (foe_key, me.species_id, me.hp) if me is not None else None
+        i, name, before = self._pick_healer(healers, item, me)
         hp0 = me.hp if me else 0
         self._open_bag_item("Items", i, len(items))
         # 피드백(game3, 독수): 'heal BEST' 세 번에 SUPER POTION 이 하나도 안 줄고 전멸. 가방에서 연 파티 화면은 커서를 지난번
@@ -210,6 +195,21 @@ class ItemsMixin:
             return f"heal: {name} was NOT used (the bag menu did not go as expected){scr}. Pressed B to go back."
         who = me.species if me else "your Pokemon"
         return f"Used {name} on {who} (HP {hp0} -> {hp1}). Press A to read the text."
+
+    @staticmethod
+    def _pick_healer(healers: list, item: str, me) -> tuple:
+        """healers = [(가방 칸, 이름, 개수)]. 이름을 적었으면 그것, BEST 면 상태이상 치료약 또는 체력을 가장 알맞게 채우는 약"""
+        from .advisor import CURES, HEAL_HP
+        named = next((h for h in healers if plain(h[1]) == plain(item)), None)
+        if named:
+            return named
+        status = (me.status or "")[:3] if me else ""
+        fix = [h for h in healers if status in CURES and h[1] in CURES[status]]
+        pots = [h for h in healers if h[1] in HEAL_HP]
+        if fix and (not me or me.hp / max(me.max_hp, 1) >= 0.3 or not pots):
+            return fix[0]
+        miss = (me.max_hp - me.hp) if me else 20
+        return min(pots, key=lambda h: (HEAL_HP[h[1]] < miss, abs(HEAL_HP[h[1]] - miss))) if pots else healers[0]
 
     # 사용자 요청: 기력의조각/고급상처약 쓰는 법. 배틀 밖: START -> BAG -> Items -> 도구 -> USE (pret item_menu.c 필드 메뉴
     # USE / GIVE / TOSS / CANCEL) -> 파티 화면 (커서 첫 칸) -> 포켓몬 -> 연출 뒤 HP 가 바뀜 (party_menu.c ItemUseCB_Medicine)
@@ -644,21 +644,7 @@ class ItemsMixin:
         stock = MART_ITEMS.get(st.map_name, ["POKE BALL"])
         want = plain(item) if item else ""
         if not want:
-            # 피드백(게임4): 안내가 SUPER POTION 을 사라고 했는데 모델이 item 을 빼먹어 ULTRA BALL 을 골랐다.
-            # item 이 없으면 안내의 회복약 계획을 먼저 따른다
-            from . import guide
-            _i, stage = guide.current(st)
-            line = guide.now_line(stage.key, st) if stage else ""
-            plan = None
-            if stage and stage.key == "league" and st.map_name in guide.LEAGUE_MARTS and st.map_name != "CinnabarIsland_Mart":
-                # 피드백(game2): 노랑시티 상점에서 item 없이 buy -> 사천왕 계획 대신 가장 싼 공 (GREAT BALL 2개) 을 삼
-                plan = guide.league_shop(st, st.map_name)
-                if plan is None:
-                    raise ValueError("nothing more to buy for the Elite Four here (not enough money). Leave the Mart.")
-            if plan is None and stage and stage.key == "league" and st.map_name == "CinnabarIsland_Mart":
-                plan = guide.cinnabar_shop(st)
-            if plan is None and "buy with item" in line:
-                plan = guide._potion_plan(st, st.map_name)
+            plan = self._planned_buy(st)
             if plan:
                 want, quantity = plain(plan[0]), plan[1]
         clerk = MART_CLERK.get(st.map_name, "shop clerk")
@@ -681,34 +667,12 @@ class ItemsMixin:
         out = self.do_go_to(clerk)   # 점원에게 가서 A -> BUY / SELL / SEE YA
         if "pressed A" not in out:
             return "buy: could not reach the shop clerk: " + out
-        ok = False
-        for attempt in range(2):
-            if attempt:
-                # 피드백(game1, 노랑시티): 'cursor did not reach HYPER POTION (row 0)' 가 두 번. BUY 의 A 가
-                # 'May I help you?' 글에 묻히면 목록이 안 열리고 DOWN 은 BUY/SELL/SEE YA 커서만 움직인다
-                # (row 는 지난번 값 0 그대로). 닫고 점원에게 한 번 더 말 건다
-                for _ in range(4):
-                    self.bridge.press("B", hold=6, wait=40)
-                self._back_out()
-                out = self.do_go_to(clerk)
-                if "pressed A" not in out:
-                    break
-            self._open_buy_list()
-            if self._shop_cursor_to(index):
-                ok = True
-                break
-        if not ok:
+        if not self._open_shop_at(clerk, index):
             # 피드백(game4, 석영고원): REVIVE (4번째) 를 사려다 커서가 안 움직여 ULTRA BALL 2개 ($2400) 를 삼.
             # 목록이 페이드 인 중이면 입력을 버린다 (pret shop.c Task_BuyMenu: !gPaletteFade.active 일 때만).
             # 커서를 못 맞추면 사지 않고 닫는다
-            for _ in range(4):
-                self.bridge.press("B", hold=6, wait=40)
-            self._back_out()
-            fails = self.__dict__.setdefault("_buy_fails", {})
-            fails[st.map_name] = fails.get(st.map_name, 0) + 1
-            if fails[st.map_name] >= 3:
-                from . import guide
-                guide.MART_GAVE_UP.add(st.map_name)
+            self._close_shop()
+            self._buy_failed(st.map_name, give_up_at=3)
             return f"buy: the shop list cursor did not reach {name} (row {self._shop_row()}), so nothing was bought."
         # 피드백(game1, 석영고원): REVIVE 3개를 사려다 1개만 삼. 'REVIVE? Certainly. How many would you like?' 가
         # 다 찍혀야 개수 창이 뜨고 (pret shop.c BuyMenuDisplayMessage -> Task_BuyHowManyDialogueInit), 그 전의 UP 은
@@ -727,18 +691,62 @@ class ItemsMixin:
             return f"Bought {got} {name.title()}s (${st.money} -> ${after.money}). Now leave the Mart."
         # 피드백(game3): 노랑시티 상점에서 HYPER POTION 'buy' 가 6번 연속 실패 (원인 미확인). 진단값을 남기고,
         # 같은 상점에서 두 번 실패하면 더 사지 말고 상점을 나간다 (안내가 계속 'buy' 를 시켜도 멈추지 않게)
-        fails = getattr(self, "_buy_fails", {})
-        self._buy_fails = fails
-        fails[st.map_name] = fails.get(st.map_name, 0) + 1
         diag = f"(money ${st.money} -> ${after.money}, tried {quantity} x ${price}, list index {index})"
-        if fails[st.map_name] >= 2:
-            from . import guide
-            guide.MART_GAVE_UP.add(st.map_name)
+        if self._buy_failed(st.map_name, give_up_at=2):
             town = st.map_name.split("_")[0]
             return (f"buy: no {name} was added again {diag}, so gave up buying here and left: "
                     + self.do_go_to(town))
         return (f"buy: no {name} was added {diag}. The clerk may not sell it yet (Poke Balls need the Pokedex "
                 "first), or the menu went differently. Press B to close menus.")
+
+    @staticmethod
+    def _planned_buy(st) -> tuple | None:
+        """item 없이 buy 했을 때 공략이 사라는 (도구, 개수) 또는 None (공을 산다). 피드백(게임4): 안내가 SUPER POTION 을
+        사라고 했는데 모델이 item 을 빼먹어 ULTRA BALL 을 골랐다"""
+        from . import guide
+        _i, stage = guide.current(st)
+        if not stage:
+            return None
+        plan, mart = None, st.map_name
+        if stage.key == "league" and mart == "CinnabarIsland_Mart":
+            plan = guide.cinnabar_shop(st)
+        elif stage.key == "league" and mart in guide.LEAGUE_MARTS:
+            # 피드백(game2): 노랑시티 상점에서 item 없이 buy -> 사천왕 계획 대신 가장 싼 공 (GREAT BALL 2개) 을 삼
+            plan = guide.league_shop(st, mart)
+            if plan is None:
+                raise ValueError("nothing more to buy for the Elite Four here (not enough money). Leave the Mart.")
+        if plan is None and "buy with item" in guide.now_line(stage.key, st):
+            plan = guide._potion_plan(st, mart)
+        return plan
+
+    def _close_shop(self) -> None:
+        for _ in range(4):
+            self.bridge.press("B", hold=6, wait=40)
+        self._back_out()
+
+    def _open_shop_at(self, clerk: str, index: int) -> bool:
+        """말을 건 점원의 BUY 목록을 열고 커서를 index 줄에. 피드백(game1, 노랑시티): 'cursor did not reach HYPER POTION
+        (row 0)' 가 두 번. BUY 의 A 가 'May I help you?' 글에 묻히면 목록이 안 열리고 DOWN 은 BUY/SELL/SEE YA 커서만
+        움직인다 (row 는 지난번 값 0 그대로) -> 닫고 점원에게 한 번 더 말 건다"""
+        for attempt in range(2):
+            if attempt:
+                self._close_shop()
+                if "pressed A" not in self.do_go_to(clerk):
+                    return False
+            self._open_buy_list()
+            if self._shop_cursor_to(index):
+                return True
+        return False
+
+    def _buy_failed(self, mart: str, give_up_at: int) -> bool:
+        """이 상점에서 못 산 횟수를 센다. give_up_at 번째면 공략이 더 보내지 않게 하고 True"""
+        from . import guide
+        fails = self.__dict__.setdefault("_buy_fails", {})
+        fails[mart] = fails.get(mart, 0) + 1
+        if fails[mart] < give_up_at:
+            return False
+        guide.MART_GAVE_UP.add(mart)
+        return True
 
     # B 와 A 를 번갈아 (A 두 번 연속은 없음). pret party_menu.c: 'Delete a move?' 와 'Stop learning X?' 는 둘 다 B = NO
     # 라 서로를 다시 부른다 -> B 만 누르면 영원히 못 나옴. B 다음 A 면 어느 쪽에서 시작해도 'Stop learning? YES' 로 끝난다
