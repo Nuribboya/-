@@ -290,7 +290,7 @@ class Agent(WalkMixin, FightMixin, BattleMixin, ItemsMixin, MovesMixin, EventsMi
                               # 사용자 요청 (사천왕 도전): 돈을 기력의조각/회복약에 나눠 샀는지 피드백에서 확인
                               + f" | ${getattr(state, 'money', 0)} " + self._league_bag_note(state)
                               + (f" | last league shop: {self._shop_log}" if getattr(self, "_shop_log", "") else "")
-                              + self._count_league_trip(state) + self._pace_note()
+                              + self._count_league_trip(state) + self._switch_note() + self._pace_note()
                               + (self.local.time_note() if hasattr(getattr(self, "local", None), "time_note") else "")
                               + (f" | learned leads: {self.bossbook.summary()}"
                                  if getattr(self, "bossbook", None) and self.bossbook.summary() else ""),
@@ -913,6 +913,7 @@ class Agent(WalkMixin, FightMixin, BattleMixin, ItemsMixin, MovesMixin, EventsMi
         self._witness(state)
         if not state.in_battle:
             self._matchup_swaps = set()       # 상대마다 한 번 교체는 배틀마다 새로 (다음 도전의 같은 상대도 다시 본다)
+            self._switch_lock = None          # 방금 바꿔 넣은 포켓몬 기억: 남아 있으면 다음 도전의 같은 대면에서 교체를 막는다
             self._boss_sleep_tries = {}       # 재우기도: 안 지우면 한 번 진 상대에게는 다시 쓰지 않았다
         self.push_meter()
         party = [f"{m.species} Lv{m.level}" for m in state.party]

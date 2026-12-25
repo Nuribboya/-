@@ -243,10 +243,63 @@ class BattleMixin:
             if better and not self._viewer_benched(better[0]):
                 seen.add(key)
                 m, c_me, c_m = better
+                self._count_switch("matchup", f"{me.species.title()}{me.level} -> {m.species.title()}{m.level} vs {foe.species.title()}{foe.level}")
                 return (f"Bad matchup: {me.species} would lose about {min(c_me, 1) * 100:.0f}% of its HP"
                         + (" (it would faint first)" if c_me >= 1 else "") + f" against {foe.species}; {m.species} "
                         f"only about {c_m * 100:.0f}%, so it comes in: " + self.do_switch(f"{m.species} Lv{m.level}"))
         return None
+
+    def _count_switch(self, kind: str, what: str) -> None:
+        n = self.__dict__.setdefault("_switch_counts", {})
+        n[kind] = n.get(kind, 0) + 1
+        self._switch_last = f"{kind} {what}"
+
+    def _switch_note(self) -> str:
+        """피드백: 상성 교체가 실제로 나오는지. 이 숫자가 없어서 한 번도 안 나오던 것을 몰랐다"""
+        n = self.__dict__.get("_switch_counts") or {}
+        return (" | switches: " + ", ".join(f"{k} {v}" for k, v in sorted(n.items()))
+                + f", last: {self._switch_last}") if n else ""
+
+    # pret battle_scripts_1.s BattleScript_FaintedMonTryChoose 의 yesnobox: 'Will you change POKeMON?'
+    ASK_CHANGE = 0x081D874F
+
+    def _next_foe(self):
+        """곧 나올 상대 (pret gBattleStruct->monToSwitchIntoId[1], +0x5D: 질문이 뜨기 전에 이미 정해져 있다). 못 읽으면 None"""
+        from .firered import G_ENEMY_PARTY, POKEMON_SIZE
+        try:
+            i = self.mem.u8(self.mem.u32(self.G_BATTLE_STRUCT) + 0x5D)
+            foe = self.mem.decode_party_mon(self.bridge.read(G_ENEMY_PARTY + i * POKEMON_SIZE, POKEMON_SIZE)) if i < 6 else None
+        except Exception:
+            return None
+        return foe if foe and foe.hp > 0 else None
+
+    def _change_for_free(self, st):
+        """'Will you change POKeMON?' 이 떠 있을 때: 다음 상대에게 훨씬 나은 포켓몬이 있으면 YES 를 누르고 바꾼다.
+        바꾸러 갔으면 (포켓몬, 다음 상대). 아니면 None (B = NO 로 넘긴다)"""
+        from .advisor import free_switch
+        me, foe = st.battle_player, self._next_foe()
+        if not me or me.hp == 0 or foe is None:
+            return None
+        book = getattr(self, "bossbook", None) if str(st.map_name).startswith("PokemonLeague_") else None
+        better = free_switch(st.party, me, foe, (lambda m: book.foe_factor(foe.species, m.species)) if book else None,
+                             self._viewer_benched)
+        if not better:
+            return None
+        mon = better[0]
+        guess = [m for m in st.party if m is not next((x for x in st.party if x.species_id == me.species_id
+                                                       and x.level == me.level), None)].index(mon) + 1
+        self.bridge.press("A", hold=6, wait=40)             # YES
+        if not self._party_open(wait=True):
+            return None
+        self.bridge.wait(30)                                # 화면이 밝아지는 동안 누른 것은 사라진다
+        slot = self._shown_slot(mon, guess)
+        self._party_cursor_fix(slot, force=True)
+        if self.mem.u8(self.G_PARTY_MENU + 9) != slot:
+            self.bridge.press("B", hold=6, wait=40)         # 커서를 못 맞췄으면 바꾸지 않고 나간다 (이 화면은 B 로 닫힌다)
+            return None
+        self.bridge.press("A", hold=6, wait=40)             # SHIFT / SUMMARY / CANCEL
+        self.bridge.press("A", hold=6, wait=60)             # SHIFT
+        return mon, foe
 
     def _ensure_trainee_lead(self, strongest: bool = False, toward: str = "") -> str:
         """길을 걷기 전에 키울 포켓몬을 맨 앞으로 (START -> POKeMON -> 그 포켓몬 -> SWITCH -> 첫 칸).
@@ -584,7 +637,7 @@ class BattleMixin:
         # 상대가 쓰러지면 지난 fight 기억을 지운다
         self._fight_sig = self._fight_slot = self._fight_ban = None
         down, before, said = st.battle_enemy.species, list(st.party), []
-        seen, still, end = None, 0, ""
+        seen, still, end, asked_change, swap = None, 0, "", False, None
         for _ in range(self.READ_LOOKS):
             me, foes = st.battle_player, [f for f in (st.battle_enemy, getattr(st, "battle_enemy2", None)) if f and f.hp > 0]
             asked = self._asked_to_learn() if len(said) < 6 else None
@@ -606,6 +659,12 @@ class BattleMixin:
                 end = "The battle menu is open."
             if end:
                 break
+            if not asked_change and self._script_at() == self.ASK_CHANGE:
+                asked_change = True
+                swap = self._change_for_free(st)
+                if swap:
+                    st = self._glimpse()
+                    continue
             now = (self._script_at(), self._ctrl_screen(0), [(m.species_id, m.level) for m in st.party])
             still, seen = still + 1 if now == seen else 0, now
             if still >= self.READ_STILL:
@@ -615,6 +674,16 @@ class BattleMixin:
                 st = self._glimpse()
             else:
                 st = self._skim()
+        if swap:
+            mon, foe = swap
+            me = st.battle_player
+            if me and (me.species_id, me.level) == (mon.species_id, mon.level):
+                self._switch_lock = (mon.species_id, mon.level, foe.species_id, foe.max_hp)
+                self.__dict__.setdefault("_matchup_swaps", set()).add((foe.species_id, foe.level, foe.max_hp))
+                self._count_switch("free", f"{mon.species.title()}{mon.level} vs {foe.species.title()}{foe.level}")
+                said.append(f"{mon.species} came in for free, before {foe.species} was sent out.")
+            else:
+                self._count_switch("free failed", f"{mon.species.title()}{mon.level} vs {foe.species.title()}{foe.level}")
         grew = [f"{b.species} grew to Lv{b.level}." if b.species_id == a.species_id else f"{a.species} evolved into {b.species}!"
                 for a, b in zip(before, st.party) if (b.species_id, b.level) != (a.species_id, a.level)]
         if not end:         # 여섯 번 이어지면 막힘으로 신고된다: 어디서 멈췄는지 보이게

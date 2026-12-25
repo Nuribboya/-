@@ -10925,9 +10925,30 @@ class _TextBattle(FakeBridge):
         self.where, self.lost, self.later = "Route3", False, later                  # later: 반동은 상대가 쓰러진 뒤에 온다
         self.keys, self.new = set(), set()
         self.put(0x02023FE8, 0x0202A000)
+        self.sent, self.deaf = 0, False
+        self._enemy_party(foes)
         self.at(0x081D7000), self.ctrl(self.BUSY), self.screen(self.BATTLE)
         self.run = self.battle()
         self.wait(5)
+
+    def _enemy_party(self, foes):
+        """상대 파티를 실제 메모리 모양 (암호화된 struct Pokemon) 과 기술표로"""
+        from pokemon_ai.gamedata import MOVES
+        kinds = ("NORMAL", "FIGHT", "FLYING", "POISON", "GROUND", "ROCK", "BUG", "GHOST", "STEEL", "BIRD", "FIRE", "WATER",
+                 "GRASS", "ELECTR", "PSYCHC", "ICE", "DRAGON", "DARK")
+        for i, k in enumerate(kinds):
+            self.mem.write(fr.G_TYPE_NAMES + 7 * i, enc_text(k, 7))
+        for i, m in enumerate(foes):
+            ids = ([mv.id for mv in m.moves] + [0] * 4)[:4]
+            for mid in filter(None, ids):
+                name, kind, power, acc, pp = MOVES[mid][:5]
+                self.mem.write(fr.G_MOVE_NAMES + 13 * mid, enc_text(name, 13))
+                self.mem.write(fr.G_BATTLE_MOVES + 12 * mid, bytes([0, power, kinds.index(kind), acc, pp]))
+            self.mem.write(fr.G_SPECIES_NAMES + 11 * m.species_id, enc_text(m.species, 11))
+            raw = bytearray(make_party_mon(0x1234567 + i, 0x7654321, m.species_id, ids, [10 * bool(x) for x in ids], m.level,
+                                           m.hp, m.max_hp, m.species))
+            raw[0x5A:0x64] = struct.pack("<5H", *(m.stats or (0,) * 5))
+            self.mem.write(fr.G_ENEMY_PARTY + 100 * i, bytes(raw))
 
     def put(self, addr, value): self.mem.write(addr, struct.pack("<I", value))
     def at(self, script): self.put(0x02023D74, script)
@@ -10949,6 +10970,8 @@ class _TextBattle(FakeBridge):
 
     def state(self):
         party = copy.deepcopy(self.party)
+        for m in party:                                                # 진짜 메모리처럼: 벤치에는 배틀 능력치가 없다
+            m.pstats, m.stats = m.stats or m.pstats, ()
         if not self.inside:
             return _overworld(party, map_name=self.where)
         return _battle_state(party, self.kind, active=copy.deepcopy(self.me), enemy=copy.deepcopy(self.foe), map_name=self.where)
@@ -11023,6 +11046,36 @@ class _TextBattle(FakeBridge):
                 self.ctrl(self.BUSY)
                 return
 
+    def shift(self):
+        """pret party_menu.c: 화면이 어두워졌다 밝아지는 동안 누른 것은 사라진다. 목록은 배틀 순서 (나와 있는 쪽이 맨 앞).
+        A -> SHIFT / SUMMARY / CANCEL -> A. 목록에서 B 는 바꾸지 않고 나간다"""
+        self.at(0x081D8762); self.ctrl(self.PARTY); yield from self.pause(17)
+        kept, i = list(self.party), self.party.index(self.me)
+        self.party[0], self.party[i] = self.party[i], self.party[0]
+        cur, pick, last = 0, None, len(self.party) - 1
+        self.mem.write(0x0203B0A9, bytes([0])); self.screen(0x0811EBD1); yield from self.pause(24)
+        self.screen(0x0811EBA1); yield from self.pause(16)
+        while pick is None and not (self.new & {"B"}):
+            k = set() if self.deaf else self.new
+            if "A" in k and cur != 7:
+                yield from self.pause(8)
+                while not self.new & {"A", "B"}:
+                    yield
+                if "A" in self.new and cur and self.party[cur].hp:
+                    pick = self.party[cur]
+                    break
+            elif "DOWN" in k: cur = 0 if cur == 7 else 7 if cur == last else cur + 1
+            elif "UP" in k: cur = 7 if cur == 0 else last if cur == 7 else cur - 1
+            elif "RIGHT" in k and cur == 0 and last: cur = 1
+            elif "LEFT" in k and cur != 7: cur = 0
+            self.mem.write(0x0203B0A9, bytes([cur])); yield
+        yield from self.pause(17); self.party[:] = kept
+        self.screen(self.BATTLE); yield from self.pause(20); self.ctrl(self.BUSY)
+        if pick is not None:
+            self.done.append(f"shifted to {pick.species}")
+            self.at(0x081D8776); yield from self.say(20); yield from self.pause(60); self.me = pick
+            self.at(0x081D8786); yield from self.say(16); yield from self.pause(90)
+
     def wiped_out(self):
         """BattleScript_LocalBattleLostEnd -> CB2_WhiteOut (120프레임 뒤 회복하고 맵을 새로 읽음) -> 'scurried to a POKeMON CENTER'
         (버튼으로 빨라지지 않는 글) -> EventScript_AfterWhiteOutHeal: 간호사가 회복시켜 주고 풀어 준다"""
@@ -11083,11 +11136,13 @@ class _TextBattle(FakeBridge):
                 self.at(0x081D8695)
             if not self.foes:
                 break
-            self.at(0x081D86B0); yield from self.say(52); self.at(0x081D86B9)
+            self.sent += 1
+            self.mem.write(0x0202A05D, bytes([self.sent]))
+            self.at(0x081D8746); yield from self.say(52); self.at(0x081D874F)
             if (yield from self.yes()):                                # Will you change POKeMON?
                 self.done.append("opened the party")
-                self.ctrl(self.PARTY)
-                return
+                yield from self.shift()
+            self.at(0x081D8792)
             yield from self.pause(30); self.foe = self.foes.pop(0); yield from self.say(24); yield from self.pause(130)
         if self.kind == "trainer":
             self.at(0x081D8776); yield from self.say(60, True); yield from self.say(60, True); yield from self.say(34)
@@ -11147,6 +11202,80 @@ def test_one_fight_reads_on_to_the_next_foe(tmp_path, monkeypatch):
                     "FIGHT -> SURF (move 1). GEODUDE fainted. Next foe: ONIX Lv40 HP 90/90.",
                     "FIGHT -> SURF (move 1). ONIX fainted. The battle is over."]
     assert not game.done and sum(kos) == 3                             # 같은 상대가 이어져도 공책은 셋을 센다
+
+
+def _onix_and_machamp():
+    onix, champ = _mon(95, 54, [89, 317], 124, 124), _mon(68, 56, [238, 317], 170, 170)       # EARTHQUAKE/CROSS CHOP, ROCK TOMB
+    onix.stats, champ.stats = (75, 200, 100, 55, 70), (170, 115, 85, 95, 120)
+    return onix, champ
+
+
+def _bird_and_turtle():
+    zap, turtle = _mon(145, 55, [87, 65], 179, 179), _fighter()
+    zap.stats = (125, 120, 135, 165, 125)
+    return zap, turtle
+
+
+def test_bench_pokemon_count_in_the_matchup(tmp_path, monkeypatch):
+    """2026-12-25 점검: 벤치 포켓몬은 능력치가 pstats 에만 있어서 상성 교체가 실제 게임에서 한 번도 안 나왔다"""
+    from pokemon_ai.advisor import better_switch, exchange, free_switch
+    zap, turtle = _bird_and_turtle()
+    onix, champ = _onix_and_machamp()
+    agent, game = _text_battle(tmp_path, monkeypatch, [zap, turtle], [onix])
+    st = agent.mem.state()
+    assert st.party[1].stats == () and exchange(st.party[1], onix)
+    assert better_switch(st)[0].species == "BLASTOISE"
+    called = []
+    monkeypatch.setattr(agent, "do_switch", lambda who, **k: called.append(who) or "ok")
+    assert "Bad matchup" in agent.execute("fight", {"move": "DRILL PECK"}) and called == ["BLASTOISE Lv55"]
+    assert agent._switch_note() == " | switches: matchup 1, last: matchup Zapdos55 -> Blastoise55 vs Onix54"
+    st.battle_enemy = champ
+    st.party[1].hp, st.battle_player.hp = 0, 20                        # 파티의 HP 가 배틀보다 늦게 바뀌어도 자기 자신으로는 안 바꾼다
+    assert better_switch(st) is None and free_switch(st.party, st.battle_player, st.battle_enemy) is None
+    # 상대 기술이 안 통해도 쓰러뜨리는 데 한참 걸리는 포켓몬은 안전한 상대가 아니다
+    from pokemon_ai.advisor import switch_cost
+    ghost, bird = _mon(94, 54, [325], 150, 150), _mon(16, 27, [17], 66, 66)
+    ghost.stats, bird.pstats = (100, 95, 150, 170, 110), (35, 33, 40, 30, 30)
+    assert switch_cost(bird, ghost) > 0.9
+
+
+@pytest.mark.parametrize("bench", (1, 3))
+def test_free_switch_when_the_foe_fainted(tmp_path, monkeypatch, bench):
+    """상대가 쓰러진 뒤 'Will you change POKeMON?' 에 YES: 다음 상대에게 나은 포켓몬이 한 대도 안 맞고 들어온다"""
+    zap, turtle = _bird_and_turtle()
+    party = [zap] + [_mon(19, 19, [33], 0, 42) for _ in range(bench - 1)] + [turtle]
+    onix, champ = _onix_and_machamp()
+    agent, game = _text_battle(tmp_path, monkeypatch, party, [_mon(41, 40, [44], 80, 80), onix, champ])
+    out = agent.execute("fight", {"move": "DRILL PECK"})
+    assert game.done == ["opened the party", "shifted to BLASTOISE"] and game.me is turtle and turtle.hp == 180, (out, game.done)
+    assert "BLASTOISE came in for free, before ONIX was sent out. Next foe: ONIX Lv54" in out, out
+    assert game.party[bench] is turtle and agent._switch_plan(agent.mem.state()) is None       # 들어오자마자 또 바꾸지 않는다
+    assert agent._switch_note() == " | switches: free 1, last: free Blastoise55 vs Onix54"
+    game.inside = False
+    game.mem.write(fr.G_MAIN_IN_BATTLE_BYTE, bytes([0]))
+    agent.after_action("look")
+    assert agent._switch_lock is None                                  # 다음 도전의 같은 대면에서는 다시 바꿀 수 있다
+
+
+def test_no_free_switch_without_a_better_pokemon(tmp_path, monkeypatch):
+    zap, turtle = _bird_and_turtle()
+    onix, champ = _onix_and_machamp()
+    for name, party, foes in (("winning", [turtle, zap], [onix]), ("alone", [zap], [onix]), ("same foe type", [zap, turtle], [_weak(41)])):
+        agent, game = _text_battle(tmp_path / name, monkeypatch, copy.deepcopy(party), [_weak(41, 20, 40)] + foes)
+        out = agent.execute("fight", {"move": "BEST"})
+        assert not game.done and "Next foe" in out, (name, out)
+    agent, game = _text_battle(tmp_path / "viewer", monkeypatch, [zap, turtle], [_weak(41, 20, 40), onix])
+    monkeypatch.setattr(agent, "_viewer_benched", lambda m: m.species == "BLASTOISE")
+    assert "Next foe" in agent.execute("fight", {"move": "BEST"}) and not game.done
+
+
+def test_free_switch_backs_out_when_the_cursor_is_lost(tmp_path, monkeypatch):
+    """커서가 안 움직이면 엉뚱한 포켓몬을 고르지 않고 나가서 그대로 싸운다"""
+    zap, turtle = _bird_and_turtle()
+    agent, game = _text_battle(tmp_path, monkeypatch, [zap, turtle], [_weak(41, 20, 40), _onix_and_machamp()[0]])
+    game.deaf = True
+    out = agent.execute("fight", {"move": "BEST"})
+    assert game.done == ["opened the party"] and game.me is zap and "Next foe: ONIX" in out, (out, game.done)
 
 
 def test_level_up_questions_are_answered_on_the_way(tmp_path, monkeypatch):
