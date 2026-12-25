@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="ko"><head><meta charset="utf-8">
 <title>나만의 배그 앱</title>
-<meta name="claude:search" content="배틀그라운드(PUBG) 맨몸 존버 자리 찾기로, 실제 경기 기록과 맵 7개의 지형을 분석해 사람이 적고 숲이나 바위나 외딴 건물이 있고 첫 자기장에 들 확률이 높은 자리를 순위로 보여 준다. 비행기 경로, 자기장 원, 내 위치를 지도에 표시하면 다음 원과 마지막 원의 확률, 걸어갈 길, 그리고 실제 경기에서 사람들이 숨었던 바위틈과 수풀과 건물 중 지금 위치에서 옮겨 숨기 좋은 자리를 추천 순이나 가까운 순으로 알려 준다. 게임 중 화면은 두 번째 모니터에 한 장으로 띄워 두는 화면으로, 갈 방향과 나침반 숫자와 거리를 크게 보여 준다. 짙은 바다색 화면에 큰 지도와 번호 핀이 있는 존버 지도, 낙하지점 추천기.">
+<meta name="claude:search" content="배틀그라운드(PUBG) 맨몸 존버용 숨을 자리 찾기. 게임에서 맵을 열고 찍은 캡처를 Ctrl+V로 붙여 넣으면 맵 7개 중 어느 맵인지, 흰 원과 내 위치가 어디인지 찾아서, 실제 경기에서 사람들이 숨었던 바위틈과 수풀과 건물 중 근처 자리를 방향과 거리로 보여 준다. 원과 위치는 손으로 고칠 수 있고 다음 원 확률도 지도에 색으로 나온다. 짙은 바다색 화면에 큰 지도와 번호 핀이 있는 존버 지도, 자기장 예측기.">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <link href="https://fonts.googleapis.com/css2?family=Black+Han+Sans&family=IBM+Plex+Sans+KR:wght@400;500;700&display=swap" rel="stylesheet">
 <style>
@@ -46,6 +46,7 @@ ol button{width:100%;text-align:left;display:grid;grid-template-columns:24px min
 ol button[aria-pressed=true]{border-radius:6px}ol small{font-size:14px;opacity:.85;font-weight:400}
 th,td{padding:8px 12px 8px 0;border-bottom:1px solid var(--line);white-space:nowrap}
 #toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:var(--ink);color:#06222a;padding:10px 18px;border-radius:6px;display:flex;gap:12px;align-items:center;z-index:9;max-width:92vw}
+body.game #toast{left:min(30vw,50vh);bottom:96px;max-width:min(56vw,94vh)}
 #toast button{background:none;border-color:#06222a}
 footer{padding:16px max(16px,3vw);background:var(--deep);color:var(--dim);font-size:14px}
 /* 게임 중 화면: 두 번째 모니터 한 장에 지도와 다음 할 일만 */
@@ -70,6 +71,7 @@ body.game #game{display:flex;flex-direction:column;gap:clamp(8px,1.3cqh,14px);fl
 #goal{display:grid;gap:clamp(8px,1.2cqh,14px)}
 .lead{display:flex;gap:clamp(12px,1.3cqw,24px);align-items:center}.lead svg{flex:none;width:clamp(56px,10cqh,104px);height:clamp(56px,10cqh,104px)}
 .lead h2{font-size:clamp(30px,min(3.3cqw,6cqh),62px)}.lead p{font-size:clamp(16px,1.25cqw,23px);margin-top:4px}
+.gl[hidden]{display:none}.how{list-style:decimal;padding-left:1.4em;gap:8px;font-size:clamp(17px,1.4cqw,25px)}.how b{color:#ffe14d}#who button{min-width:44px}
 .tone{font-size:clamp(16px,1.15cqw,21px);font-weight:500}
 .spot{display:grid;grid-template-columns:clamp(120px,min(26cqh,32%),340px) minmax(0,1fr);gap:clamp(12px,1.1cqw,20px);align-items:start}
 .spot canvas{width:100%;aspect-ratio:1;border-radius:8px;display:block}.spot h3{font-size:clamp(17px,1.2cqw,22px);margin-bottom:4px}.spot p{margin-bottom:10px;font-size:15px}
@@ -77,7 +79,7 @@ body.game #game{display:flex;flex-direction:column;gap:clamp(8px,1.3cqh,14px);fl
 .gl{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:6px 12px;margin-bottom:-4px}.gl .row{gap:6px}.gl button{padding:8px 11px}#gcol:empty{display:none}
 #glist{flex:0 1 auto;min-height:0;overflow:hidden;align-content:start;gap:2px}
 #glist button{grid-template-columns:24px minmax(0,auto) minmax(0,1fr) auto;align-items:baseline;gap:12px;font-size:clamp(15px,1.05cqw,19px)}#glist small{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.gfoot{display:flex;flex-wrap:wrap;gap:8px;justify-content:flex-end;margin-top:auto}
+.gfoot{display:flex;flex-wrap:wrap;gap:8px;justify-content:space-between;margin-top:auto}
 @container (max-width:700px){body.game #key{display:none}}
 @container (max-width:1000px){.gbar .maps{flex-basis:200px;grid-template-columns:repeat(4,minmax(0,1fr))}.spot p{font-size:14px}}
 @container (max-height:700px){.spot .dim{display:none}.spot{grid-template-columns:130px minmax(0,1fr)}.gl button,#glist button{min-height:36px;padding-top:4px;padding-bottom:4px}}
@@ -90,19 +92,19 @@ body.game #game{display:flex;flex-direction:column;gap:clamp(8px,1.3cqh,14px);fl
 @media(max-width:900px){#find{grid-template-columns:minmax(0,1fr)}}
 @media(max-width:520px){#card{grid-template-columns:minmax(0,1fr)}nav a{padding:10px}}
 </style></head><body>
-<header><h1>나만의 배그 앱</h1><nav><a href="#find">존버 자리</a><a href="#game">게임 중 화면</a></nav></header>
+<header><h1>나만의 배그 앱</h1><nav><a href="#find">존버 자리</a><a href="#game">캡처로 찾기</a></nav></header>
 <main>
 <section id="v-find"><div id="find">
  <div id="map"><div id="world"><img id="img" alt=""><img id="hi" alt="" hidden><canvas id="heat" width="273" height="273"></canvas><svg id="svg" viewBox="0 0 100 100" aria-hidden="true"></svg><div id="names" aria-hidden="true"></div><div id="pins"></div></div>
   <p id="say" role="status"></p><p id="key"></p><div id="mtools"><button id="whole">지도 전체 보기</button><button id="tint"></button></div></div>
  <div id="game">
-  <div class="gbar"><div class="maps" id="gmaps"></div><button id="full">전체 화면</button><a href="#find">나가기</a></div>
+  <div class="gbar"><div class="maps" id="gmaps"></div><button id="full">전체 화면</button></div>
   <div id="track"></div>
   <button id="next"></button>
   <div id="goal" aria-live="polite"></div>
   <div class="gl"><div class="row" id="gsort"></div><div class="row" id="gtypes"></div><span class="dim" id="gcol"></span></div>
   <ol id="glist"></ol>
-  <div class="gfoot"><div class="row"><button id="undo">되돌리기</button><button id="fresh">새 판</button></div></div>
+  <div class="gfoot"><div class="row" id="who"></div><div class="row"><button id="pick">캡처 파일 고르기</button><input id="file" type="file" accept="image/*" hidden><button id="undo">되돌리기</button><button id="fresh">새 판</button></div></div>
  </div>
  <div class="side">
   <div><div class="maps" id="maps"></div><p class="dim" id="rot" style="margin-top:6px"></p></div>
@@ -277,7 +279,7 @@ function draw(){
  lines();names();paint();
  $('types').innerHTML=$('gtypes').innerHTML=[['all','전체'],['b',!pre&&S.ring?'건물':'외딴 건물'],['g','수풀'],['r','바위']].map(([k,t])=>`<button data-k="${k}" aria-pressed="${S.type===k}">${t}</button>`).join('');
  $('sort').innerHTML=$('gsort').innerHTML=!pre&&S.ring&&S.me&&S.ph<8&&hs?['추천 순','가까운 순'].map((t,i)=>`<button data-o="${i}" aria-pressed="${!!S.near===!!i}">${t}</button>`).join(''):'<h3>추천 자리</h3>';
- $('pins').innerHTML=spots.slice(0,g?5:8).map((o,i)=>`<button class="pin" data-i="${i}" aria-pressed="${i===sel&&!rest}" aria-label="${i+1}순위 ${where(o)}" style="left:${o.x}%;top:${o.y}%">${i+1}</button>`).join('')+(!g&&pre&&side4>=0&&p?(o=>o?`<span class="pin to" style="left:${o.x}%;top:${o.y}%">${'북동남서'[side4]}</span>`:'')(around(p)[side4]):'');
+ $('pins').innerHTML=(g&&(pre||!S.ring)?[]:spots).slice(0,g?5:8).map((o,i)=>`<button class="pin" data-i="${i}" aria-pressed="${i===sel&&!rest}" aria-label="${i+1}순위 ${where(o)}" style="left:${o.x}%;top:${o.y}%">${i+1}</button>`).join('')+(!g&&pre&&side4>=0&&p?(o=>o?`<span class="pin to" style="left:${o.x}%;top:${o.y}%">${'북동남서'[side4]}</span>`:'')(around(p)[side4]):'');
  if(g)play(p,o,rest);else side(m,r,p)}
 function side(m,r,p){const pre=S.step===0;
  const dt=D[S.map];$('rot').textContent=(r?`이번 주 표시는 PC 스팀 AS 서버 일반전 기준, ${new Date(r[1]).toLocaleDateString('ko-KR',{month:'long',day:'numeric'})}까지입니다. `:'')+(dt?`${m.n} 자료는 ${span(...dt.d)} 실제 경기 ${num(dt.k)}판입니다.`:'');
@@ -298,11 +300,11 @@ const shut=(o,g)=>`흰 원 밖입니다. 원까지 ${mtr(o)} 남았고, 자기�
 const ORD=n=>['첫','두','세','네','다섯','여섯','일곱','여덟'][n-1]+' 번째 원',NE=['N','NE','E','SE','S','SW','W','NW'],pc=v=>Math.round(v*100)+'%',mtr=v=>v<995?Math.max(10,Math.round(v/10)*10)+'m':(v/1000).toFixed(1)+'km',took=s=>{const t=Math.max(10,Math.round(s/10)*10);return'약 '+(t<60?t+'초':(t/60|0)+'분'+(t%60?` ${t%60}초`:''))};
 const head=(a,b)=>{const x=b[0]-a[0],y=b[1]-a[1],t=(Math.atan2(x,-y)*180/Math.PI+360)%360,c=Math.round(t/5)*5%360;return{t,c:c%45?c:`${c} (${NE[c/45]})`,d:DIR[Math.round(t/45)%8],m:Math.hypot(x,y)*wide()/100}};
 function play(p,o,rest){
- const on=S.step&&S.ring,put=tool==='put',me=on&&S.me,nx=on?S.ph+1:1,h=o?.h;
- $('track').innerHTML=`<button data-n="0" aria-pressed="${!on&&!put}">낙하 전</button><span>흰 원</span>`+[1,2,3,4,5,6,7,8].map(n=>`<button data-n="${n}" aria-label="${ORD(n)} 놓기" aria-pressed="${put?n===putN:!!on&&n===S.ph}">${n}</button>`).join('');
+ const on=S.step&&S.ring;if(!on)p=o=null;const put=tool==='put',me=on&&S.me,nx=on?S.ph+1:1,h=o?.h;
+ $('track').innerHTML=`<button data-n="0" aria-pressed="${!on&&!put}">캡처 넣기</button><span>흰 원</span>`+[1,2,3,4,5,6,7,8].map(n=>`<button data-n="${n}" aria-label="${ORD(n)} 놓기" aria-pressed="${put?n===putN:!!on&&n===S.ph}">${n}</button>`).join('');
  $('next').textContent=put?'취소':nx<9?ORD(nx)+' 놓기':'';$('next').hidden=!put&&nx>8;$('next').classList.toggle('go',!put);
- $('say').textContent=!score?'지도를 분석하는 중입니다':put?`${ORD(putN)}을 게임 지도와 같은 자리에 맞추고 누르세요`:!on&&!S.line?'비행기가 지나가는 방향으로 드래그하세요':on&&!me?'지금 내 위치를 누르세요':me&&S.est?'추천대로 했다고 보고 계산했습니다. 다르면 지금 위치를 누르세요':'';$('say').hidden=!$('say').textContent;
- $('tint').textContent=S.view==='off'?'색 켜기':'색 끄기';$('key').hidden=S.view==='off'||!score||on&&S.ph>=8;$('key').textContent=on?'붉을수록 다음 원에 들 확률이 높습니다. 주황 선 안쪽은 50% 이상입니다.'+DOTS():'붉을수록 첫 원에 들 확률이 높습니다.'+(DOTS()||' 지도를 확대하면 숨을 자리가 흰 점으로 나옵니다.');$('undo').disabled=!hist.length;
+ $('say').textContent=!score?'지도를 분석하는 중입니다':put?`${ORD(putN)}을 게임 지도와 같은 자리에 맞추고 누르세요`:on&&!me?'지금 내 위치를 누르세요':me&&S.est?'추천대로 했다고 보고 계산했습니다. 다르면 지금 위치를 누르세요':'';$('say').hidden=!$('say').textContent;
+ $('tint').textContent=S.view==='off'?'색 켜기':'색 끄기';$('key').hidden=!on||S.view==='off'||!score||on&&S.ph>=8;$('key').textContent=on?'붉을수록 다음 원에 들 확률이 높습니다. 주황 선 안쪽은 50% 이상입니다.'+DOTS():'붉을수록 첫 원에 들 확률이 높습니다.'+(DOTS()||' 지도를 확대하면 숨을 자리가 흰 점으로 나옵니다.');$('undo').disabled=!hist.length;
  let t='',s='',w='';
  const mid=on&&S.ph>=8;
  if(o){const go=`나침반 ${h.c}, ${route?`뛰어서 ${took(route.sec)}`:'걸어서 갈 길을 못 찾았습니다'}${route?.wet>20?', 물을 건넘':''}`;
@@ -311,10 +313,12 @@ function play(p,o,rest){
  else if(p){t=where(p);s=kn(p)+(!on&&S.line?`, 비행기 경로에서 ${lineD(p.x,p.y).toFixed(1)}km`:'');w=on?'내 위치를 누르면 방향과 거리가 나옵니다.':isle(p.x,p.y)?'원이 육지로 잡히면 다리를 건너야 합니다.':S.line?'':'비행기 경로를 그으면 닿는 곳만 남깁니다.'}
  const arrow=o&&!rest&&!(o.here&&mid),name=rest&&!o.here?`옮긴다면 ${h.d} ${mtr(h.m)}`:mid?'원 한가운데':where(p||{x:0,y:0});
  $('goal').innerHTML=p?`<div class="lead">${arrow?`<svg viewBox="0 0 100 100" aria-hidden="true"><path d="M50 3 84 84 50 66 16 84Z" fill="#ffe14d" transform="rotate(${h.t.toFixed(0)} 50 50)"/></svg>`:''}<div><h2>${t}</h2><p>${s}</p></div></div>${w?`<p class="tone">${w}</p>`:''}<div class="spot"><canvas id="gzoom" width="480" height="480"></canvas><div>${o?`<h3>${name}</h3>`:''}<p class="dim">${o?(rest&&!o.here?where(p)+', ':'')+kn(p)+'. ':''}${seen(p)}</p>${bars(p)}</div></div>`
+  :score&&!on?`<div class="lead"><h2>캡처를 붙여 넣으세요</h2></div><ol class="how"><li>게임에서 흰 원이 뜨면 맵을 엽니다.</li><li><b>Alt + PrtSc</b>를 누릅니다.</li><li>이 창을 누르고 <b>Ctrl + V</b>를 누릅니다.</li></ol><p class="tone">맵, 흰 원, 내 위치를 찾아서 근처 숨을 자리를 보여 줍니다. 캡처는 이 컴퓨터 안에서만 보고 저장하거나 보내지 않습니다.</p>`
   :score?`<div class="lead"><h2>맞는 자리가 없습니다</h2></div><p class="tone">${S.type==='all'?'되돌리기를 누르고 다시 해 보세요.':'아래에서 종류를 전체로 바꿔 보세요.'}</p>`:'';
  if(p)crop($('gzoom'),p);
- $('gcol').textContent=hs?'':on?S.ph<8?(S.ph<6?S.ph+3+'번째 원까지':'마지막까지')+' 산 비율'+(o&&o.out<=0&&o.live?`(지금 자리 ${pc(o.live)})`:''):'':D[S.map]?`${D[S.map].t}분 넘게 산 비율`:'';
- $('glist').innerHTML=spots.slice(0,5).map((o,i)=>{const q=me?head(me,[o.x,o.y]):null;return`<li><button data-i="${i}" aria-pressed="${i===sel&&!rest}"><b>${i+1}</b><span>${q?`${q.d} ${mtr(q.m)}`:where(o)}</span><small>${mid?'원 한가운데':hs?`${kn(o)}, 다음 원 ${pc(score.Z[o.i])}`:q?where(o):KN[o.k]}</small><b>${o.h?`<small>안 들킴</small> ${pc(o.h.q)}`:hs?'<small>숨은 기록 없음</small>':!on?pc(score.V[o.i]/200):mid?'':pc(score.P[o.i])}</b></button></li>`}).join('');
+ $('gcol').textContent=hs||!on?'':on?S.ph<8?(S.ph<6?S.ph+3+'번째 원까지':'마지막까지')+' 산 비율'+(o&&o.out<=0&&o.live?`(지금 자리 ${pc(o.live)})`:''):'':D[S.map]?`${D[S.map].t}분 넘게 산 비율`:'';
+ document.querySelector('.gl').hidden=!on;$('who').innerHTML=on&&who?.mates.length>1?'<span class="dim">내 번호</span>'+[...who.mates].sort((a,b)=>a.no-b.no).map(m=>`<button data-w="${m.no}" aria-pressed="${who.me===m}">${m.no}</button>`).join(''):'';
+ $('glist').innerHTML=(on?spots:[]).slice(0,5).map((o,i)=>{const q=me?head(me,[o.x,o.y]):null;return`<li><button data-i="${i}" aria-pressed="${i===sel&&!rest}"><b>${i+1}</b><span>${q?`${q.d} ${mtr(q.m)}`:where(o)}</span><small>${mid?'원 한가운데':hs?`${kn(o)}, 다음 원 ${pc(score.Z[o.i])}`:q?where(o):KN[o.k]}</small><b>${o.h?`<small>안 들킴</small> ${pc(o.h.q)}`:hs?'<small>숨은 기록 없음</small>':!on?pc(score.V[o.i]/200):mid?'':pc(score.P[o.i])}</b></button></li>`}).join('');
  trim()}
 /* 창이 낮으면 아래 순위부터 접어서 한 화면에 맞춘다 */
 const DOTS=()=>near()&&D[S.map]?.h.length?' 흰 점은 실제 경기에서 사람들이 숨었던 자리입니다.':'';
@@ -322,7 +326,7 @@ const trim=()=>{const g=$('game'),l=$('glist');while(l.children.length>1&&(l.scr
 function told(){if(!score)return'';const f=score.fc,on=!S.step?null:S.ring,pc=v=>Math.round(v*100)+'%';
  const v={zone:on?'진한 곳일수록 다음 원에 들 확률이 높습니다. 주황 선 안쪽이 50% 이상입니다.':`진한 곳일수록 첫 원에 들 확률이 높습니다. 제일 높은 곳이 약 ${pc(score.zm)}이고, 주황 선 안쪽은 ${pc(score.zc)} 이상입니다.`,last:'마지막 원은 절반의 확률로 주황 선 안쪽에서 끝납니다.',off:''}[S.view]||'';
  if(on&&S.ph>=8)return'마지막 원입니다. 실제 경기에서는 언제나 이 원의 한가운데로 닫혔으니 가운데 쪽 엄폐물에 붙으세요.';const tip=on&&S.ph>3?' 이 단계부터는 원 가장자리가 가운데보다 붐빕니다.':'';if(!on||!S.me)return v+tip;const o=plan(spots[sel]);if(!o)return v+tip;return`${o.out>0?shut(o.out,o.gap):`지금 자리에 그대로 있으면 다음 원 ${pc(o.a)}, 그다음 원 ${pc(read(f,f.p2,...S.me))}입니다. ${o.wet?'물 위이니 뭍으로 나오세요.':o.early?S.ph===1?`급하지 않지만 추천 자리가 ${o.calm?'더 한적합니다':'다음 원에 들기 더 쉽습니다'}.`:'조용할 때 가운데 쪽으로 미리 옮기는 편이 낫습니다.':'흰 원 안이니 다음 원이 뜰 때까지 그대로 있어도 됩니다.'}`} ${v}${tip}`}
-function paint(){const g=game(),b=big(),n=b?420:N,h=$('heat'),c=h.getContext('2d');if(h.width!==n)h.width=h.height=n;Object.assign(h.style,{left:V.x+'%',top:V.y+'%',width:V.w+'%',height:V.w+'%'});c.clearRect(0,0,n,n);if(!score||S.view==='off'||!g&&!S.step&&V.w<99)return;
+function paint(){const g=game(),b=big(),n=b?420:N,h=$('heat'),c=h.getContext('2d');if(h.width!==n)h.width=h.height=n;Object.assign(h.style,{left:V.x+'%',top:V.y+'%',width:V.w+'%',height:V.w+'%'});c.clearRect(0,0,n,n);if(!score||S.view==='off'||(g?!(S.step&&S.ring):!S.step&&V.w<99))return;
  const vw=g?'zone':S.view,im=c.createImageData(n,n),d=D[S.map],f=score.fc,A=new Float32Array(n*n),L=new Uint8Array(n*n),on=S.step&&S.ring,z0=vw==='zone'&&!on?g?d.zs??=blur(d.z,3):d.z:null,src=vw==='last'?f.last:f.p1;let lo=0,hi=0,cut=2;
  for(let y=0;y<n;y++)for(let x=0;x<n;x++){const X=V.x+(x+.5)/n*V.w,Y=V.y+(y+.5)/n*V.w,i=Math.min(N-1,Y/100*N|0)*N+Math.min(N-1,X/100*N|0),v=z0?g?bil(z0,X,Y):z0[i]:read(f,src,X,Y);A[y*n+x]=v;L[y*n+x]=d.g[i]&128?0:1;if(v>hi)hi=v}
  cut=vw==='last'?f.cut:on?.5:g?9:score.zc;
@@ -349,20 +353,79 @@ function card(p){
 let side4=-1;$('plan').onclick=e=>{const b=e.target.closest('button');if(!b)return;const k=+b.dataset.d;side4=side4===k?-1:k;const p=spots[sel],o=around(p)[side4],m=9e3/wide();look(o?fit([p.x,p.y,m],[o.x,o.y,m]):full);draw()};
 let prev=null;const ringOnly=(g=S.ring)=>{let c=$('svg').querySelector('#drag');if(!c){c=document.createElementNS('http://www.w3.org/2000/svg','circle');c.id='drag';c.setAttribute('fill','none');c.setAttribute('stroke','#fff');$('svg').append(c)}c.setAttribute('stroke-width',.5*V.w/100);['cx','cy','r'].forEach((k,i)=>c.setAttribute(k,g[i]))};
 let run=0;async function refresh(){const id=++run,k=S.map;if(!D[k]){score=null;spots=[];draw()}try{await get(k)}catch{if(id===run)$('list').innerHTML='<li>지도 자료를 불러오지 못했습니다. 페이지를 새로고침해 주세요.</li>';return}if(id===run){arm();compute(aim)}}
+/* 캡처 읽기: 붙여 넣은 맵 그림에서 맵, 흰 원, 번호 동그라미를 찾는다. 그림은 이 컴퓨터 안에서만 본다. 게임을 직접 읽는 기능은 없고, 넣지 않는다.
+   맵: 가운데 정사각형을 data/pics.json(맵별 흑백 그림)과 견준다. 확대한 맵이면 배율과 자리를 찾는다
+   원: 단계마다 크기가 정해져 있으므로 그 크기로만 찾는다. 나: 팀원은 동그라미 밑에 닉네임이 있고 나는 없다 */
+let PICS=null;const canvas=(w,h)=>Object.assign(document.createElement('canvas'),{width:w,height:h});
+const gray=(im,sx,sy,sw,sh,n)=>{const c=canvas(n,n),x=c.getContext('2d',{willReadFrequently:true});x.imageSmoothingQuality='high';x.drawImage(im,sx,sy,sw,sh,0,0,n,n);const d=x.getImageData(0,0,n,n).data,g=new Float32Array(n*n);for(let i=0;i<n*n;i++)g[i]=d[i*4]*.3+d[i*4+1]*.59+d[i*4+2]*.11;return g};
+const pics=async()=>{if(!PICS){const j=await(await fetch('data/pics.json')).json(),o={};for(const k in j){const i=new Image;i.src=j[k];await i.decode();o[k]=i}PICS=o}return PICS};
+/* 맵에서 [x,y,w](%)를 잘라 낸 것이 화면과 얼마나 같은지(-1~1). 위아래 단추 자리는 뺀다 */
+function same(a,n,im,x,y,w){const s=im.width/100,b=gray(im,x*s,y*s,w*s,w*s,n);let A=0,B=0,AA=0,BB=0,AB=0,c=0;for(let j=n*.08|0;j<n*.92;j++)for(let i=0;i<n;i++){const p=a[j*n+i],q=b[j*n+i];A+=p;B+=q;AA+=p*p;BB+=q*q;AB+=p*q;c++}return(AB-A*B/c)/Math.sqrt((AA-A*A/c)*(BB-B*B/c)||1)}
+function locate(c,sx,sy,q,all,first,deep){
+ const a=gray(c,sx,sy,q,q,96);let b=Object.keys(all).map(k=>({k,x:0,y:0,w:100,v:same(a,96,all[k],0,0,100)})).sort((p,q)=>q.v-p.v);
+ if(deep||!(b[0].v>.45&&b[0].v>b[1].v+.12)){deep=true;
+  /* 확대한 맵: 작은 그림(40칸)을 배율마다 맵 전체에 대 본다 */
+  const n=40,t=gray(c,sx,sy,q,q,n),I=[];for(let j=4;j<36;j+=2)for(let i=1;i<n;i+=2)I.push([i,j,t[j*n+i]]);const m=I.reduce((s,p)=>s+p[2],0)/I.length;I.forEach(p=>p[2]-=m);const tt=Math.sqrt(I.reduce((s,p)=>s+p[2]*p[2],0));
+  b=[];for(const k of[first,...Object.keys(all).filter(k=>k!==first)]){const im=all[k];for(let z=1;z<11;z*=1.12){const R=Math.round(n*z),g=gray(im,0,0,im.width,im.height,R),O=I.map(p=>p[1]*R+p[0]),T=I.map(p=>p[2]),L=O.length;let v=-1,X=0,Y=0;
+    for(let y=0;y<=R-n;y++)for(let x=0;x<=R-n;x++){const o=y*R+x;let B=0,BB=0,AB=0;for(let i=0;i<L;i++){const q=g[o+O[i]];B+=q;BB+=q*q;AB+=T[i]*q}const s=AB/(tt*Math.sqrt(BB-B*B/L)||1);if(s>v){v=s;X=x;Y=y}}
+    const w=100*n/R;b.push({k,x:X*100/R,y:Y*100/R,w,v:same(a,96,im,X*100/R,Y*100/R,w)})}
+   b.sort((p,q)=>q.v-p.v);if(k===first&&b[0].v>.6)break}
+  b=b.slice(0,6)}else b=b.slice(0,1);
+ const f=gray(c,sx,sy,q,q,240);let best=null;
+ for(const o of b){let r={...o,v:same(f,240,all[o.k],o.x,o.y,o.w)};for(let s=o.w*.03;s>o.w*.0008;s/=2)for(let go=true,i=0;go&&i<12;i++){go=false;for(const[dx,dy,dw]of[[1,0,0],[-1,0,0],[0,1,0],[0,-1,0],[-.5,-.5,1],[.5,.5,-1]]){const x=r.x+dx*s,y=r.y+dy*s,w=r.w+dw*s,v=same(f,240,all[o.k],x,y,w);if(v>r.v){r={k:o.k,x,y,w,v};go=true}}}if(!best||r.v>best.v)best=r}
+ if(!deep&&best.v<.75){const o=locate(c,sx,sy,q,all,best.k,true);if(o&&o.v>best.v)best=o}return best.v>.4?best:null}
+async function scan(im){
+ const all=await pics(),k=Math.min(1,1440/im.height),W=Math.round(im.width*k),H=Math.round(im.height*k),c=canvas(W,H),x=c.getContext('2d',{willReadFrequently:true});x.drawImage(im,0,0,W,H);
+ const q=Math.min(W,H),sx=(W-q)/2|0,sy=(H-q)/2|0,at=locate(c,sx,sy,q,all,S.map);if(!at)return null;await get(at.k);
+ const d=x.getImageData(sx,sy,q,q).data,n=q*q,L=new Uint8Array(n),N_=new Uint8Array(n);for(let i=0;i<n;i++){const r=d[i*4],g=d[i*4+1],b=d[i*4+2],m=Math.min(r,g,b);L[i]=m;N_[i]=Math.max(r,g,b)-m<45}
+ /* 가는 흰 선만 남긴다: 밝고, 양옆이 함께 어두운 점 */
+ const e=Math.max(4,Math.round(q/260)),E=new Uint8Array(n),P=[];for(let j=e;j<q-e;j++)for(let i=e;i<q-e;i++){const o=j*q+i,v=L[o]-45;if(L[o]>140&&N_[o]&&(L[o-e]<v&&L[o+e]<v||L[o-e*q]<v&&L[o+e*q]<v)){P.push([i,j]);for(const t of[0,1,-1,q,-q])E[o+t]=1}}
+ const fits=(X,Y,r)=>{let s=0,a=0;const m=Math.max(90,Math.min(720,r*3|0));for(let i=0;i<m;i++){const t=i/m*2*Math.PI,x=Math.round(X+r*Math.cos(t)),y=Math.round(Y+r*Math.sin(t));if(x<e||y<q*.06||x>=q-e||y>=q-e)continue;a++;s+=E[y*q+x]}return a>m*.15?s/a:0};
+ const lone=o=>o.v-(fits(o.x,o.y,o.r-e*1.6)+fits(o.x,o.y,o.r+e*1.6))/2,D_=D[at.k],J=Math.max(1,P.length/6000);let ring=null,R=D_.r1;
+ for(let ph=1;ph<=8;ph++){const r=R/at.w*q;R*=D_.sh[ph-1]??1;if(r<q*.012||r>q*3)continue;
+  const B=3,w=Math.ceil(q*3/B),A=new Uint16Array(w*w),m=Math.max(90,Math.min(420,r*2|0)),T=[];for(let i=0;i<m;i++)T.push([Math.cos(i/m*2*Math.PI)*r+q,Math.sin(i/m*2*Math.PI)*r+q]);
+  for(let i=0;i<P.length;i+=J){const p=P[i|0];for(const t of T){const X=(p[0]+t[0])/B|0,Y=(p[1]+t[1])/B|0;if(X>=0&&Y>=0&&X<w&&Y<w)A[Y*w+X]++}}
+  const top=[];for(let i=0;i<w*w;i++)if(top.length<12||A[i]>top[11][0]){top.push([A[i],i]);top.sort((a,b)=>b[0]-a[0]);top.length=Math.min(12,top.length)}
+  for(const[,i]of top){let o={ph,x:(i%w+.5)*B-q,y:((i/w|0)+.5)*B-q,r};o.v=fits(o.x,o.y,o.r);for(let s=3;s>.3;s/=2)for(let go=true,u=0;go&&u<8;u++){go=false;for(const[a,b,f]of[[1,0,0],[-1,0,0],[0,1,0],[0,-1,0],[0,0,1],[0,0,-1]]){const t={ph,x:o.x+a*s,y:o.y+b*s,r:o.r+f*s};if(Math.abs(t.r/r-1)>.03)continue;t.v=fits(t.x,t.y,t.r);if(t.v>o.v){o=t;go=true}}}
+   o.u=lone(o);if(o.v>(r<q*.05?.8:.55)&&o.u>.4&&(!ring||o.u>ring.u))ring=o}}
+ /* 번호 동그라미: 안은 그 색으로 차 있고 바로 바깥은 그 색이 아니다 */
+ const rf=all[at.k],rs=rf.width/100,G=gray(rf,at.x*rs,at.y*rs,at.w*rs,at.w*rs,q),rr=q*.0088,mates=[],hue=(r,g,b)=>{const a=Math.max(r,g,b),i=Math.min(r,g,b),t=a-i;return a<95||t<a*.45?-1:(a===r?(g-b)/t:a===g?2+(b-r)/t:4+(r-g)/t)*60};
+ const H_=new Int16Array(n);for(let i=0;i<n;i++)H_[i]=hue(d[i*4],d[i*4+1],d[i*4+2]);
+ const disk=[],rim=[];for(let j=-Math.ceil(rr*1.7);j<=rr*1.7;j++)for(let i=-Math.ceil(rr*1.7);i<=rr*1.7;i++){const h=Math.hypot(i,j);if(h<rr*.92)disk.push(j*q+i);else if(h>rr*1.3&&h<rr*1.65)rim.push(j*q+i)}
+ [[1,48,70],[2,10,32],[3,190,212],[4,105,140]].forEach(([no,a,b])=>{let o=null;const is=i=>H_[i]>=a&&H_[i]<=b;const z=Math.ceil(rr*1.8);
+  for(let j=Math.max(z,q*.05|0);j<q-z;j++)for(let i=z;i<q-z;i++){const p=j*q+i;if(!is(p-(rr*.65|0))||!is(p+(rr*.65|0))||!is(p-(rr*.75|0)*q))continue;let s=0,t=0;for(const u of disk)s+=is(p+u);if(s<disk.length*.55)continue;let w=0;for(const u of disk)w+=L[p+u]>125&&N_[p+u];if(w<disk.length*.012)continue;for(const u of rim)t+=is(p+u);const v=s/disk.length-t/rim.length;if(v>.45&&(!o||v>o.v))o={no,X:i,Y:j,v}}
+  if(o){let s=0;const y0=o.Y+q*.018|0,y1=Math.min(q-1,o.Y+q*.033|0),h=q*.035|0;for(let y=y0;y<y1;y++)for(let x=Math.max(0,o.X-h);x<Math.min(q,o.X+h);x++){const i=y*q+x;s+=L[i]>150&&N_[i]&&L[i]-G[i]>60}o.name=s/(q*q)*1e5;mates.push(o)}});
+ const to=o=>[at.x+o.x/q*at.w,at.y+o.y/q*at.w];mates.forEach(o=>{o.at=to({x:o.X,y:o.Y})});const by=[...mates].sort((a,b)=>a.name-b.name),me=by[0]?.name<7.5?by[0]:null,sure=!by[1]||by[1].name-by[0].name>2;
+ return{map:at.k,fit:at,ring:ring&&{ph:ring.ph,at:to(ring),v:ring.v,r:ring.r/q*at.w},mates,me,sure}}
+
+/* 붙여 넣은 캡처를 화면에 반영한다. 손으로 고친 것과 똑같이 되돌리기가 된다 */
+let who=null,busy=false;
+async function paste(f){if(busy||!f)return;if(!f.type.startsWith('image/')){toast('그림 파일이 아닙니다. 맵 캡처를 넣어 주세요.');return}
+ busy=true;who=null;tool=null;$('say').textContent='캡처를 읽는 중입니다';$('say').hidden=false;await new Promise(r=>setTimeout(r,30));
+ const u=URL.createObjectURL(f);let o=null,t='';try{const i=new Image;i.src=u;await i.decode();o=await scan(i)}catch(e){console.error(e);t='그림을 읽지 못했습니다. 다시 캡처해 주세요.'}finally{URL.revokeObjectURL(u);busy=false}
+ if(!game())location.hash='game';
+ if(!o||!o.ring){toast(t||(o?`${M[o.map].n} 맵은 찾았는데 흰 원이 없습니다. 흰 원이 뜬 뒤 다시 찍거나 손으로 놓으세요.`:'맵을 찾지 못했습니다. 맵을 연 게임 화면 전체를 캡처해 주세요.'));arm();draw();return}
+ mark();if(o.map!==S.map){hist=[];S.old=[];S.ring=null;V=full}const n=o.ring.ph,on=S.step&&S.ring;S.old=!on||n===1?[]:n>S.ph?[...S.old,S.ring]:S.old.slice(0,n-1);
+ S.map=o.map;S.step=1;S.ph=n;S.line=null;S.ring=[...o.ring.at,size(n)];S.me=o.me?[...o.me.at]:null;S.est=false;who=o;keep();run++;arm();compute(aim);
+ toast(`${M[o.map].n}, ${ORD(n)}${o.me?'과 내 위치를':'을'} 찾았습니다.${!o.me?' 내 위치는 지도에서 눌러 주세요.':o.sure?'':' 내 번호가 맞는지 아래에서 확인하세요.'}`)}
+addEventListener('paste',e=>{const f=[...e.clipboardData?.items||[]].find(i=>i.type.startsWith('image/'))?.getAsFile();if(f){e.preventDefault();paste(f)}else toast('복사된 그림이 없습니다. 게임에서 맵을 열고 Alt+PrtSc를 누른 뒤 다시 붙여 넣으세요.')});
+addEventListener('dragover',e=>e.preventDefault());addEventListener('drop',e=>{e.preventDefault();paste(e.dataTransfer?.files[0])});
+$('file').onchange=e=>{paste(e.target.files[0]);e.target.value=''};$('pick').onclick=()=>$('file').click();
+$('who').onclick=e=>{const b=e.target.closest('button'),m=who?.mates.find(o=>o.no===+b?.dataset.w);if(m){who.me=m;set(()=>{S.me=[...m.at];S.est=false})}};
 /* 게임 중 화면: 원 크기는 경기마다 같으므로 실제 크기 원을 마우스에 붙여 주고, 누르면 놓는다 */
-const size=n=>{let q=D[S.map].r1;for(let i=1;i<n;i++)q*=D[S.map].sh[i-1];return q},arm=()=>{tool=null;hold=null;if(game()&&S.step&&!S.ring){putN=1;tool='put'}};
+const size=n=>{let q=D[S.map].r1;for(let i=1;i<n;i++)q*=D[S.map].sh[i-1];return q},arm=()=>{tool=null;hold=null;if(game()&&S.step&&!S.ring)S.step=0};
 const mark=()=>{hist.push(JSON.stringify([S.step,S.ph,S.ring,S.old,S.me,S.line,S.est]));if(hist.length>40)hist.shift()},set=f=>{mark();tool=null;f();keep();compute(aim)};
-const undo=()=>{const h=hist.pop();if(!h)return;[S.step,S.ph,S.ring,S.old,S.me,S.line,S.est]=JSON.parse(h);arm();keep();compute(aim)},begin=n=>{putN=n;tool='put';aim();draw()};
-const place=q=>set(()=>{const n=putN,p=spots[sel],on=S.step&&S.ring;if(!on||n>S.ph){const o=plan(p);S.me=on?S.me&&(!o||o.stay&&!picked?S.me:[p.x,p.y]):n===1&&(S.line||picked)&&p?[p.x,p.y]:null;S.est=!!S.me}S.old=!on||n===1?[]:n>S.ph?[...S.old,S.ring]:S.old.slice(0,n-1);S.ring=[...q,size(n)];S.ph=n;S.step=1});
+const undo=()=>{const h=hist.pop();if(!h)return;who=null;[S.step,S.ph,S.ring,S.old,S.me,S.line,S.est]=JSON.parse(h);arm();keep();compute(aim)},begin=n=>{putN=n;tool='put';aim();draw()};
+const place=q=>set(()=>{const n=putN,p=spots[sel],on=S.step&&S.ring;if(!on||n>S.ph){const o=plan(p);S.me=on?S.me&&(!o||o.stay&&!picked?S.me:[p.x,p.y]):null;S.est=!!S.me;who=null}S.old=!on||n===1?[]:n>S.ph?[...S.old,S.ring]:S.old.slice(0,n-1);S.ring=[...q,size(n)];S.ph=n;S.step=1});
 const gdown=e=>{if(!score||e.button||e.target.closest('#mtools')||tool!=='put'&&e.target.closest('.pin'))return;e.preventDefault();$('map').setPointerCapture(e.pointerId);hold=pt(e);if(tool==='put')ringOnly([...hold,size(putN)])};
-const gmove=e=>{const q=pt(e);if(tool==='put'&&score){ringOnly([...q,size(putN)]);return}if(!hold||S.step||Math.hypot(q[0]-hold[0],q[1]-hold[1])<1.5)return;const l=S.line;S.line=[...hold,...q];lines();S.line=l};
-const gup=e=>{if(!hold)return;const a=hold,q=pt(e);hold=null;if(e.type==='pointercancel'){draw();return}if(tool==='put')place(q);else if(S.step)set(()=>{S.me=q;S.est=false});else if(Math.hypot(q[0]-a[0],q[1]-a[1])>=1.5)set(()=>{S.line=[...a,...q]})};
+const gmove=e=>{const q=pt(e);if(tool==='put'&&score){ringOnly([...q,size(putN)]);return}};
+const gup=e=>{if(!hold)return;const a=hold,q=pt(e);hold=null;if(e.type==='pointercancel'){draw();return}if(tool==='put')place(q);else if(S.step&&S.ring)set(()=>{S.me=q;S.est=false})};
 $('map').onpointerleave=()=>{if(tool==='put'&&!hold)$('svg').querySelector('#drag')?.remove()};
 let wz=0;$('map').addEventListener('wheel',e=>{if(!game())return;e.preventDefault();const q=pt(e),w=clamp(V.w*(e.deltaY>0?1.25:.8),40/M[S.map].km,100),t=w/V.w;look({x:clamp(q[0]-(q[0]-V.x)*t,0,100-w),y:clamp(q[1]-(q[1]-V.y)*t,0,100-w),w});cancelAnimationFrame(wz);wz=requestAnimationFrame(()=>{lines();names();paint();if(tool==='put')ringOnly([...q,size(putN)])})},{passive:false});
 $('whole').onclick=()=>{look(full);draw()};$('tint').onclick=()=>{S.view=S.view==='off'?'zone':'off';keep();draw()};
 $('track').onclick=e=>{const b=e.target.closest('button');if(!b||!score)return;const n=+b.dataset.n;if(n)begin(n);else set(()=>{S.step=0})};
 $('next').onclick=()=>{if(!score)return;if(tool==='put'){tool=null;if(!S.ring)S.step=0;aim();draw()}else begin(S.step&&S.ring?S.ph+1:1)};
-$('undo').onclick=undo;$('fresh').onclick=()=>{set(()=>{S.ring=S.me=S.line=null;S.est=false;S.old=[];S.ph=1;S.step=0});toast('새 판을 시작합니다.','되돌리기',undo)};
+$('undo').onclick=undo;$('fresh').onclick=()=>{set(()=>{S.ring=S.me=S.line=null;S.est=false;S.old=[];S.ph=1;S.step=0;who=null});toast('새 판을 시작합니다.','되돌리기',undo)};
 $('full').hidden=!document.fullscreenEnabled;$('full').onclick=()=>(document.fullscreenElement?document.exitFullscreen():document.documentElement.requestFullscreen()).catch(()=>toast('F11 키를 누르면 전체 화면이 됩니다.'));
 document.addEventListener('fullscreenchange',()=>$('full').textContent=document.fullscreenElement?'창으로':'전체 화면');
 let rz;const redo=()=>{clearTimeout(rz);rz=setTimeout(()=>{if(game()&&tool!=='put')draw()},150)};addEventListener('resize',redo);document.fonts?.addEventListener('loadingdone',redo);
@@ -378,7 +441,7 @@ $('types').onclick=$('gtypes').onclick=e=>{const b=e.target.closest('button');if
 $('sort').onclick=$('gsort').onclick=e=>{const b=e.target.closest('button');if(b&&score){S.near=b.dataset.o==='1';keep();pick(aim)}};
 $('views').onclick=e=>{const b=e.target.closest('button');if(!b)return;if(b.dataset.v)S.view=b.dataset.v;else{S.ph=Math.max(1,Math.min(8,S.ph+ +b.dataset.p));keep();compute();return}keep();draw()};
 
-function route_(){const h=location.hash==='#game'?'game':'find';document.body.classList.toggle('game',h==='game');document.querySelectorAll('nav a').forEach(a=>a.hash==='#'+h?a.setAttribute('aria-current','page'):a.removeAttribute('aria-current'));arm();aim();draw()}
+function route_(){const h=location.hash==='#find'?'find':'game';/* #find(낙하 전 추천)는 메뉴에 없고 매주 채점(tools/check.js)에만 쓴다 */document.body.classList.toggle('game',h==='game');document.querySelectorAll('nav a').forEach(a=>a.hash==='#'+h?a.setAttribute('aria-current','page'):a.removeAttribute('aria-current'));arm();aim();draw()}
 addEventListener('hashchange',route_);
 const hot=window.claude?.hot;function boot(d){if(d?.S&&M[d.S.map]){S={...S,...d.S};fixed()}route_();refresh();facts()}
 hot?.snapshot(()=>({S}));hot?.ready?hot.ready(boot):boot(hot?.data);

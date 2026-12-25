@@ -139,8 +139,8 @@ func TestDiff(t *testing.T) {
 	}
 	b, _ = json.Marshal(map[string]any{"tree": l})
 	n, err := diff(t.TempDir(), b)
-	if err != nil || len(n) != 23 {
-		t.Fatal("앱 파일 23개여야 함", len(n), err)
+	if err != nil || len(n) != 24 {
+		t.Fatal("앱 파일 24개여야 함", len(n), err)
 	}
 	for _, e := range n {
 		if strings.Contains(e.Path, "..") || strings.HasPrefix(e.Path, "exe") {
