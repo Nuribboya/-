@@ -6267,6 +6267,16 @@ def test_hm02_is_skipped_when_it_would_send_the_game_back(monkeypatch):
         assert guide.current(_before_blaine("SaffronCity", party))[1].key == "blaine"
 
 
+def test_route2_below_the_cut_tree_goes_through_the_east_building():
+    """피드백(game1 STUCK): 2번도로 (11,14) 에서 'go_to ViridianCity' no route 6번"""
+    from pokemon_ai import guide
+    st = _before_blaine("Route2", map_CinnabarIsland=True)
+    st.nearby = ["EXIT (door/stairs/mat) at x=17, y=11 -> DiglettsCave_NorthEntrance (6 RIGHT, 3 UP; walk: RIGHT 2)",
+                 "EXIT (door/stairs/mat) at x=18..19, y=41 -> Route2_EastBuilding (7 RIGHT, 27 DOWN; walk: DOWN 1)"]
+    for st.x, st.y in ((11, 14), (10, 15), (12, 14)):
+        assert "Route2_EastBuilding at x=18, y=41" in guide.now_line("league", st)
+
+
 def test_fly_from_cinnabar_to_viridian_only_with_hm02(monkeypatch):
     from pokemon_ai import guide
     monkeypatch.setattr(guide, "FLY_GAVE_UP", False)

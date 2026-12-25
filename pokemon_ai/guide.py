@@ -2056,7 +2056,9 @@ def _route2_south(st):
         return ("a small tree blocks the way to the east path: go_to small tree at x=11, y=13, press A and answer YES "
                 "to CUT it. Then go_to small tree at x=18, y=26 (CUT it too) and go_to Route2_EastBuilding at x=18, "
                 "y=41.")
-    if st.y < 41 and (st.x >= 13 or st.y <= 13):
+    # 피드백(game1 STUCK, (11,14)): 자른 나무 바로 아래 칸이 빠져 있어 'SOUTH' 만 반복. pret Route2: 41행 위는 모두 북쪽 구역이고
+    # 남쪽으로는 동쪽 건물을 지나는 길뿐이다
+    if st.y < 41:
         if _exit_open(st, 18, 41):
             return ("go_to Route2_EastBuilding at x=18, y=41 (the small building on this path) and walk through it "
                     "to its bottom door.")
