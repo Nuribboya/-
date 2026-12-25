@@ -203,6 +203,14 @@ class Agent(WalkMixin, FightMixin, BattleMixin, ItemsMixin, MovesMixin, EventsMi
         self._beat.start()
     last_reply_s = None
 
+    @staticmethod
+    def _battle_line(state: GameState) -> str:
+        """막힘 신고에 적는 배틀 상황 (2:2 면 양쪽 두 마리 다)"""
+        side = lambda *mons: " + ".join(m.line() for m in mons if m) or "?"
+        return (f"{state.battle_kind}: {side(state.battle_player, state.battle_partner)} vs "
+                f"{side(state.battle_enemy, state.battle_enemy2)}; party HP "
+                + ", ".join(f"{m.species} {m.hp}/{m.max_hp}" for m in state.party))
+
     def report_stuck(self, state: GameState) -> None:
         from . import feedback
         from .guide import current
@@ -213,10 +221,7 @@ class Agent(WalkMixin, FightMixin, BattleMixin, ItemsMixin, MovesMixin, EventsMi
                         persona=self.persona.title if self.persona else "", location=state.map_name, x=state.x,
                         y=state.y, since=self.learn.progress.since_progress, goal=stage.title if stage else "",
                         nearby=state.nearby, tried=[t.lstrip("- ") for t in tried], recent=recent,
-                        battle=(f"{state.battle_kind}: {state.battle_player.line() if state.battle_player else '?'} vs "
-                                f"{state.battle_enemy.line() if state.battle_enemy else '?'}; party HP "
-                                + ", ".join(f"{m.species} {m.hp}/{m.max_hp}" for m in state.party)
-                                if state.in_battle else ""),
+                        battle=self._battle_line(state) if state.in_battle else "",
                         version=_version())
 
     def report_status(self, state: GameState, force: bool = False) -> None:

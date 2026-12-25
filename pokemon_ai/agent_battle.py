@@ -538,6 +538,10 @@ class BattleMixin:
                 self.bridge.press("A", hold=6, wait=40)
             return ("All your Pokemon fainted: pressed A through the text. You wake up at the last Pokemon Center; "
                     "heal there, then go back.")
+        if st.in_battle and me and (me.hp == 0 or "double" in (getattr(st, "battle_kind", "") or "")):
+            asked = self._asked_to_learn()          # 2:2 의 레벨업, 학습장치로 뒤에서 오른 포켓몬
+            if asked:
+                return "A Pokemon wants to learn a new move: " + self._answer_learn(*asked)
         if not (st.in_battle and foe and foe.hp == 0 and me and me.hp > 0):
             return None
         foe2 = getattr(st, "battle_enemy2", None)

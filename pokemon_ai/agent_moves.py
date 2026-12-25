@@ -489,15 +489,42 @@ class MovesMixin:
         self._idle_pick = True
         self._doing = (self.ON_PLAN, time.time())
 
+    # pret data/battle_scripts_1.s BattleScript_AskToLearnMove (US 1.0 주소): 글 두 장 (A) -> 'Delete a move?' YES/NO ->
+    # NO 면 'Stop learning?' YES/NO -> NO 면 처음으로. 글을 찍는 동안 포인터는 벌써 다음 명령에 가 있다
+    G_SCRIPT, G_MOVE_TO_LEARN, G_BATTLE_STRUCT = 0x02023D74, 0x02024022, 0x02023FE8
+    ASK_LEARN, ASK_TEXT, ASK_DELETE, ASK_STOP, ASK_END = 0x081D8A1B, 0x081D8A22, 0x081D8A2C, 0x081D8A3B, 0x081D8A48
+
+    def _asked_to_learn(self):
+        """배틀이 지금 '기술을 지우고 새 기술을 배울까?' 를 묻고 있으면 (포켓몬, 새 기술 번호). 레벨로 짐작하지 않고
+        게임이 실행 중인 배틀 스크립트를 읽는다"""
+        try:
+            if not self.ASK_LEARN <= self.mem.u32(self.G_SCRIPT) < self.ASK_END:
+                return None
+            who = self.mem.u8(self.mem.u32(self.G_BATTLE_STRUCT) + 0x10)        # expGetterMonId
+            return self.mem.state().party[who], self.mem.u32(self.G_MOVE_TO_LEARN) & 0xFFFF
+        except Exception:
+            return None
+
+    def _answer_learn(self, mon, mid: int) -> str:
+        """YES/NO 가 뜰 때까지만 글을 넘기고, 조언대로 답한다"""
+        st = self.mem.state()
+        for _ in range(20):
+            at = self.mem.u32(self.G_SCRIPT)
+            if at == self.ASK_DELETE:
+                return self._learn(mon, mid, "BEST", st)
+            if not self.ASK_LEARN <= at < self.ASK_END:
+                break
+            if at <= self.ASK_TEXT:
+                self._tap("A", 30)
+            elif at == self.ASK_STOP:
+                self._tap("B", 30)                  # '그만 배울까?' 에 NO -> 처음부터 다시 묻는다
+            else:
+                self.bridge.wait(20)
+        return f"read the text about {mon.species}. Press A to continue."
+
     def do_learn(self, forget: str) -> str:
-        from .advisor import _forget_choice, next_gym
-        from .gamedata import MOVES
         st = self.mem.state()
         mon, mid = self._pending_move(st)
-        if mon is not None:
-            # 피드백(game2): IVYSAUR Lv29 가 SWEET SCENT 를 거절한 뒤에도 레벨이 그대로라 계속 '배우려는 중' 으로 보여
-            # 상대를 쓰러뜨릴 때마다 learn 버튼을 누름 -> 한 번 답한 (종, 레벨, 기술) 은 다시 묻지 않는다
-            self._learn_answered.add((mon.species_id, mon.level, mid))
         if mon is None:
             if not st.in_battle and self._cut_to_teach(st):
                 # 피드백(game4): HM01 을 받은 뒤 'learn forget CUT' -> 가르칠 도구가 없어 반복. 가방에서 대신 가르친다
@@ -552,6 +579,15 @@ class MovesMixin:
                     best = max(usable)[2]
                     return f"(no Pokemon is waiting to learn a move, so fought with the best move {best}) " + self.do_fight(best)
             raise ValueError("no Pokemon is waiting to learn a new move right now. Press A to read the text.")
+        return self._learn(mon, mid, forget, st)
+
+    def _learn(self, mon, mid: int, forget: str, st) -> str:
+        """'기술을 지우고 배울까?' 에 답한다. forget = 지울 기술, BEST (조언이 고름), NONE (안 배움)"""
+        from .advisor import _forget_choice, next_gym
+        from .gamedata import MOVES
+        # 피드백(game2): IVYSAUR Lv29 가 SWEET SCENT 를 거절한 뒤에도 레벨이 그대로라 계속 '배우려는 중' 으로 보여
+        # 상대를 쓰러뜨릴 때마다 learn 버튼을 누름 -> 한 번 답한 (종, 레벨, 기술) 은 다시 묻지 않는다
+        self._learn_answered.add((mon.species_id, mon.level, mid))
         new = MOVES[mid][0]
         want = plain(forget)
         if want in ("NONE", "NO", "KEEP", "SKIP"):

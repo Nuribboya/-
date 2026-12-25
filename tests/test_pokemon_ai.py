@@ -6826,6 +6826,97 @@ def test_double_battle_reads_the_screen_and_presses_for_it(tmp_path, monkeypatch
     assert agent2._ctrl_screen(0) == "busy" and agent2._ctrl_screen(2) == "action"
 
 
+class _LearnQuestion:
+    """pret BattleScript_AskToLearnMove 흉내: 글 두 장 -> 'Delete a move?' YES/NO -> 기술 고르기 / 'Stop learning?' YES/NO.
+    party[who] 가 new 를 배우려는 중. 끝나면 over, 지워진 기술은 forgot"""
+    TEXT1, TEXT2, DELETE, STOP = 0x081D8A1F, 0x081D8A22, 0x081D8A2C, 0x081D8A3B
+
+    def __init__(self, agent, bridge, party, who, new):
+        from pokemon_ai.agent import Agent
+        from pokemon_ai.agent_common import G_MAIN_CB2
+        self.mon, self.new, self.at, self.cb, self.cur = party[who], new, self.TEXT1, 0x08011101, 0
+        self.forgot, self.over, real = None, False, bridge.press
+        agent.mem.u32 = lambda a: {0x02023D74: self.at, 0x02023FE8: 0x02010000, 0x02024022: new | 0x5A0000,
+                                   G_MAIN_CB2: self.cb, Agent.G_CTRL_FUNCS: 0x0802E3B5,
+                                   Agent.G_CTRL_FUNCS + 8: 0x0802E3B5}.get(a, 0)
+        agent.mem.u8 = lambda a: who if a == 0x02010010 else 0
+
+        def press(key, hold=6, wait=20):
+            real(key, hold, wait)
+            self.key(key)
+        bridge.press = press
+
+    def key(self, k):
+        from pokemon_ai.advisor import HM_MOVES
+        if self.over:
+            return
+        if self.cb == 0x08011102:                         # 기술 고르는 화면
+            if k == "DOWN":
+                self.cur += 1
+            elif k == "B":
+                self.cb, self.at = 0x08011101, self.STOP
+            elif k == "A" and self.mon.moves[self.cur].id in HM_MOVES:
+                self.cur = 0                              # 'HM moves can't be forgotten now' -> 다시 고르기
+            elif k == "A":
+                self.forgot, self.over, self.cb, self.at = self.mon.moves[self.cur].name, True, 0x08011101, 0x081D8A63
+        elif self.at in (self.TEXT1, self.TEXT2) and k in ("A", "B"):
+            self.at = self.TEXT2 if self.at == self.TEXT1 else self.DELETE
+        elif self.at == self.DELETE and k in ("A", "B"):
+            self.cb, self.at, self.cur = (0x08011102, self.at, 0) if k == "A" else (self.cb, self.STOP, 0)
+        elif self.at == self.STOP and k in ("A", "B"):
+            self.over, self.at = (True, 0x081D8A63) if k == "A" else (False, self.TEXT1)
+
+
+def test_a_level_up_in_a_double_battle_does_not_delete_the_first_move(tmp_path, monkeypatch):
+    """2:2 배틀은 글을 A 로만 넘겼다: 라프라스가 Lv37 (RAIN DANCE) 이 되면 'Delete a move?' YES -> 첫 기술 ICE BEAM 이 지워지고,
+    첫 기술이 비전머신 (글룸의 CUT) 이면 'HM moves can't be forgotten' 이 끝없이 돈다"""
+    def play(mon, new, me_hp=100, turns=8, start=None):
+        zap = _mon(145, 53, [87, 65], hp=me_hp, max_hp=159)
+        st = _battle_state([zap, mon], kind="trainer, double", enemy=_mon(31, 45, [66], hp=0, max_hp=141), map_name="VictoryRoad_3F")
+        st.battle_partner, st.battle_enemy2 = mon, _mon(34, 45, [224], hp=90, max_hp=141)
+        agent, bridge = _scripted_agent(tmp_path, monkeypatch, [st])
+        agent._is_double = lambda: True
+        q = _LearnQuestion(agent, bridge, st.party, 1, new)
+        q.at = start or q.at
+        for _ in range(turns):
+            if not q.over:
+                agent.execute("fight", {"move": "THUNDER"})
+        return q
+    lapras = _mon(131, 37, [58, 34, 109, 57], hp=147, max_hp=147)          # ICE BEAM, BODY SLAM, CONFUSE RAY, SURF
+    for at in (None, _LearnQuestion.TEXT2, _LearnQuestion.DELETE, _LearnQuestion.STOP):
+        q = play(lapras, 240, start=at)
+        assert q.over and q.forgot is None, (at, q.forgot)
+    q = play(lapras, 240, me_hp=0)                                          # 왼쪽은 쓰러졌고 뒤에서 레벨이 오름
+    assert q.over and q.forgot is None, q.forgot
+    q = play(_mon(44, 35, [15, 202, 51, 78], hp=80, max_hp=91), 236)        # CUT 이 첫 기술인 글룸: MOONLIGHT
+    assert q.over and q.forgot in (None, "STUN SPORE"), q.forgot
+    q = play(_mon(131, 49, [55, 34, 109, 45], hp=147, max_hp=147), 56)      # HYDRO PUMP 는 약한 WATER GUN 대신 배운다
+    assert q.over and q.forgot == "WATER GUN", q.forgot
+
+
+def test_double_battle_text_stops_when_a_menu_opens_and_names_the_place(tmp_path, monkeypatch):
+    """A 로 글을 넘기다 행동 메뉴가 열리면 멈춘다 (더 누르면 첫 기술이 나감). 오래 그대로면 B 도 섞고, 멈춘 자리를 적는다"""
+    zap = _mon(145, 53, [87, 65], hp=100, max_hp=159)
+    par = _mon(47, 26, [10, 202, 77, 91], hp=74, max_hp=74)
+    st = _battle_state([zap, par], kind="trainer, double", enemy=_mon(31, 45, [66], hp=0, max_hp=141))
+    st.battle_partner, st.battle_enemy2 = par, _mon(34, 45, [224], hp=90, max_hp=141)
+    agent, bridge = _scripted_agent(tmp_path, monkeypatch, [st])
+    agent.mem.u32 = lambda a: {agent.G_SCRIPT: 0x081D7000 + len(bridge.pressed)}.get(a, 0)
+    agent._ctrl_screen = lambda b: "action" if b == 0 and bridge.pressed else "busy"
+    out = agent._fight_double(st)
+    assert bridge.pressed == ["A"] and "script 081D7001" in out, (bridge.pressed, out)
+    bridge.pressed.clear()
+    agent._ctrl_screen = lambda b: "busy"
+    assert agent._fight_double(st) != agent._fight_double(st)               # 진행 중이면 같은 결과로 세지 않는다
+    for _ in range(2):
+        agent._fight_double(st)
+    assert "B" not in bridge.pressed
+    agent._fight_double(st)
+    assert bridge.pressed[-5:] == ["A", "B", "A", "B", "A"], bridge.pressed
+    line = agent._battle_line(st)
+    assert "ZAPDOS" in line and "PARASECT" in line and "NIDOQUEEN" in line and "NIDOKING" in line, line
+
+
 def test_tm_forget_screen_moves_the_cursor_until_it_is_on_the_move(tmp_path, monkeypatch):
     """피드백(game1): 'summary opened, forget #3' 인데 VENUSAUR 가 CUT/SOLARBEAM/LEECH SEED/VINE WHIP 그대로.
     pret: 요약 화면이 밝아지는 동안 DOWN 이 무시돼 커서가 HM CUT 에 남음 -> 커서를 읽어 맞을 때까지 DOWN"""

@@ -440,6 +440,26 @@ class FightMixin:
             st = self.mem.state()
         return st
 
+    def _double_text(self, scr: dict) -> str:
+        """2:2 에서 메뉴가 없을 때 (글, 연출) A 로 넘긴다. 누를 때마다 화면을 다시 읽는다: 메뉴가 열렸는데 A 를 더 누르면 첫 기술이
+        나가고, '기술을 지우고 배울까?' 에 A 만 누르면 첫 기술 (라프라스의 ICE BEAM) 이 지워지거나, 그게 비전머신이면 끝없이 돈다.
+        피드백(game2 STUCK, 챔피언로드 3F): 같은 문장 6번으로 신고됐는데 무엇을 기다리는지 안 보임 -> 배틀 스크립트 위치를 적는다
+        (진행되면 문장이 달라져 막힘으로 세지 않고, 진짜 막히면 어디인지 보인다)"""
+        for i in range(2 + min(self._dbl_same, 3)):
+            asked = self._asked_to_learn()
+            if asked:
+                return "Double battle: " + self._answer_learn(*asked)
+            if i and not {self._ctrl_screen(b) for b in (0, 2)} <= {"busy", None}:
+                break
+            other = "bag" in scr.values() or (self._dbl_same >= 5 and i % 2)     # A 로 안 넘어가는 화면
+            self._tap("B" if other else "A", 40)
+        try:
+            at = f", script {self.mem.u32(self.G_SCRIPT):08X}"
+        except Exception:
+            at = ""
+        return (f"Double battle: no menu is open yet (battle text or animation: {scr[0]}/{scr[2]}{at}), "
+                "so A was pressed to advance the text.")
+
     def _fight_double(self, st) -> str:
         """2:2 배틀: 한 번에 우리 두 포켓몬의 기술을 차례로 고른다 (왼쪽 먼저). 대상이 필요한 기술은 A 로 기본 대상
         (상대 왼쪽, 쓰러졌으면 오른쪽). B 는 앞 포켓몬의 선택을 취소하므로 누르지 않는다"""
@@ -475,10 +495,7 @@ class FightMixin:
                     return rep
                 press("B", 20)
             elif "action" not in vals:
-                for _ in range(2 + min(self._dbl_same, 3)):
-                    press("A", 40)
-                return (f"Double battle: no menu is open yet (battle text or animation: {scr[0]}/{scr[2]}), "
-                        "so A was pressed to advance the text.")
+                return self._double_text(scr)
             ready = {b for b, v in scr.items() if v in ("action", "move")}
             pairs = [(b, m) for b, m in pairs if b in ready] or pairs
         elif self._dbl_same >= 2:
