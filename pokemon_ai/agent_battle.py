@@ -551,11 +551,7 @@ class BattleMixin:
         foe, me = st.battle_enemy, st.battle_player
         if st.in_battle and me and me.hp == 0 and st.party and not any(m.hp > 0 for m in st.party):
             # 피드백(game2): 파티 전멸인데 'switch ZUBAT' / 'heal' 만 반복 -> 대사만 넘기면 포켓몬센터에서 깨어남
-            self._record_gym_loss(st)
-            for _ in range(3):
-                self.bridge.press("A", hold=6, wait=40)
-            return ("All your Pokemon fainted: pressed A through the text. You wake up at the last Pokemon Center; "
-                    "heal there, then go back.")
+            return self._read_loss(st)
         if st.in_battle and me and (me.hp == 0 or "double" in (getattr(st, "battle_kind", "") or "")):
             asked = self._asked_to_learn()          # 2:2 의 레벨업, 학습장치로 뒤에서 오른 포켓몬
             if asked:
@@ -565,37 +561,84 @@ class BattleMixin:
         foe2 = getattr(st, "battle_enemy2", None)
         if "double" in (getattr(st, "battle_kind", "") or "") and foe2 is not None and foe2.hp > 0:
             return None             # 2:2: 상대 오른쪽이 아직 싸운다 (B 는 우리 선택을 취소)
-        if self._pending_move(st)[0] is not None:
-            # 피드백(game2): 'use the learn tool' 안내를 무시하고 fight 만 반복 -> 바로 learn BEST 로 답한다
-            return "The foe fainted and your Pokemon wants to learn a new move: " + self.do_learn("BEST")
         # 피드백(game2 STUCK, 챔피언로드 1F): '상대 쓰러짐 -> B/A 로 대사 넘기기' 를 6번 넘게 해도 그대로.
         # 배틀 컨트롤러가 행동/기술/파티 메뉴를 기다리면 대사가 아니다 (상대 HP 0 이 남은 칸) -> 평소처럼 싸우게 둔다
-        scr = self._ctrl_screen(0)
-        if scr in ("action", "move", "party", "bag"):
-            return None
-        sig = (st.map_name, st.x, st.y, me.species_id, me.hp, foe.species_id, tuple(m.hp for m in st.party))
-        again = getattr(self, "_foe_down_sig", None) == sig
-        self._foe_down_sig = sig
-        if again:
-            # 피드백(game1): B x3 를 6번 해도 그대로. 배우기 질문에서 B 는 'Delete a move?' -> NO -> 'Stop learning?' ->
-            # NO -> 처음 질문 ... 로 돈다 (한 번 답했다고 기억해 둔 기술이 아직 화면에 있을 수 있음). 기억을 지우고
-            # 배울 기술이 있으면 learn BEST, 없으면 A 로 질문에 YES 를 한 번 답한다
-            for key in [k for k in self._learn_answered if k[0] == me.species_id and k[1] == me.level]:
-                self._learn_answered.discard(key)
-            if self._pending_move(st)[0] is not None:
-                return "The foe fainted and your Pokemon wants to learn a new move: " + self.do_learn("BEST")
-            self.bridge.press("A", hold=6, wait=40)
-            for _ in range(2):
-                self.bridge.press("B", hold=6, wait=40)
-            return (f"The foe fainted and the text did not move with B, so pressed A once (YES), then B [screen {scr}]. "
-                    "Press A to read the text.")
+        return None if self._menu_waits(st) else self._read_out(st)
+
+    def _menu_waits(self, st) -> bool:
+        """배틀이 우리의 선택 (행동, 기술, 대상, 파티, 가방) 을 기다리는지. 2:2 면 오른쪽 포켓몬의 메뉴도"""
+        double = "double" in (getattr(st, "battle_kind", "") or "")
+        return any(self._ctrl_screen(b) not in ("busy", None) for b in ((0, 2) if double else (0,)))
+
+    READ_LOOKS, READ_STILL = 120, 40       # 한 번 볼 때 24프레임. 그대로면 열 번마다 A 를 한 번, 마흔 번이면 그만둔다
+
+    def _read_out(self, st) -> str:
+        """상대가 쓰러진 뒤의 글을 그 자리에서 끝까지 읽는다: 경험치, 레벨업, 기술 배우기, 진화, '포켓몬을 바꾸겠습니까?' (B = NO).
+        예전에는 B 를 세 번 누르고 돌아와서, 글만 넘기는 데 AI 를 몇 번씩 불렀다 (행동 열 번 중 세 번). 다음 상대가 나오거나,
+        배틀이 끝나거나, 메뉴가 열리면 멈춘다. 우리 포켓몬도 쓰러졌으면 바로 멈춘다: 야생 배틀의 '다음 포켓몬을 내보내겠습니까?' 에서
+        B 는 도망이다"""
+        self._witness(st)
         # 피드백(game2): 새 상대 첫 턴에 'EMBER did not work last time (maybe DISABLED)' 로 SCRATCH. 지난 상대와 비교했음 ->
         # 상대가 쓰러지면 지난 fight 기억을 지운다
-        self._fight_sig = self._fight_slot = None
-        for _ in range(3):
-            self.bridge.press("B", hold=6, wait=40)
-        return ("The foe fainted, so there is nothing to attack: pressed B to read the text (and answered NO "
-                "to 'change POKeMON?'). The next foe comes out, or the battle ends.")
+        self._fight_sig = self._fight_slot = self._fight_ban = None
+        down, before, said = st.battle_enemy.species, list(st.party), []
+        seen, still, end = None, 0, ""
+        for _ in range(self.READ_LOOKS):
+            me, foes = st.battle_player, [f for f in (st.battle_enemy, getattr(st, "battle_enemy2", None)) if f and f.hp > 0]
+            asked = self._asked_to_learn() if len(said) < 6 else None
+            if asked:
+                said.append(self._answer_learn(*asked))
+                st = self._glimpse()
+                continue
+            if self._finish_evolution():
+                st = self._glimpse()
+                continue
+            if not st.in_battle:
+                end = "The battle is over."
+            elif foes:
+                end = "Next foe: " + " and ".join(f"{f.species} Lv{f.level} HP {f.hp}/{f.max_hp}" for f in foes) + "."
+            elif me is None or me.hp == 0:
+                end = ("Your Pokemon fainted too: send out the next one." if any(m.hp > 0 for m in st.party)
+                       else self._read_loss(st))
+            elif self._menu_waits(st):
+                end = "The battle menu is open."
+            if end:
+                break
+            now = (self._script_at(), self._ctrl_screen(0), [(m.species_id, m.level) for m in st.party])
+            still, seen = still + 1 if now == seen else 0, now
+            if still >= self.READ_STILL:
+                break
+            if still % 10 == 9:                      # B 로 안 넘어가는 글
+                self.bridge.press("A", hold=6, wait=18)
+                st = self._glimpse()
+            else:
+                st = self._skim()
+        grew = [f"{b.species} grew to Lv{b.level}." if b.species_id == a.species_id else f"{a.species} evolved into {b.species}!"
+                for a, b in zip(before, st.party) if (b.species_id, b.level) != (a.species_id, a.level)]
+        if not end:         # 여섯 번 이어지면 막힘으로 신고된다: 어디서 멈췄는지 보이게
+            end = f"The text after it did not end [screen {self._ctrl_screen(0)}, script {self._script_at():08X}]."
+        return " ".join([f"{down} fainted.", *said, *grew, end])
+
+    LOSS_LOOKS = 240         # 한 번 볼 때 24프레임: 진 글, 센터로 옮겨지는 글, 간호사의 회복까지 길어도 게임 시간 1분 반
+
+    def _read_loss(self, st) -> str:
+        """파티가 전멸한 뒤의 글을, 포켓몬센터에서 회복이 끝나 다시 걸을 수 있을 때까지 읽는다. 피드백(game3 STUCK, 목호전 뒤):
+        A 를 세 번 누르고 돌아와서, 글을 넘기는 데만 AI 를 여섯 번 부르고 막힘으로 신고됐다.
+        B 로 넘긴다: 회복이 끝난 자리는 간호사 앞이라 A 는 또 말을 건다 (pret EventScript_AfterWhiteOutHeal)"""
+        self._witness(st)
+        self._record_gym_loss(st)
+        self._wiped = st            # 돌아갈 때는 이미 회복된 뒤라, 전멸한 순간을 after_action 에 넘긴다
+        free = 0
+        for _ in range(self.LOSS_LOOKS):
+            st = self._skim()
+            # 맵을 새로 읽는 몇 프레임 동안에도 잠금이 풀려 보인다 (pret CB2_WhiteOut) -> 세 번 이어서 풀려 있어야 끝
+            up = not st.in_battle and any(m.hp > 0 for m in st.party) and not self.mem.u8(self.FIELD_LOCKED)
+            free = free + 1 if up else 0
+            if free >= 3:
+                return (f"All your Pokemon fainted, so this battle is lost. Read the text to its end: you are now at "
+                        f"{st.map_name} and your team is healed.")
+        return ("All your Pokemon fainted, so this battle is lost. The text after it did not end "
+                f"[screen {self._ctrl_screen(0)}, script {self._script_at():08X}].")
 
     BATTLE_HEAL_AT, BATTLE_HEAL_MAX = 0.35, 6
 
@@ -644,7 +687,7 @@ class BattleMixin:
         return f"Your {me.species} HP is low ({me.hp}/{me.max_hp}), so a potion was used first: " + self.do_heal("BEST")
 
     def do_run(self) -> str:
-        st = self.mem.state()
+        st = self._settled()        # '야생의 ... 나타났다!' 가 끝나고 메뉴가 떠야 RUN 이 눌린다
         down = self._foe_down(st)
         if down:
             return down

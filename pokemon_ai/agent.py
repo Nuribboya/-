@@ -121,6 +121,19 @@ class Agent(WalkMixin, FightMixin, BattleMixin, ItemsMixin, MovesMixin, EventsMi
             {"type": "image", "source": {"type": "base64", "media_type": "image/png", "data": self.screenshot_b64()}},
         ]
 
+    def _glimpse(self) -> GameState:
+        """지금 상태를 쉬지 않고 바로. mem.state() 는 버튼을 누른 뒤면 글과 화면이 넘어갈 틈을 주고 보는데 (bridge.calm),
+        걷는 도중이나 배틀을 지켜볼 때처럼 되풀이해서 보는 곳에는 그 틈이 필요 없다"""
+        hurry = getattr(self.bridge, "hurry", None)
+        if hurry is not None:
+            hurry()
+        return self.mem.state()
+
+    def _skim(self) -> GameState:
+        """배틀 글을 B 로 넘기며 지금 상태를 본다. 누르고 있는 동안은 글이 한 프레임에 한 글자씩 찍힌다 (pret text.c)"""
+        self.bridge.press("B", hold=20, wait=4)
+        return self._glimpse()
+
     def _position(self) -> tuple[int, int, int, int]:
         sb1 = self.bridge.u32(G_SAVE_BLOCK1_PTR)
         x, y, group, num = struct.unpack("<hhbb", self.bridge.read(sb1, 6))
@@ -202,6 +215,15 @@ class Agent(WalkMixin, FightMixin, BattleMixin, ItemsMixin, MovesMixin, EventsMi
         self._beat = threading.Thread(target=beat, name="heartbeat", daemon=True)
         self._beat.start()
     last_reply_s = None
+    think_s = 0.0               # AI 가 생각하는 데 쓴 시간의 합
+
+    def _pace_note(self) -> str:
+        """빨라졌는지 피드백에서 숫자로 확인: 지난 10분쯤 동안 행동 하나에 걸린 시간, 그중 AI 가 생각한 시간, 에뮬레이터에 물은 횟수"""
+        seen = self.__dict__.setdefault("_pace", [])
+        seen.append((time.time(), self.actions, self.think_s, getattr(self.bridge, "asks", 0)))
+        del seen[:-20]
+        took, n, think, asks = (b - a for a, b in zip(seen[0], seen[-1]))
+        return f" | pace: {took / n:.1f}s per action (AI {think / n:.1f}s, {asks / n:.0f} asks)" if n else ""
 
     @staticmethod
     def _battle_line(state: GameState) -> str:
@@ -268,7 +290,7 @@ class Agent(WalkMixin, FightMixin, BattleMixin, ItemsMixin, MovesMixin, EventsMi
                               # 사용자 요청 (사천왕 도전): 돈을 기력의조각/회복약에 나눠 샀는지 피드백에서 확인
                               + f" | ${getattr(state, 'money', 0)} " + self._league_bag_note(state)
                               + (f" | last league shop: {self._shop_log}" if getattr(self, "_shop_log", "") else "")
-                              + self._count_league_trip(state)
+                              + self._count_league_trip(state) + self._pace_note()
                               + (f" | learned leads: {self.bossbook.summary()}"
                                  if getattr(self, "bossbook", None) and self.bossbook.summary() else ""),
                               gym_loss=self._gym_loss_text(state),
@@ -663,7 +685,7 @@ class Agent(WalkMixin, FightMixin, BattleMixin, ItemsMixin, MovesMixin, EventsMi
         if any(b in target.lower() for b in self.BOSSES) and "pressed A" in out:
             # 피드백(game1/2/4): 독수에게 말을 건 뒤 대사가 여러 장이라 'go_to Koga' (A 한 번) 를 6번 되풀이 -> 막힘 신고.
             # 배틀이 시작될 때까지 A 로 대사를 넘긴다
-            for i in range(10):
+            for i in range(12):
                 if self.mem.state().in_battle:
                     out += f" Pressed A through the leader's text ({i}x): the BATTLE started, use fight."
                     break
@@ -709,7 +731,9 @@ class Agent(WalkMixin, FightMixin, BattleMixin, ItemsMixin, MovesMixin, EventsMi
                         or self._walk_into_exit_off_plan(st, args["direction"], args["steps"]))
             if redirect:
                 return redirect
+            start = self._position()
             out = self.do_walk(args["direction"], args["steps"])
+            self._step_in(start)
             dbg = str(self.__dict__.get("_guided_dbg", ""))
             if " moved 0/" in out and dbg.startswith(("route6 hook", "victory road error")):
                 out += f" [{dbg}]"            # 진단: 왜 풀숲 걷기가 안 켜졌는지 피드백에 남긴다
@@ -855,6 +879,19 @@ class Agent(WalkMixin, FightMixin, BattleMixin, ItemsMixin, MovesMixin, EventsMi
         except Exception:
             pass
 
+    def _witness(self, state: GameState) -> None:
+        """사천왕 공책 (누가 누구를 쓰러뜨렸나) 과 체육관 턴 기록에 지금 순간을 남긴다. 행동이 끝날 때마다, 그리고 한 행동 안에서
+        상대가 쓰러지고 다음 상대가 나올 때는 쓰러진 순간에도: 같은 종, 같은 레벨 두 마리면 나중에 보아서는 모른다"""
+        try:
+            learned = self.bossbook.observe(getattr(self, "_boss_prev", None), state)
+            if learned:
+                print("  [bossbook] " + "; ".join(learned))
+                self.log(event="bossbook", actions=self.actions, learned=learned)
+        except Exception as e:
+            print(f"  [bossbook] 기록 중 오류: {type(e).__name__}: {e}")
+        self._boss_prev = state
+        self._note_gym_turn(state)
+
     def after_action(self, summary: str) -> tuple[GameState, list[str], dict]:
         """행동 뒤 공통 처리: 학습 기록, 체크포인트, 전멸 시 되감기. (상태, 알림, 이벤트) 반환"""
         state = self.mem.state()
@@ -866,20 +903,13 @@ class Agent(WalkMixin, FightMixin, BattleMixin, ItemsMixin, MovesMixin, EventsMi
             summary += ("\n[system] The game had fallen back to the title/intro screen, so your saved progress "
                         "was reloaded. You are back in the game world.")
         try:
-            notices, events = self.learn.after_action(state, summary, self.actions)
+            notices, events = self.learn.after_action(state, summary, self.actions, self.__dict__.pop("_wiped", None))
         except Exception as e:  # 학습 기록(파일) 문제로 플레이 전체가 멈추면 안 된다
             print(f"  [learn] 기록 중 오류, 이번 행동은 건너뜀: {type(e).__name__}: {e}")
             self.learn.new_lessons, self.learn.tips_used = [], []
             notices, events = [], {"checkpoint": False, "whiteout": False, "stuck": False,
                                    "first_visit": False, "badge": False}
-        try:
-            learned = self.bossbook.observe(getattr(self, "_boss_prev", None), state)
-            if learned:
-                print("  [bossbook] " + "; ".join(learned))
-                self.log(event="bossbook", actions=self.actions, learned=learned)
-        except Exception as e:
-            print(f"  [bossbook] 기록 중 오류: {type(e).__name__}: {e}")
-        self._boss_prev = state
+        self._witness(state)
         if not state.in_battle:
             self._matchup_swaps = set()       # 상대마다 한 번 교체는 배틀마다 새로 (다음 도전의 같은 상대도 다시 본다)
             self._boss_sleep_tries = {}       # 재우기도: 안 지우면 한 번 진 상대에게는 다시 쓰지 않았다
@@ -891,7 +921,6 @@ class Agent(WalkMixin, FightMixin, BattleMixin, ItemsMixin, MovesMixin, EventsMi
             self.log(event="stuck", actions=self.actions, map=state.map_name, x=state.x, y=state.y,
                      recent=list(self.learn.progress.recent))
             self.report_stuck(state)
-        self._note_gym_turn(state)
         self._highlight(state)
         self.report_status(state)
         state = self._legend_guard(state, notices)

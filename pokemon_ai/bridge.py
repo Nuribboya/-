@@ -1,4 +1,4 @@
-"""mGBA 에서 돌아가는 mgba_bridge.lua 와 TCP 로 통신하는 클라이언트."""
+"""에뮬레이터 (gba_emu 의 gbaemu, 또는 mGBA 의 mgba_bridge.lua) 와 TCP 로 통신하는 클라이언트."""
 
 from __future__ import annotations
 
@@ -37,6 +37,9 @@ class MGBABridge:
         self._buf = b""
         self.trouble = ""  # 연결 문제가 있으면 설명 (피드백용)
         self.captions = True  # 자막 명령을 지원하는 에뮬레이터인지 (mGBA 브리지는 미지원)
+        self._plan: dict[tuple[int, int], float] = {}     # (주소, 길이) -> 마지막으로 읽으려 한 때
+        self._rom: dict[tuple[int, int], bytes] = {}
+        self._wide: dict[tuple[int, int], tuple[float, bytes]] = {}
 
     def close(self) -> None:
         self.sock.close()
@@ -66,20 +69,37 @@ class MGBABridge:
                 wait = min(wait * 2, 30.0)
 
     def _cmd(self, line: str) -> str:
+        return self._ok(line, self._tries([line])[0])
+
+    @staticmethod
+    def _ok(line: str, text: str) -> str:
+        if text.startswith("ERR"):
+            raise BridgeError(f"{line!r} -> {text}")
+        return text
+
+    def _tries(self, lines: list[str]) -> list[str]:
+        """줄마다 답 하나. 답이 안 오면 다시 붙어서 세 번까지 묻는다. 묶음에 답이 안 왔으면 다음에는 한 줄씩 묻고,
+        그런 일이 이어지면 (한 줄씩은 되는데 묶음은 안 되는 컴퓨터) 앞으로도 예전처럼 한 줄씩 묻는다"""
+        late = False
         for attempt in range(3):
             try:
-                text = self._exchange(line)
-                break
+                if len(lines) > 1 and not late:
+                    got, self._slips = self._ask(lines), 0
+                    return got
+                got = [self._exchange(line) for line in lines]
+                if late:
+                    self._slips += 1
+                    self._ordered = self._slips < 2
+                return got
             except (OSError, BridgeError) as e:  # socket.timeout, 연결 끊김 등
+                late = isinstance(e, socket.timeout) and len(lines) > 1
                 if attempt == 2:
                     note = f" [unpause: {self.unpause_log}]" if getattr(self, "unpause_log", "") else ""
                     raise BridgeError(f"에뮬레이터와 통신 실패: {e}{note}") from e
                 self._reconnect(e)
-                if isinstance(e, socket.timeout) and line.split(" ", 1)[0] in ("PRESS", "WAIT"):
+                if isinstance(e, socket.timeout) and lines[0].split(" ", 1)[0] in ("PRESS", "WAIT"):
                     self._maybe_unpause()
-        if text.startswith("ERR"):
-            raise BridgeError(f"{line!r} -> {text}")
-        return text
+        return []
 
     # 피드백(사용자, 4게임 동시): 방송 PC 에서 키를 잘못 눌러 mGBA 가 일시정지 -> READ 는 바로 답하지만 (lua 소켓
     # 콜백) PRESS/WAIT 는 frame 콜백에서만 끝나서 30분 넘게 '통신 실패: timed out'. 사용자가 집에 없어 직접 못 풂.
@@ -153,14 +173,23 @@ class MGBABridge:
             self.unpause_log = f"failed: {type(e).__name__}: {str(e)[:80]}"
 
     def _exchange(self, line: str) -> str:
-        self.sock.sendall(line.encode() + b"\n")
-        while b"\n" not in self._buf:
-            chunk = self.sock.recv(65536)
-            if not chunk:
-                raise BridgeError("에뮬레이터 연결이 끊겼습니다")
-            self._buf += chunk
-        resp, self._buf = self._buf.split(b"\n", 1)
-        return resp.decode().strip()
+        return self._ask([line])[0]
+
+    asks = 0                 # 지금까지 주고받은 횟수 (빨라졌는지 피드백에서 보려고)
+
+    def _ask(self, lines: list[str]) -> list[str]:
+        self.asks += 1
+        self.sock.sendall("".join(line + "\n" for line in lines).encode())
+        out = []
+        while len(out) < len(lines):
+            while b"\n" not in self._buf:
+                chunk = self.sock.recv(65536)
+                if not chunk:
+                    raise BridgeError("에뮬레이터 연결이 끊겼습니다")
+                self._buf += chunk
+            resp, self._buf = self._buf.split(b"\n", 1)
+            out.append(resp.decode().strip())
+        return out
 
     # --- 기본 명령 ---------------------------------------------------------
     def ping(self) -> bool:
@@ -171,16 +200,123 @@ class MGBABridge:
 
     READ_CHUNK = 1024  # 에뮬레이터는 응답을 한 번에 보내려다 소켓 버퍼가 차면 잘라 버린다 -> 큰 읽기는 나눠서
 
+    # ---- 묶어 읽기 ----
+    # 에뮬레이터는 게임을 한 번 돌릴 때마다 (1/60초) 밀린 줄에 답한다 (ai_link.c ai_link_poll). 상태 하나를 만드는 데 서른 곳
+    # 넘게 하나씩 물으면 그만큼 기다려서, 행동 한 번 (16.6초) 에서 묻고 기다리는 시간이 AI 가 생각하는 시간보다 길었다.
+    # -> 요즘 읽던 곳을 모두 한 번에 묻는다. 버튼을 보낼 때는 그 뒤에 붙여, 누르기가 끝난 순간의 값을 답과 함께 받는다
+    FRESH = 0.05             # 초. 버튼을 새로 보내지 않았으면 이만큼은 방금 받은 값으로 답한다 (2배속에서 여섯 프레임)
+    KEEP = 30.0              # 초. 이만큼 안 읽은 곳은 묶음에서 뺀다
+    BATCH_BYTES = 3072       # 묶음 하나의 크기 (소켓 버퍼보다 훨씬 작게)
+    BATCH_GAP = 32           # 이만큼 떨어진 곳까지는 한 줄로 합친다
+    BATCH_PLACES = 150       # 묶음 하나의 줄 수 (에뮬레이터가 한 번에 받는 글은 8KB 까지)
+    WIDE = 0.5               # 초. 1KB 가 넘는 읽기 (맵 전체) 는 버튼을 새로 보내기 전까지 이만큼 다시 쓴다
+    CALM = 60                # 프레임. calm() 참고
+    ROM = range(0x08000000, 0x0A000000)
+    _ordered: bool | None = None
+    _seen: list = []         # [(시작 주소, 바이트)] 방금 받은 값
+    _seen_at = -1.0          # 받은 때 (time.perf_counter)
+    _moved = False           # 마지막으로 상태를 본 뒤 게임을 움직였는지
+    _slips = 0               # 묶음에는 답이 안 오고 한 줄씩은 온 횟수 (이어서)
+
+    def _batches(self) -> bool:
+        """여러 줄을 한꺼번에 보내도 순서대로 답하는 에뮬레이터 (우리 gbaemu) 인지. mGBA 의 lua 는 PRESS/WAIT 의 답만 늦게 온다.
+        계기판 명령은 gbaemu 에만 있다. 숫자 없이 보내면 쓰는 법만 답하고, 게임이 일시정지 중이어도 바로 답한다"""
+        if self._ordered is None:
+            self._ordered = self._tries(["METER"])[0].startswith("ERR usage")
+        return self._ordered
+
+    def _spans(self) -> list[tuple[int, int]]:
+        """요즘 읽던 곳. 최근 것부터 BATCH_BYTES 까지, 가까이 붙은 곳은 하나로"""
+        old = time.perf_counter() - self.KEEP
+        self._plan = {k: t for k, t in self._plan.items() if t > old}
+        some, size = [], 0
+        for a, n in sorted(self._plan, key=self._plan.__getitem__, reverse=True):
+            size += n
+            if size > self.BATCH_BYTES or len(some) >= self.BATCH_PLACES:
+                break
+            some.append((a, n))
+        out: list[tuple[int, int]] = []
+        for a, n in sorted(some):
+            if out and a <= sum(out[-1]) + self.BATCH_GAP:
+                a0, n0 = out[-1]
+                out[-1] = (a0, max(n0, a + n - a0))
+            else:
+                out.append((a, n))
+        return out
+
+    def _look(self, first: str = "") -> None:
+        """요즘 읽던 곳을 모두 한 번에 읽어 둔다. first = 그 앞에 함께 보낼 한 줄 (PRESS/WAIT)"""
+        spans = self._spans()
+        lines = ([first] if first else []) + [f"READ {a:x} {n}" for a, n in spans]
+        got = self._tries(lines)
+        if first:
+            self._ok(first, got.pop(0))
+        self._seen, self._seen_at = [], time.perf_counter()
+        for (a, n), text in zip(spans, got):
+            if text.startswith("OK") and len(text) == 3 + 2 * n:       # 잘린 답은 버린다 (필요하면 따로 읽는다)
+                self._seen.append((a, bytes.fromhex(text[3:])))
+
+    def _run(self, line: str) -> None:
+        """게임을 움직이는 한 줄"""
+        self._wide.clear()
+        if self._batches():
+            self._look(line)
+        else:
+            self._cmd(line)
+        self._moved = True
+
+    def calm(self) -> None:
+        """버튼을 누른 뒤 상태 전체를 볼 때: 글이 넘어가고 화면이 바뀔 틈을 준다. 예전에는 서른 번 넘게 묻는 동안 저절로 이만큼
+        지나갔고, 메뉴와 대화를 다루는 코드가 모두 거기에 맞춰져 있다"""
+        moved, self._moved = self._moved, False
+        if moved and self._batches():
+            try:
+                self._look(f"WAIT {self.CALM}")
+            except EmulatorGone:
+                raise
+            except BridgeError:
+                pass             # 일시정지 중: 읽기는 되니 예전처럼 지금 화면을 그대로 본다
+
+    def hurry(self) -> None:
+        """다음 calm() 을 건너뛴다 (같은 화면을 되풀이해서 지켜보는 곳)"""
+        self._moved = False
+
     def read(self, addr: int, length: int) -> bytes:
+        if length <= 0 or not self._batches():
+            return self._read_alone(addr, length)
+        if addr in self.ROM:                                # ROM 은 바뀌지 않는다
+            if (addr, length) not in self._rom:
+                self._rom[addr, length] = self._read_alone(addr, length)
+            return self._rom[addr, length]
+        now = time.perf_counter()
+        if length > self.READ_CHUNK:                        # 맵 전체: go_to 한 번에 스무 번쯤 같은 것을 읽는다
+            when, data = self._wide.get((addr, length), (-1.0, b""))
+            if now - when > self.WIDE:
+                data = self._read_alone(addr, length)
+                self._wide[addr, length] = (now, data)
+            return data
+        self._plan[addr, length] = now
+        if now - self._seen_at > self.FRESH:
+            self._look()
+        for base, data in self._seen:
+            if base <= addr and addr + length <= base + len(data):
+                return data[addr - base:addr - base + length]
+        data = self._read_alone(addr, length)               # 요즘 안 읽던 곳
+        self._seen.append((addr, data))
+        return data
+
+    def _read_alone(self, addr: int, length: int) -> bytes:
+        parts = [(addr + i, min(self.READ_CHUNK, length - i)) for i in range(0, length, self.READ_CHUNK)]
+        group = max(1, self.BATCH_BYTES // self.READ_CHUNK) if self._ordered else 1
         out = bytearray()
-        while length > 0:
-            n = min(length, self.READ_CHUNK)
-            data = bytes.fromhex(self._cmd(f"READ {addr:x} {n}")[3:])
-            if len(data) != n:
-                raise BridgeError(f"READ {addr:x} {n}: got {len(data)} bytes")
-            out += data
-            addr += n
-            length -= n
+        for i in range(0, len(parts), group):
+            lines = [f"READ {a:x} {n}" for a, n in parts[i:i + group]]
+            got = [self._cmd(lines[0])] if len(lines) == 1 else [self._ok(x, y) for x, y in zip(lines, self._tries(lines))]
+            for (a, n), text in zip(parts[i:i + group], got):
+                data = bytes.fromhex(text[3:])
+                if len(data) != n:
+                    raise BridgeError(f"READ {a:x} {n}: got {len(data)} bytes")
+                out += data
         return bytes(out)
 
     def screenshot(self, path: str) -> None:
@@ -190,10 +326,10 @@ class MGBABridge:
         for k in keys.split("+"):
             if k.upper() not in VALID_KEYS:
                 raise ValueError(f"알 수 없는 버튼: {k}")
-        self._cmd(f"PRESS {keys.upper()} {hold} {wait}")
+        self._run(f"PRESS {keys.upper()} {hold} {wait}")
 
     def wait(self, frames: int) -> None:
-        self._cmd(f"WAIT {frames}")
+        self._run(f"WAIT {frames}")
 
     # --- 방송 자막 (직접 만든 에뮬레이터 gba_emu 에서만 표시) ---
     def _caption(self, line: str) -> None:
@@ -226,6 +362,8 @@ class MGBABridge:
 
     def load_state(self, slot: int = 1) -> None:
         self._cmd(f"LOAD {slot}")
+        self._wide.clear()
+        self._seen_at, self._moved = -1.0, True
 
     def clip(self, seconds: int, path: str) -> None:
         """지나간 seconds 초의 화면을 path 에 저장 (gba_emu 전용)"""

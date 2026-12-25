@@ -56,8 +56,13 @@ class FightMixin:
             self._fail_streak = 0
         self._fight_sig, self._fight_slot = sig, slot
         self._battle_menu_reset()
-        self._press_move(slot, 60)
+        self._press_move(slot, 20)
         name = moves[slot].name if slot < len(moves) else f"move {slot + 1}"
+        st = self._watch_move(st, slot)
+        over = st.battle_enemy and st.battle_enemy.hp == 0 or st.party and not any(m.hp > 0 for m in st.party)
+        down = self._foe_down(st) if st.in_battle and over else None
+        if down:
+            return f"FIGHT -> {name} (move {slot + 1}){note}. {down}"
         now = self._after_move(name, slot)
         self._note_repeats(me, name, now)
         return f"FIGHT -> {name} (move {slot + 1}){note}. Press A to read the battle text.{now}"
@@ -412,7 +417,9 @@ class FightMixin:
     CTRL_SCREENS = {0x0802E438: "action", 0x08032BD4: "action", 0x08032B94: "action",
                     0x0802EA10: "move", 0x08032C4C: "move", 0x0802EF58: "move",
                     0x0802E674: "target", 0x08030628: "party", 0x08030684: "party",
-                    0x08030700: "bag", 0x0803073C: "bag", 0x0802E3B4: "busy"}
+                    0x08030700: "bag", 0x0803073C: "bag", 0x0802E3B4: "busy",
+                    0x080DD5A4: "action",                           # 사파리존 (battle_controller_safari.c)
+                    0x080E763C: "action", 0x080E7988: "move"}       # 연구소 첫 배틀 (battle_controller_oak_old_man.c)
 
     def _ctrl_screen(self, battler: int):
         """pret: gBattlerControllerFuncs[battler] (플레이어 컨트롤러 함수) -> 화면 이름. 못 읽으면 None"""
@@ -424,7 +431,29 @@ class FightMixin:
             return None
         return self.CTRL_SCREENS.get(f, "busy" if 0x08000000 <= f < 0x0A000000 else None)
 
-    TURN_WAITS = 24          # 한 번에 30프레임: 길어도 12초쯤 (양쪽 기술 + 화상/독)
+    WATCH, WATCH_KO, WATCH_HIT = 8, 40, 18         # 한 번 볼 때 24프레임
+
+    def _watch_move(self, st, slot: int):
+        """고른 기술이 나가는 것을 지켜본다. 보통은 HP 가 처음 바뀔 때까지만: 나머지 연출이 도는 동안 AI 가 다음 수를 생각한다.
+        이번에 쓰러질 것 같은 상대면 (데미지 계산으로 넷에 하나 넘게) 우리 기술이 맞을 때까지 본다: 쓰러지면 바로 그 뒤의 글을 읽어서,
+        글만 넘기는 턴이 따로 생기지 않는다"""
+        from .advisor import damage
+        me, foe = st.battle_player, st.battle_enemy
+        if not me or not foe or slot >= len(me.moves):
+            return st
+        hit = damage(me, foe, me.moves[slot])
+        ko = hit is not None and foe.hp <= 0.25 * hit[0] + 0.75 * hit[1]
+        left, hp, foe_hp, pp = self.WATCH_KO if ko else self.WATCH, me.hp, foe.hp, me.moves[slot].pp
+        while left > 0 and self._ctrl_screen(0) == "busy":
+            st, left = self._skim(), left - 1
+            me, foe = st.battle_player, st.battle_enemy
+            if not st.in_battle or not me or not foe or me.hp == 0 or foe.hp != foe_hp or (me.hp != hp and not ko):
+                break
+            if slot < len(me.moves) and me.moves[slot].pp < pp:
+                left = min(left, self.WATCH_HIT)         # 우리 기술이 나갔다: 맞든 빗나가든 곧 끝난다
+        return st
+
+    TURN_WAITS = 96          # 한 번 볼 때 24프레임: 길어도 게임 시간 40초쯤 (양쪽 기술 + 화상/독 + 도구)
 
     def _settled(self):
         """지난 턴이 다 끝난 뒤의 상태. 피드백(game1, 실프 라이벌): VENUSAUR HP 3/136 에 고급상처약이 남았는데 못 쓰고 짐.
@@ -436,8 +465,7 @@ class FightMixin:
             if (not st.in_battle or not me or not foe or me.hp == 0 or foe.hp == 0
                     or "double" in (st.battle_kind or "") or self._ctrl_screen(0) != "busy"):
                 break                 # 쓰러진 뒤에는 기술 배우기/교체 질문이 나온다: B 로 답하지 않는다
-            self.bridge.press("B", hold=6, wait=24)
-            st = self.mem.state()
+            st = self._skim()
         return st
 
     def _double_text(self, scr: dict) -> str:

@@ -595,7 +595,7 @@ class FireRedMemory:
         """게임은 에뮬레이터에서 계속 돌아가고, 문을 지나 맵이 바뀌는 순간에는 세이브 블록이 다른 메모리로
         옮겨진다. 그 순간에 읽으면 'Unknown(-1,-1) (772,0)' 같은 엉터리가 나온다 (피드백 game1/game4).
         그래서 포인터가 읽는 동안 바뀌었거나 게임 밖처럼 읽히면 몇 프레임 기다렸다 다시 읽는다."""
-        st = None
+        st, calm = None, getattr(self.r, "calm", None)
         for i in range(self.MISREAD_RETRIES + 1):
             if i:
                 wait = getattr(self.r, "wait", None)
@@ -604,6 +604,8 @@ class FireRedMemory:
                         wait(8)
                     except Exception:
                         pass
+            if calm is not None:
+                calm()               # 방금 버튼을 눌렀으면 글과 화면이 넘어갈 틈을 준 뒤에 본다
             ptrs = (self.u32(G_SAVE_BLOCK1_PTR), self.u32(G_SAVE_BLOCK2_PTR))
             st = self._read_state()
             if ptrs == (self.u32(G_SAVE_BLOCK1_PTR), self.u32(G_SAVE_BLOCK2_PTR)) and not st.in_intro:

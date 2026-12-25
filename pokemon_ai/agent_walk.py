@@ -66,14 +66,14 @@ class WalkMixin:
 
     def _spin_map(self) -> bool:
         try:
-            return self.mem.state().map_name in self.SPIN_MAPS
+            return self._named(self._position())[0] in self.SPIN_MAPS
         except Exception:
             return False
 
     def _settle(self, pos):
         """미끄러지는 중이면 멈출 때까지 기다린 뒤의 위치"""
         for _ in range(40):
-            self.bridge.wait(8)
+            self.bridge.wait(12)
             now = self._position()
             if now == pos:
                 return now
@@ -149,7 +149,8 @@ class WalkMixin:
         # 피드백(game2): 홍련섬 센터로 'DOWN 6, RIGHT 10, UP 1' 인데 실제로는 (8,5) -> (23,15) 바다. 물 위에서는 한 칸이 8 프레임
         # (pret field_player_avatar.c: SURFING 이면 PlayerWalkFast) 이라 16 프레임 누르면 두 칸을 간다 -> 짧게 누르고 실제 칸을 센다
         surf = bool(getattr(self.mem, "surfing", False)) and not spin
-        hold, rest = (8, 4) if surf else (16, 2)
+        # 턱을 뛰어넘으면 두 칸째 자리는 열일곱 프레임쯤에 바뀐다 (pret field_camera.c CameraUpdate) -> 그 뒤에 본다
+        hold, rest = (8, 4) if surf else (16, 4)
         while moved < steps:
             before = self._position()
             self.bridge.press(direction, hold=hold, wait=rest)
@@ -193,6 +194,9 @@ class WalkMixin:
                               "Press A (or B) until the text is gone, then walk again")
                     break
                 dialog_closed = True
+            if after == before and self._in_battle():          # 글상자인지 보는 동안 배틀이 시작됐다 (벽이 아니다)
+                reason = "battle started"
+                break
             self.learn.record_step(direction, self._named(before), self._named(after))
             if after == before:
                 reason = "blocked (wall/NPC/ledge, or a dialog is open)"
@@ -304,7 +308,7 @@ class WalkMixin:
         if st.x not in (3, 4, 5):
             self.do_walk("LEFT" if st.x > 4 else "RIGHT", abs(st.x - 4))
         self.bridge.press("UP", hold=8, wait=40)         # 트리거 줄 (x 3~5, y 3)
-        for _ in range(14):                              # 글 -> YES (기본 커서) -> 사파리볼 받음 -> 안으로
+        for _ in range(17):                              # 글 -> YES (기본 커서) -> 사파리볼 받음 -> 안으로
             self.bridge.press("A", hold=6, wait=50)
             if self.mem.state().map_name != "FuchsiaCity_SafariZone_Entrance":
                 break
@@ -1219,7 +1223,23 @@ class WalkMixin:
         return f"go_to: no route{seen} to '{target}' from here.{hint} Known targets: {names or 'none'}"
 
     # ---- go_to: 걷기 ----
+    FIELD_LOCKED = 0x03000F9C        # pret script.c sLockFieldControls: 문, 계단, 배틀 시작 연출, 대사 중이면 1
+
+    def _step_in(self, start: tuple) -> None:
+        """걸음을 마친 칸에서 시작된 일 (문 열고 들어가기, 계단, 풀숲의 배틀) 이 다음 화면으로 넘어갈 때까지 기다린다.
+        두 걸음쯤 걸리는데, 그 전에 보면 다음 판단이 들어가기 전 맵이나 배틀 전 풀숲을 보고 이뤄진다"""
+        for _ in range(15):
+            if not self.mem.u8(self.FIELD_LOCKED) or self._position()[:2] != start[:2] or self._in_battle():
+                return
+            self.bridge.wait(12)
+
     def _walk_trip(self, trip: Trip) -> None:
+        start = self._position()
+        self._walk_all(trip)
+        if trip.kind != "talk" and not trip.path and not trip.refusal:
+            self._step_in(start)
+
+    def _walk_all(self, trip: Trip) -> None:
         spin = self._spin_map()
         # 피드백(game3/4): 실프 5층 (10,20) 에서 몇 시간 멈춤 - 걸음이 0 이면 walked 가 안 늘어 같은 길을 끝없이 다시
         # 계산했다. 반복 횟수 자체에 한도를 둔다

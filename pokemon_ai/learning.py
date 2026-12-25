@@ -531,8 +531,9 @@ class Learner:
         self.maps.refresh()
         return self.maps.tile_notes(state.map_name, state.x, state.y, self.who)
 
-    def after_action(self, state: GameState, action: str, actions: int) -> tuple[list[str], dict]:
-        """반환: (모델에게 보여줄 알림들, 이벤트 플래그 {"checkpoint": bool, "whiteout": bool})"""
+    def after_action(self, state: GameState, action: str, actions: int, wiped: GameState | None = None) -> tuple[list[str], dict]:
+        """wiped = 이 행동 안에서 전멸한 순간 (그 뒤의 글까지 읽고 돌아와 state 는 이미 센터에서 회복된 뒤일 때).
+        반환: (모델에게 보여줄 알림들, 이벤트 플래그 {"checkpoint": bool, "whiteout": bool})"""
         notices: list[str] = []
         events = {"checkpoint": False, "whiteout": False, "stuck": False, "first_visit": False, "badge": False}
         self.new_lessons, self.tips_used = [], []
@@ -569,15 +570,16 @@ class Learner:
                            state.map_name, "battle")
 
         all_fainted = bool(state.party) and all(m.hp == 0 for m in state.party)
-        if all_fainted and not self.fainted:
+        lost = state if all_fainted else wiped
+        if lost is not None and not self.fainted:
             events["whiteout"] = True
             self.runlog.bump("whiteouts")
             notices.append("WHITEOUT: all your Pokémon fainted. Reflect on why (levels, type matchups, not healing) "
                            "and call record_lesson so it doesn't happen again.")
-            foe = state.battle_enemy
+            foe = lost.battle_enemy
             self._auto("whiteout", "all Pokémon fainted here" + (f" (against {foe.species} Lv{foe.level})" if foe else ""),
-                       f"The party was {self._party(state)}. Heal at a Pokémon Center and train to higher levels "
-                       "before coming back; use moves the enemy is weak to.", state.map_name, "battle")
+                       f"The party was {self._party(lost)}. Heal at a Pokémon Center and train to higher levels "
+                       "before coming back; use moves the enemy is weak to.", lost.map_name, "battle")
         self.fainted = all_fainted
 
         was_stuck = self.progress.since_progress >= self.progress.threshold

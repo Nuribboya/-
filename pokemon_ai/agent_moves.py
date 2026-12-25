@@ -165,7 +165,7 @@ class MovesMixin:
         press("A", 60)
         land = self.FLY_LANDS.get(town, town)
         now = here
-        for _ in range(12):                                 # 날아가는 연출 + 화면 전환
+        for _ in range(15):                                 # 날아가는 연출 + 화면 전환
             self.bridge.wait(40)
             now = self.mem.state().map_name
             if now == land:
@@ -494,11 +494,18 @@ class MovesMixin:
     G_SCRIPT, G_MOVE_TO_LEARN, G_BATTLE_STRUCT = 0x02023D74, 0x02024022, 0x02023FE8
     ASK_LEARN, ASK_TEXT, ASK_DELETE, ASK_STOP, ASK_END = 0x081D8A1B, 0x081D8A22, 0x081D8A2C, 0x081D8A3B, 0x081D8A48
 
+    def _script_at(self) -> int:
+        """배틀 스크립트가 지금 있는 자리 (못 읽으면 0)"""
+        try:
+            return self.mem.u32(self.G_SCRIPT)
+        except Exception:
+            return 0
+
     def _asked_to_learn(self):
         """배틀이 지금 '기술을 지우고 새 기술을 배울까?' 를 묻고 있으면 (포켓몬, 새 기술 번호). 레벨로 짐작하지 않고
         게임이 실행 중인 배틀 스크립트를 읽는다"""
         try:
-            if not self.ASK_LEARN <= self.mem.u32(self.G_SCRIPT) < self.ASK_END:
+            if not self.ASK_LEARN <= self._script_at() < self.ASK_END:
                 return None
             who = self.mem.u8(self.mem.u32(self.G_BATTLE_STRUCT) + 0x10)        # expGetterMonId
             return self.mem.state().party[who], self.mem.u32(self.G_MOVE_TO_LEARN) & 0xFFFF
@@ -507,24 +514,34 @@ class MovesMixin:
 
     def _answer_learn(self, mon, mid: int) -> str:
         """YES/NO 가 뜰 때까지만 글을 넘기고, 조언대로 답한다"""
+        from .advisor import _forget_choice, next_gym
+        from .gamedata import MOVES
         st = self.mem.state()
-        for _ in range(20):
-            at = self.mem.u32(self.G_SCRIPT)
-            if at == self.ASK_DELETE:
-                return self._learn(mon, mid, "BEST", st)
+        keep = _forget_choice(mon, mid, next_gym(st)) is None          # 지금 기술들이 더 낫다 -> 배우지 않는다
+        for _ in range(40):
+            at = self._script_at()
             if not self.ASK_LEARN <= at < self.ASK_END:
                 break
             if at <= self.ASK_TEXT:
                 self._tap("A", 30)
-            elif at == self.ASK_STOP:
-                self._tap("B", 30)                  # '그만 배울까?' 에 NO -> 처음부터 다시 묻는다
-            else:
+            elif at not in (self.ASK_DELETE, self.ASK_STOP):
                 self.bridge.wait(20)
-        return f"read the text about {mon.species}. Press A to continue."
+            else:
+                self.bridge.wait(8)                 # 포인터는 창보다 한 프레임 먼저 온다: 창이 뜬 뒤에 누른다
+                if at == self.ASK_DELETE and not keep:
+                    return self._learn(mon, mid, "BEST", st)
+                # 안 배울 때: 'Delete a move?' 에 NO, 'Stop learning?' 에 YES. 배울 때 'Stop?' 이면 NO -> 처음 질문으로
+                self._tap("A" if at == self.ASK_STOP and keep else "B", 20)
+        if not keep:
+            return f"read the text about {mon.species}. Press A to continue."
+        self._learn_answered.add((mon.species_id, mon.level, mid))
+        return f"{mon.species} did not learn {MOVES[mid][0]} (its current moves are better)."
 
     def do_learn(self, forget: str) -> str:
         st = self.mem.state()
-        mon, mid = self._pending_move(st)
+        if st.in_battle and (down := self._foe_down(st)):       # 배우겠냐는 질문은 상대가 쓰러진 뒤의 글에 나온다
+            return down
+        mon, mid = (None, None) if st.in_battle else self._pending_move(st)
         if mon is None:
             if not st.in_battle and self._cut_to_teach(st):
                 # 피드백(game4): HM01 을 받은 뒤 'learn forget CUT' -> 가르칠 도구가 없어 반복. 가방에서 대신 가르친다
@@ -567,9 +584,6 @@ class MovesMixin:
                     return "(nothing to learn: STRENGTH is already known, so went on pushing the boulders) " + road
                 raise ValueError(f"nothing to learn [{getattr(self, '_guided_dbg', '')}] " + why[len("nothing to learn"):]
                                  + ". Only HM01 CUT can be taught with this tool.")
-            # 피드백(game1): 상대가 쓰러진 뒤 'learn forget SYNTHESIS' 만 6번 -> 오류 대신 대사를 넘긴다
-            if st.in_battle and (down := self._foe_down(st)):
-                return "(no Pokemon is waiting to learn a move) " + down
             if st.in_battle and st.battle_player and st.battle_enemy:
                 # 피드백(game3 STUCK, 시바 방): GRAVELER 로 바뀐 뒤 'learn forget MUD SPORT' 만 6번 -> 배울 게 없으면 최선 기술로 싸운다
                 from .advisor import _move_scores, types_of

@@ -86,7 +86,7 @@ class ItemsMixin:
         # B 는 아무 일도 안 한다. 내 포켓몬이 쓰러지면 (야생 'Use next?' 에서 B = 도망) 멈춘다
         self.bridge.wait(240)
         before_ids = {m.species_id for m in st.party}
-        for _ in range(10):
+        for _ in range(12):
             s2 = self.mem.state()
             if not s2.in_battle:
                 break
@@ -185,7 +185,7 @@ class ItemsMixin:
         # 피드백(game2 STUCK): 파티 칸으로 HP 를 읽었더니 'Used POTION (26 -> 89)' 인데 실제론 그대로. pret party_menu.c:
         # 배틀 중 파티 화면은 열릴 때만 배틀 순서 (UpdatePartyToBattleOrder), 닫히면 원래 순서라 다른 포켓몬 (ZAPDOS 89) 을
         # 읽음 -> 가방 개수와 배틀 중 포켓몬 HP 만 본다
-        for _ in range(10):
+        for _ in range(12):
             self.bridge.wait(30)
             after = self.mem.state()
             left = next((q for n, q in after.bag.get("Items", []) if n == name), 0)
@@ -240,7 +240,7 @@ class ItemsMixin:
                 press("DOWN", 10)
             press("A", 60)
         left, hp1 = before, hp0
-        for _ in range(14):
+        for _ in range(17):
             self.bridge.wait(30)
             after = self.mem.state()
             left = next((q for n, q in after.bag.get("Items", []) if n == item), 0)
@@ -317,7 +317,7 @@ class ItemsMixin:
         self._party_cursor_fix(pos)
         self.bridge.press("A", hold=6, wait=60)
         left = before
-        for _ in range(10):                                 # 사용 연출이 끝나야 가방/HP 가 바뀐다
+        for _ in range(12):                                 # 사용 연출이 끝나야 가방/HP 가 바뀐다
             self.bridge.wait(30)
             after = self.mem.state()
             left = next((q for n, q in after.bag.get("Items", []) if n == name), 0)
@@ -535,7 +535,7 @@ class ItemsMixin:
                 self.bridge.press("DOWN", hold=4, wait=10)
             self.bridge.press("A", hold=6, wait=60)
         left = before
-        for _ in range(10):
+        for _ in range(12):
             self.bridge.wait(30)
             left = next((q for n, q in self.mem.state().bag.get("Items", []) if n == item), 0)
             if left < before:

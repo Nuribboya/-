@@ -1,5 +1,6 @@
 """pokemon_ai 오프라인 테스트: 롬/에뮬레이터/API 없이 합성 메모리와 목(mock)으로 검증한다."""
 
+import copy
 import json
 import os
 import struct
@@ -1544,6 +1545,7 @@ def test_bridge_reads_big_blocks_in_chunks():
     """큰 맵(Viridian City 블록 3840 바이트)을 한 번에 읽으면 에뮬레이터가 응답을 자를 수 있다 -> 나눠 읽기"""
     from pokemon_ai.bridge import MGBABridge
     b = MGBABridge.__new__(MGBABridge)
+    b._ordered = False              # 한 줄씩 묻는 에뮬레이터
     mem = bytes(range(256)) * 20
     sizes = []
 
@@ -2840,7 +2842,7 @@ def test_catch_tool_opens_the_ball_pocket_and_checks_the_count(tmp_path, monkeyp
     assert "Threw a POKE BALL" in out and "4 left" in out          # 마스터볼은 아낀다
     p = [b for b in bridge.pressed if b != "WAIT"]
     assert p == (["B", "UP", "LEFT", "RIGHT", "A"] + ["LEFT"] * 5 + ["RIGHT"] * 2 + ["UP"] * 3 + ["DOWN"]
-                 + ["A", "A"] + ["B"] * 10)                       # 별명 질문은 B (= 아니오) 로 넘긴다
+                 + ["A", "A"] + ["B"] * 12)                       # 별명 질문은 B (= 아니오) 로 넘긴다
     assert "broke free" in out
     caught = _overworld(party + [_mon(16, 5, [33])], bag=after.bag)
     agent, bridge = _scripted_agent(tmp_path, monkeypatch, [before, after, after, caught])
@@ -3067,11 +3069,21 @@ def test_switch_request_turned_into_fight_does_not_block_the_next_switch(tmp_pat
 
 
 def test_battle_tools_advance_text_when_the_foe_fainted(tmp_path, monkeypatch):
-    """피드백(game2): 상대 ZUBAT HP 0 인데 heal 만 반복 -> 대사 넘기기(B)"""
+    """피드백(game2): 상대 ZUBAT HP 0 인데 heal 만 반복 -> 대사 넘기기(B). 배틀이 끝날 때까지 한 번에"""
+    ivy = _mon(2, 29, [22], hp=14, max_hp=80)
+    st = _battle_state([ivy], kind="trainer", enemy=_mon(41, 15, [141], hp=0, max_hp=37))
+    agent, bridge = _scripted_agent(tmp_path, monkeypatch, [st] * 9 + [_overworld([ivy])])
+    assert agent.execute("heal", {"item": "BEST"}) == "ZUBAT fainted. The battle is over."
+    assert set(bridge.pressed) == {"B"}
+
+
+def test_text_that_never_ends_is_given_up_and_shows_where(tmp_path, monkeypatch):
+    """글이 B 로 안 넘어가면 가끔 A 도 눌러 보고, 그래도 그대로면 어디서 멈췄는지 남긴다 (여섯 번 이어지면 막힘 신고)"""
     st = _battle_state([_mon(2, 29, [22], hp=14, max_hp=80)], kind="trainer", enemy=_mon(41, 15, [141], hp=0, max_hp=37))
     agent, bridge = _scripted_agent(tmp_path, monkeypatch, [st])
-    assert "The foe fainted" in agent.execute("heal", {"item": "BEST"})
-    assert bridge.pressed == ["B", "B", "B"]
+    agent._ctrl_screen, agent._script_at = lambda b: "busy", lambda: 0x081D8695
+    assert agent._foe_down(st) == "ZUBAT fainted. The text after it did not end [screen busy, script 081D8695]."
+    assert 30 < bridge.pressed.count("B") <= agent.READ_STILL and 1 <= bridge.pressed.count("A") <= 4
 
 
 def test_side_stairs_work_by_walking_sideways():
@@ -3083,11 +3095,14 @@ def test_side_stairs_work_by_walking_sideways():
     assert warp_kind(0x60) == "step"
 
 
-def test_battle_tools_press_a_when_the_whole_party_fainted(tmp_path, monkeypatch):
+def test_battle_tools_read_the_text_when_the_whole_party_fainted(tmp_path, monkeypatch):
     party = [_mon(2, 29, [22], hp=0, max_hp=80), _mon(41, 10, [141], hp=0, max_hp=30)]
     agent, bridge = _scripted_agent(tmp_path, monkeypatch, [_battle_state(party, kind="trainer")])
-    assert agent.execute("switch", {"pokemon": "ZUBAT"}).startswith("All your Pokemon fainted")
-    assert bridge.pressed == ["A", "A", "A"]
+    agent._ctrl_screen, agent._script_at = lambda b: "busy", lambda: 0x081D885D
+    out = agent.execute("switch", {"pokemon": "ZUBAT"})
+    assert out == ("All your Pokemon fainted, so this battle is lost. The text after it did not end "
+                   "[screen busy, script 081D885D].")
+    assert bridge.pressed == ["B"] * agent.LOSS_LOOKS
 
 
 def test_declined_move_is_not_asked_again(tmp_path, monkeypatch):
@@ -4169,7 +4184,7 @@ def test_run_fights_snorlax_and_gives_up_after_three_failed_runs():
         species, species_id, level, max_hp, hp = "SNORLAX", 143, 30, 150, 150
     class S:
         in_battle, battle_kind, map_name = True, "wild", "Route12"
-        battle_enemy = Foe()
+        battle_enemy, battle_player = Foe(), None
         party = []
     a.mem = type("M", (), {"state": lambda self: S()})()
     a._foe_down = lambda st: ""
@@ -5612,12 +5627,9 @@ def test_learn_in_battle_with_nothing_to_learn_reads_text():
                          battle_enemy=_mon(65, 35, [94], hp=0, max_hp=87), map_name="SilphCo_7F", x=2, y=5)
     st.battle_player = st.party[0]
     a.mem = SimpleNamespace(state=lambda: st)
-    a._pending_move = lambda s: (None, None)
-    pass
     pressed = []
     a.bridge = SimpleNamespace(press=lambda b, **k: pressed.append(b))
-    out = a.do_learn("SYNTHESIS")
-    assert "no Pokemon is waiting" in out and "B" in pressed
+    assert a.do_learn("SYNTHESIS").startswith("ALAKAZAM fainted.") and "B" in pressed
 
 
 def test_go_to_steps_back_when_input_is_ignored_on_arrival(tmp_path, monkeypatch):
@@ -7098,6 +7110,13 @@ def test_waits_for_the_turn_to_end_before_choosing(tmp_path, monkeypatch):
     bridge.pressed.clear()
     assert "potion was used first" in agent.do_fight("RETURN")
     assert healed and healed[0][0] >= 5 and set(bridge.pressed[:healed[0][1]]) <= {"B", "WAIT"}
+
+    seen["n"], ran = 0, []                                 # 도망도: 메뉴가 뜨기 전에 누른 RUN 은 사라진다
+    monkeypatch.setattr(agent, "_is_double", lambda: False)
+    agent.mem.state = lambda: (state(), setattr(st := _battle_state([_mon(3, 46, [15])]), "bag", {}), st)[2]
+    monkeypatch.setattr(agent, "_want_catch", lambda st: False)
+    monkeypatch.setattr(agent, "_press_run", lambda: ran.append(seen["n"]))
+    assert agent.execute("run_away", {}).startswith("RUN chosen") and ran[0] >= 5
 
     for hp, foe_hp in ((0, 70), (3, 0)):                  # 쓰러졌으면 기술 배우기/교체 질문: B 로 답하지 않는다
         agent.mem.state = lambda hp=hp, foe_hp=foe_hp: turn(hp, foe_hp)
@@ -10523,3 +10542,600 @@ def test_fixed_talk_goes_to_the_caption_and_the_report(tmp_path, monkeypatch):
     # 확인하는 코드가 잘못돼도 게임은 계속된다
     monkeypatch.setattr("pokemon_ai.typetalk.honest", lambda *a: 1 / 0)
     assert agent.say_thought("Hello there!") == "Hello there!"
+
+
+# ---- 묶어 읽기: 버튼 하나에 한 번만 주고받는다 ------------------------------------------------
+class _Gbaemu:
+    """gbaemu 처럼 온 줄을 순서대로 처리하고 답하는 서버. asked = 한 번에 받은 줄들"""
+
+    def __init__(self, known=True, cut=()):
+        self.mem, self.known, self.cut, self.asked, self.drop = bytearray(0x4000), known, set(cut), [], 0
+        self.lose = False                           # 묶음의 마지막 답이 사라진다
+        self.srv = socket.create_server(("127.0.0.1", 0))
+        threading.Thread(target=self._serve, daemon=True).start()
+
+    def _serve(self):
+        while True:
+            try:
+                c, _ = self.srv.accept()
+            except OSError:
+                return
+            buf = b""
+            with c:
+                while chunk := c.recv(65536):
+                    buf += chunk
+                    if not buf.endswith(b"\n"):
+                        continue
+                    lines, buf = buf.decode().split(), b""
+                    lines = [x for x in " ".join(lines).replace(" READ", "\nREAD").split("\n")]
+                    self.asked.append(lines)
+                    if self.drop:
+                        self.drop -= 1
+                        break                       # 묶음을 받고 끊긴다 (창을 끄는 순간)
+                    answers = [self._answer(x) + "\n" for x in lines]
+                    c.sendall("".join(answers[:-1] if self.lose and len(lines) > 1 else answers).encode())
+
+    def _answer(self, line):
+        word, *args = line.split()
+        if word == "READ":
+            a, n = int(args[0], 16) & 0x3FFF, int(args[1])
+            if (a, n) in self.cut:
+                return "OK " + self.mem[a:a + n // 2].hex()
+            return "OK " + self.mem[a:a + n].hex()
+        if word in ("PRESS", "WAIT", "LOAD"):
+            self.mem[0x10] += 1                     # 누르기가 끝난 뒤의 값
+            return "OK"
+        return "PONG" if word == "PING" else "ERR usage: METER in out usd usd_per_hour" if self.known else f"ERR unknown command {word}"
+
+
+def _clocked_link(monkeypatch, emu):
+    from pokemon_ai import bridge as bmod
+    clock = SimpleNamespace(now=100.0)
+    monkeypatch.setattr(bmod.time, "perf_counter", lambda: clock.now)
+    monkeypatch.setattr(bmod.time, "sleep", lambda s: None)
+    return MGBABridge("127.0.0.1", emu.srv.getsockname()[1], timeout=5), clock
+
+
+def test_link_asks_once_per_button(monkeypatch):
+    """상태 하나에 서른 번 넘게 묻고 매번 1/60초씩 기다려서, 행동 한 번 (16.6초) 의 대부분이 묻는 시간이었다 -> 버튼을 보낼 때
+    요즘 읽던 곳을 함께 묻고, 누르기가 끝난 순간의 값을 쓴다"""
+    emu = _Gbaemu()
+    link, clock = _clocked_link(monkeypatch, emu)
+    emu.mem[0x10], emu.mem[0x200:0x204], emu.mem[0x900:0x902] = 7, b"abcd", b"xy"
+    look = lambda: (link.u8(0x02000010), link.read(0x02000200, 4), link.read(0x02000900, 2))
+    assert look() == (7, b"abcd", b"xy")
+    emu.asked.clear()
+    link.press("A", hold=6, wait=20)
+    assert look() == (8, b"abcd", b"xy") and look()[0] == 8            # 누른 뒤의 값, 더 묻지 않는다
+    assert emu.asked == [["PRESS A 6 20", "READ 2000010 1", "READ 2000200 4", "READ 2000900 2"]]
+    emu.mem[0x200:0x204] = b"ABCD"                                     # 시간이 지나면 게임도 움직인다: 다시, 한 번에
+    clock.now += link.FRESH * 1.1
+    assert look() == (8, b"ABCD", b"xy") and len(emu.asked) == 2
+    link.load_state(1)                                                 # 저장한 곳으로 돌아가면 바로 새로 읽는다
+    emu.mem[0x900:0x902] = b"zz"
+    assert look() == (9, b"ABCD", b"zz")
+    clock.now += link.KEEP + 1                                         # 오래 안 읽은 곳은 묶음에서 빠진다
+    link.u8(0x02000010)
+    emu.asked.clear()
+    link.wait(5)
+    assert emu.asked == [["WAIT 5", "READ 2000010 1"]]
+    # ROM 은 바뀌지 않는다: 한 번만
+    emu.asked.clear()
+    first = link.read(0x08000100, 8)
+    clock.now += 100
+    assert link.read(0x08000100, 8) == first and emu.asked == [["READ 8000100 8"]]
+
+
+def test_link_survives_a_cut_answer_and_a_dropped_connection(monkeypatch):
+    emu = _Gbaemu(cut=[(0x200, 4)])
+    link, clock = _clocked_link(monkeypatch, emu)
+    emu.mem[0x200:0x204] = b"abcd"
+    link.u8(0x02000010)
+    link._plan[0x02000200, 4] = clock.now
+    link.press("B")
+    assert [a for a, _ in link._seen] == [0x02000010]                  # 잘린 답은 쓰지 않는다
+    emu.cut.clear()
+    assert link.read(0x02000200, 4) == b"abcd" and emu.asked[-1] == ["READ 2000200 4"]
+    emu.drop = 1                                                       # 묶음 도중 끊기면 다시 붙어서 같은 묶음을 묻는다
+    link.press("B")
+    assert emu.asked[-1] == emu.asked[-2] and emu.asked[-1][0].startswith("PRESS B") and link.read(0x02000200, 4) == b"abcd"
+
+
+def test_link_reads_a_whole_map_once(monkeypatch):
+    """go_to 한 번에 도우미들이 상태를 스무 번쯤 새로 읽고, 그때마다 맵 전체 (상록시티 5.3KB) 를 여섯 번에 나눠 물었다 ->
+    몇 조각씩 한 번에 묻고, 버튼을 새로 보내기 전까지는 잠깐 다시 쓴다"""
+    emu = _Gbaemu()
+    link, clock = _clocked_link(monkeypatch, emu)
+    emu.mem[:] = bytes(range(256)) * 64
+    link.u8(0x02000010)
+    emu.asked.clear()
+    for _ in range(20):
+        assert link.read(0x02000100, 5292) == bytes(emu.mem[0x100:0x100 + 5292])
+    assert [len(x) for x in emu.asked] == [3, 3] and emu.asked[1][-1] == "READ 2001500 172"
+    assert max(int(x.split()[2]) for lines in emu.asked for x in lines) <= link.READ_CHUNK
+    link.press("RIGHT")                                                # 걸으면 맵이 바뀔 수 있다. 맵은 누르기에 붙이지 않는다
+    assert emu.asked[-1] == ["PRESS RIGHT 6 20", "READ 2000010 1"]
+    emu.mem[0x100] = 99
+    assert link.read(0x02000100, 5292)[0] == 99 and len(emu.asked) == 5
+    clock.now += link.WIDE * 1.1
+    link.read(0x02000100, 5292)
+    assert len(emu.asked) == 7
+    for i in range(400):                                               # 에뮬레이터가 한 번에 받는 글은 8KB: 묶음이 그보다 길어지지 않는다
+        link._plan[0x02000000 + 40 * i, 1] = clock.now
+    link.press("A")
+    assert 100 < len(emu.asked[-1]) <= link.BATCH_PLACES + 1 and sum(len(x) + 1 for x in emu.asked[-1]) < 8000
+
+
+def test_link_goes_back_to_single_questions_when_batches_fail(monkeypatch):
+    """묶음의 답이 도중에 사라지는 컴퓨터에서도 멈추지 않는다: 한 줄씩 다시 묻고, 두 번 이어지면 앞으로도 한 줄씩"""
+    emu = _Gbaemu()
+    link, _ = _clocked_link(monkeypatch, emu)
+    link.sock.settimeout(0.2)
+    link.timeout = 0.2
+    link.u8(0x02000010)
+    emu.lose = True
+    link.press("A")
+    assert link.u8(0x02000010) == emu.mem[0x10] and link._ordered
+    emu.lose = False                                                   # 한 번뿐이었으면 (창을 끄는 동안 등) 그대로 묶어서
+    link.press("A")
+    assert link._ordered and link._slips == 0
+    emu.lose = True
+    link.press("A"), link.press("A")
+    assert not link._ordered
+    emu.asked.clear()
+    link.press("B")
+    assert link.u8(0x02000010) == emu.mem[0x10] and [len(x) for x in emu.asked] == [1, 1]
+
+
+def test_link_talks_line_by_line_to_mgba(monkeypatch):
+    """mGBA 의 lua 는 PRESS/WAIT 답만 늦게 온다 -> 한 줄씩, 예전 그대로"""
+    emu = _Gbaemu(known=False)
+    link, _ = _clocked_link(monkeypatch, emu)
+    link.u8(0x02000010), link.press("A"), link.calm(), link.u8(0x02000010)
+    assert emu.asked == [["METER"], ["READ 2000010 1"], ["PRESS A 6 20"], ["READ 2000010 1"]]
+
+
+def test_link_leaves_a_breath_after_a_button_only(monkeypatch):
+    """상태 전체를 볼 때는 버튼을 누른 뒤 한 번만 60프레임 쉰다. 일시정지 중이면 쉬지 못해도 그대로 본다"""
+    from pokemon_ai.bridge import BridgeError, EmulatorGone
+    emu = _Gbaemu()
+    link, _ = _clocked_link(monkeypatch, emu)
+    waits = lambda: [x[0] for x in emu.asked if x[0].startswith("WAIT")]
+    link.calm()
+    assert not waits()
+    link.press("A"), link.calm(), link.calm()
+    assert waits() == [f"WAIT {link.CALM}"]
+    link.press("A"), link.hurry(), link.calm()
+    assert len(waits()) == 1
+    for err, passed in ((BridgeError("timed out"), False), (EmulatorGone("off"), True)):
+        link.press("A")
+        monkeypatch.setattr(link, "_look", lambda first="", err=err: (_ for _ in ()).throw(err))
+        if passed:
+            with pytest.raises(EmulatorGone):
+                link.calm()
+        else:
+            link.calm()
+        monkeypatch.undo()
+        monkeypatch.setattr("pokemon_ai.bridge.time.sleep", lambda s: None)
+
+
+class _Door(FakeBridge):
+    """x=6 에서 RIGHT 로 문 (7,8) 을 밟으면 shut 프레임 뒤에 다른 맵. 그동안 조작은 잠긴다. battle 이면 풀숲: 배틀로"""
+
+    def __init__(self, mem, sb1, shut=120, battle=False):
+        super().__init__(mem, sb1)
+        self.shut, self.battle, self.left, self.waited = shut, battle, None, 0
+
+    def pass_by(self, n):
+        self.waited += n
+        if self.left is not None:
+            self.left -= n
+            if self.left <= 0:
+                self.left = None
+                self.mem.write(0x03000F9C, b"\x00")
+                if self.battle:
+                    self.mem.write(fr.G_MAIN_IN_BATTLE_BYTE, bytes([0b10]))
+                else:
+                    self.mem.write(self.sb1, struct.pack("<hhbb", 3, 7, 4, 0))
+
+    def press(self, key, hold=6, wait=20):
+        x0 = struct.unpack("<h", self.mem.read(self.sb1, 2))[0]
+        super().press(key, hold, wait)
+        self.pass_by(hold + wait)
+        if x0 == 6 and key == "RIGHT":
+            self.left = self.shut
+            self.mem.write(0x03000F9C, b"\x01")
+
+    def wait(self, n):
+        super().wait(n)
+        self.pass_by(n)
+
+
+def test_a_trip_ends_on_the_other_side_of_the_door(tmp_path, monkeypatch):
+    """문은 열기 16, 들어가기 16, 닫기 16, 화면 어둡게 16 프레임에 음악이 멎기까지 걸린다 (pret field_fadetransition.c). 그 전에 보면
+    다음 판단이 들어가기 전 맵을 보고 이뤄져, 다시 '문으로 가라' 를 고르고 한 턴을 버린다"""
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "test")
+    from pokemon_ai.agent import Agent
+    from pokemon_ai.agent_walk import Trip
+
+    def go(name, act, **kw):
+        mem, sb1 = build_world()
+        bridge = _Door(mem, sb1, **kw)
+        agent = Agent(bridge, workdir=tmp_path / name)
+        act(agent)
+        return agent, bridge
+    trip = lambda a: a._walk_trip(Trip("House", "exit", ["RIGHT", "RIGHT"]))
+    walk = lambda a: (a._position(), a.do_walk("RIGHT", 1), a.execute("walk", {"direction": "RIGHT", "steps": 1}))
+    for name, act in (("trip", trip), ("walk", walk)):
+        agent, bridge = go(name, act)
+        assert agent._position()[:2] == (4, 0) and bridge.left is None, name
+        agent, _ = go(name + "_grass", act, battle=True, shut=60)
+        assert agent._in_battle(), name                                # 풀숲에서 배틀이 시작되는 중이었다
+    _, bridge = go("stuck", trip, shut=10 ** 6)                        # 끝없이 기다리지 않는다
+    assert bridge.waited < 400
+    _, bridge = go("plain", lambda a: a._walk_trip(Trip("spot", "exit", ["RIGHT"])))
+    assert "WAIT" not in bridge.pressed                                # 아무 일도 없는 칸이면 바로
+
+
+def test_walking_asks_the_emulator_about_once_per_step(tmp_path, monkeypatch):
+    """한 칸에 스무 번 넘게 물어서 24칸에 21초 걸렸다 (에뮬레이터 2배속) -> 누르기에 붙여 한 번에"""
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "test")
+    from pokemon_ai.agent import Agent
+
+    class Link(MGBABridge):
+        def __init__(self, fake):
+            self.fake, self.captions, self.trouble, self.port, self._plan, self._rom, self._wide = fake, True, "", 0, {}, {}, {}
+
+        def _ask(self, lines):
+            self.asks += 1
+            out = []
+            for line in lines:
+                word, *args = line.split()
+                if word == "PRESS":
+                    x, y = struct.unpack("<hh", self.fake.mem.read(self.fake.sb1, 4))
+                    self.fake.mem.write(self.fake.sb1, struct.pack("<hh", x + 1, y))
+                out.append("OK " + self.fake.read(int(args[0], 16), int(args[1])).hex() if word == "READ"
+                           else "ERR usage: METER" if word == "METER" else "OK")
+            return out
+    link = Link(FakeBridge(*build_world()))
+    agent = Agent(link, workdir=tmp_path)
+    assert "moved 1/1" in agent.do_walk("RIGHT", 1)                    # 무엇을 읽는지 한 번 배운 뒤
+    link.asks = 0
+    assert "moved 12/12" in agent.do_walk("RIGHT", 12)
+    assert link.asks <= 12 * 2 + 4, link.asks
+
+
+def test_status_report_shows_the_pace(tmp_path, monkeypatch):
+    """행동 하나에 몇 초 걸리는지, 그중 AI 가 생각한 시간, 에뮬레이터에 물은 횟수: 빨라졌는지 피드백에서 숫자로 본다"""
+    agent, bridge = _scripted_agent(tmp_path, monkeypatch, [_overworld([_mon(4, 12, [10])])])
+    now = [1000.0]
+    monkeypatch.setattr("pokemon_ai.agent.time.time", lambda: now[0])
+    bridge.asks = 0
+    assert agent._pace_note() == ""
+    for _ in range(3):
+        now[0] += 80
+        agent.actions += 8
+        agent.think_s += 40
+        bridge.asks += 160
+        note = agent._pace_note()
+    assert note == " | pace: 10.0s per action (AI 5.0s, 20 asks)"
+    assert agent._pace_note() == note                                  # 행동이 없던 사이는 계산을 깨지 않는다
+    monkeypatch.setattr(agent, "_pace", [(1000.0, agent.actions, 0.0, 0)])
+    assert agent._pace_note() == ""
+
+
+# ---- 상대가 쓰러진 뒤의 글을 한 행동 안에서 끝까지 ----------------------------------------------
+class _TextBattle(FakeBridge):
+    """배틀의 글과 질문을 프레임 단위로 흉내 (pret battle_scripts_1.s, battle_script_commands.c 의 순서와 버튼 규칙).
+    글자는 4프레임에 하나, 버튼을 새로 눌러 누르고 있으면 1프레임에 하나. YES/NO 는 창이 뜬 다음 프레임부터 새로 눌린 키만 듣는다"""
+    ACTION, MOVE, PARTY, BUSY = 0x0802E439, 0x0802EA11, 0x08030629, 0x0802E3B5
+    BATTLE, SUMMARY, EVOLVING, FIELD = 0x08011101, 0x08138B8D, 0x080CE711, 0x080565B5
+    MINE, HITS_BACK = 100, 12
+
+    def __init__(self, party, foes, kind="trainer", learns=None, evolve=None, recoil=0, later=0):
+        super().__init__(*build_world(in_battle=True))
+        self.party, self.foes, self.kind, self.learns, self.evolve, self.recoil = party, list(foes), kind, learns or {}, evolve, recoil
+        self.me, self.foe, self.inside, self.kos, self.done = party[0], self.foes.pop(0), True, 0, []
+        self.where, self.lost, self.later = "Route3", False, later                  # later: 반동은 상대가 쓰러진 뒤에 온다
+        self.keys, self.new = set(), set()
+        self.put(0x02023FE8, 0x0202A000)
+        self.at(0x081D7000), self.ctrl(self.BUSY), self.screen(self.BATTLE)
+        self.run = self.battle()
+        self.wait(5)
+
+    def put(self, addr, value): self.mem.write(addr, struct.pack("<I", value))
+    def at(self, script): self.put(0x02023D74, script)
+    def ctrl(self, func): self.put(0x03004FE0, func)
+    def screen(self, cb2): self.put(0x030030F4, cb2)
+
+    def frame(self, keys):
+        self.new, self.keys = keys - self.keys, keys
+        next(self.run, None)
+
+    def press(self, key, hold=6, wait=20):
+        self.pressed.append(key)
+        for i in range(hold + wait):
+            self.frame({key} if i < hold else set())
+
+    def wait(self, n):
+        for _ in range(n):
+            self.frame(set())
+
+    def state(self):
+        party = copy.deepcopy(self.party)
+        if not self.inside:
+            return _overworld(party, map_name=self.where)
+        return _battle_state(party, self.kind, active=copy.deepcopy(self.me), enemy=copy.deepcopy(self.foe), map_name=self.where)
+
+    # ---- 게임 쪽 ----
+    def pause(self, n):
+        for _ in range(n):
+            yield
+
+    def say(self, letters, button=False):
+        fast = False
+        for _ in range(letters):
+            for _ in range(4):
+                fast |= bool(self.new & {"A", "B"})
+                yield
+                if fast and self.keys & {"A", "B"}:
+                    break
+        while button and not self.new & {"A", "B"}:
+            yield
+        yield
+
+    def yes(self):
+        yield
+        no = False
+        while not self.new & {"A", "B"}:
+            no = "DOWN" in self.new or no and "UP" not in self.new
+            yield
+        answer = "A" in self.new and not no
+        yield
+        return answer
+
+    def learn(self, mon, mid):
+        self.mem.write(0x0202A010, bytes([self.party.index(mon)]))
+        self.mem.write(0x02024022, struct.pack("<H", mid))
+        while True:
+            self.at(0x081D8A1F); yield from self.say(28, True)
+            self.at(0x081D8A22); yield from self.say(46, True)
+            self.at(0x081D8A25); yield from self.say(40)
+            self.at(0x081D8A2C)                                        # Delete a move?
+            if (yield from self.yes()):
+                yield from self.pause(17); self.screen(self.SUMMARY); yield from self.pause(42)
+                cur = 0
+                while not self.new & {"A", "B"}:
+                    cur += ("DOWN" in self.new) - ("UP" in self.new)
+                    yield
+                cur = 4 if "B" in self.new else cur % 5
+                yield from self.pause(30); self.screen(self.BATTLE)
+                if cur < 4:
+                    self.done.append(f"{mon.moves[cur].name} -> {fr_move(mid).name}")
+                    mon.moves[cur] = fr_move(mid)
+                    self.at(0x081D8A4B); yield from self.say(50, True); yield from self.say(30); yield from self.pause(64)
+                    return
+            self.at(0x081D8A34); yield from self.say(34)
+            self.at(0x081D8A3B)                                        # Stop learning?
+            if (yield from self.yes()):
+                self.done.append("kept")
+                self.at(0x081D8A43); yield from self.say(28)
+                return
+            self.done.append("asked again")
+
+    def menu(self):
+        while True:
+            self.ctrl(self.ACTION); yield
+            while "A" not in self.new:
+                yield
+            self.ctrl(self.BUSY); yield from self.pause(4); self.ctrl(self.MOVE); yield
+            while not self.new & {"A", "B"}:
+                yield
+            picked = "A" in self.new
+            yield
+            if picked:
+                self.ctrl(self.BUSY)
+                return
+
+    def wiped_out(self):
+        """BattleScript_LocalBattleLostEnd -> CB2_WhiteOut (120프레임 뒤 회복하고 맵을 새로 읽음) -> 'scurried to a POKeMON CENTER'
+        (버튼으로 빨라지지 않는 글) -> EventScript_AfterWhiteOutHeal: 간호사가 회복시켜 주고 풀어 준다"""
+        self.at(0x081D8670); yield from self.pause(104); yield from self.say(20)
+        self.at(0x081D885D)
+        for letters in (34, 40, 24):
+            yield from self.say(letters); yield from self.pause(64)
+        self.inside = False
+        self.mem.write(fr.G_MAIN_IN_BATTLE_BYTE, bytes([0])); self.mem.write(0x03000F9C, bytes([1])); self.screen(0x080566A5)
+        yield from self.pause(120)
+        for m in self.party:
+            m.hp = m.max_hp
+        self.where = "IndigoPlateau_PokemonCenter_1F"
+        self.mem.write(0x03000F9C, bytes([0])); yield from self.pause(30)          # 맵을 읽는 동안 잠깐 풀려 보인다
+        self.mem.write(0x03000F9C, bytes([1])); self.screen(self.FIELD)
+        yield from self.pause(96)
+        while not self.new & {"A", "B"}:
+            yield
+        yield from self.pause(40); yield from self.say(44, True); yield from self.pause(420); yield from self.say(60, True)
+        yield from self.pause(24)
+        self.mem.write(0x03000F9C, bytes([0])); self.lost = True
+        while True:
+            if "A" in self.new:
+                self.done.append("talked to the nurse again")
+            yield
+
+    def battle(self):
+        yield from self.pause(60)
+        while True:
+            yield from self.menu()
+            self.at(0x081D7010); yield from self.say(18); self.me.moves[0].pp -= 1
+            yield from self.pause(120); self.foe.hp = max(0, self.foe.hp - self.MINE)
+            yield from self.pause(self.later); self.me.hp = max(0, self.me.hp - self.recoil)
+            if self.foe.hp and self.me.hp:
+                yield from self.say(18); yield from self.pause(120); self.me.hp = max(0, self.me.hp - self.HITS_BACK)
+                if not any(m.hp for m in self.party):
+                    yield from self.wiped_out()
+                    return
+                continue
+            self.kos += 1
+            self.at(0x081D8652); yield from self.pause(104); yield from self.say(20)
+            if not any(m.hp for m in self.party):
+                yield from self.wiped_out()
+                return
+            if self.me.hp == 0:
+                self.at(0x081D8670); yield from self.say(20)
+                self.done.append("sends the next one" if (yield from self.yes()) else "RAN AWAY")
+                self.ctrl(self.PARTY)
+                return
+            self.at(0x081D8695); yield from self.say(34, True); yield from self.pause(64)
+            for slot, mid in self.learns.get(self.kos, []):
+                self.at(0x081D89FB); self.party[slot].level += 1; yield from self.say(18)
+                for _ in range(2):                                     # 능력치 창 두 장: 아무 키
+                    while not self.new:
+                        yield
+                    yield
+                yield from self.learn(self.party[slot], mid)
+                self.at(0x081D8695)
+            if not self.foes:
+                break
+            self.at(0x081D86B0); yield from self.say(52); self.at(0x081D86B9)
+            if (yield from self.yes()):                                # Will you change POKeMON?
+                self.done.append("opened the party")
+                self.ctrl(self.PARTY)
+                return
+            yield from self.pause(30); self.foe = self.foes.pop(0); yield from self.say(24); yield from self.pause(130)
+        if self.kind == "trainer":
+            self.at(0x081D8776); yield from self.say(60, True); yield from self.say(60, True); yield from self.say(34)
+        if self.evolve:
+            self.screen(self.EVOLVING); yield from self.pause(90)
+            for _ in range(480):
+                if "B" in self.keys:
+                    self.done.append("EVOLUTION CANCELLED")
+                    break
+                yield
+            else:
+                new = _mon(self.evolve, self.me.level, [])
+                self.me.species_id, self.me.species = new.species_id, new.species
+                yield from self.say(50, True)
+            self.screen(self.BATTLE); yield from self.pause(20)
+        self.inside = False
+        self.mem.write(fr.G_MAIN_IN_BATTLE_BYTE, bytes([0])); self.screen(self.FIELD)
+
+
+def fr_move(mid):
+    return _mon(4, 5, [mid]).moves[0]
+
+
+def _text_battle(tmp_path, monkeypatch, *args, **kw):
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "test")
+    from pokemon_ai.agent import Agent
+    game = _TextBattle(*args, **kw)
+    agent = Agent(game, workdir=tmp_path)
+    agent.mem.state = game.state
+    return agent, game
+
+
+def _fighter(sid=9, level=55, moves=(57, 58, 89, 34), hp=180):
+    m = _mon(sid, level, moves, hp, hp)
+    m.stats = m.pstats = (120, 140, 110, 125, 135)
+    return m
+
+
+def _weak(sid=74, level=40, hp=90):
+    m = _mon(sid, level, [89], hp, hp)
+    m.stats = (90, 90, 60, 70, 70)
+    return m
+
+
+def test_one_fight_reads_on_to_the_next_foe(tmp_path, monkeypatch):
+    """행동 열 번 중 세 번이 '상대가 쓰러짐 -> B 로 글 넘기기' 였다 (그때마다 AI 를 부르고 17초쯤) -> 쓰러뜨린 행동 안에서 다 읽는다"""
+    agent, game = _text_battle(tmp_path, monkeypatch, [_fighter()], [_weak(), _weak(), _weak(95)])
+    kos = []
+    monkeypatch.setattr(agent.bossbook, "observe", lambda a, b: kos.append(
+        bool(a and a.in_battle and b.in_battle and a.battle_enemy.hp > 0 and b.battle_enemy.hp == 0)) or [])
+    outs = []
+    agent.after_action("look")
+    while game.inside and len(outs) < 9:
+        outs.append(agent.execute("fight", {"move": "BEST"}))
+        agent.after_action("fight")
+    assert outs == ["FIGHT -> SURF (move 1). GEODUDE fainted. Next foe: GEODUDE Lv40 HP 90/90.",
+                    "FIGHT -> SURF (move 1). GEODUDE fainted. Next foe: ONIX Lv40 HP 90/90.",
+                    "FIGHT -> SURF (move 1). ONIX fainted. The battle is over."]
+    assert not game.done and sum(kos) == 3                             # 같은 상대가 이어져도 공책은 셋을 센다
+
+
+def test_level_up_questions_are_answered_on_the_way(tmp_path, monkeypatch):
+    """레벨업 뒤의 '기술을 지울까?' 도 그 자리에서: 더 좋은 기술이면 배우고, 아니면 지금 기술을 지킨다"""
+    turtle = _fighter(moves=(55, 44, 110, 39))                         # WATER GUN BITE WITHDRAW TAIL WHIP + HYDRO PUMP
+    agent, game = _text_battle(tmp_path, monkeypatch, [turtle], [_weak(), _weak()], learns={1: [(0, 56)]})
+    out = agent.execute("fight", {"move": "BEST"})
+    assert game.done == ["WATER GUN -> HYDRO PUMP"] and "learned HYDRO PUMP. BLASTOISE grew to Lv56. Next foe: GEODUDE" in out, out
+    lead, bird = _fighter(), _fighter(145, 54, (85, 65, 19, 97))       # 뒤에서 경험치를 나눠 받은 ZAPDOS: LIGHT SCREEN 은 됐다
+    agent, game = _text_battle(tmp_path / "b", monkeypatch, [lead, bird], [_weak()], learns={1: [(1, 113)]})
+    out = agent.execute("fight", {"move": "BEST"})
+    assert game.done == ["kept"] and [m.id for m in bird.moves] == [85, 65, 19, 97]
+    assert "ZAPDOS did not learn LIGHT SCREEN" in out and out.endswith("ZAPDOS grew to Lv55. The battle is over."), out
+
+
+def test_reading_on_never_cancels_an_evolution(tmp_path, monkeypatch):
+    agent, game = _text_battle(tmp_path, monkeypatch, [_fighter(8, 36, (55, 44, 110, 33), 120)], [_weak(level=20, hp=50)], evolve=9)
+    out = agent.execute("fight", {"move": "BEST"})
+    assert not game.done and out.endswith("fainted. WARTORTLE evolved into BLASTOISE! The battle is over."), out
+
+
+@pytest.mark.parametrize("later", (0, 60))
+def test_reading_on_stops_when_ours_fainted_too(tmp_path, monkeypatch, later):
+    """야생 배틀에서 둘 다 쓰러짐: 'Use next POKeMON?' 에 B 는 도망이다. 남은 포켓몬이 없으면 진 배틀이라 센터까지 읽는다"""
+    agent, game = _text_battle(tmp_path, monkeypatch, [_fighter(), _fighter(145, 54, (85,))], [_weak()], kind="wild", recoil=999,
+                               later=later)
+    out = agent.execute("fight", {"move": "BEST"})
+    assert ("Your Pokemon fainted too: send out the next one." if later else "HP 0/180") in out, out
+    game.wait(600)
+    assert not game.done and game.inside
+    agent, game = _text_battle(tmp_path / "b", monkeypatch, [_fighter()], [_weak()], recoil=999, later=later)
+    out = agent.execute("fight", {"move": "BEST"})
+    assert out.endswith("and your team is healed.") and game.lost and not game.done, out
+    assert agent.after_action("fight")[2]["whiteout"]
+
+
+def test_a_lost_battle_is_read_to_the_pokemon_center(tmp_path, monkeypatch):
+    """피드백(game3 STUCK, 목호전 뒤): 'All your Pokemon fainted: pressed A' 만 6번 -> 센터에서 회복이 끝날 때까지 한 번에.
+    전멸 기록 (횟수, 교훈, 사천왕 공책, 진 과정) 은 돌아왔을 때 이미 회복된 뒤여도 배틀이 있던 방으로 남는다"""
+    from pokemon_ai import guide
+    from pokemon_ai.agent_common import STRONG_TRAINERS
+    monkeypatch.setattr(guide, "GYM_LOSSES", {})
+    agent, game = _text_battle(tmp_path, monkeypatch, [_fighter(hp=12)], [_weak(149, 60, 900)])
+    game.where, room = "PokemonLeague_LancesRoom", "PokemonLeague_LancesRoom"
+    look = game.state
+    def state():
+        st = look()
+        st.foe_trainer = min(STRONG_TRAINERS)
+        return st
+    agent.mem.state = state
+    agent.after_action("look")
+    outs, events = [], []
+    while not game.lost and len(outs) < 9:
+        outs.append(agent.execute("fight", {"move": "SURF"}))
+        events.append(agent.after_action("fight")[2]["whiteout"])
+    assert len(outs) <= 2 and outs[-1].endswith("you are now at IndigoPlateau_PokemonCenter_1F and your team is healed."), outs
+    assert events.count(True) == 1 and agent.learn.runlog.run["whiteouts"] == 1
+    lesson = agent.learn.lessons.lessons[-1]
+    assert lesson["map"] == room and "DRAGONITE Lv60" in lesson["situation"]
+    assert guide.GYM_LOSSES == {room: 1} and "0/12 vs Dragonite60" in (tmp_path / "gym_last_loss.txt").read_text(encoding="utf-8")
+    assert agent.bossbook.data["foe"]["DRAGONITE"]["BLASTOISE"] == {"fainted": 1}
+    assert not game.done                                               # 회복이 끝난 뒤 간호사에게 또 말을 걸지 않는다
+    assert agent.after_action("look")[2]["whiteout"] is False
+
+
+def test_watching_a_move_is_short_unless_it_may_knock_out(tmp_path, monkeypatch):
+    """한 방에 안 쓰러질 상대면 나머지 연출은 AI 가 생각하는 동안 지나가게 둔다"""
+    frames = {}
+    for name, foe in (("tough", _weak(hp=900)), ("weak", _weak())):
+        agent, game = _text_battle(tmp_path / name, monkeypatch, [_fighter()], [foe])
+        n = [0]
+        real = game.frame
+        game.frame = lambda keys: (n.__setitem__(0, n[0] + 1), real(keys))
+        agent._read_out = lambda st: "READ OUT"
+        out = agent.execute("fight", {"move": "SURF"})
+        frames[name] = n[0]
+        assert ("READ OUT" in out) == (name == "weak"), out
+    assert frames["tough"] <= agent.WATCH * 24 + 260 and game.foe.hp == 0
