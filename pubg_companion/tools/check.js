@@ -23,6 +23,8 @@ async function map(browser, url, m) {
   picks[m] = await p.$$eval('.pin', a => a.map(e => [parseFloat(e.style.left), parseFloat(e.style.top)]));
   names[m] = (await p.$$eval('#list li span', a => a.map(e => e.innerText.split('\n')[0])));
   if (picks[m].length < 5) bad(m, `추천이 ${picks[m].length}곳뿐`);
+  const dirs = await p.$$('#plan [data-d]'); if (!dirs.length) bad(m, '옮겨 숨을 자리가 없음');
+  else { await dirs[0].click(); await p.waitForTimeout(150); if (!await p.$('.pin.to') || !await p.$('#pzoom') || !await p.$('#svg circle[fill="#fff"]')) bad(m, '옮겨 숨을 자리를 눌러도 안 나옴'); }
   await p.click('summary');
   const t = await p.innerText('main'), odd = t.match(/undefined|NaN|Infinity|null|\[object/);
   if (odd) bad(m, `이상한 글자 ${odd[0]}`);
@@ -39,6 +41,9 @@ async function play(browser, url) {
   const q = await p.locator('#map').boundingBox(); await p.mouse.click(q.x + q.width * .35, q.y + q.height * .5); await p.waitForTimeout(200);
   if (!await p.$('#svg polyline')) bad(m, '걸어갈 길이 안 그려짐');
   if (!/다음 원 \d+%/.test(await p.innerText('#fcast'))) bad(m, '다음 원 확률이 안 나옴');
+  if (!/쪽 \d.*안 들킴/s.test(await p.innerText('#list li')) || !await p.$('#svg circle[fill="#fff"]')) bad(m, '근처 숨을 자리가 안 나옴');
+  await p.click('#types [data-k=r]'); if ((await p.$$eval('#list small:first-of-type', a => a.map(e => e.textContent))).some(t => /건물|수풀/.test(t))) bad(m, '바위만 고르기가 안 됨'); await p.click('#types [data-k=all]');
+  await p.click('#sort [data-o="1"]'); const far = (await p.$$eval('#list li span', a => a.map(e => e.textContent.match(/쪽 ([\d.]+)(km|m)/)))).map(v => v && v[1] * (v[2] === 'km' ? 1000 : 1)); if (far.length < 5 || far.some((v, i) => v == null || i && v < far[i - 1] * .6)) bad(m, `가까운 순이 이상함 ${far}`); await p.click('#sort [data-o="0"]');
   for (let i = 0; i < 7; i++) { r *= .6; await drag('ring', [45, 45], [45 + Math.max(r, 1.6), 45]); }
   await p.click('#views [data-v=last]'); await p.waitForTimeout(100);
   if (!await p.$('.pin')) bad(m, '작은 원에서 추천이 없음');
@@ -64,7 +69,7 @@ async function game(browser, url, m, w, h) {
   for (let i = 1; i <= 8; i++) {
     await p.click('#next'); await tap(.5 + .05 * Math.cos(i * 2), .5 + .05 * Math.sin(i * 2)); await fit(`${i}번째 원`);
     if (await text('#track [aria-pressed=true]') !== String(i)) bad(n, `${i}번째 원이 안 놓임`);
-    if (i === 1) { await tap(.12, .5); await fit('내 위치'); if (!/쪽|그대로/.test(await text('#goal h2'))) bad(n, '갈 방향이 안 나옴'); }
+    if (i === 1) { await tap(.12, .5); await fit('내 위치'); if (!/쪽|그대로/.test(await text('#goal h2'))) bad(n, '갈 방향이 안 나옴'); if (!/안 들킴 \d+%/.test(await text('#glist'))) bad(n, '숨을 자리가 안 나옴'); await p.click('#gsort [data-o="1"]'); await fit('가까운 순'); await p.click('#gsort [data-o="0"]'); }
   }
   await p.click('#undo'); if (await text('#track [aria-pressed=true]') !== '7') bad(n, '되돌리기가 안 됨');
   await p.click('#fresh'); if (!/낙하 전/.test(await text('#track [aria-pressed=true]'))) bad(n, '새 판이 안 됨');
