@@ -96,7 +96,7 @@ def note(st) -> str:
     left, low = missing(st), len(to_train(st))
     return (f" | wanted team: {len(WANT) - len(left)}/{len(WANT)}"
             + (f", missing {', '.join(NAMES[f] for f in left)}" if left else "")
-            + (f", {low} below Lv{TEAM_LEVEL}" if low else f", all Lv{TEAM_LEVEL}+"))
+            + (f", {low} below Lv{TEAM_LEVEL}" if low else "" if left else f", all Lv{TEAM_LEVEL}+"))
 
 
 # ---- 공략: 추천 엔트리를 얻으러 잠깐 들르는 곳 --------------------------------------------------------------------

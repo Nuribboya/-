@@ -59,7 +59,27 @@ class WalkMixin:
                 self.bridge.wait(30)
             else:
                 self.bridge.press(b, hold=6, wait=24)
-        return f"Pressed {len(buttons)} button(s): {' '.join(buttons)}"
+        out = f"Pressed {len(buttons)} button(s): {' '.join(buttons)}"
+        return out + self._hear_oak() if "A" in buttons else out
+
+    OAK_PRESSES = 60         # 스타팅을 고르기 전 대사와 걸음 (pret ChooseStarterScene) 은 이 안에 끝난다
+
+    def _oak_talks(self) -> bool:
+        try:
+            if self._named(self._position())[0] != "PalletTown_ProfessorOaksLab":
+                return False
+            return (self.mem.state().puzzle or {}).get("lab_scene") == 1
+        except Exception:
+            return False
+
+    def _hear_oak(self) -> str:
+        """피드백(3회차 game2 STUCK): 스타팅 앞 오박사/라이벌의 긴 대사를 A 한 번마다 AI 를 불러 넘기다 막힘으로 신고됨.
+        그동안은 움직일 수도 고를 수도 없으니 (lockall) 장면 변수가 2 가 될 때까지 이어서 누른다"""
+        for n in range(self.OAK_PRESSES):
+            if not self._oak_talks():
+                return f", then A {n} more times through Oak's talk: now pick your starter" if n else ""
+            self.bridge.press("A", hold=6, wait=40)
+        return f", then A {self.OAK_PRESSES} more times, but Oak is still talking"
 
     # 화살표 바닥(MB_SPIN_*)이 있는 맵 (pret: RocketHideout_B2F/B3F, ViridianCity_Gym). 밟으면 여러 칸 미끄러진다
     SPIN_MAPS = frozenset({"RocketHideout_B2F", "RocketHideout_B3F", "ViridianCity_Gym"})

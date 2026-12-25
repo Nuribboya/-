@@ -11296,6 +11296,28 @@ def test_no_free_switch_without_a_better_pokemon(tmp_path, monkeypatch):
     assert "Next foe" in agent.execute("fight", {"move": "BEST"}) and not game.done
 
 
+def test_oaks_long_talk_is_read_in_one_action(tmp_path, monkeypatch):
+    """피드백(3회차 game2): 스타팅 앞 대사를 A 한 번씩 누르다 '같은 행동 6번' 막힘 신고"""
+    st = _overworld([], map_name="PalletTown_ProfessorOaksLab")
+    agent, bridge = _scripted_agent(tmp_path, monkeypatch, [st])
+    agent._named = lambda pos: (st.map_name, 6, 4)
+    agent.mem.state = lambda: st
+    st.puzzle, pressed = {"lab_scene": 1}, []
+
+    def press(key, **kw):
+        pressed.append(key)
+        if len(pressed) == 9:
+            st.puzzle = {"lab_scene": 2}
+    monkeypatch.setattr(agent.bridge, "press", press)
+    assert "A 8 more times through Oak's talk" in agent.do_press(["A"]) and len(pressed) == 9
+    assert agent.do_press(["A"]) == "Pressed 1 button(s): A" and len(pressed) == 10  # 고를 때는 한 번씩만
+    st.puzzle, pressed[:] = {"lab_scene": 1}, ["x"] * 20
+    assert agent.do_press(["UP"]) == "Pressed 1 button(s): UP"
+    assert "still talking" in agent.do_press(["A"]) and len(pressed) == 22 + agent.OAK_PRESSES
+    st.map_name = "PalletTown"
+    assert agent.do_press(["A"]) == "Pressed 1 button(s): A"
+
+
 def _plan_league(tmp_path, monkeypatch, plan, levels, where="VictoryRoad_2F", at=(46, 11)):
     from pokemon_ai.firered import STORY_FLAGS
     plan.WANT = (4, 131, 50)
@@ -11331,6 +11353,7 @@ def test_the_wanted_team_trains_to_lv45_before_the_elite_four(tmp_path, monkeypa
     assert "LAPRAS Lv44" in agent._victory_road(st) and walked
     st.party[1].level = 45
     assert guide.league_ready(st) and "all Lv45+" in plan.note(st) and agent._vr_strong_lead(st)
+    assert "Lv45" not in plan.note(_overworld([]))                                   # 아직 아무도 없는 판
     st.party[1].level, st.party[1].moves = 20, _mon(131, 20, [45]).moves
     assert guide.league_ready(st)                                                    # 공격기가 없으면 끝없이 기다리지 않는다
     plan.WANT = ()
