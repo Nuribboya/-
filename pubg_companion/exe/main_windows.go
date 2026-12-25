@@ -80,8 +80,7 @@ func run() error {
 	for i := 0; side != nil && i < 75; i++ {
 		time.Sleep(200 * time.Millisecond)
 		if h := find(profile); h != 0 {
-			setWindowPos.Call(h, 0, uintptr(side.Left+40), uintptr(side.Top+40), uintptr(side.Right-side.Left-80), uintptr(side.Bottom-side.Top-80), 0x14) // 순서는 그대로, 앞으로 가져오지 않음
-			showWindow.Call(h, windows.SW_MAXIMIZE)
+			place(h, side)
 			s.Placed = true
 			return save(dir, s)
 		}
@@ -136,6 +135,12 @@ func find(profile string) (found uintptr) {
 }
 
 type rect struct{ Left, Top, Right, Bottom int32 }
+
+// place 는 창을 그 자리로 옮긴 다음 그 모니터에 꽉 채운다
+func place(h uintptr, r *rect) {
+	setWindowPos.Call(h, 0, uintptr(r.Left+40), uintptr(r.Top+40), uintptr(r.Right-r.Left-80), uintptr(r.Bottom-r.Top-80), 0x14) // 앞뒤 순서와 활성 창은 그대로
+	showWindow.Call(h, windows.SW_MAXIMIZE)
+}
 
 // second 는 주 모니터가 아닌 첫 모니터에서 작업 표시줄을 뺀 자리다
 func second() (r *rect) {
