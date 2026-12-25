@@ -4544,7 +4544,7 @@ def test_legend_fainted_rewinds_to_just_before_the_battle(tmp_path, monkeypatch)
 def test_zapdos_side_trip_after_sabrina_with_the_master_ball():
     from pokemon_ai import guide
     keys = [s.key for s in guide.STAGES]
-    assert keys.index("zapdos") == keys.index("sabrina") + 1 and keys.index("blaine") == keys.index("zapdos") + 1
+    assert keys.index("zapdos") == keys.index("sabrina") + 1 and keys.index("blaine") == keys.index("hm02") + 1 == keys.index("zapdos") + 2
     st = _overworld([_mon(3, 50, [22])], map_name="Route10", bag={"Poke Balls": [("MASTER BALL", 1)]})
     st.x, st.y = 13, 22
     assert "PowerPlant at x=7, y=40" in guide.STAGE_NOW["zapdos"]["Route10"](st)
@@ -5648,7 +5648,7 @@ def test_articuno_stage_comes_before_the_league_and_is_skipped_inside_victory_ro
     from pokemon_ai import guide
     monkeypatch.setattr(guide, "SKIP_ARTICUNO", False)
     keys = [s.key for s in guide.STAGES]
-    assert keys.index("articuno") == keys.index("giovanni") + 1 == keys.index("hm02") - 1 == keys.index("league") - 2
+    assert keys.index("articuno") == keys.index("giovanni") + 1 == keys.index("league") - 1
     st = SimpleNamespace(story={}, badges=["Earth"], map_name="ViridianCity", x=20, y=20,
                          party=[_mon(3, 60, [22]), _mon(131, 30, [57])],
                          nearby=[], bag={}, puzzle={}, in_battle=False)
@@ -6201,29 +6201,75 @@ def test_gate_and_route22_send_a_hurt_team_back_to_viridian():
     assert "north door" in guide.STAGE_NOW["league"]["Route22_NorthEntrance"](st)
 
 
-def test_hm02_side_trip_before_the_league_and_fly_home():
-    """사용자 요청: 비전머신02 를 지금 받으러. pret Route16 (나무 (41,11), 관문 (27,6), 집 (10,5))"""
+def _before_blaine(map_name, party=None, **story):
+    badges = ["Boulder", "Cascade", "Thunder", "Rainbow", "Soul", "Marsh"]
+    done = {k: True for k in ("starter", "pokedex", "ss_ticket", "hm01", "hideout_giovanni", "fuji", "hm03", "hm04",
+                              "silph_freed", "fought_zapdos", "map_PalletTown", "map_SaffronCity", "lapras")}
+    st = _overworld(party or [_mon(6, 48, [53]), _mon(44, 33, [15]), _mon(131, 27, [57])], badges=badges,
+                    map_name=map_name, story={**done, **story})
+    return st
+
+
+def test_hm02_comes_before_blaine_and_fly_goes_to_pallet_town(monkeypatch):
+    """사용자 승인: 비전머신02 를 강연 전에 받고 태초마을로 난다. pret Route16 (나무 (41,11), 관문 (27,6), 집 (10,5))"""
     from pokemon_ai import guide
-    badges = ["Boulder", "Cascade", "Thunder", "Rainbow", "Soul", "Marsh", "Volcano", "Earth"]
-    team = [_mon(145, 54, [65]), _mon(131, 39, [57])]
-    hm = next(s for s in guide.STAGES if s.key == "hm02")
-    st = _overworld(team, badges=badges, map_name="Route23")
-    st.y = 120
-    assert not hm.done(st)
-    assert "Route22_NorthEntrance at x=8, y=153" in guide.now_line("hm02", st)
-    st.map_name, st.x, st.y = "Route16", 45, 13
-    assert "small tree (needs CUT) at x=41, y=11" in guide.now_line("hm02", st)
+    monkeypatch.setattr(guide, "FLY_GAVE_UP", False)
+    st = _before_blaine("CeruleanCity")
+    st.nearby = ["MAP EDGE SOUTH -> Route5; walk: DOWN 12"]
+    key = lambda: guide.current(st)[1].key
+    now = lambda: guide.now_line(key(), st)
+    assert key() == "hm02" and "go_to SOUTH (Route 5)" in now()
+    st.map_name = "SaffronCity"
+    assert "Route7_EastEntrance" in now()
+    st.map_name, st.x, st.y, st.nearby = "Route16", 45, 13, []
+    assert "small tree (needs CUT) at x=41, y=11" in now()
     st.x, st.y = 35, 8
-    assert "Route16_NorthEntrance_1F at x=27, y=6" in guide.now_line("hm02", st)
+    assert "Route16_NorthEntrance_1F at x=27, y=6" in now()
     st.x, st.y = 15, 7
-    assert "Route16_House at x=10, y=5" in guide.now_line("hm02", st)
+    assert "Route16_House at x=10, y=5" in now()
+    # 받은 뒤: 강연 단계, 집 밖으로 나가 태초마을로 난다
     st.story["hm02"] = True
-    assert hm.done(st)
-    assert "go_to ViridianCity: FLY" in guide.now_line("league", st)
-    # 비행 포켓몬이 없거나 이미 챔피언로드 안이면 건너뛴다
-    st2 = _overworld([_mon(131, 39, [57])], badges=badges, map_name="Route23")
-    assert hm.done(st2)
-    assert hm.done(_overworld(team, badges=badges, map_name="VictoryRoad_2F"))
+    assert key() == "blaine" and "go_to PalletTown: FLY" in now()
+    st.map_name = "Route16_House"
+    assert "go_to Route16 (outside), then go_to PalletTown: FLY" in now()
+    st.map_name = "PalletTown"
+    assert "go_to SOUTH" in now() and "FLY" not in now()
+    # 날기를 못 하면 걸어가는 길
+    monkeypatch.setattr(guide, "FLY_GAVE_UP", True)
+    st.map_name = "CeladonCity"
+    assert "go_to EAST (Route 7)" in now()
+    st.map_name = "SaffronCity"
+    assert "Route6_NorthEntrance" in now()
+
+
+def test_hm02_is_skipped_when_it_would_send_the_game_back(monkeypatch):
+    """사용자 승인: 홍련섬에 이미 간 게임 (게임1~3) 은 비전머신02 없이 바로 리그로. 피드백(game3): 비주기를 이기자마자
+    'Get HM02 FLY' -> 무지개시티까지 되돌아가려 함"""
+    from pokemon_ai import guide
+    monkeypatch.setattr(guide, "FLY_GAVE_UP", False)
+    st = _before_blaine("ViridianCity", map_CinnabarIsland=True)
+    assert guide.current(st)[1].key == "blaine"
+    st.badges = st.badges + ["Volcano"]
+    assert guide.current(st)[1].key == "giovanni"
+    st.badges = st.badges + ["Earth"]
+    assert guide.current(st)[1].key == "league" and "go_to WEST (Route 22)" in guide.now_line("league", st)
+    st.map_name, st.x, st.y = "Route2", 18, 50                 # 이미 되돌아가던 중이면 걸어서 돌아온다 (FLY 가 없으니)
+    assert "FLY" not in guide.now_line("league", st)
+    st.map_name = "SaffronCity"
+    assert "FLY" not in guide.now_line("league", st) and "Route6_NorthEntrance" in guide.now_line("league", st)
+    # 날 포켓몬이나 나무를 벨 포켓몬이 없으면 건너뛴다
+    for party in ([_mon(131, 39, [57]), _mon(44, 33, [15])], [_mon(145, 50, [65]), _mon(131, 39, [57])]):
+        assert guide.current(_before_blaine("SaffronCity", party))[1].key == "blaine"
+
+
+def test_fly_from_cinnabar_to_viridian_only_with_hm02(monkeypatch):
+    from pokemon_ai import guide
+    monkeypatch.setattr(guide, "FLY_GAVE_UP", False)
+    monkeypatch.setattr(guide, "_cinnabar_shop", lambda st: "")
+    st = _before_blaine("CinnabarIsland", map_CinnabarIsland=True)
+    assert "go_to NORTH" in guide.now_line("giovanni", st)
+    st.story["hm02"] = True
+    assert "go_to ViridianCity: FLY" in guide.now_line("giovanni", st)
 
 
 def test_walk_back_to_viridian_when_fly_gave_up(monkeypatch):

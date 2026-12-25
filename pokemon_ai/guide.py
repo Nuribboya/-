@@ -47,6 +47,19 @@ def _has_flyer(st) -> bool:
     return any(m.species_id in FLY_SPECIES for m in getattr(st, "party", []) or [])
 
 
+def _has_cutter(st) -> bool:
+    """16번도로 북쪽 길의 나무 (41,11) 를 벨 수 있는지"""
+    from .agent import Agent
+    return any(m.species_id in Agent.CUT_SPECIES or any(getattr(mv, "id", 0) == 15 for mv in getattr(m, "moves", []))
+               for m in getattr(st, "party", []) or [])
+
+
+def _hm02_done(st) -> bool:
+    """받았거나, 받아도 쓸 수 없거나, 홍련섬에 이미 가서 되돌아가면 손해일 때"""
+    return bool(_s(st, "hm02") or _s(st, "map_CinnabarIsland") or _past_route23(st)
+                or not _has_flyer(st) or not _has_cutter(st))
+
+
 def _badge(name: str) -> Callable[[GameState], bool]:
     return lambda st: name in st.badges
 
@@ -127,6 +140,14 @@ STAGES: list[Stage] = [
           "Cerulean City, then EAST on Route 9 to Route 10. Surf down the river south of the Pokemon Center to the "
           "Power Plant. Inside, walk to ZAPDOS (far west side) and press A. Throw the MASTER BALL (from the Silph "
           "President) right away. If it gets knocked out, the game rewinds to just before the battle.", 50),
+    # 사용자 요청: 비행 포켓몬이 있으면 공중날기 (비전머신02 는 16번도로 집의 여자, pret Route16_House, FLAG_GOT_HM02).
+    # 비주기 뒤에 받으러 가면 상록 -> 디그다굴 -> 갈색 -> 무지개를 왕복한다 -> 노랑시티 옆을 지나는 강연 전에 받고
+    # 태초마을까지 날아간다 (pret 지도 BFS: 1,479 -> 460 걸음). 홍련섬에 이미 간 게임은 되돌아가지 않고 리그로 간다
+    Stage("hm02", "Get HM02 FLY (Route 16, west of Celadon City)", lambda st: _hm02_done(st),
+          "A short side trip for HM02 FLY (then your flying Pokemon can fly you to any town you visited). From Saffron "
+          "City go WEST through the gate to Route 7 and Celadon City, then WEST to Route 16. Cut the small tree on the "
+          "north side, walk through the gate building, and talk to the woman in the house: she gives HM02. Then FLY to "
+          "Pallet Town, on the way to Cinnabar Island.", 45),
     Stage("blaine", "Beat Blaine (Cinnabar Island)", _badge("Volcano"),
           "Teach SURF. From Pallet Town go SOUTH to the water, face it, press A and Surf down Route 21 to Cinnabar "
           "Island. The gym is locked: get the SECRET KEY on B1F of the Pokemon Mansion (burned building). Blaine uses "
@@ -146,14 +167,6 @@ STAGES: list[Stage] = [
           "then SOUTH along Routes 12-15 to Fuchsia City (buy ULTRA BALLs there). Surf SOUTH on Route 19 and WEST on "
           "Route 20 to the Seafoam Islands cave on the east side. Go down the ladders to B3F, push two boulders into "
           "the holes with STRENGTH (go_to does it), then take the ladder to B4F and surf to ARTICUNO.", 50),
-    # 사용자 요청: 비행 포켓몬이 있으면 공중날기. 비전머신02 는 16번도로 집의 여자 (pret Route16_House, FLAG_GOT_HM02).
-    # 상록 -> 2번도로 -> 디그다굴 -> 11번 -> 갈색 -> 6번 -> 노랑 -> 7번 -> 무지개 -> 16번 (나무 (41,11) 를 자르고 관문 북쪽 길)
-    Stage("hm02", "Get HM02 FLY (Route 16, west of Celadon City)",
-          lambda st: _s(st, "hm02") or not _has_flyer(st) or _past_route23(st),
-          "A side trip for HM02 FLY (then your flying Pokemon can fly you to any town you visited). From Viridian City "
-          "go NORTH to Route 2, through Diglett's Cave to Route 11, WEST to Vermilion City, NORTH on Route 6 to "
-          "Saffron City, WEST through the gate to Route 7 and Celadon City, then WEST to Route 16. Cut the small tree "
-          "on the north side, walk through the gate building, and talk to the woman in the house: she gives HM02.", 45),
     Stage("league", "Become Champion (Indigo Plateau)",
           lambda st: st.game_clear,
           "From Viridian City go WEST on Route 22, then NORTH on Route 23 (guards check your badges). Victory Road needs "
@@ -2214,7 +2227,8 @@ STAGE_NOW["giovanni"] = {
     "CinnabarIsland_Gym": "you have the Volcano Badge: leave with go_to CinnabarIsland.",
     "CinnabarIsland": lambda st: ("your Pokemon are hurt: go_to CinnabarIsland_PokemonCenter_1F first." if _hurt(st)
                                   else _cinnabar_shop(st) or
-                                  "go_to NORTH: it surfs up Route 21 to Pallet Town by itself."),
+                                  ("go_to ViridianCity: FLY takes you there." if _flies(st) else
+                                   "go_to NORTH: it surfs up Route 21 to Pallet Town by itself.")),
     "CinnabarIsland_Mart": _mart_before_gym("CinnabarIsland"),
     "CinnabarIsland_PokemonCenter_1F": _center("CinnabarIsland"),
     "Route21_South": "go_to NORTH (keep surfing to Pallet Town).",
@@ -2456,7 +2470,7 @@ STAGE_NOW["league"] = {
     # 사용자: 고급상처약을 사라 -> 노랑시티에서 사고 석영고원으로 날아 돌아온다
     "SaffronCity": lambda st: ("go_to SaffronCity_Mart and buy REVIVE and HYPER POTION for the Elite Four."
                                if saffron_trip(st) else "go_to IndigoPlateau_Exterior: FLY takes you back to the "
-                               "Pokemon League."),
+                               "Pokemon League." if _fly_indigo(st) else _home("SaffronCity", _FLY_HOME)(st)),
     "SaffronCity_Mart": lambda st: (
         (lambda shop: f"use buy with item {shop[0]} and quantity {shop[1]} (the clerk at the counter)." if shop
          else "done shopping: go_to SaffronCity (outside), then go_to IndigoPlateau_Exterior (FLY).")(
@@ -2820,7 +2834,7 @@ def _flies(st) -> bool:
     if FLY_GAVE_UP:
         return False
     knows = any(getattr(mv, "id", 0) == 19 for m in st.party for mv in getattr(m, "moves", []))
-    return knows or _has_flyer(st)
+    return knows or (_has_flyer(st) and _s(st, "hm02"))         # 비전머신02 를 안 받은 게임은 걸어간다
 
 
 def _walk_route16(st):
@@ -2873,3 +2887,32 @@ for _m, _door in (("Route16_House", "Route16"), ("Route16_NorthEntrance_1F", "Ro
 for _m in ("DiglettsCave_B1F", "DiglettsCave_NorthEntrance"):
     STAGE_NOW["league"].setdefault(_m, _home(_m, f"go_to {'DiglettsCave_NorthEntrance' if _m.endswith('B1F') else 'Route2'} "
                                              "(outside), then " + _FLY_HOME))
+
+
+# ---- 비전머신02 를 강연 전에: 썬더 (발전소/10번도로) 나 노랑시티에서 바로 간다. 노랑시티까지는 강연 단계와 같은 길
+for _m in ("PowerPlant", "Route10", "Route10_PokemonCenter_1F", "Route9", "CeruleanCity", "CeruleanCity_PokemonCenter_1F",
+           "Route5", "Route5_SouthEntrance", "SaffronCity_Gym"):
+    STAGE_NOW["hm02"].setdefault(_m, STAGE_NOW["blaine"][_m])
+
+
+def _fly_south(st) -> str:
+    """받은 뒤: 홍련섬에 가 봤으면 바로 홍련섬, 아니면 태초마을 (남쪽 바다가 21번수로) 로 난다"""
+    town = "CinnabarIsland" if _s(st, "map_CinnabarIsland") else "PalletTown"
+    return f"go_to {town}: FLY takes you there (go_to teaches FLY first if nobody knows it), on the way to Blaine."
+
+
+def _air_blaine(m: str, walk, door: str = ""):
+    def now(st):
+        if m.endswith("City") and _hurt(st):
+            return f"your Pokemon are hurt: go_to {m}_PokemonCenter_1F first."
+        if _flies(st):
+            return (f"go_to {door} (outside), then " if door else "") + _fly_south(st)
+        return walk(st) if callable(walk) else walk
+    return now
+
+
+for _m, _door in (("Route16", ""), ("CeladonCity", ""), ("Route7", ""), ("Route16_House", "Route16"),
+                  ("Route16_NorthEntrance_1F", "Route16 at x=1, y=3"), ("Route7_EastEntrance", "Route7 at x=1, y=5")):
+    STAGE_NOW["blaine"][_m] = _air_blaine(_m, _WALK_HOME[_m], _door)
+for _m in ("SaffronCity", "Route6", "VermilionCity", "Route11", "Route2", "Route5", "CeruleanCity"):
+    STAGE_NOW["blaine"][_m] = _air_blaine(_m, STAGE_NOW["blaine"][_m])
