@@ -11318,6 +11318,30 @@ def test_oaks_long_talk_is_read_in_one_action(tmp_path, monkeypatch):
     assert agent.do_press(["A"]) == "Pressed 1 button(s): A"
 
 
+def test_a_filler_pokemon_takes_no_exp_from_the_wanted_team(tmp_path, monkeypatch, plan):
+    """피드백(3회차 game3/4): 꼬부기 Lv7 과 자리만 채우는 RATTATA Lv3 인데 RATTATA 가 맨 앞"""
+    rat, turtle, foe = _mon(19, 3, [33], 15, 15), _mon(7, 7, [33], 23, 23), _mon(16, 4, [33], 16, 16)
+    st = _overworld([rat, turtle])
+    agent, _ = _scripted_agent(tmp_path, monkeypatch, [st])
+    agent.team, agent.TEAM_TARGET, plan.WANT = "core", 5, (7, 143, 46, 84, 58)
+    assert agent._trainee_slot(st) == 1                                              # 꼬부기를 다시 맨 앞으로
+    st.party = [turtle, rat]
+    assert agent._trainee_slot(st) is None
+    battle = _battle_state([turtle, rat], "wild", active=turtle, enemy=foe)
+    assert agent._trainees(battle, foe) == []
+    st.party, turtle.hp = [rat, turtle], 0
+    assert agent._trainee_slot(st) is None                                           # 쓰러져 있으면 그대로
+    bird = _mon(84, 3, [64], 15, 15)
+    turtle.hp, st.party = 23, [turtle, rat, bird]
+    assert agent._trainee_slot(st) == 2                                              # 엔트리 포켓몬은 키운다
+    battle = _battle_state([turtle, bird], "wild", active=turtle, enemy=foe)
+    agent.do_switch = lambda who: "to " + who
+    agent._switch_lock = (7, 7, foe.species_id, foe.max_hp)
+    assert agent._wild_plan(battle, [], turtle.moves)[0] is None                     # 방금 들어왔으면 또 바꾸지 않는다
+    agent._switch_lock = None
+    assert "to DODUO Lv3" in agent._wild_plan(battle, [], turtle.moves)[0]
+
+
 def _plan_league(tmp_path, monkeypatch, plan, levels, where="VictoryRoad_2F", at=(46, 11)):
     from pokemon_ai.firered import STORY_FLAGS
     plan.WANT = (4, 131, 50)
@@ -11853,7 +11877,7 @@ def test_wanted_team_is_trained_first(tmp_path, monkeypatch, plan):
     agent.team, agent.TEAM_TARGET = "core", 3
     assert agent._core(st) == {(9, 50), (41, 40), (46, 39)}
     plan.WANT = (7, 143, 84, 32)
-    assert agent._core(st) == {(9, 50), (34, 30), (41, 40)} and agent._trainee_slot(st) == 3
+    assert agent._core(st) == {(9, 50), (34, 30)} and agent._trainee_slot(st) == 3
 
 
 def test_nidoran_hunt_on_route3_ends(tmp_path, monkeypatch, plan):

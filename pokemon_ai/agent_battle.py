@@ -73,6 +73,9 @@ class BattleMixin:
         """team=core: 키울 3마리 (레벨 높은 순 3마리). even 이면 None (모두 키움)"""
         if getattr(self, "team", "even") != "core" or not st.party:
             return None
+        if entry_plan.WANT:
+            # 피드백(3회차 game3/4): 엔트리가 다 모이기 전이라 빈자리에 RATTATA Lv3 이 들어가 맨 앞에서 경험치를 가져감
+            return {(m.species_id, m.level) for m in st.party if entry_plan.line_of(m.species_id)}
         best = sorted(st.party, key=lambda m: (not entry_plan.line_of(m.species_id), -m.level))[:self.TEAM_TARGET]
         return {(m.species_id, m.level) for m in best}
 
@@ -156,6 +159,10 @@ class BattleMixin:
             if below:
                 return max(below, key=lambda im: (im[1].level, -im[0]))[0]
         if not cands:
+            if entry_plan.WANT and not (entry_plan.line_of(party[0].species_id) and party[0].hp > 0):
+                # 맨 앞이 엔트리가 아니면 (자리만 채우는 포켓몬) 엔트리 중 가장 센 포켓몬을 되돌려 놓는다
+                return max(((i, m) for i, m in enumerate(party) if m.hp > 0 and entry_plan.line_of(m.species_id)),
+                           key=lambda im: im[1].level, default=(None,))[0]
             return None
         if entry_plan.WANT:              # 추천 엔트리: 가장 뒤처진 포켓몬부터 (높은 쪽부터 키우면 나머지는 그대로 남는다)
             return min(cands, key=lambda im: (not any(mv.power for mv in im[1].moves), im[1].level))[0]
@@ -453,7 +460,8 @@ class BattleMixin:
                 self._train_back = key
                 return (f"{me.species} is training but its HP is low, so the strong {strong.species} comes back: "
                         + self.do_switch(f"{strong.species} Lv{strong.level}")), None
-        if me.level >= top - 2 and getattr(self, "_train_key", None) != key and not self._vr_strong_lead(st):
+        if me.level >= top - 2 and getattr(self, "_train_key", None) != key and not self._vr_strong_lead(st) \
+                and not self._just_switched_in(st):      # 피드백(game3): 방금 들어온 SQUIRTLE 을 바로 RATTATA 로 또 바꿈
             t = self._trainees(st, foe)
             if t:
                 self._train_key = key
