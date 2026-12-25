@@ -6267,6 +6267,19 @@ def test_hm02_is_skipped_when_it_would_send_the_game_back(monkeypatch):
         assert guide.current(_before_blaine("SaffronCity", party))[1].key == "blaine"
 
 
+def test_loss_to_the_route22_rival_is_reported(tmp_path, monkeypatch):
+    """피드백(game2): 22번도로에서 두 번 전멸했는데 보고에 배틀 과정이 없었다"""
+    st = _before_blaine("Route22", map_CinnabarIsland=True)
+    st.badges = st.badges + ["Volcano", "Earth"]
+    agent, _ = _scripted_agent(tmp_path, monkeypatch, [st])
+    agent.workdir.mkdir(parents=True, exist_ok=True)
+    note = agent.workdir / "gym_last_loss.txt"
+    note.write_text("Route22\nloss 2: FLAMETHROWER > THUNDER", encoding="utf-8")
+    assert "loss 2: FLAMETHROWER" in agent._gym_loss_text(st)
+    note.write_text("ViridianCity_Gym\nloss 1: SURF", encoding="utf-8")
+    assert agent._gym_loss_text(st) == ""
+
+
 def test_route2_below_the_cut_tree_goes_through_the_east_building():
     """피드백(game1 STUCK): 2번도로 (11,14) 에서 'go_to ViridianCity' no route 6번"""
     from pokemon_ai import guide

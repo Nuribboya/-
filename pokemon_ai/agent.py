@@ -352,7 +352,9 @@ class Agent(WalkMixin, FightMixin, BattleMixin, ItemsMixin, MovesMixin, EventsMi
             gym, text = (self.workdir / "gym_last_loss.txt").read_text(encoding="utf-8").split("\n", 1)
             here = guide.current(st)[1]
             town = getattr(here, "title", "")
-            return text if gym.replace("_Gym", "")[:7] in town.replace(" ", "") else ""
+            # 피드백(game2): 22번도로에서 두 번 전멸했는데 누구에게 어떻게 졌는지 안 보였다 -> 리그 단계는 길 위의 라이벌도
+            late = here is not None and here.key == "league" and not gym.endswith("_Gym")
+            return text if late or gym.replace("_Gym", "")[:7] in town.replace(" ", "") else ""
         except Exception:
             return ""
 
