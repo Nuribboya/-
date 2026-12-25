@@ -5423,20 +5423,27 @@ def test_mansion_statue_answers_yes():
     st = _overworld([_mon(3, 54, [22])], map_name="PokemonMansion_1F")
     st.puzzle = {"switch": False}
     agent = Agent.__new__(Agent)
-    pressed = []
+    pressed, frames = [], []
 
     class Bridge:
+        need = 3                                 # 글 넘기기, YES, 'Who wouldn't?' 닫기
+
         def press(self, b, hold=0, wait=0):
             pressed.append(b)
-            if pressed.count("A") == 3:          # 글 넘기기, YES, 'Who wouldn't?' 닫기
+            frames.append(hold + wait)
+            if pressed.count("A") == self.need:
                 st.puzzle = {"switch": True}
 
         def wait(self, n):
-            pass
+            frames.append(n)
     agent.bridge = Bridge()
     agent.mem = type("M", (), {"state": lambda self: st})()
     out = agent._mansion_switch_yes()
     assert pressed == ["A", "A", "A", "B"] and "switch is now ON" in out, (pressed, out)
+    assert sum(frames) < 240                     # 석상마다 1000프레임 넘게 서 있지 않는다
+    pressed.clear()
+    st.puzzle, Bridge.need = {"switch": False}, 30      # 글자 속도가 느린 게임: 글이 다 나올 때까지 더 누른다
+    assert "switch is now ON" in agent._mansion_switch_yes() and pressed == ["A"] * 30 + ["B"]
 
 
 def test_north_only_sign_is_talked_to_from_below():
@@ -9630,6 +9637,8 @@ def test_screen_progress_and_goal_follow_the_guide(tmp_path):
     assert ss.progress(a) >= 4 > 2 > ss.progress(b) >= 1
     assert ss.progress(_snap("Route3", _TURBO, 8, clear=True)) == 9.0
     assert ss.goal(b, {}) == "Beat Misty"
+    assert ss.goal(_blizzard_state(), {}) == "Get Blizzard for Lapras"
+    assert ss.goal(_blizzard_state(tm14=True), {}) == "Become Champion"
     assert [ss.nice_name(x) for x in ("LT. SURGE", "FARFETCH'D", "MR. MIME")] == ["Lt. Surge", "Farfetch'd", "Mr. Mime"]
     keep = dict(guide.GYM_LOSSES)
     ss.goal(b, {"CeruleanCity_Gym": 9})                                  # 게임마다 진 기록이 달라서 목표도 다르다
@@ -11180,3 +11189,111 @@ def test_watching_a_move_is_short_unless_it_may_knock_out(tmp_path, monkeypatch)
         frames[name] = n[0]
         assert ("READ OUT" in out) == (name == "weak"), out
     assert frames["tough"] <= agent.WATCH * 24 + 260 and game.foe.hp == 0
+
+
+def _ice_team(lapras=(54, 34, 109, 57), level=31):
+    """game4 의 팀: 라프라스에게 얼음 공격기가 없고 (MIST/BODY SLAM/CONFUSE RAY/SURF), 피죤이 공중날기를 안다"""
+    return [_mon(6, 51, [91, 53, 163], hp=150, max_hp=150), _mon(131, level, lapras, hp=129, max_hp=129),
+            _mon(16, 27, [19, 98], hp=66, max_hp=66)]
+
+
+def _blizzard_state(map_name="IndigoPlateau_Exterior", **story):
+    flags = ("starter", "pokedex", "ss_ticket", "hm01", "hideout_giovanni", "fuji", "hm02", "hm03", "hm04", "silph_freed",
+             "fought_zapdos", "map_IndigoPlateau", "map_CinnabarIsland")
+    return _overworld(_ice_team(), bag={"Items": [("HYPER POTION", 8)]}, badges=fr.BADGE_NAMES, map_name=map_name,
+                      story={**dict.fromkeys(flags, True), **story})
+
+
+def test_blizzard_trip_is_for_a_lapras_without_an_ice_move():
+    """사용자 결정 (game4): 석영고원에 도착하면 홍련섬에서 TM14 를 가져와 라프라스에게. 얼음 기술이 있거나 (game1, game2) 곧
+    스스로 배우거나 (game3, Lv25) 날아갔다 올 수 없으면 가지 않는다"""
+    from pokemon_ai import guide
+    now = lambda st: guide.now_line("league", st)
+    st = _blizzard_state()
+    assert guide.current(st)[1].key == "league" and guide.ice_trip(st)
+    assert "go_to CinnabarIsland: FLY" in now(st) and "BLIZZARD" in now(st)
+    for story in ({"tm14": True}, {"map_IndigoPlateau": False}, {"map_CinnabarIsland": False}):
+        assert not guide.ice_trip(_blizzard_state(**story)), story
+    for team in (_ice_team((54, 34, 58, 57)), _ice_team(level=25), _ice_team()[::2]):
+        st.party = team
+        assert not guide.ice_trip(st) and "Cinnabar" not in now(st), now(st)
+    st = _blizzard_state(hm02=False)
+    st.party[2].moves = st.party[2].moves[1:]
+    assert not guide.ice_trip(st)                                         # 아무도 날지 못한다
+    # 센터 안에서는 먼저 밖으로 (건물 안에서는 날 수 없다), 다쳤으면 어디서든 회복부터
+    inside = _blizzard_state("IndigoPlateau_PokemonCenter_1F")
+    assert now(inside).index("go_to IndigoPlateau_Exterior") < now(inside).index("go_to CinnabarIsland")
+    for where, heal in (("IndigoPlateau_PokemonCenter_1F", "Nurse"), ("IndigoPlateau_Exterior", "IndigoPlateau_PokemonCenter_1F"),
+                        ("CinnabarIsland", "CinnabarIsland_PokemonCenter_1F")):
+        for got in (False, True):
+            st = _blizzard_state(where, tm14=got)
+            st.party[0].hp = 20
+            assert f"go_to {heal}" in now(st) and "BLIZZARD" not in now(st), now(st)
+    # 홍련섬: 가지러 갈 때는 저택, 가져왔으면 상록시티를 거치지 않고 바로 석영고원으로. 석영고원에서는 원래 하던 일
+    assert "go_to PokemonMansion_1F" in now(_blizzard_state("CinnabarIsland"))
+    assert "go_to IndigoPlateau_Exterior: FLY" in now(_blizzard_state("CinnabarIsland", tm14=True))
+    assert "go_to PokemonLeague_LoreleisRoom" in now(_blizzard_state("IndigoPlateau_PokemonCenter_1F", tm14=True))
+
+
+# pret PokemonMansion_*: 층과 스위치 상태마다 걸어서 이어진 출구 / 석상 / TM14 (충돌 지도로 구한 구역), 그리고 출구가 가는 곳
+_MANSION = {
+    "1F": {False: [{(8, 33), (10, 13), (5, 5)}, {(25, 27)}], True: [{(8, 33), (10, 13), (5, 5)}, {(25, 27), (34, 33)}]},
+    "2F": {False: [{(6, 14), (9, 14), (9, 3), (2, 16)}, {(34, 22)}], True: [{(6, 14), (9, 14), (2, 16)}, {(9, 3)}, {(34, 22)}]},
+    "3F": {False: [{(8, 3), (12, 5)}, {(11, 11)}, {(34, 18), (18, 18)}],
+           True: [{(8, 3), (12, 5), (34, 18), (18, 18)}, {(11, 11)}]},
+    "B1F": {False: [{(34, 29), (24, 29), (27, 5), (23, 4)}], True: [{(34, 29), (24, 29)}, {(27, 5), (23, 4)}]}}
+_MANSION_DOORS = {("1F", 10, 13): ("2F", 6, 14), ("2F", 6, 14): ("1F", 10, 13), ("2F", 9, 3): ("3F", 8, 3),
+                  ("3F", 8, 3): ("2F", 9, 3), ("2F", 9, 14): ("3F", 11, 11), ("3F", 11, 11): ("2F", 9, 14),
+                  ("2F", 34, 22): ("3F", 34, 18), ("3F", 34, 18): ("2F", 34, 22), ("3F", 18, 18): ("1F", 25, 27),
+                  ("1F", 25, 27): ("B1F", 34, 29), ("B1F", 34, 29): ("1F", 25, 27),
+                  ("1F", 8, 33): ("out", 0, 0), ("1F", 34, 33): ("out", 0, 0)}
+_MANSION_STATUES = {"1F": {(5, 5)}, "2F": {(2, 16)}, "3F": {(12, 5)}, "B1F": {(24, 29), (27, 5)}}
+
+
+def _mansion_moves(spot, on):
+    """(갈 곳 (x, y), 거기서 할 일을 한 뒤의 (층, x, y, 스위치)). 구역 안에서만 걸을 수 있다"""
+    floor, x, y = spot
+    zone = next(z for z in _MANSION[floor][on] if (x, y) in z)
+    for tx, ty in sorted(zone):
+        if (tx, ty) in _MANSION_STATUES[floor]:
+            yield (tx, ty), (floor, tx, ty, not on)
+        elif (floor, tx, ty) in _MANSION_DOORS:
+            yield (tx, ty), (*_MANSION_DOORS[(floor, tx, ty)], on)
+        else:
+            yield (tx, ty), (floor, tx, ty, on)
+
+
+def test_blizzard_trip_never_gets_lost_in_the_mansion():
+    """석상 스위치 하나가 네 층의 벽을 한꺼번에 바꾼다. 정문에서 갈 수 있는 모든 자리에서 (스위치 두 상태, 눈보라를 줍기 전과 뒤,
+    크게 다쳤을 때) 안내만 따라가면 눈보라를 줍고 밖으로 나온다"""
+    import re
+    from pokemon_ai import guide
+    spots, todo = set(), [("1F", 8, 33, False), ("1F", 8, 33, True)]
+    while todo:
+        s = todo.pop()
+        if s not in spots and s[0] != "out":
+            spots.add(s)
+            todo += [t for _, t in _mansion_moves(s[:3], s[3])]
+    assert len(spots) > 20 and {("B1F", 23, 4, True), ("3F", 11, 11, False)} <= spots
+    for start in spots:
+        for got, hurt in ((False, False), (True, False), (False, True)):
+            floor, x, y, on = start
+            st, trail = _blizzard_state(tm14=got), [start]
+            if hurt:
+                st.party[0].hp = 20                                       # 가장 센 포켓몬이 쓰러지기 직전
+            while floor != "out":
+                st.map_name, st.x, st.y, st.puzzle = f"PokemonMansion_{floor}", 0, 0, {"switch": on}
+                moves = dict(_mansion_moves((floor, x, y), on))
+                st.nearby = [_exit_line(ex, ey, "there") if (ex, ey) in moves else
+                             f"EXIT (door/stairs/mat) at x={ex}, y={ey} -> there (far; no walkable path from here)"
+                             for f, ex, ey in _MANSION_DOORS if f == floor]
+                line = guide.now_line("league", st)
+                xy = re.search(r"go_to [\w ]+ at x=(\d+), y=(\d+)", line)
+                xy = tuple(map(int, xy.groups())) if xy else (8, 33)      # 'go_to CinnabarIsland (the door at the bottom)'
+                assert xy in moves and len(trail) < 14, (line, trail)
+                if (floor, *xy) == ("B1F", 23, 4):
+                    assert not hurt
+                    st.story["tm14"] = got = True
+                floor, x, y, on = moves[xy]
+                trail.append((floor, x, y, on))
+            assert got or hurt, trail

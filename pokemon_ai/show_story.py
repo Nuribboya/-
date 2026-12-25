@@ -78,6 +78,8 @@ def goal(st, losses: dict) -> str:
     guide.GYM_LOSSES.clear()
     guide.GYM_LOSSES.update(losses)
     stage = guide.current(st)[1]
+    if stage and stage.key == "league" and guide.ice_trip(st):
+        return "Get Blizzard for Lapras"
     return GOALS.get(stage.key, stage.title) if stage else "The game is beaten!"
 
 

@@ -2986,3 +2986,99 @@ for _m in (*_TO_CINNABAR, "CinnabarIsland", "CinnabarIsland_Mart"):
     STAGE_NOW["league"][_m] = _rival_stop(_m, STAGE_NOW["league"].get(_m) or (
         "done shopping: leave with go_to CinnabarIsland." if _m == "CinnabarIsland_Mart" else STAGE_NOW["giovanni"][_m]))
 STAGE_NOW["league"].setdefault("CinnabarIsland_PokemonCenter_1F", _center("CinnabarIsland"))
+
+
+# ---- 눈보라 (TM14) 가지러 다녀오기 ------------------------------------------------------------------------------------
+# 사용자 결정 (12/25, game4): 라프라스가 Lv31 에 배우는 ICE BEAM 을 놓쳐 얼음 공격기가 없다 (목호의 DRAGONITE 에게 4배,
+# DRAGONAIR 와 AERODACTYL 에게 2배). 석영고원에 도착하면 홍련섬으로 날아가 포켓몬저택 지하 (23,4) 에서 가져오고, 가르치는
+# 것은 go_to 가 스스로 한다 (agent._tm_to_teach).
+# 열쇠를 가지러 갔을 때 안 주운 까닭: 석상 (27,5) 바로 옆방이지만 벽이 있어 27걸음을 돌아가야 해서 '지나가다 줍기' (10걸음) 밖
+# 이었다. 길은 pret 지도 네 층 x 스위치 두 상태로 계산했다 (들어갈 때 234걸음, 나올 때 142걸음, 석상 세 번):
+#   1F 계단 (10,13) -> 2F 계단 (9,3) [꺼짐일 때만 닿는다: 켜져 있으면 석상 (2,16)] -> 3F 석상 (12,5) 켜기 -> 구멍 (18,18) ->
+#   1F 계단 (25,27) -> 지하 석상 (24,29) 끄기 -> TM14 -> 석상 (24,29) 켜기 -> 계단 (34,29) -> 1F 옆문 (34,33)
+ICE_BEAM_LEVEL = 31      # pret level_up_learnsets.h: 그보다 낮은 라프라스는 곧 스스로 배운다
+_WHY_ICE = "your LAPRAS has no Ice move, and Ice does 4x damage to Lance's DRAGONITE: TM14 BLIZZARD "
+
+
+def ice_trip(st) -> bool:
+    """눈보라를 가지러 가야 하는지 (석영고원에 가 봤고, 홍련섬까지 날아갔다 올 수 있을 때)"""
+    return bool(league_ready(st) and _fly_indigo(st) and _s(st, "map_CinnabarIsland") and not _s(st, "tm14")
+                and any(m.species_id == 131 and m.level >= ICE_BEAM_LEVEL
+                        and not any(mv.power and mv.type == "ICE" for mv in m.moves) for m in st.party))
+
+
+def _ice_first(line: str, orig):
+    """눈보라를 가지러 갈 때는 line, 아니면 (다쳤을 때도) 원래 안내"""
+    def now(st):
+        if ice_trip(st) and not _hurt(st):
+            return line
+        return orig(st) if callable(orig) else orig
+    return now
+
+
+def _back_to_plateau(orig):
+    """석영고원에 가 본 게임이 홍련섬에 있으면 상록시티를 거치지 않고 바로 날아간다"""
+    def now(st):
+        if _fly_indigo(st) and not _hurt(st):
+            return "go_to IndigoPlateau_Exterior: FLY takes you back to the Pokemon League."
+        return orig(st) if callable(orig) else orig
+    return now
+
+
+def _ice_mansion(floor: str):
+    def now(st):
+        on = bool((getattr(st, "puzzle", {}) or {}).get("switch"))
+        leave = not ice_trip(st) or _badly_hurt(st)              # 많이 다쳤으면 나가서 회복하고 다시 온다
+        opens = lambda x, y: _exit_open(st, x, y)
+        statue = lambda x, y, why: (f"go_to sign or machine at x={x}, y={y} (the statue), press A and answer YES: its secret "
+                                    f"switch {why}.")
+        if floor == "1F":
+            if leave and opens(34, 33):
+                return "go_to CinnabarIsland at x=34, y=33 (the side door out of the mansion)."
+            if opens(25, 27):
+                return ("go_to PokemonMansion_B1F at x=25, y=27 (stairs down)" +
+                        (" and press the switch there: it opens the side door." if leave else
+                         ": TM14 BLIZZARD for LAPRAS is in the basement."))
+            if leave:
+                return "go_to CinnabarIsland (the door at the bottom) and leave the mansion."
+            return "go_to PokemonMansion_2F at x=10, y=13 (stairs up), on the way to TM14 BLIZZARD for LAPRAS."
+        if floor == "2F":
+            if leave and opens(6, 14):
+                return "go_to PokemonMansion_1F at x=6, y=14 (stairs down) and leave the mansion."
+            for x, y in ((9, 3), (34, 22)):
+                if opens(x, y):
+                    return f"go_to PokemonMansion_3F at x={x}, y={y} (stairs up)."
+            return statue(2, 16, "opens the way to the stairs at the top left")
+        if floor == "3F":
+            if opens(18, 18):
+                return ("go_to PokemonMansion_1F at x=18, y=18 (the hole in the floor): you fall to the part of 1F with the "
+                        "stairs to the basement.")
+            if opens(11, 11):
+                return "this room is a dead end: go_to PokemonMansion_2F at x=11, y=11 (stairs down)."
+            if leave:
+                return "go_to PokemonMansion_2F at x=8, y=3 (stairs down) and leave the mansion."
+            return statue(12, 5, "opens the way to the holes in the floor")
+        stairs = opens(34, 29)                                   # 지하: 켜져 있으면 계단 쪽과 TM14 쪽이 서로 막힌다
+        if not leave and on == stairs:
+            return statue(24, 29, "opens the way to TM14 BLIZZARD")
+        if not leave:
+            return "go_to Poke Ball at x=23, y=4 and press A: it is TM14 BLIZZARD for LAPRAS."
+        if not stairs:
+            return statue(27, 5, "opens the way to the stairs")
+        if not on:                                               # 1F 옆문은 켜져 있을 때만 이어진다
+            return statue(24, 29, "opens the side door upstairs") + " (NOT the statue at x=27, y=5.)"
+        return "go_to PokemonMansion_1F at x=34, y=29 (the stairs up) and leave the mansion."
+    return now
+
+
+STAGE_NOW["league"].update({
+    "IndigoPlateau_PokemonCenter_1F": _ice_first(
+        _WHY_ICE + "lies in the Pokemon Mansion on Cinnabar Island. Get it first: go_to IndigoPlateau_Exterior, then go_to "
+        "CinnabarIsland (FLY takes you there).", _plateau_center),
+    "IndigoPlateau_Exterior": _ice_first(
+        "go_to CinnabarIsland: FLY takes you there. " + _WHY_ICE + "lies in the Pokemon Mansion.", _plateau_outside),
+    "CinnabarIsland": _ice_first(
+        "go_to PokemonMansion_1F (the burned house at x=8, y=3): " + _WHY_ICE + "lies in its basement.",
+        _back_to_plateau(STAGE_NOW["league"]["CinnabarIsland"])),
+    **{f"PokemonMansion_{_f}": _ice_mansion(_f) for _f in ("1F", "2F", "3F", "B1F")},
+})

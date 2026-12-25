@@ -508,11 +508,12 @@ class EventsMixin:
         # 스위치 깃발은 'Who wouldn't?' 를 닫은 뒤에 바뀐다 -> B 로 닫고 (A 는 석상에 다시 말을 걺) 바뀔 때까지 확인
         # 피드백(game4): 위 방법도 '안 바뀜' 반복 -> 대화가 어느 단계에 있든 통하게, A 를 한 번씩 누르고 깃발을 확인한다.
         # (글 넘기기 -> YES -> 'Who wouldn't?' 닫기 순서. 깃발이 바뀌는 즉시 멈춰 석상에 다시 말을 걸지 않는다)
+        # 한 번 누를 때마다 확인하므로 길게 기다릴 까닭이 없다 (전에는 1000프레임 넘게 서 있었다): 글이 찍히는 동안의 A 는
+        # 글만 재촉하고, YES/NO 창에서는 기본 커서인 YES, 깃발은 'Who wouldn't?' 를 닫는 순간 바뀐다 (pret pokemon_mansion.inc)
         before = bool((st0.puzzle or {}).get("switch"))
-        self.bridge.wait(300)
         after, presses = before, 0
-        for presses in range(1, 7):
-            self.bridge.press("A", hold=6, wait=250)
+        for presses in range(1, 46):
+            self.bridge.press("A", hold=6, wait=34)
             after = bool((self.mem.state().puzzle or {}).get("switch"))
             if after != before:
                 break
