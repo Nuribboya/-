@@ -10,26 +10,32 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
-NIDORAN, SNORLAX, LAPRAS, EEVEE, PARAS, DODUO, PIKACHU = 32, 143, 131, 133, 46, 84, 25
-# 진화 계열의 첫 번호 -> 같은 계열로 치는 번호들
+NIDORAN, SNORLAX, LAPRAS, PARAS, DODUO, PIKACHU = 32, 143, 131, 46, 84, 25
+MANKEY, DIGLETT, DROWZEE, GROWLITHE, FLAREON, JOLTEON = 56, 50, 96, 58, 136, 135
+# 계열 -> 같은 계열로 치는 번호들. 이브이는 판마다 다르게 진화시켜서 진화한 쪽 번호로 부른다
 LINES = {1: (1, 2, 3), 4: (4, 5, 6), 7: (7, 8, 9), NIDORAN: (32, 33, 34), SNORLAX: (143,), LAPRAS: (131,),
-         EEVEE: (133, 136), PARAS: (46, 47), DODUO: (84, 85), PIKACHU: (25, 26)}
+         FLAREON: (133, 136), JOLTEON: (133, 135), PARAS: (46, 47), DODUO: (84, 85), PIKACHU: (25, 26),
+         MANKEY: (56, 57), DIGLETT: (50, 51), DROWZEE: (96, 97), GROWLITHE: (58, 59)}
 NAMES = {1: "VENUSAUR", 4: "CHARIZARD", 7: "BLASTOISE", NIDORAN: "NIDOKING", SNORLAX: "SNORLAX", LAPRAS: "LAPRAS",
-         EEVEE: "FLAREON", PARAS: "PARASECT", DODUO: "DODRIO", PIKACHU: "RAICHU"}
-# 사용자: '썬더 필수였던걸 빼자, 추천하는 파티만 데려가고' -> Game8 의 팀 그대로. 이상해꽃 팀의 망나뇽만 라프라스로 바꿨다
-# (미뇽은 사파리존 낚시로만 나오고 Lv55 에야 망나뇽이 된다). 앞의 3마리 = 센 3마리만 키우는 판 (team core): 사천왕
-# 모의전에서 추천 목록의 두 마리 조합 가운데 가장 멀리 간 것. 6마리 모두 = 균등하게 키우는 판 (team even)
-PLANS = {"BULBASAUR": (1, LAPRAS, SNORLAX, NIDORAN, EEVEE, PARAS),
-         "CHARMANDER": (4, LAPRAS, PIKACHU, NIDORAN, SNORLAX, PARAS),
-         "SQUIRTLE": (7, SNORLAX, DODUO, NIDORAN, PIKACHU, PARAS)}
-# 돌을 써야 하는 포켓몬
-STONES = {33: "MOON STONE", 133: "FIRE STONE", 25: "THUNDER STONE"}
+         FLAREON: "FLAREON", JOLTEON: "JOLTEON", PARAS: "PARASECT", DODUO: "DODRIO", PIKACHU: "RAICHU",
+         MANKEY: "PRIMEAPE", DIGLETT: "DUGTRIO", DROWZEE: "HYPNO", GROWLITHE: "ARCANINE"}
+# 사용자: '게임1~3 은 스타팅별로 다 다른 엔트리로 5마리, 게임4 는 가장 추천하는 포켓몬으로 4마리'. 게임1~3 은 한 마리도 겹치지
+# 않는다. 사천왕 모의전에서 고른 것: 5마리는 스타팅 말고 12종을 셋으로 나눈 것 가운데, 4마리는 모든 조합 가운데 가장 멀리 간 것.
+# 비전머신 담당 (풀베기/파도타기/괴력) 이 팀마다 안에 있다. 첫 번호 = 스타팅
+PLANS = {1: (1, NIDORAN, PIKACHU, FLAREON, MANKEY),
+         2: (4, LAPRAS, JOLTEON, DIGLETT, DROWZEE),
+         3: (7, SNORLAX, PARAS, DODUO, GROWLITHE),
+         4: (7, SNORLAX, DODUO, DIGLETT)}
 MARK = "entry_plan.on"
-# 풀숲에서 기다리는 곳: 맵 -> (계열, 단계들, 걸을 줄, 이만큼 돌아도 없으면 그만둠, 안내에 쓸 이름). pret wild_encounters:
-# 피카츄 5%, 니드런♂ 14%, 두두 35%. 줄은 pret map.bin 의 풀숲 (들어온 쪽에서 가까운 곳)
-SPOTS = {"ViridianForest": (PIKACHU, ("brock",), [(x, 56) for x in range(31, 42)], 60, "PIKACHU"),
-         "Route3": (NIDORAN, ("misty",), [(x, 13) for x in range(34, 46)], 40, "NIDORAN♂"),
-         "Route16": (DODUO, ("hideout", "tower"), [(x, 6) for x in range(33, 42)], 40, "DODUO")}
+# 풀숲에서 기다리는 곳: 맵 -> (계열들, 단계들, 걸을 줄, 이만큼 돌아도 없으면 그만둠). pret wild_encounters: 피카츄 5%,
+# 니드런♂ 14%, 망키 10%, 디그다 95%, 슬리프 25%, 가디 10%, 두두 35%. 줄은 pret map.bin 의 풀숲/동굴 바닥 (들어온 쪽에서 가까운 곳)
+SPOTS = {"ViridianForest": ((PIKACHU,), ("brock",), [(x, 56) for x in range(31, 42)], 60),
+         "Route3": ((NIDORAN, MANKEY), ("misty",), [(x, 13) for x in range(34, 46)], 50),
+         "Route11": ((DROWZEE,), ("surge",), [(x, 13) for x in range(18, 31)], 40),
+         "DiglettsCave_B1F": ((DIGLETT,), ("surge",), [(x, 70) for x in range(74, 80)], 20),
+         "Route7": ((GROWLITHE,), ("erika", "hideout", "tower"), [(x, 4) for x in range(11, 19)], 50),
+         "Route16": ((DODUO,), ("hideout", "tower"), [(x, 6) for x in range(33, 42)], 40)}
+CAVE = "DiglettsCave_"
 STORE = "CeladonCity_DepartmentStore_"
 MANSION = "CeladonCity_Condominiums_"
 STONE_PRICE = 2100
@@ -39,18 +45,21 @@ BOXED: set = set()         # PC 박스에 있는 포켓몬 번호 (agent 가 채
 HUNTS: dict = {}          # 맵 -> 풀숲을 돈 횟수
 
 
-def begin(workdir: Path, starter: str, team: str, st=None) -> None:
-    """스타팅을 받기 전의 판이면 표시를 남기고 켠다. 표시가 있는 판은 다시 켜도 이어서 켜진다"""
+def begin(workdir: Path, st=None) -> bool:
+    """스타팅을 받기 전의 판이면 표시를 남기고 켠다. 표시가 있는 판은 다시 켜도 이어서 켜진다. True = 방금 켰다"""
     global WANT
-    if WANT or starter not in PLANS:
-        return
+    game = re.fullmatch(r"game(\d+)", Path(workdir).name)
+    if WANT or not game:
+        return False
     mark = Path(workdir) / MARK
     story = getattr(st, "story", None) or {}
     fresh = st is not None and bool(story) and not story.get("starter") and not st.party and not st.in_battle
     if fresh and not mark.exists():
-        mark.write_text(starter, encoding="utf-8")
-    if mark.exists():
-        WANT = PLANS[starter][:3 if team == "core" else 6]
+        mark.write_text("on", encoding="utf-8")
+    if not mark.exists():
+        return False
+    WANT = PLANS[(int(game.group(1)) - 1) % len(PLANS) + 1]
+    return True
 
 
 def line_of(species_id: int) -> int | None:
@@ -74,7 +83,9 @@ def wants(st, species_id: int) -> bool:
 
 
 def text() -> str:
-    return f"\nWanted team: {', '.join(NAMES[f] for f in WANT)}. Catch these when the Advice says so." if WANT else ""
+    team = ", ".join(NAMES[f] for f in WANT)
+    return (f"Team plan: {len(WANT)} STRONG Pokemon: {team}. Catch these when the Advice says so and train only them, "
+            "with their levels close together." if WANT else "")
 
 
 def note(st) -> str:
@@ -96,30 +107,40 @@ def _balls(st) -> int:
     return sum(q for n, q in _bag(st, "Poke Balls").items() if n in BALLS and n != "MASTER BALL")
 
 
+def _left(st, spot: str) -> list:
+    """이 풀숲에서 아직 못 잡은 계열 (너무 오래 돌았으면 빈 목록)"""
+    if spot not in SPOTS or HUNTS.get(spot, 0) >= SPOTS[spot][3]:
+        return []
+    return [f for f in missing(st) if f in SPOTS[spot][0]]
+
+
+def _wild(fams) -> str:
+    from .gamedata import SPECIES
+    return " or ".join(SPECIES[f][0] for f in fams)
+
+
 def hunting(st, spot: str = "") -> bool:
     """이 맵 (또는 spot) 의 풀숲에서 추천 포켓몬을 기다릴지"""
     from .guide import cut_catch_hp_ok
-    spot = spot or st.map_name
-    if spot not in SPOTS or not WANT:
-        return False
-    return (SPOTS[spot][0] in missing(st) and HUNTS.get(spot, 0) < SPOTS[spot][3] and _balls(st) > 0
-            and cut_catch_hp_ok(st))
+    return bool(WANT and _left(st, spot or st.map_name) and _balls(st) > 0 and cut_catch_hp_ok(st))
 
 
-def _will_hunt(st, spot: str) -> bool:
-    return SPOTS[spot][0] in missing(st) and HUNTS.get(spot, 0) < SPOTS[spot][3]
+def hunt_note(st) -> str:
+    return f"looking for {_wild(_left(st, st.map_name))}: use catch on it, fight anything else"
 
 
 def balls_to_buy(st, mart: str) -> tuple | None:
     """추천 포켓몬을 잡으러 가기 전에 살 공"""
     money = getattr(st, "money", 0)
     snorlax = SNORLAX in missing(st) and not st.story.get("snorlax12")
-    if mart == "ViridianCity_Mart" and _will_hunt(st, "ViridianForest"):
+    if mart == "ViridianCity_Mart" and _left(st, "ViridianForest"):
         item, price, goal, keep = "POKE BALL", 200, 6, 300
-    elif mart == "PewterCity_Mart" and _will_hunt(st, "Route3"):
+    elif mart == "PewterCity_Mart" and (_left(st, "Route3") or PARAS in missing(st)):       # 파라스는 달맞이산 지하
         item, price, goal, keep = "POKE BALL", 200, 8, 600
-    elif mart == "LavenderTown_Mart" and (snorlax or _will_hunt(st, "Route16")):
-        # 잠만보는 포획률 25 라 넉넉히. 처음 지날 때 (민화 단계) 는 두두 몫만
+    elif mart == "VermilionCity_Mart" and (_left(st, "Route11") or _left(st, "DiglettsCave_B1F")):
+        item, price, goal, keep = "POKE BALL", 200, 6, 600
+    elif mart == "LavenderTown_Mart" and (snorlax or _left(st, "Route7") or _left(st, "Route16")):
+        # 잠만보는 포획률 25 라 넉넉히. 처음 지날 때 (민화 단계) 는 가디와 두두 몫만
         item, price, goal, keep = "GREAT BALL", 600, 12 if snorlax and st.story.get("poke_flute") else 6, 1500
     else:
         return None
@@ -127,22 +148,31 @@ def balls_to_buy(st, mart: str) -> tuple | None:
     return (item, n) if n >= 2 else None
 
 
+def _stone(species_id: int) -> str:
+    """이 판에서 이 포켓몬을 진화시키는 돌"""
+    return {33: "MOON STONE", 25: "THUNDER STONE", 58: "FIRE STONE",
+            133: "THUNDER STONE" if JOLTEON in WANT else "FIRE STONE"}.get(species_id, "") if line_of(species_id) else ""
+
+
 def _stone_to_buy(st) -> str:
-    """백화점 4층에서 살 진화의돌 ('' = 없음)"""
+    """백화점 4층에서 살 진화의돌 ('' = 없음). 피카츄와 이브이가 같은 돌을 쓰는 팀은 없다"""
     owned = {m.species_id for m in st.party} | BOXED
     if getattr(st, "money", 0) < STONE_PRICE:
         return ""
-    return next((STONES[s] for s in (133, 25) if s in owned and line_of(s) in WANT and not _bag(st).get(STONES[s])
+    return next((_stone(s) for s in (133, 25, 58) if s in owned and _stone(s) and not _bag(st).get(_stone(s))
                  and not owned & set(LINES[line_of(s)][1:])), "")
 
 
+# 돌로 진화하면 기술을 거의 더 안 배우니 먼저 배울 기술: 피카츄 10만볼트 (Lv26), 가디 화염자동차 (Lv31) / 화염방사
+STONE_WAIT = {25: ((85,), 30), 58: ((172, 53, 126), 33)}
+
+
 def stone_for(mon) -> str:
-    """지금 써도 되는 진화의돌. 라이츄는 기술을 더 배우지 않으니 피카츄가 10만볼트 (Lv26) 를 배운 뒤에"""
-    if not line_of(mon.species_id):
+    """지금 써도 되는 진화의돌"""
+    moves, level = STONE_WAIT.get(mon.species_id, ((), 0))
+    if mon.level < level and not any(mv.id in moves for mv in mon.moves):
         return ""
-    if mon.species_id == 25 and mon.level < 30 and not any(mv.id == 85 for mv in mon.moves):
-        return ""
-    return STONES.get(mon.species_id, "")
+    return _stone(mon.species_id)
 
 
 def _mart_line(st, town: str) -> str:
@@ -158,14 +188,16 @@ def _celadon(st, stage: str) -> str:
     """무지개시티: 저택 뒷문 -> 옥상 방의 이브이, 백화점 4층의 불꽃의돌. 저택 앞문의 계단은 옥상 방으로 이어지지 않는다"""
     from .guide import _celadon_sw_closed, _exit_open, _hurt, _knows_cut, _potion_plan
     here = st.map_name
-    eevee = EEVEE in missing(st) and not st.story.get("got_eevee")
+    eevee = next((f for f in missing(st) if 133 in LINES[f]), 0) if not st.story.get("got_eevee") else 0
     stone = _stone_to_buy(st)
     if here == "CeladonCity":
         if stage not in ("hideout", "tower") or _hurt(st) or _celadon_sw_closed(st):
             return ""
         if eevee:
-            return (f"get EEVEE first (a gift, it becomes FLAREON): go_to {MANSION}1F at x=30, y=4 (the BACK door of "
+            return (f"get EEVEE first (a gift, it becomes {NAMES[eevee]}): go_to {MANSION}1F at x=30, y=4 (the BACK door of "
                     "the big mansion).")
+        if hunting(st, "Route7"):
+            return "catch a GROWLITHE first (it becomes ARCANINE): go_to EAST (Route 7)."
         if stone:
             return f"buy a {stone} first: go_to {STORE}1F at x=11, y=14 (the big store)."
         return ("catch a DODUO first (it becomes DODRIO): go_to WEST (Route 16)." if hunting(st, "Route16") and _knows_cut(st)
@@ -201,6 +233,30 @@ def _celadon(st, stage: str) -> str:
     return ""
 
 
+def _surge(st) -> str:
+    """갈색시티: 배지 전에 동쪽 11번도로 (슬리프) 와 그 입구의 디그다굴 (디그다: 풀베기도 배운다)"""
+    from .guide import _hurt
+    here, spots = st.map_name, ("Route11", CAVE + "B1F")
+    todo = next((s for s in spots if hunting(st, s)), "")
+    if here in ("VermilionCity", "VermilionCity_Mart"):
+        if not any(_left(st, s) for s in spots):
+            return ""
+        if _hurt(st):
+            return ("" if here != "VermilionCity" else
+                    "your Pokemon are hurt: go_to VermilionCity_PokemonCenter_1F and talk to the Nurse first.")
+        buy = _mart_line(st, "VermilionCity")
+        if buy or not todo or here != "VermilionCity":
+            return buy
+        return f"catch a {_wild(_left(st, todo))} first: go_to EAST (Route 11)."
+    if here == "Route11":
+        return "go_to DiglettsCave_SouthEntrance (the cave house at x=6, y=7): DIGLETT live inside." if todo else ""
+    if here == CAVE + "SouthEntrance":
+        return "go_to DiglettsCave_B1F (the ladder down)." if todo == CAVE + "B1F" else "go_to Route11 (outside)."
+    if here == CAVE + "B1F":
+        return "go_to DiglettsCave_SouthEntrance at x=82, y=71 (the ladder at the bottom right)."
+    return ""
+
+
 def line(stage: str, st) -> str:
     """RIGHT NOW 안내를 대신할 한 줄 ('' = 원래 공략대로)"""
     if not WANT:
@@ -208,26 +264,29 @@ def line(stage: str, st) -> str:
     from .guide import _exit_open, _flute_first, _hurt, _knows_cut, cut_catch_hp_ok
     here = st.map_name
     if stage == "brock":
-        if here in ("ViridianForest", "Route2_ViridianForest_SouthEntrance", "Route2") and _will_hunt(st, "ViridianForest") \
+        if here in ("ViridianForest", "Route2_ViridianForest_SouthEntrance", "Route2") and _left(st, "ViridianForest") \
                 and _balls(st) and not cut_catch_hp_ok(st) and (here != "Route2" or st.y > 40):
             # 피카츄를 기다리다 다치면 바로 아래 상록시티로 (숲을 지나 회색시티까지는 멀다)
             return ("your Pokemon are hurt: go_to " + {"ViridianForest": "Route2_ViridianForest_SouthEntrance",
                     "Route2": "SOUTH"}.get(here, "Route2") + ", back to the Viridian City Pokemon Center.")
-        if here == "ViridianCity" and _will_hunt(st, "ViridianForest") and _hurt(st):
+        if here == "ViridianCity" and _left(st, "ViridianForest") and _hurt(st):
             return "your Pokemon are hurt: go_to ViridianCity_PokemonCenter_1F and talk to the Nurse first."
         if here in ("ViridianCity", "ViridianCity_Mart"):
             return _mart_line(st, "ViridianCity")
     spot = SPOTS.get(here)
     if spot and stage in spot[1]:
-        grass, name = spot[2], spot[4]
+        grass, fams = spot[2], _left(st, here)
         if hunting(st) and (here != "Route16" or st.y <= 10):
-            return (f"catch a {name} here (it becomes {NAMES[spot[0]]}): walk in the tall grass (x={grass[0][0]}.."
+            return (f"catch a {_wild(fams)} here (for {' and '.join(NAMES[f] for f in fams)}): walk in the "
+                    f"{'cave' if here.startswith(CAVE) else 'tall grass'} (x={grass[0][0]}.."
                     f"{grass[-1][0]}, y={grass[0][1]}) and use catch when one appears.")
         if here == "Route16":
             tree = "go_to small tree (needs CUT) at x=41, y=11, press A and answer YES to cut it"
             if hunting(st) and _knows_cut(st):
                 return f"DODUO live in the grass on the north side: {tree}, then go_to Route16 at x=41, y=8."
             return (f"go back: go_to EAST (Celadon City). If the small tree is in the way, {tree} first.")
+    if stage == "surge":
+        return _surge(st)
     if stage == "misty":
         if here in ("PewterCity", "PewterCity_Mart") and not (here == "PewterCity" and _hurt(st)):
             return _mart_line(st, "PewterCity")

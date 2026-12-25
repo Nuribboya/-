@@ -81,8 +81,8 @@ class Agent(WalkMixin, FightMixin, BattleMixin, ItemsMixin, MovesMixin, EventsMi
         from . import guide as _guide
         from .personas import starter_for
         self.starter = starter_for(self.workdir.name)
-        entry_plan.begin(self.workdir, self.starter, self.team)     # 추천 엔트리를 모으던 판이면 이어서
         _guide.STARTER = self.starter   # AI 하나가 프로세스 하나라 공략 쪽 전역으로 넘긴다
+        self._begin_plan()              # 추천 엔트리를 모으던 판이면 이어서
         self.caption_label = f"Claude {model.replace('claude-', '')}"
         # 방송 비용 계기판: 이 AI 가 쓴 API 비용을 날짜별로 기록 (pokemon_ai_run/costs/)
         self.ledger = Ledger(self.workdir.parent, self.workdir.name)
@@ -147,9 +147,17 @@ class Agent(WalkMixin, FightMixin, BattleMixin, ItemsMixin, MovesMixin, EventsMi
     def _in_battle(self) -> bool:
         return bool(self.bridge.u8(G_MAIN_IN_BATTLE_BYTE) >> 1 & 1)
 
+    def _begin_plan(self, st=None) -> None:
+        """추천 엔트리가 켜지면 스타팅과 키울 마리 수도 그 목록을 따른다 (진행 중이던 판은 personas 그대로)"""
+        if entry_plan.begin(self.workdir, st):
+            from . import guide
+            from .gamedata import SPECIES
+            self.team, self.TEAM_TARGET = "core", len(entry_plan.WANT)
+            self.starter = guide.STARTER = SPECIES[entry_plan.WANT[0]][0]
+
     def style_block(self) -> str:
         from .personas import TEAM_TEXT
-        team = TEAM_TEXT.get(getattr(self, "team", ""), "") + entry_plan.text()
+        team = entry_plan.text() or TEAM_TEXT.get(getattr(self, "team", ""), "")
         if getattr(self, "starter", ""):
             team += f"\nStarter: take {self.starter} in Oak's lab (not the others)."
         if not self.persona:
@@ -708,7 +716,7 @@ class Agent(WalkMixin, FightMixin, BattleMixin, ItemsMixin, MovesMixin, EventsMi
             return scene + "Continue with your plan."
         if last is not None and name not in ("fight", "catch", "run_away", "switch", "heal", "learn"):
             self._last_state = None
-            entry_plan.begin(self.workdir, self.starter, self.team, last)
+            self._begin_plan(last)
             pc = self._viewer_pc(last) or self._pc_hook(last)
             if pc:
                 return pc

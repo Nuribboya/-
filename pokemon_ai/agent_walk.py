@@ -355,12 +355,11 @@ class WalkMixin:
             if entry_plan.WANT and st.map_name in entry_plan.SPOTS and not st.in_battle:
                 from .guide import current
                 here = st.map_name
-                _fam, stages, grass, _tries, name = entry_plan.SPOTS[here]
+                _fams, stages, grass, _tries = entry_plan.SPOTS[here]
                 if getattr(current(st)[1], "key", "") not in stages or not entry_plan.hunting(st):
                     return ""
                 out = self._grass_train(st, grass, here, lambda s: s.map_name != here or not entry_plan.hunting(s),
-                                        lambda s: f"looking for a {name}: use catch on it, fight anything else",
-                                        trainee=False)
+                                        entry_plan.hunt_note, trainee=False)
                 entry_plan.HUNTS[here] = entry_plan.HUNTS.get(here, 0) + bool(out)
                 return out
             if st.map_name == "Route25" and not st.in_battle:
