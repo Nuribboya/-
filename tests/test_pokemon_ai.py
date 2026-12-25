@@ -5105,6 +5105,64 @@ def test_read_boxes_decodes_species_from_encrypted_box_mons():
     assert mem.read_boxes() == (0, [(1, 7, 131)])
 
 
+class _FakePC:
+    """센터 PC (pret data/scripts/pc.inc, pokemon_storage_system_menu.c): 글이 다 나온 뒤의 A 만 다음으로 넘어간다"""
+    TEXTS = (22, 27, 23, 31)      # 'booted up the PC.' / 'Which PC should be accessed?' + 메뉴 / 'Accessed' / 'opened.'
+
+    def __init__(self, speed=4, step=0):
+        self.speed, self.t, self.step, self.ready, self.row, self.bs = speed, 0, step, 0, 0, 0
+        self.pressed = []
+
+    def press(self, b, hold=6, wait=0):
+        self.pressed.append(b)
+        if self.step == 6:                               # 박스 화면: B 두 번이면 메뉴로 (커서는 방금 고른 줄)
+            self.bs += b == "B"
+            if self.bs == 2:
+                self.step, self.bs, self.ready = 5, 0, self.t + 200
+        elif self.step == 5 and self.t >= self.ready:    # 보관 메뉴
+            self.row = (self.row + {"UP": -1, "DOWN": 1}.get(b, 0)) % 5
+            if b == "A":
+                self.step, self.ready = 6, self.t + 60
+            elif b == "B":
+                self.step, self.row = 0, 0
+        elif b == "A" and self.step < 5 and self.t >= self.ready:
+            self.step += 1
+            self.ready = self.t + (self.TEXTS[self.step - 1] * self.speed if self.step < 5 else 4)
+        self.wait(hold + wait)
+
+    def wait(self, n):
+        self.t += n
+
+    @property
+    def in_box(self):
+        return self.step == 6 and self.t >= self.ready
+
+    def read(self, addr, n):
+        task = struct.pack("<IB3xhh", 0x0808C39D, 1, 2 if self.t >= self.ready else 1, self.row) if self.step == 5 else b""
+        return (bytes(0x28) + task).ljust(n, b"\0") if addr == 0x03005090 else bytes(n)
+
+
+@pytest.mark.parametrize("speed, step", [(1, 0), (4, 0), (8, 0), (4, 2), (4, 5)])
+def test_pc_menu_opens_at_any_text_speed(tmp_path, monkeypatch, speed, step):
+    """피드백(game4): 'ZAPDOS is in box 1, try 2 failed: the storage menu did not open'. A 를 4번 세어 누르던 방식 ->
+    글자 속도가 달라도, 지난번 메뉴가 남아 있어도 (step 2, 5) 정말 뜬 메뉴를 보고 맡기고 꺼낸다"""
+    party = [_mon(131, 27, [57]), _mon(5, 48, [53]), _mon(74, 26, [70]), _mon(16, 19, [33]), _mon(16, 27, [16]), _mon(44, 33, [15])]
+    before = _overworld(party, map_name="CeruleanCity_PokemonCenter_1F")
+    agent, _ = _scripted_agent(tmp_path, monkeypatch, [before])
+    pc = _FakePC(speed, step)
+    boxes = []
+    pc_wait = pc.wait
+    monkeypatch.setattr(pc, "wait", lambda n: (pc_wait(n), boxes.append(pc.row) if pc.in_box and boxes[-1:] != [pc.row] else 0))
+    agent.bridge = pc
+    agent._position = lambda: (1, 1) + agent.PC_SPOT
+    agent.mem.u32 = lambda a: 0x200 if pc.in_box else 0x100
+    agent.mem.read_boxes = lambda: (0, [(0, 0, 145)])
+    agent.mem.species_name = lambda sp: "ZAPDOS"
+    agent._escape_menus = lambda: False
+    agent.do_pc_swap((0, 0, 145))
+    assert boxes == [1, 0], (boxes, pc.pressed)          # 맡기기 화면 한 번, 꺼내기 화면 한 번
+
+
 def test_pc_swap_deposits_the_weakest_and_withdraws_lapras_from_another_box(tmp_path, monkeypatch):
     """사용자 승인: 파티 6마리에 서핑 포켓몬이 없으면 센터 PC 에서 약한 포켓몬을 맡기고 LAPRAS 를 꺼낸다"""
     from pokemon_ai.agent import Agent
@@ -5115,17 +5173,15 @@ def test_pc_swap_deposits_the_weakest_and_withdraws_lapras_from_another_box(tmp_
     st.x, st.y = 7, 8
     after = _overworld(party[:5] + [_mon(131, 25, [55, 45, 47, 54])], bag=bag, map_name="Route10_PokemonCenter_1F", story={"lapras": True})
     agent = Agent.__new__(Agent)
-    pressed = []
     box = {"cur": 0}
 
-    class Bridge:
+    class Bridge(_FakePC):
         def press(self, b, hold=0, wait=0):
-            pressed.append(b)
             if b == "RIGHT" and hold == 4:
                 box["cur"] += 1
-
-        def wait(self, n):
-            pass
+            super().press(b, hold, wait)
+    pc = Bridge()
+    pressed = pc.pressed
 
     class Mem:
         reach = {(11, 2): ["UP"] * 6 + ["RIGHT"] * 4}
@@ -5135,17 +5191,17 @@ def test_pc_swap_deposits_the_weakest_and_withdraws_lapras_from_another_box(tmp_
             self.n = 0
 
         def state(self):
-            return after if pressed.count("A") >= 11 else st
+            return after if "LEFT" in pressed else st
 
         def u32(self, a):
-            return 0x200 if 5 <= pressed.count("A") <= 11 else 0x100
+            return 0x200 if pc.in_box else 0x100
 
         def read_boxes(self):
             return box["cur"], [(1, 7, 131)]
 
         def species_name(self, sp):
             return "LAPRAS"
-    agent.mem, agent.bridge = Mem(), Bridge()
+    agent.mem, agent.bridge = Mem(), pc
     walked = []
     agent.do_walk = lambda d, n: walked.append((d, n)) or "ok"
     agent._position = lambda: (1, 1, 11, 2) if walked else (1, 1, 7, 8)
@@ -5263,7 +5319,8 @@ def test_pc_swap_walks_again_when_someone_blocks_the_way():
         return "ok"
     agent.do_walk = walk
     agent._position = lambda: (1, 1) + pos[0]
-    agent.bridge = type("B", (), {"press": lambda self, *a, **k: None, "wait": lambda self, n: None})()
+    agent.bridge = type("B", (), {"press": lambda self, *a, **k: None, "wait": lambda self, n: None,
+                                  "read": lambda self, a, n: bytes(n)})()
     agent.mem.u32 = lambda a: 0
     agent._escape_menus = lambda: False
     out = agent.do_pc_swap((0, 0, 131))
@@ -6356,6 +6413,17 @@ def test_surfing_does_not_overshoot_the_target(tmp_path, monkeypatch):
     trip = Trip("center", "exit", ["DOWN"] * 5 + ["RIGHT"] * 10)
     agent._walk_trip(trip)
     assert pos == [14, 11] and asked[0] == (4, 12) and not trip.path
+
+
+def test_blaine_trip_cuts_the_tree_south_of_cerulean():
+    """피드백(game4): 블루시티 (22,21) 에서 'go_to Route5' no route 만 반복 (Cut 나무 (26,32) 가 다시 자람)"""
+    from pokemon_ai import guide
+    st = _overworld([_mon(6, 48, [53]), _mon(44, 33, [15]), _mon(131, 27, [57])], map_name="CeruleanCity")
+    st.nearby = ["MAP EDGE SOUTH -> Route5: no walkable path from here"]
+    line = guide.now_line("blaine", st)
+    assert "small tree (needs CUT) at x=26, y=32" in line and line.index("small tree") < line.index("go_to SOUTH")
+    st.nearby = ["MAP EDGE SOUTH -> Route5; walk: DOWN 12"]
+    assert "go_to SOUTH" in guide.now_line("blaine", st) and "tree" not in guide.now_line("blaine", st)
 
 
 def test_hyper_potions_are_bought_on_cinnabar_before_the_last_two_leaders():
@@ -8987,16 +9055,17 @@ def test_viewer_pc_job_goes_through_the_center_and_gives_up(tmp_path, monkeypatc
 def test_pc_deposit_only_presses_store_for_the_asked_slot(monkeypatch, tmp_path):
     party = [_mon(5, 27, [10]), _mon(74, 21, [33]), _mon(41, 13, [33])]
     before, after = _overworld(party), _overworld([party[0], party[2]])
-    agent, bridge = _scripted_agent(tmp_path, monkeypatch, [before, after])
+    agent, _ = _scripted_agent(tmp_path, monkeypatch, [before, after])
+    agent.bridge = bridge = _FakePC()
     agent._position = lambda: (1, 1) + agent.PC_SPOT
-    cb = iter([1] + [2] * 9)
-    agent.mem.u32 = lambda a: next(cb)
+    agent.mem.u32 = lambda a: 2 if bridge.in_box else 1
     agent.mem.read_boxes = lambda: (0, [(0, 0, 74)])
     agent._escape_menus = lambda: False
     assert "put GEODUDE Lv21 in the PC box" in agent.do_pc_swap(None, drop=1)
-    p = [b for b in bridge.pressed if b != "WAIT"]
-    # PC 켜기 A x4, WITHDRAW 에서 UP x4 = DEPOSIT, A, 둘째 칸 DOWN, 고르기/STORE/박스 A x3, 나머지는 B 로만 나온다
-    assert p == ["UP"] + ["A"] * 4 + ["UP"] * 4 + ["A", "DOWN", "A", "A", "A"] + ["B"] * 6
+    p = bridge.pressed[bridge.pressed.index("UP", 1):]
+    # 글을 A 로 넘긴 뒤 WITHDRAW 에서 UP x4 = DEPOSIT, A, 둘째 칸 DOWN, 고르기/STORE/박스 A x3, 나머지는 B 로만 나온다
+    assert set(bridge.pressed[1:bridge.pressed.index("UP", 1)]) == {"A"}
+    assert p == ["UP"] * 4 + ["A", "DOWN", "A", "A", "A"] + ["B"] * 6
 
 
 def test_chat_listener_writes_requests_once_a_minute_per_viewer(tmp_path):

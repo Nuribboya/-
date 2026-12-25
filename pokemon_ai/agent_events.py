@@ -175,33 +175,44 @@ class EventsMixin:
         ow = self.mem.u32(G_MAIN_CB2)
         self.mem.overworld_cb2 = ow
         # 2. 'booted up the PC.' -> 'Which PC?' (SOMEONE'S PC) -> 'Accessed someone's PC.' -> 'Storage System opened.'
-        # 글이 다 나오기 전에 A 를 누르면 글만 빨리 끝나고 다음으로 안 넘어가 한 칸씩 밀린다 (피드백 game3: 'storage menu
-        # did not open'). 글자 속도 보통이면 'POKéMON Storage System opened.' 가 130 프레임쯤 -> 넉넉히 기다린다
-        for _ in range(4):
-            press("A", 260)
-        # PC 를 새로 켜면 저장 메뉴 커서는 항상 WITHDRAW (pss_menu.c ShowPokemonStorageSystemPC: tSelectedOption = 0).
-        # 박스에서 돌아올 때만 방금 고른 메뉴에 커서가 있다. 예전엔 지난번 값을 기억해 두 번째 시도부터 메뉴가 어긋났다
-        option = 0
+        # 피드백(game4): 'ZAPDOS is in box 1, try 2 failed: the storage menu did not open'. A 를 4번 누르고 기다리는
+        # 식이라 글이 조금만 늦거나 빨라도 한 칸씩 밀렸다 -> 저장 메뉴가 정말 떴는지 메모리로 보고 그때까지 A
+        def menu_open(advance: bool = False) -> bool:
+            for _ in range(40):
+                row = self._storage_row()
+                if row is not None and row >= 0:
+                    return True
+                press("A", 40) if advance and row is None else self.bridge.wait(20)
+            return False
 
         def enter(want: int) -> bool:
-            nonlocal option
-            for _ in range((option - want) % 5):
+            for _ in range(8):                            # 커서를 읽으며 맞춘다 (0 꺼내기, 1 맡기기, ... 다섯 줄이 돈다)
+                if self._storage_row() == want:
+                    break
                 press("UP", 20)
+            else:
+                return False
             press("A", 180)
-            option = want
-            return self.mem.u32(G_MAIN_CB2) != ow
+            for _ in range(10):
+                if self.mem.u32(G_MAIN_CB2) != ow:
+                    return True
+                self.bridge.wait(30)
+            return False
 
         def leave_box():
             press("B", 60)                                # 'Continue Box operations?'
             press("B", 180)                               # NO -> 저장 메뉴로
+            menu_open()                                   # 화면이 다시 밝아져 메뉴가 뜰 때까지
 
         log = []
+        if not menu_open(advance=True):
+            self._escape_menus()
+            return f"(tried the PC{f' to get {name}' if pick else ''}, but the storage menu did not open)"
         if drop is not None:
             dropped = st.party[drop]
             if not enter(1):                              # DEPOSIT
                 self._escape_menus()
-                return ("(tried the PC to get a Pokemon that can SURF, but the storage menu did not open)" if pick else
-                        "(tried the PC, but the storage menu did not open)")
+                return "(the PC did not open the box to leave a Pokemon)"
             self.bridge.wait(60)
             for _ in range(drop):
                 press("DOWN", 14)
@@ -322,6 +333,16 @@ class EventsMixin:
         if n > 2:
             return ""
         return "(Read the whole scene.) " if self._press_until("B", done, 90) else "(Still reading the scene.) "
+
+    def _storage_row(self) -> int | None:
+        """포켓몬 보관 메뉴 (꺼내기/맡기기/...) 의 커서 줄. 아직 뜨는 중이면 -1, 메뉴가 없으면 None.
+        pret pokemon_storage_system_menu.c Task_PCMainMenu 0x0808C39C: data[0] 상태 (2 = 입력을 받음), data[1] 고른 줄"""
+        tasks = self.bridge.read(0x03005090, 0x280)
+        for i in range(0, 0x280, 0x28):
+            if tasks[i + 4] and struct.unpack_from("<I", tasks, i)[0] & ~1 == 0x0808C39C:
+                state, row = struct.unpack_from("<hh", tasks, i + 8)
+                return row if state == 2 else -1
+        return None
 
     def _menu_row(self) -> int | None:
         """스크립트의 고르기 메뉴 (multichoice) 가 열려 있으면 커서 줄, 아니면 None.

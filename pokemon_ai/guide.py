@@ -2173,6 +2173,15 @@ def _blaine_route10(st):
     return "go_to WEST (Route 9). go_to surfs back up the river by itself."
 
 
+def _cerulean_to_saffron(st):
+    """피드백(game4): 블루시티 센터에서 나와 'go_to Route5' no route 만 반복. 남쪽 길의 Cut 나무 (26,32) 는 맵에 다시
+    들어오면 또 자란다 (pret CeruleanCity object_events). 원작 지도로 나무만 치우면 남쪽 끝까지 이어진다"""
+    if _edge_open(st, "SOUTH"):
+        return "go_to SOUTH (Route 5), then the gate into Saffron City."
+    return ("a small tree closes the way south: go_to small tree (needs CUT) at x=26, y=32, press A and answer YES to "
+            "cut it, then go_to SOUTH (Route 5) and the gate into Saffron City.")
+
+
 def _blaine_route9(st):
     if _badly_hurt(st):
         return ("your Pokemon are badly hurt: go_to EAST (Route 10) and heal at the Route 10 Pokemon Center "
@@ -2192,7 +2201,7 @@ STAGE_NOW["blaine"].update({
     "Route10": _blaine_route10,
     "Route10_PokemonCenter_1F": _center("Route10"),
     "Route9": _blaine_route9,
-    "CeruleanCity": "go_to SOUTH (Route 5), then the gate into Saffron City.",
+    "CeruleanCity": _cerulean_to_saffron,
     "CeruleanCity_PokemonCenter_1F": _center("CeruleanCity"),
     "Route5": "go_to Route5_SouthEntrance (the gate building at x=24, y=32), then Saffron City.",
     "Route5_SouthEntrance": "go_to SaffronCity (the door at the bottom).",
