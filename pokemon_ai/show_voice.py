@@ -268,7 +268,7 @@ class Voice:
         if t < self.wait:
             return False
         if self.maker is None:
-            self.setup = voice_setup.installed(self.root) is not None
+            self.setup = voice_setup.installed(self.root)
             if not self.setup:
                 self.wait = t + CHECK
                 return False

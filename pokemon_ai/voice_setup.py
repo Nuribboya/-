@@ -34,19 +34,18 @@ def python_of(env: Path) -> Path:
     return env / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
 
 
-def command(root: Path) -> list[str]:
+def command(root: Path, out: str = "out") -> list[str]:
     h = home(root).resolve()
-    return [str(python_of(h / "env")), "-u", str(Path(__file__).with_name("voice_worker.py")), str(h / "model"), str(h / "out"),
+    return [str(python_of(h / "env")), "-u", str(Path(__file__).with_name("voice_worker.py")), str(h / "model"), str(h / out),
             str(THREADS)]
 
 
-def installed(root: Path) -> dict | None:
-    """설치가 끝까지 됐으면 그 기록"""
-    try:
-        d = json.loads((home(root) / "ready.json").read_text(encoding="utf-8"))
-        return d if isinstance(d, dict) and python_of(home(root) / "env").exists() else None
-    except (OSError, ValueError):
-        return None
+def installed(root: Path) -> bool:
+    """다 깔려 있는지. 목소리 파일은 프로그램 다음에 받고, 확인이 끝나야 제 이름이 된다: 둘 다 있으면 빠진 것이 없다.
+
+    마지막 '말해 보기' 만 실패한 설치도 쓴다. 정말 안 되면 show_voice 가 이유를 상황표에 적고 5분마다 다시 해 본다"""
+    h = home(root)
+    return python_of(h / "env").exists() and all((h / "model" / name).exists() for name in FILES)
 
 
 def digest(path: Path) -> str:
@@ -120,7 +119,7 @@ def try_out(root: Path) -> dict:
         ("Hello! I am Scout, and I am going to be the champion.", "am_puck", ""),
         ("Patience. The race is long, and I have a plan.", "bm_george", ""),
         ("I pressed every button and one of them was correct!", "af_bella", "robot")))]
-    r = subprocess.run(command(root), input="".join(json.dumps(j) + "\n" for j in jobs), capture_output=True, text=True,
+    r = subprocess.run(command(root, "try"), input="".join(json.dumps(j) + "\n" for j in jobs), capture_output=True, text=True,
                        timeout=300, creationflags=LOW)
     got = [json.loads(line) for line in r.stdout.splitlines() if line.startswith("{")]
     bad = next((g["error"] for g in got if "error" in g), None)
@@ -133,7 +132,6 @@ def try_out(root: Path) -> dict:
 def setup(root: Path) -> int:
     h = home(root).resolve()
     (h / "model").mkdir(parents=True, exist_ok=True)
-    (h / "ready.json").unlink(missing_ok=True)
     try:
         print("1/3 목소리 프로그램을 설치합니다 (몇 분 걸립니다)", flush=True)
         make_env(h)
@@ -146,8 +144,9 @@ def setup(root: Path) -> int:
         print(f"\n설치하지 못했습니다: {e}")
         if "DLL load failed" in str(e):
             print(f"마이크로소프트의 공식 실행 파일이 필요합니다. 이것을 설치하고 다시 실행해 주세요: {VC}")
+        elif installed(root):
+            print("필요한 것은 다 받았습니다. START_ALL.bat 이 켜져 있으면 5분마다 저절로 다시 해 봅니다")
         return 1
-    (h / "ready.json").write_text(json.dumps(d), encoding="utf-8")
     print(f"\n다 됐습니다. 이 PC 는 말하는 속도의 {d['speed']}배로 목소리를 만듭니다."
           + (" 조금 느려서 AI 가 덜 자주 말할 수 있습니다." if d["speed"] < 1.3 else ""))
     print("들어 보려면:", d["sample"])

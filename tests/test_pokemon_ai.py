@@ -10120,6 +10120,64 @@ def test_voice_problems_never_stop_the_show(tmp_path, monkeypatch):
     assert "voice on" in d.report(link.state())
 
 
+def test_a_file_held_by_another_program_does_not_stop_the_voices(tmp_path, monkeypatch):
+    """피드백(사용자 PC): 발음 자료 364개 가운데 쓰지도 않는 lang/art/jbo 하나가 WinError 32 로 막혀 목소리 설치가 통째로 실패"""
+    import shutil
+    import sys
+    from pokemon_ai import voice_worker as w
+    here = tmp_path / "한글 폴더" / "espeak-ng-data"
+    english = ("phontab", "phondata", "intonations", "en_dict", "lang/gmw/en", "lang/gmw/en-US")
+    for name in (*english, "ko_dict", "lang/art/jbo", "voices/!v/f1"):
+        (here / name).parent.mkdir(parents=True, exist_ok=True)
+        (here / name).write_text(name)
+    monkeypatch.setitem(sys.modules, "espeakng_loader", SimpleNamespace(get_data_path=lambda: str(here)))
+    monkeypatch.setenv("PROGRAMDATA", str(tmp_path / "pd"))
+    clock, held, moved = [0.0], {"jbo": 10 ** 6, "en_dict": 3}, []
+    monkeypatch.setattr(w, "time", SimpleNamespace(time=lambda: clock[0], sleep=lambda s: clock.__setitem__(0, clock[0] + s)))
+
+    def busy_open(path, mode="r", *a, **kw):
+        name = Path(path).name
+        if "r" in mode:
+            if held.get(name):
+                held[name] -= 1
+                raise PermissionError(13, "used by another program", str(path))
+            moved.append(name)
+        return open(path, mode, *a, **kw)
+    monkeypatch.setattr(shutil, "open", busy_open, raising=False)
+    to = Path(w.plain_data())
+    assert str(to).startswith(str(tmp_path / "pd")) and all((to / n).read_text() == n for n in english)
+    assert 0 < clock[0] < 5 and len(moved) == len(english)                 # 잡힌 것만 기다렸다가 다시
+    moved.clear()
+    assert w.plain_data() == str(to) and not moved                         # 다음에 켤 때는 옮길 것이 없다
+    # 꼭 필요한 파일이 끝까지 안 풀리면 어느 파일인지 알리고 멈춘다 (방송은 5분 뒤 다시 해 본다)
+    (here / "phontab").write_text("a newer version")
+    held["phontab"], clock[0] = 10 ** 6, 0.0
+    with pytest.raises(OSError, match="phontab: used by another program") as e:
+        w.plain_data()
+    assert w.PATIENCE <= clock[0] < w.PATIENCE + 5 and "한글 폴더" not in str(e.value)
+
+
+def test_voices_start_by_themselves_when_only_the_last_setup_step_failed(tmp_path, monkeypatch, capsys):
+    """피드백(사용자 PC): 다 받고 마지막 '말해 보기' 만 실패 -> 다시 설치하지 않아도 방송이 알아서 쓴다"""
+    from pokemon_ai import voice_setup as vs
+    d, link, play, clock = _director(tmp_path, monkeypatch)
+    d.voice._maker = _FakeMaker
+    link.s["sound"] = dict(device=1, muted=0, volume=60, playing=1, voice=1)
+    root, model = d.voice.root, vs.home(d.voice.root) / "model"
+    for f in (vs.python_of(vs.home(root) / "env"), model / "kokoro.onnx", model / "voices.part"):
+        f.parent.mkdir(parents=True, exist_ok=True)
+        f.write_bytes(b"x")
+    play(20)
+    assert "voice off (run VOICE_SETUP.bat)" in d.report(link.state())     # 아직 받는 중
+    (model / "voices.part").rename(model / "voices.bin")
+    for name in ("make_env", "fetch"):
+        monkeypatch.setattr(vs, name, lambda *a: None)
+    monkeypatch.setattr(vs, "try_out", lambda root: (_ for _ in ()).throw(RuntimeError("en_dict: busy")))
+    assert vs.setup(root) == 1 and "저절로 다시" in capsys.readouterr().out
+    play(20)
+    assert "voice on" in d.report(link.state())
+
+
 def test_every_line_fits_the_caption():
     from pokemon_ai import show_art as art, show_panels as panels, show_voice as v
     room = panels.SMALL_W - 3 - 28 - 4 * art.ROBOT_W - 12
