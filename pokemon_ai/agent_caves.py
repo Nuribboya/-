@@ -160,7 +160,13 @@ class CavesMixin:
         return f"Training on {label} ({note(self.mem.state())}): {', '.join(log)} in the tall grass."
 
     def _league_trainee(self, st):
-        """사천왕 준비 중 키울 포켓몬 (칸, 포켓몬): Lv50 아래에서 가장 높은 (데미지 기술 있는) 포켓몬. 기절해도 포함"""
+        """사천왕 준비 중 키울 포켓몬 (칸, 포켓몬): Lv50 아래에서 가장 높은 (데미지 기술 있는) 포켓몬. 기절해도 포함.
+        추천 엔트리를 모으는 판은 모두 Lv45 까지라 가장 낮은 쪽부터, 싸울 수 있는 포켓몬이 남아 있으면 그중에서"""
+        if entry_plan.WANT:
+            from .guide import to_train
+            low = to_train(st)
+            low = [im for im in low if im[1].hp >= im[1].max_hp * 0.3] or low
+            return min(low, key=lambda im: im[1].level, default=None)
         try:
             from .guide import LEAGUE_LEVEL
         except Exception:
@@ -180,7 +186,8 @@ class CavesMixin:
         """피드백(game4): 2F 출구 쪽에서 '왼쪽 4, 오른쪽 4 걸으며 훈련' 안내 대신 출구 (48,12) 와 23번도로를 30분 오감.
         pret 지도: 출구 바로 위 줄 y=11 은 x=36..48 이 동굴 바닥 -> 그 줄에서 x=40..47 을 왔다 갔다 한다.
         많이 다쳤으면 하지 않는다 (공략이 석영고원 센터로 보냄)"""
-        from .guide import _badly_hurt, _prep_note
+        from .guide import _badly_hurt, _prep_note, _train_note
+        note = _train_note if entry_plan.WANT else _prep_note
         if _badly_hurt(st):
             return ""
         if self._trainee_down(st):
@@ -207,7 +214,7 @@ class CavesMixin:
         for _ in range(8):
             st = self.mem.state()
             if st.in_battle:
-                return (f"Training in Victory Road 2F ({_prep_note(st)}): {', '.join(log)}. A wild Pokemon appeared: "
+                return (f"Training in Victory Road 2F ({note(st)}): {', '.join(log)}. A wild Pokemon appeared: "
                         "fight it, then go_to again.")
             if st.y not in rows or not lo - 1 <= st.x <= hi + 1:
                 break
@@ -216,7 +223,7 @@ class CavesMixin:
                 d, n = ("LEFT", 1) if d == "RIGHT" else ("RIGHT", 1)
             self.do_walk(d, n)
             log.append(f"{d} {n}")
-        return f"Training in Victory Road 2F ({_prep_note(self.mem.state())}): {', '.join(log)} in the cave."
+        return f"Training in Victory Road 2F ({note(self.mem.state())}): {', '.join(log)} in the cave."
 
     def _walk_path(self, path) -> str:
         """reach 경로(방향 목록)를 같은 방향끼리 묶어 걷는다. 다 걸으면 '', 막히면 그 이유"""

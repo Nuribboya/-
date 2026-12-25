@@ -11296,6 +11296,62 @@ def test_no_free_switch_without_a_better_pokemon(tmp_path, monkeypatch):
     assert "Next foe" in agent.execute("fight", {"move": "BEST"}) and not game.done
 
 
+def _plan_league(tmp_path, monkeypatch, plan, levels, where="VictoryRoad_2F", at=(46, 11)):
+    from pokemon_ai.firered import STORY_FLAGS
+    plan.WANT = (4, 131, 50)
+    party = [_mon(6, levels[0], [53], 150, 150), _mon(131, levels[1], [57], 150, 150), _mon(50, levels[2], [89], 80, 80),
+             _mon(19, 10, [33], 30, 30)]                                             # RATTATA 는 엔트리가 아니다
+    st = _overworld(party, map_name=where, badges=["Boulder", "Cascade", "Thunder", "Rainbow", "Soul", "Marsh", "Volcano", "Earth"])
+    st.story.update({k: k != "champion" and not k.startswith("e4_") for k in STORY_FLAGS})
+    st.x, st.y = at
+    agent, _ = _scripted_agent(tmp_path, monkeypatch, [st])
+    agent.mem.state = lambda: st
+    agent.team, agent.TEAM_TARGET = "core", 3
+    return agent, st
+
+
+def test_the_wanted_team_trains_to_lv45_before_the_elite_four(tmp_path, monkeypatch, plan):
+    """사용자: 'Lv45 훈련 넣기'. 가장 낮은 포켓몬부터, 모두 Lv45 가 되면 도전"""
+    from pokemon_ai import guide
+    agent, st = _plan_league(tmp_path, monkeypatch, plan, (60, 44, 30))
+    assert not guide.league_ready(st) and guide.current(st)[1].key == "league"
+    assert "DIGLETT Lv30" in guide._train_note(st) and "RATTATA" not in guide._train_note(st)
+    assert agent._trainee_slot(st) == 2 and agent._league_trainee(st)[0] == 2 and not agent._vr_strong_lead(st)
+    st.party[2].hp = 0
+    assert agent._trainee_slot(st) == 1 and not agent._trainee_down(st)              # 하나가 쓰러져도 다음 포켓몬을 키운다
+    st.party[1].hp = 10
+    assert agent._trainee_down(st)                                                   # 둘 다 안 되면 회복하러
+    st.party[1].hp, st.party[2].hp, st.party[2].level = 150, 80, 45
+    st.party[0].level = 46
+    assert agent._trainee_slot(st) == 1                                              # 레벨 차가 2 여도 끝까지
+    assert "1 below Lv45" in plan.note(st)
+    walked = []
+    agent._ensure_trainee_lead = lambda *a, **k: ""
+    agent.do_walk = lambda d, n: walked.append((d, n)) or f"moved {n}/{n}"
+    assert "LAPRAS Lv44" in agent._victory_road(st) and walked
+    st.party[1].level = 45
+    assert guide.league_ready(st) and "all Lv45+" in plan.note(st) and agent._vr_strong_lead(st)
+    st.party[1].level, st.party[1].moves = 20, _mon(131, 20, [45]).moves
+    assert guide.league_ready(st)                                                    # 공격기가 없으면 끝없이 기다리지 않는다
+    plan.WANT = ()
+    st.party[1].moves = _mon(131, 20, [57]).moves
+    assert guide.league_ready(st)                                                    # 다른 판은 그대로 바로 도전
+
+
+def test_the_elite_four_door_waits_for_the_training(tmp_path, monkeypatch, plan):
+    agent, st = _plan_league(tmp_path, monkeypatch, plan, (60, 50, 30), "IndigoPlateau_PokemonCenter_1F", (11, 10))
+    door = "PokemonLeague_LoreleisRoom at x=4, y=1"
+    from pokemon_ai.guide import STAGE_NOW
+    assert "DIGLETT Lv30" in STAGE_NOW["league"][st.map_name](st)
+    assert agent._train_first(door) == "IndigoPlateau_Exterior" and agent._train_first("Nurse") == "Nurse"
+    st.party[0].hp = 20
+    assert agent._train_first(door) == "Nurse"
+    st.party[2].level = 45
+    assert agent._train_first(door) == door
+    st.party[2].level, st.map_name = 30, "PokemonLeague_LoreleisRoom"
+    assert agent._train_first(door) == door                                          # 이미 들어갔으면 싸운다
+
+
 def test_a_weak_pokemon_shares_the_exp_of_every_foe(tmp_path, monkeypatch):
     """사용자: 레벨 분배. 트레이너의 다음 상대마다 키울 포켓몬이 공짜로 먼저 나오고, 센 포켓몬과 다시 바꿀 수 있다"""
     turtle, low, mid = _fighter(), _fighter(19, 20, (33,), 60), _fighter(41, 30, (44,), 80)

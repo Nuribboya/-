@@ -148,6 +148,8 @@ class BattleMixin:
             best = self._league_trainee(st)
             if best is not None and best[1].hp == 0:
                 return None
+            if entry_plan.WANT and best is not None:
+                return best[0]           # 가장 센 포켓몬과 레벨 차가 작아도 Lv45 까지는 계속 키운다
             # 피드백(game4): 사천왕 준비 (Lv50 4마리) 인데 ZAPDOS Lv56 (이미 50 넘음) 을 선두로 세워 라프라스 Lv36 이
             # 1시간째 그대로. 50 아래에서 가장 높은 (데미지 기술이 있는) 포켓몬을 키운다 = 4마리째에 가장 빨리 닿는다
             below = [(i, m) for i, m in cands if m.level < LEAGUE_LEVEL and any(mv.power for mv in m.moves)]

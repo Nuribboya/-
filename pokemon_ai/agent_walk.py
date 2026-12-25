@@ -567,6 +567,15 @@ class WalkMixin:
             out = f"failed: {e}"
         return f"(before the Elite Four, bought items with the money first: {plan[1]} {plan[0]}) " + out
 
+    def _train_first(self, target: str) -> str:
+        """사용자: 추천 엔트리가 모두 Lv45 가 되기 전에는 사천왕 방에 들어가지 않는다 (들어가면 이기거나 질 때까지 못 나온다)"""
+        if entry_plan.WANT and any(k in target.lower() for k in ("lorelei", "pokemonleague")):
+            from . import guide
+            st = self.mem.state()
+            if st.map_name == "IndigoPlateau_PokemonCenter_1F" and not guide.league_ready(st):
+                return "Nurse" if guide._hurt(st) else "IndigoPlateau_Exterior"
+        return target
+
     def _planned_tree(self, target: str) -> str:
         """피드백(game3): 공략은 무지개 체육관 앞 'small tree (needs CUT) at x=40, y=35' 인데 'go_to small tree' 라 가까운
         다른 나무 (52,22) 를 자름 -> 좌표가 없으면 공략의 나무로. 나무는 화면 근처에 있어야 목록에 나오니 옆 칸까지 걷는다"""
@@ -648,7 +657,7 @@ class WalkMixin:
                 # 나무 앞에선 CUT 이 있어야 하니 먼저 가방에서 가르친다
                 return "Nobody knows CUT yet, so CUT was taught first: " + self.do_teach_cut("BEST"), target
             target = self._planned_tree(target)
-        target = self._viewer_center(target)
+        target = self._train_first(self._viewer_center(target))
         shop = self._league_shop_first(target)
         if shop:
             return shop, target

@@ -2321,7 +2321,20 @@ def _prep_note(st) -> str:
 CHALLENGE_NOW = True
 
 
+# 사용자 요청 (3회차, 'Lv45 훈련 넣기'): 추천 엔트리를 모으는 판은 파티에 있는 추천 포켓몬이 모두 이 레벨이 되면 도전한다.
+# 챔피언로드를 먼저 뚫고 2F 출구 쪽 (야생 Lv34~48) 에서 석영고원 센터를 오가며, 가장 낮은 포켓몬부터 키운다
+TEAM_LEVEL = 45
+
+
+def to_train(st) -> list:
+    """사천왕 전에 더 키울 추천 엔트리 [(칸, 포켓몬)]. 공격기가 하나도 없는 포켓몬은 기다리지 않는다"""
+    return [(i, m) for i, m in enumerate(getattr(st, "party", []) or [])
+            if entry_plan.line_of(m.species_id) and m.level < TEAM_LEVEL and any(mv.power for mv in m.moves)]
+
+
 def league_ready(st) -> bool:
+    if entry_plan.WANT:
+        return not to_train(st)
     if CHALLENGE_NOW:
         return True
     lv = sorted((m.level for m in getattr(st, "party", []) or []), reverse=True)
@@ -2329,6 +2342,9 @@ def league_ready(st) -> bool:
 
 
 def _train_note(st) -> str:
+    if entry_plan.WANT:
+        low = ", ".join(f"{m.species} Lv{m.level}" for _, m in to_train(st))
+        return f"Your team is NOT ready for the Elite Four: every Pokemon must be Lv{TEAM_LEVEL}+, still below: {low or 'none'}."
     n = sum(1 for m in getattr(st, "party", []) or [] if m.level >= LEAGUE_LEVEL)
     return (f"Your team is NOT ready for the Elite Four: only {n} of your Pokemon are Lv{LEAGUE_LEVEL}+, you need "
             f"{LEAGUE_COUNT}. Train first.")
