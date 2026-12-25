@@ -376,6 +376,10 @@ class ItemsMixin:
         for _ in range(10):
             cb = self.mem.u32(G_MAIN_CB2) & ~1
             if cb == self.CB2_PARTY[0]:
+                # 피드백(game4, 국화 방): 커서가 이미 첫 칸이라 곧바로 누른 A 가 화면이 밝아지는 동안 (16프레임) 사라져
+                # 'HYPER POTION was NOT used [screen 파티 화면]' -> 밝아진 뒤에 누르게 한다
+                if wait:
+                    self.bridge.wait(30)
                 return True
             if cb != self.CB2_PARTY[1] and not wait:
                 return False

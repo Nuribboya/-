@@ -6769,6 +6769,15 @@ def test_battle_potion_goes_to_the_fighting_pokemon(tmp_path, monkeypatch):
     agent.mem.u8 = lambda addr: at[0] if addr == agent.G_PARTY_MENU + 9 else u8(addr)
     agent.do_heal("BEST")
     assert chosen[0] == 0
+    # 피드백(game4, 국화 방): 커서가 이미 첫 칸이면 A 를 너무 빨리 눌러, 화면이 밝아지는 동안 (16프레임) 사라졌다
+    waited, real_wait = [0], bridge.wait
+    bridge.wait = lambda n: (real_wait(n), waited.__setitem__(0, waited[0] + n if opened[0] > 4 else 0))
+    opened[0], at[0] = 0, 0
+    chosen.clear()
+    bridge.press = lambda b, **kw: b == "A" and opened[0] and chosen.append(waited[0])
+    agent._last_heal = None
+    agent.do_heal("BEST")
+    assert chosen and chosen[0] >= 16, chosen
 
 
 def test_potions_are_used_in_dungeons_far_from_a_center(tmp_path, monkeypatch):

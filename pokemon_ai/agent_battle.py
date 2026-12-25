@@ -291,7 +291,6 @@ class BattleMixin:
         self.bridge.press("A", hold=6, wait=40)             # YES
         if not self._party_open(wait=True):
             return None
-        self.bridge.wait(30)                                # 화면이 밝아지는 동안 누른 것은 사라진다
         slot = self._shown_slot(mon, guess)
         self._party_cursor_fix(slot, force=True)
         if self.mem.u8(self.G_PARTY_MENU + 9) != slot:
