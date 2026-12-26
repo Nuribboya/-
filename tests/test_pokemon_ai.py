@@ -12612,6 +12612,16 @@ def test_blastoise_keeps_earthquake_when_it_can_surf():
     assert advisor._forget_choice(_mon(9, 68, [70, 58, 55, 89], 195, 195), 56, gym) == ("WATER GUN", 2)      # 약한 물 기술과는 바꾼다
 
 
+def test_venusaur_keeps_giga_drain_when_solarbeam_comes():
+    """피드백(3회차 game1): Lv65 에 기가드레인을 지우고 솔라빔을 배웠다"""
+    from pokemon_ai import advisor
+    gym = next(g for g in advisor.GYMS if g[0] == "league")
+    venu = lambda *ids: _mon(3, 65, list(ids), 209, 209)
+    assert advisor._forget_choice(venu(33, 79, 216, 202), 76, gym) == ("TACKLE", 0)
+    assert advisor._forget_choice(venu(70, 79, 216, 75), 76, gym) is None             # 약한 공격기가 없으면 배우지 않는다
+    assert advisor._forget_choice(venu(70, 79, 216, 22), 76, gym) == ("VINE WHIP", 3)  # 덩굴채찍보다는 솔라빔
+
+
 def test_new_runs_skip_the_zapdos_trip(tmp_path, monkeypatch, plan):
     from pokemon_ai import guide
     zap = next(s for s in guide.STAGES if s.key == "zapdos")

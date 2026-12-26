@@ -756,6 +756,12 @@ def _forget_choice(mon, new_mid: int, gym):
     new_v = move_value(new_mid, types, gym)
     stab = lambda mv: bool(mv.power) and mv.type in types
     new_stab = bool(npow) and ntype in types
+    # 피드백(3회차 game1): 이상해꽃이 Lv65 에 기가드레인을 지우고 솔라빔 (두 턴에 한 번) 을 배웠다. 한 턴에 비슷하게 주는 같은 타입
+    # 기술이 있으면 그 기술과 다른 쓸 만한 기술은 두고, 약한 공격기 (몸통박치기 등) 자리에만 배운다
+    if new and new[0] in UNSTEADY and any(mv.type == ntype and mv.name.upper() not in UNSTEADY
+                                          and (mv.power or 0) >= 0.45 * npow for mv in mon.moves):
+        weak = [t for t in cur if 0 < _real_power(t[2].id, mon) <= 40]
+        return (min(weak, key=lambda t: t[0])[2].name, min(weak, key=lambda t: t[0])[1]) if weak else None
     # (2) 같은 자속 타입의 더 약한 공격기와 바꾼다
     if new_stab:
         same = [t for t in cur if t[2].power and t[2].type == ntype and t[0] < new_v
@@ -778,7 +784,7 @@ def _forget_choice(mon, new_mid: int, gym):
         return worst[2].name, worst[1]           # 자속 공격기가 하나도 없으면 가치와 상관없이 배운다
     # 피드백(3회차 game4): 거북왕이 파도타기 (HM 이라 위의 비교에서 빠진다) 가 있는데 지진을 지우고 하이드로펌프 (PP 5, 명중 80) 를
     # 배웠다 -> 거의 같은 세기의 같은 타입 기술이 남아 있으면 쓸 만한 공격기를 지우지 않는다. 변화기 자리면 배운다
-    if npow and (worst[2].power or 0) >= 60 and any(
+    if npow and _real_power(worst[2].id, mon) >= 60 and any(
             mv.power and mv.type == ntype and mv.id != worst[2].id and mv.id in MOVES
             and mv.power * MOVES[mv.id][3] >= 0.8 * npow * new[3] for mv in mon.moves):
         return None
