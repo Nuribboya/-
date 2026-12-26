@@ -892,6 +892,8 @@ class BattleMixin:
         runs = getattr(self, "_run_tries", {}).get(key, 0) if key == getattr(self, "_run_key", None) else 0
         self._run_key, self._run_tries = key, {key: runs + 1}
         if runs >= 3:
+            self._run_stuck = key and key[:3]        # 때려서 HP 가 바뀌어도 이 상대에게는 다시 도망을 고르지 않는다
+        if runs >= 3 or key and self.__dict__.get("_run_stuck") == key[:3]:
             return None
         self._press_run()
         return "RUN chosen. Press A to read the text."

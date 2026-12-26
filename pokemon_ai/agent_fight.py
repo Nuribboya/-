@@ -163,7 +163,10 @@ class FightMixin:
                 self._no_dmg_switching = False
         if "wild" in st.battle_kind and not self._ghost_marowak(st):
             # 피드백(game1): 혼자 남은 VENUSAUR 가 공격기 PP 0 으로 SWEET SCENT 만 씀 -> 야생이면 도망쳐 회복하러
-            self._press_run()
+            # 피드백(3회차 game2, 챔피언로드): PP 0 인 CHARIZARD 가 GOLBAT Lv44 앞에서 RUN 만 되풀이, HP 는 140 그대로.
+            # pret: Lv42 에 배우는 MEAN LOOK 에 걸리면 도망도 교체도 턴 없이 막힌다 -> 안 되면 FIGHT (PP 가 모두 0 이면 STRUGGLE)
+            if self._run_from(foe) is None:
+                return ""
             return ("Your Pokemon has no move that does damage (no PP left) and no other Pokemon can attack, so "
                     "RUN was chosen. Heal at a Pokemon Center (it restores PP). Press A to read the text.")
         return ""

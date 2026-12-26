@@ -3273,6 +3273,20 @@ def test_no_attacks_left_and_nobody_else_runs_and_heals(tmp_path, monkeypatch):
     assert advisor.lead_low_attacks(st) and not advisor.lead_out_of_attacks(st)
 
 
+def test_struggles_when_running_away_does_not_work(tmp_path, monkeypatch):
+    """피드백(3회차 game2, 챔피언로드): PP 0 인 CHARIZARD 가 MEAN LOOK 을 쓰는 GOLBAT 앞에서 RUN 만 되풀이"""
+    zard = _mon(6, 55, [126, 70, 315, 19], hp=140, max_hp=173)
+    for mv in zard.moves:
+        mv.pp = 0
+    golbat = _mon(42, 44, [212], hp=120, max_hp=120)
+    st = _battle_state([zard, _mon(131, 29, [57], hp=0, max_hp=120)], enemy=golbat)
+    agent, _ = _scripted_agent(tmp_path, monkeypatch, [st])
+    outs = [agent.execute("fight", {"move": "BEST"}) for _ in range(4)]
+    assert all("RUN was chosen" in o for o in outs[:3]) and "FIGHT ->" in outs[3], outs
+    golbat.hp = 90                                            # STRUGGLE 로 깎인 뒤에도 다시 도망으로 돌아가지 않는다
+    assert "FIGHT ->" in agent.execute("fight", {"move": "BEST"})
+
+
 def test_trainer_battle_without_attack_pp_uses_leech_seed_then_burns_pp(tmp_path, monkeypatch):
     """피드백(game1): 트레이너 배틀, VENUSAUR 공격기 PP 0 -> GROWL 만. LEECH SEED 를 먼저, 그다음 PP 적은 기술"""
     venu = _mon(3, 35, [230, 45, 73, 22])          # SWEET SCENT, GROWL, LEECH SEED, VINE WHIP
