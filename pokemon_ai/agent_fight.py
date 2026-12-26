@@ -595,7 +595,10 @@ class FightMixin:
         self._did_switch = True
         if foe is not None:
             self._switch_lock = (mon.species_id, mon.level, foe.species_id, foe.max_hp)
-        self._open_battle_party(st, fainted)
+        if not self._open_battle_party(st, fainted):
+            self._did_switch = False
+            return (f"The text after {me.species} fainted is still running, so {mon.species} is not out yet: use switch "
+                    "again.")
         # 배틀 중 파티 화면은 지금 싸우는 포켓몬이 첫 칸 (나머지는 그 자리와 맞바꾼 순서)
         order = list(range(len(st.party)))
         order[0], order[active] = order[active], order[0]
@@ -722,31 +725,45 @@ class FightMixin:
             return (1, -c, m.level) if c is not None else (0, rough(m), m.level)
         return score
 
-    def _open_battle_party(self, st, fainted: bool) -> None:
-        """배틀의 파티 화면을 열고 커서를 첫 칸에. fainted = 쓰러져서 게임이 고르라고 하는 중"""
-        sig = (getattr(st.battle_enemy, "species_id", None), getattr(st.battle_enemy, "hp", None),
-               tuple(m.hp for m in st.party))
-        again = fainted and getattr(self, "_faint_switch_sig", None) == sig
-        self._faint_switch_sig = sig if fainted and not again else None   # A 길과 B 길을 번갈아 쓴다
+    def _open_battle_party(self, st, fainted: bool) -> bool:
+        """배틀의 파티 화면을 열고 커서를 첫 칸에 (안 열렸으면 False). fainted = 쓰러져서 게임이 고르라고 하는 중"""
         if not fainted:
             self._battle_menu_reset()
             self.bridge.press("DOWN", hold=4, wait=8)    # POKeMON (왼쪽 아래)
             # 피드백(game1): 'Chose IVYSAUR' 만 반복되고 교체가 안 됨. 파티 화면이 열리는 페이드가 1초보다 길어
             # 그동안 누른 DOWN 이 사라졌을 가능성 -> 충분히 기다린다
             self.bridge.press("A", hold=6, wait=120)
-            return
-        if "wild" in st.battle_kind and not again:    # 'Use next POKeMON?' -> YES
-            # 피드백(game2 STUCK): 같은 자리에서 'Chose ZUBAT' 6번. 이미 파티 화면이면 이 A 가 기절한 칸의 하위
-            # 메뉴를 열어 아래 커서 이동이 그 안에서 움직임 -> 두 번째부터는 A 없이 B 로 하위 메뉴만 닫는다
-            self.bridge.press("A", hold=6, wait=90)
-        else:
-            # 피드백(game2/4): 기절 후 교체 화면에서 반복 감지의 A x3 가 0번 칸(기절) 하위 메뉴를 열어 둔 채라
-            # DOWN 이 하위 메뉴 안에서 움직임. 강제 교체 화면에서 B 는 취소가 안 되고(pret: SE_FAILURE) 하위 메뉴만 닫음
-            for _ in range(2):
-                self.bridge.press("B", hold=6, wait=30)
+            return True
+        if not self._faint_party("wild" in st.battle_kind):
+            return False
+        # 피드백(game2/4): 기절 후 교체 화면에서 반복 감지의 A x3 가 0번 칸(기절) 하위 메뉴를 열어 둔 채라
+        # DOWN 이 하위 메뉴 안에서 움직임. 강제 교체 화면에서 B 는 취소가 안 되고(pret: SE_FAILURE) 하위 메뉴만 닫음
+        for _ in range(2):
+            self.bridge.press("B", hold=6, wait=30)
         # 커서가 어디 있든 0번 칸으로 (pret UpdatePartySelectionSingleLayout: LEFT -> 0, CANCEL 에선 DOWN -> 0)
         for b in ("LEFT", "DOWN", "LEFT"):
             self.bridge.press(b, hold=4, wait=12)
+        return True
+
+    FAINT_LOOKS = 20
+
+    def _faint_party(self, wild: bool) -> bool:
+        """쓰러진 뒤의 글을 넘겨 강제 교체 화면이 정말 뜰 때까지 기다린다. 피드백(3회차 game3/4): 야생 잠만보 앞에서 쓰러지자 A 한
+        번에 'Use next POKeMON?' 이 끝났다고 보고 커서용 DOWN 을 눌렀다. 아직 글이 나오던 중이면 그 DOWN 이 NO (도망) 를 고르고,
+        도망쳐도 잠만보는 사라진다 (pret Route12 FoughtSnorlax). B 도 NO 다 (pret Cmd_yesnobox) -> 야생은 UP (YES) 과 A 만 누른다"""
+        for _ in range(self.FAINT_LOOKS):
+            try:
+                if self._party_open():
+                    self.bridge.wait(30)            # 화면이 밝아지는 동안 누른 버튼은 사라진다
+                    return True
+                if not self.mem.state().in_battle:
+                    return False
+            except Exception:
+                return False
+            if wild:
+                self.bridge.press("UP", hold=4, wait=6)
+            self.bridge.press("A" if wild else "B", hold=6, wait=40)
+        return False
 
     def _shown_slot(self, mon, guess: int) -> int:
         """열린 파티 화면에서 mon 의 칸. 피드백(game1): 한 배틀에서 여러 번 바꾸면 파티 화면 순서가 '0번과 맞바꾼 순서' 가

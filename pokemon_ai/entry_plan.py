@@ -265,6 +265,22 @@ def _snorlax16(st) -> bool:
     return bool(SNORLAX in WANT and SNORLAX in missing(st) and s.get("poke_flute") and s.get("snorlax12") and not s.get("snorlax16"))
 
 
+def _back_to_saffron(st) -> str:
+    """두 번째 잠만보를 만난 뒤 초련에게 돌아가는 길 (초련 단계의 원래 안내에는 노랑시티 밖이 없다)"""
+    from .guide import STAGE_NOW
+    here = st.map_name
+    if here == "Route16":
+        return "go_to EAST (Celadon City)." if st.x >= 32 else ""
+    if here == STORE + "2F":
+        return f"go_to {STORE}1F at x=3, y=2 (the stairs down)."
+    if here == STORE + "1F":
+        return "go_to CeladonCity (the door at the bottom)."
+    if here not in ("CeladonCity", "Route7", "Route7_EastEntrance"):
+        return ""
+    now = STAGE_NOW["silph"][here]
+    return now(st) if callable(now) else now
+
+
 def _second_snorlax(stage: str, st) -> str:
     """피드백(3회차 game4): 12번도로 잠만보를 놓치고 Lv43 거북왕 혼자 남았다 -> 무지개시티 서쪽의 두 번째를 잡고 독수에게 간다.
     보라타운보다 남쪽까지 갔으면 돌아오지 않고, 나중에 무지개시티를 지날 때 들른다"""
@@ -272,6 +288,8 @@ def _second_snorlax(stage: str, st) -> str:
     here = st.map_name
     if here == "Route16" and stage == "koga" and not _snorlax16(st):
         return "go_to EAST (Celadon City)." if st.x >= 32 else ""
+    if stage == "sabrina" and not (_snorlax16(st) and (_balls(st) or balls_to_buy(st, STORE + "2F"))):
+        return _back_to_saffron(st)
     if not _snorlax16(st):
         return ""
     if here == "Route16":
@@ -289,6 +307,11 @@ def _second_snorlax(stage: str, st) -> str:
     if here == STORE + "2F":
         return (f"use buy with item GREAT BALL and quantity {buy[1]}." if buy
                 else f"go_to {STORE}1F at x=3, y=2 (the stairs down).")
+    if stage == "sabrina" and not _hurt(st):
+        # 피드백(3회차 game3/4): 실프를 끝낸 노랑시티에서는 무지개시티가 바로 옆이다 (7번도로 관문, TEA 로 열림)
+        west = {"SaffronCity": "Route7_EastEntrance", "Route7_EastEntrance": "Route7 at x=1, y=5 (the west door)",
+                "Route7": "WEST (Celadon City)"}.get(here)
+        return f"to the second SNORLAX west of Celadon City: go_to {west}." if west else ""
     if stage == "koga" and (_balls(st) or buy):
         if here == "LavenderTown":
             return ("heal first: go_to LavenderTown_PokemonCenter_1F (x=6, y=5) and talk to the Nurse." if _hurt(st) else

@@ -750,6 +750,10 @@ class Agent(WalkMixin, CavesMixin, FightMixin, BattleMixin, ItemsMixin, MovesMix
         stuck = self._press_idle_redirect(buttons)
         if stuck:
             return stuck
+        st = self.mem.state()
+        if (st.in_battle and "wild" in (st.battle_kind or "") and st.battle_player and st.battle_player.hp == 0
+                and any(m.hp > 0 for m in st.party) and self._want_catch(st)):
+            return "Your Pokemon fainted and B would run away from the one you want: " + self.do_switch("BEST")
         return self.do_press(buttons)
 
     def _tool_walk(self, args: dict) -> str:

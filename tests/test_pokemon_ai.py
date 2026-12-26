@@ -3000,11 +3000,12 @@ def test_fight_with_a_fainted_active_mon_switches_instead(tmp_path, monkeypatch)
     party = [ivy, dead, alive]
     st = _battle_state(party, kind="trainer", active=dead)
     agent, bridge = _scripted_agent(tmp_path, monkeypatch, [st, st, _battle_state(party, kind="trainer", active=alive)])
+    monkeypatch.setattr(agent, "_party_open", lambda wait=False: True)      # 강제 교체 화면이 떠 있다
     out = agent.execute("fight", {"move": "LEECH LIFE"})
     assert out.startswith("Your Pokemon fainted") and "Switched to ZUBAT Lv11" in out
     # 파티 화면: 지금 싸우던 ZUBAT(2번 칸)이 첫 칸과 맞바뀜 -> [ZUBAT(0HP), IVYSAUR, ZUBAT(6HP)] -> 2칸 아래
     # 강제 교체 화면: B x2 (열린 하위 메뉴 닫기) -> LEFT, DOWN, LEFT (커서를 0번 칸으로) -> 2칸 아래
-    assert bridge.pressed == ["B", "B", "LEFT", "DOWN", "LEFT", "DOWN", "DOWN", "A", "A"]
+    assert [b for b in bridge.pressed if b != "WAIT"] == ["B", "B", "LEFT", "DOWN", "LEFT", "DOWN", "DOWN", "A", "A"]
     # 교체가 안 됐는데 같은 종(ZUBAT)이라 'Switched' 라고 착각하면 안 됨 (game4: 'Switched to ZUBAT' 후에도 HP 0)
     agent, bridge = _scripted_agent(tmp_path, monkeypatch, [st])
     assert "Switched" not in agent.execute("switch", {"pokemon": "BEST"})
@@ -12596,6 +12597,76 @@ def test_potions_are_bought_before_the_road_to_fuchsia(plan):
     assert "SUPER POTION and quantity 8" in at("LavenderTown", 0) and "SUPER POTION" in at("LavenderTown_Mart", 0)
     assert "SOUTH" in at("LavenderTown", 8) and "SOUTH" in at("LavenderTown", 0, money=500)
     assert "go_to LavenderTown" in at("LavenderTown_Mart", 8)
+
+
+@pytest.mark.parametrize("texts", [0, 1, 2, 5])
+@pytest.mark.parametrize("tool", ["fight", "press_buttons"])
+def test_a_faint_in_a_wild_battle_never_runs_away(tmp_path, monkeypatch, plan, texts, tool):
+    """피드백(3회차 game3): 잠만보 33/140 앞에서 파라섹트가 쓰러진 뒤 볼 17개를 든 채 배틀이 끝났다. 글이 아직 나오는데 누른 DOWN 이
+    'Use next POKeMON?' 의 NO (도망) 를 골랐다. 글이 몇 개 남아 있든 YES 로 다음 포켓몬을 내보내야 한다"""
+    plan.WANT = (7, 143, 46, 84, 58)
+    dead, blast = _mon(47, 34, [332], hp=0, max_hp=88), _mon(9, 36, [44], hp=100, max_hp=107)
+    snorlax = _mon(143, 30, [29], hp=33, max_hp=140)
+    bag = {"Poke Balls": [("POKE BALL", 17)]}
+
+    def battle(active):
+        st = _battle_state([dead, blast], kind="wild", bag=bag, enemy=snorlax, active=active)
+        return st
+    agent, bridge = _scripted_agent(tmp_path, monkeypatch, [battle(dead)])
+    game = {"scene": "text", "left": texts, "yes": True, "slot": 0, "menu": False, "out": dead}
+    if not texts:
+        game["scene"] = "ask"
+
+    def press(key, hold=6, wait=20):
+        s = game["scene"]
+        if s == "text" and key in ("A", "B"):
+            game["left"] -= 1
+            if game["left"] <= 0:
+                game["scene"] = "ask"
+        elif s == "ask" and key in ("UP", "DOWN"):
+            game["yes"] = key == "UP"
+        elif s == "ask" and key in ("A", "B"):
+            game["scene"] = "party" if key == "A" and game["yes"] else "ran"
+        elif s == "party" and game["menu"]:
+            if key == "A":
+                game["scene"], game["out"] = "fight", blast
+            game["menu"] = key != "B" and game["menu"]
+        elif s == "party":
+            if key == "A":
+                game["menu"] = game["slot"] == 1
+            elif key in ("UP", "DOWN", "LEFT"):
+                game["slot"] = 1 if key == "DOWN" else 0
+
+    monkeypatch.setattr(agent.bridge, "press", press)
+    monkeypatch.setattr(agent.mem, "state", lambda: battle(game["out"]))
+    monkeypatch.setattr(agent, "_party_open", lambda wait=False: game["scene"] == "party")
+    monkeypatch.setattr(agent, "_shown_slot", lambda mon, guess: guess)
+    out = agent.execute(tool, {"move": "BEST"} if tool == "fight" else {"buttons": ["B"]})
+    assert game["scene"] == "fight" and "Switched to BLASTOISE" in out, (game["scene"], out)
+
+
+def test_the_second_snorlax_is_fetched_from_saffron_after_silph(plan):
+    """피드백(3회차 game3): 12번도로 잠만보를 놓치고 남쪽으로 감 -> 실프를 끝낸 뒤 옆 도시에서 두 번째를 잡고 돌아온다"""
+    from pokemon_ai import guide
+    plan.WANT = plan.PLANS[3]
+    team = [_mon(9, 45, [57], hp=125, max_hp=125), *(_mon(s, 40, [33]) for s in (47, 84, 58))]
+    great = {"Poke Balls": [("GREAT BALL", 12)], "Items": [("SUPER POTION", 8)]}
+
+    def at(where, bag=great, money=9000, xy=(48, 12), party=team, **story):
+        st = _overworld(party, bag=bag, map_name=where,
+                        story={"starter": True, "poke_flute": True, "snorlax12": True, "tea": True, "silph": True, **story})
+        st.money, (st.x, st.y) = money, xy
+        return guide.now_line("sabrina", st)
+    assert "go_to Route7_EastEntrance" in at("SaffronCity") and "Route7 at x=1, y=5" in at("Route7_EastEntrance")
+    assert "WEST (Celadon" in at("Route7") and "WEST (Route 16)" in at("CeladonCity")
+    assert "go_to Snorlax" in at("Route16", xy=(45, 13))
+    done = dict(snorlax16=True)
+    assert "EAST" in at("Route16", xy=(45, 13), **done) and "EAST (Route 7)" in at("CeladonCity", **done)
+    assert "Route7_EastEntrance" in at("Route7", **done) and "SaffronCity at x=11" in at("Route7_EastEntrance", **done)
+    assert "SaffronCity_Gym" in at("SaffronCity", **done)
+    assert "Gym" in at("SaffronCity", bag={"Items": [("SUPER POTION", 8)]}, money=100)       # 볼도 돈도 없으면 안 간다
+    hurt = [_mon(9, 45, [57], hp=10, max_hp=125), *team[1:]]
+    assert "Nurse" in at("SaffronCity", party=hurt)
 
 
 def test_wanted_team_is_trained_first(tmp_path, monkeypatch, plan):
