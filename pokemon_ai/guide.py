@@ -1587,7 +1587,9 @@ def _lavender_koga(st):
                 "y=11), then go_to Mr. Fuji and press A.")
     if _hurt(st):
         return "heal first: go_to LavenderTown_PokemonCenter_1F (x=6, y=5) and talk to the Nurse."
-    return "go_to SOUTH (Route 12), on the way to Fuchsia City."
+    # 피드백(3회차 game2): $17988 인데 회복약 없이 12~15번도로로 떠남
+    return (_supplies_stop(st, "LavenderTown", "the road to Fuchsia City is long and has many trainers")
+            or "go_to SOUTH (Route 12), on the way to Fuchsia City.")
 
 
 def _route12(st):
@@ -1615,6 +1617,7 @@ STAGE_NOW["koga"] = {
         "go_to Mr. Fuji and press A: he gives you the POKE FLUTE." if _flute_first(st)
         else "you have the POKE FLUTE: leave with go_to LavenderTown."),
     "LavenderTown": _lavender_koga,
+    "LavenderTown_Mart": STAGE_NOW["erika"]["LavenderTown_Mart"],
     "LavenderTown_PokemonCenter_1F": _center("LavenderTown"),
     "Route12": _route12,
     "Route12_NorthEntrance_1F": "go_to Route12 at x=5, y=11 (the door at the bottom).",

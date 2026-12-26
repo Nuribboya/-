@@ -625,6 +625,13 @@ def move_value(mid: int, user_types, gym=None, known: int = 0) -> float:
     return v
 
 
+def _few_uses(new_mid: int, old_mid: int) -> bool:
+    """새 기술이 옛 기술보다 조금만 세고 PP 는 훨씬 적은지. 피드백(3회차 game1): GIGA DRAIN (60, PP 5) 이 RAZOR LEAF
+    (55, PP 25) 를 지워 이상해꽃의 풀 공격이 5번뿐이 됨 -> 이런 때는 옛 기술도 남기고 다른 칸을 지운다"""
+    new, old = MOVES.get(new_mid), MOVES.get(old_mid)
+    return bool(new and old) and new[4] <= 5 and old[4] >= 15 and old[2] * 1.3 >= new[2] > 0
+
+
 def _forget_choice(mon, new_mid: int, gym):
     """(지울 기술 이름, 칸 번호) 또는 None(배우지 않는 게 나음).
     사용자 요청: (1) 자속(자기 타입) 공격기는 반드시 하나 남긴다. (2) 같은 타입의 더 좋은 기술이 오면 그 약한 기술을
@@ -640,7 +647,8 @@ def _forget_choice(mon, new_mid: int, gym):
     new_stab = bool(npow) and ntype in types
     # (2) 같은 자속 타입의 더 약한 공격기와 바꾼다
     if new_stab:
-        same = [t for t in cur if t[2].power and t[2].type == ntype and t[0] < new_v]
+        same = [t for t in cur if t[2].power and t[2].type == ntype and t[0] < new_v
+                and not _few_uses(new_mid, t[2].id)]
         if same:
             worst = min(same, key=lambda t: t[0])
             return worst[2].name, worst[1]
@@ -905,7 +913,8 @@ def _drop_value(mon, mid, kept=()) -> float:
     if not power:                                # 피드백(game4): RETURN 을 표의 위력 1 로 보고 DIG 자리에 지움
         return 30.0
     value = power * (1.5 if mtype in types_of(mon) else 1.0)
-    if any(x != mid and MOVES.get(x, ("", "", 0))[1] == mtype and _real_power(x, mon) > power for x in kept):
+    if any(x != mid and MOVES.get(x, ("", "", 0))[1] == mtype and _real_power(x, mon) > power
+           and not _few_uses(x, mid) for x in kept):
         value *= 0.1
     return value
 

@@ -252,6 +252,8 @@ def may_teach(st, mon, tm: str) -> bool:
     fam, species, move, spot = TM_FOR.get(tm, (0, (), 0, ""))
     if fam not in WANT or mon.species_id in species:
         return True
+    if mon.species_id == 136 and tm == "TM28" and not any((mv.power or 0) >= 50 for mv in mon.moves):
+        return True     # 피드백(3회차 game1): 부스터의 공격기가 QUICK ATTACK 뿐 (불꽃 기술은 Lv36). DIG 는 백화점에서 또 판다 ($2000)
     if any(m.species_id in species and any(mv.id == move for mv in m.moves) for m in st.party):
         return True
     return bool(spot) and fam in missing(st) and not _left(st, spot)      # 더 찾지 않는 포켓몬 몫은 풀어 준다

@@ -12366,7 +12366,7 @@ def test_wanted_team_trips_follow_the_original_maps(plan):
     assert "NIDORAN" not in at("misty", "Route3", bag=ball)
     assert "x=3, y=2" in at("misty", "MtMoon_1F") and "x=5, y=6" in at("misty", "MtMoon_1F", story={"moon_stone": True})
     assert "GREAT BALL and quantity 12" in at("koga", "LavenderTown")
-    assert "SOUTH" in at("koga", "LavenderTown", story={"snorlax12": True, "snorlax16": True})
+    assert "SOUTH" in at("koga", "LavenderTown", bag=ball, story={"snorlax12": True, "snorlax16": True})
     M, D = "CeladonCity_Condominiums_", "CeladonCity_DepartmentStore_"
     for where, ex, up, down in (("1F", (4, 2), M + "2F at x=4, y=2", "CeladonCity at x=2, y=1"),
                                 ("2F", (4, 2), M + "3F at x=2, y=2", M + "1F at x=4, y=2"),
@@ -12556,6 +12556,46 @@ def test_tower_is_climbed_with_potions_and_healed_on_5f(plan):
     assert "SUPER POTION" in at("LavenderTown_Mart", 127) and "go_to LavenderTown" in at("LavenderTown_Mart", 127, 8)
     assert "PokemonTower_5F" in at("PokemonTower_6F", 20) and "x=11, y=10" in at("PokemonTower_5F", 20)
     assert "PokemonTower_7F" in at("PokemonTower_6F", 120) and "PokemonTower_6F" in at("PokemonTower_5F", 120)
+
+
+def test_giga_drain_does_not_replace_razor_leaf(plan):
+    """피드백(3회차 game1): 이상해꽃이 RAZOR LEAF (PP 25) 를 지우고 GIGA DRAIN (PP 5) 을 배워 풀 공격이 5번뿐"""
+    from pokemon_ai import advisor
+    venu = _mon(3, 39, [33, 79, 73, 75])                     # TACKLE, SLEEP POWDER, LEECH SEED, RAZOR LEAF
+    st = _overworld([venu], bag={"TMs & HMs": [("TM19", 1)]}, badges=("Boulder", "Cascade", "Thunder"))
+    for badges in (("Boulder", "Cascade", "Thunder"), ("Boulder", "Cascade", "Thunder", "Rainbow")):
+        st.badges = list(badges)
+        got = advisor.plan_tm(st)
+        assert got is None or got[4] != 3, got
+    assert advisor._forget_choice(venu, 202, None)[1] != 3
+    whip = _mon(3, 39, [33, 79, 73, 22])                     # VINE WHIP (35) 은 바꾼다
+    assert advisor._forget_choice(whip, 202, None)[1] == 3
+
+
+def test_flareon_gets_dig_while_it_has_no_real_attack(plan):
+    """피드백(3회차 game1): 부스터의 공격기가 QUICK ATTACK 뿐인데 DIG 는 아직 못 잡은 니드킹 몫으로 가방에 있었다"""
+    plan.WANT = plan.PLANS[1]
+    weak, strong = _mon(136, 25, [270, 28, 45, 98]), _mon(136, 40, [83, 28, 44, 53])
+    st = _overworld([_mon(3, 39, [33]), weak], bag={"TMs & HMs": [("TM28", 1)]})
+    from pokemon_ai import advisor
+    st.badges = ["Boulder", "Cascade", "Thunder", "Rainbow"]
+    got = advisor.plan_tm(st)
+    assert got and got[1] == "TM28" and got[3] == 1 and got[4] is not None, got
+    assert plan.may_teach(st, weak, "TM28") and not plan.may_teach(st, strong, "TM28")
+
+
+def test_potions_are_bought_before_the_road_to_fuchsia(plan):
+    """피드백(3회차 game2): $17988 인데 회복약 없이 12번도로로 떠남"""
+    from pokemon_ai import guide
+
+    def at(where, potions, money=17988):
+        st = _overworld([_mon(6, 41, [53], hp=130, max_hp=130)], bag={"Items": [("SUPER POTION", potions)] if potions else []},
+                        map_name=where, story={"starter": True, "poke_flute": True})
+        st.money = money
+        return guide.now_line("koga", st)
+    assert "SUPER POTION and quantity 8" in at("LavenderTown", 0) and "SUPER POTION" in at("LavenderTown_Mart", 0)
+    assert "SOUTH" in at("LavenderTown", 8) and "SOUTH" in at("LavenderTown", 0, money=500)
+    assert "go_to LavenderTown" in at("LavenderTown_Mart", 8)
 
 
 def test_wanted_team_is_trained_first(tmp_path, monkeypatch, plan):
