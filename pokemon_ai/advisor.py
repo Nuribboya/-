@@ -776,6 +776,12 @@ def _forget_choice(mon, new_mid: int, gym):
     worst = min(allowed, key=lambda t: t[0] - (8 if len(same.get(t[2].type, [])) > 1 else 0))
     if new_stab and not any(stab(mv) for mv in mon.moves):
         return worst[2].name, worst[1]           # 자속 공격기가 하나도 없으면 가치와 상관없이 배운다
+    # 피드백(3회차 game4): 거북왕이 파도타기 (HM 이라 위의 비교에서 빠진다) 가 있는데 지진을 지우고 하이드로펌프 (PP 5, 명중 80) 를
+    # 배웠다 -> 거의 같은 세기의 같은 타입 기술이 남아 있으면 쓸 만한 공격기를 지우지 않는다. 변화기 자리면 배운다
+    if npow and (worst[2].power or 0) >= 60 and any(
+            mv.power and mv.type == ntype and mv.id != worst[2].id and mv.id in MOVES
+            and mv.power * MOVES[mv.id][3] >= 0.8 * npow * new[3] for mv in mon.moves):
+        return None
     if new_v <= worst[0]:
         return None
     return worst[2].name, worst[1]

@@ -12601,6 +12601,17 @@ def test_the_silph_lapras_carries_a_team_that_cannot_surf(plan):
     assert "x=0, y=7" not in guide._silph("7F")(st)
 
 
+def test_blastoise_keeps_earthquake_when_it_can_surf():
+    """피드백(3회차 game4): Lv68 에 지진을 지우고 하이드로펌프를 배웠다"""
+    from pokemon_ai import advisor
+    gym = next(g for g in advisor.GYMS if g[0] == "league")
+    turtle = _mon(9, 68, [70, 216, 57, 89], 195, 195)                    # STRENGTH/RETURN/SURF/EARTHQUAKE
+    turtle.moves[1].power = 90
+    assert advisor._forget_choice(turtle, 56, gym) is None
+    assert advisor._forget_choice(_mon(9, 68, [70, 110, 57, 89], 195, 195), 56, gym) == ("WITHDRAW", 1)      # 변화기 자리면 배운다
+    assert advisor._forget_choice(_mon(9, 68, [70, 58, 55, 89], 195, 195), 56, gym) == ("WATER GUN", 2)      # 약한 물 기술과는 바꾼다
+
+
 def test_new_runs_skip_the_zapdos_trip(tmp_path, monkeypatch, plan):
     from pokemon_ai import guide
     zap = next(s for s in guide.STAGES if s.key == "zapdos")
