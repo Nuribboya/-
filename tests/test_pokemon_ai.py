@@ -8254,7 +8254,7 @@ def test_after_hm01_no_more_route25_grind_before_misty(tmp_path, monkeypatch):
 def test_route11_trainers_train_the_team_that_lost_to_misty(monkeypatch):
     from pokemon_ai import guide
     from pokemon_ai.agent import Agent
-    monkeypatch.setitem(guide.GYM_LOSSES, "CeruleanCity_Gym", 3)          # Lv29 까지
+    monkeypatch.setitem(guide.GYM_LOSSES, "CeruleanCity_Gym", 3)          # 리자드는 Lv32 까지
     monkeypatch.setattr(guide, "ROUTE11_SKIP", set())
     st = _overworld([_mon(5, 25, [10, 52], hp=60, max_hp=60)], badges=("Boulder",), map_name="VermilionCity",
                     story={"starter": True, "pokedex": True, "ss_ticket": True, "hm01": True})
@@ -8281,7 +8281,7 @@ def test_route11_trainers_train_the_team_that_lost_to_misty(monkeypatch):
     assert a._victory_road_hook() == ""                                   # 3번 가도 안 되면 그만
     st.party[0].hp = 10
     assert "WEST" in now["Route11"](st) and a._victory_road_hook() == ""
-    st.party[0].hp, st.party[0].level = 60, 29                            # 레벨이 되면 이슬에게
+    st.party[0].hp, st.party[0].level = 60, 32                            # 레벨이 되면 이슬에게
     assert "WEST" in now["Route11"](st)
     st.map_name = "VermilionCity"
     assert "go_to NORTH" in now["VermilionCity"](st)
@@ -11495,6 +11495,22 @@ def test_the_best_move_is_refilled_before_a_gym():
         for name, word in zip(("PewterCity", "PewterCity_Gym", "PewterCity_PokemonCenter_1F"), words):
             st.map_name = name
             assert word in guide.now_line("brock", st), (name, pp)
+
+
+def test_charmeleon_trains_on_route_11_before_the_misty_rematch(monkeypatch):
+    """피드백(3회차 game2): 리자드 Lv29 로 스타미 2/56 까지 깎고 두 번째 패배, 갈색시티 센터에서 깨어남"""
+    from pokemon_ai import guide
+    monkeypatch.setattr(guide, "GYM_LOSSES", {"CeruleanCity_Gym": 2})
+    mon = _mon(5, 29, [10, 91, 52, 232], hp=82, max_hp=82)
+    st = _overworld([mon], {"Items": [("SUPER POTION", 5)]}, ["Boulder"], {"starter": True, "hm01": True}, "VermilionCity")
+    st.puzzle = {"r11_beaten": set()}
+    assert "go_to EAST (Route 11)" in guide.now_line("misty", st) and "Lv32" in guide.now_line("misty", st)
+    st.puzzle = {"r11_beaten": set(guide.ROUTE11_TRAINERS)}
+    assert "go_to NORTH" in guide.now_line("misty", st)                    # 트레이너가 끝났으면 그냥 도전
+    st.puzzle, mon.level = {"r11_beaten": set()}, 32
+    assert "go_to NORTH" in guide.now_line("misty", st)
+    mon.level, mon.species_id = 29, 8                                      # 물 타입은 그대로
+    assert "go_to NORTH" in guide.now_line("misty", st)
 
 
 def _plan_league(tmp_path, monkeypatch, plan, levels, where="VictoryRoad_2F", at=(46, 11)):

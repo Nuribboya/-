@@ -416,7 +416,12 @@ def loss_level(st, gym: str) -> int:
     if not lost or gym not in GYM_ACE:
         return 0
     need = GYM_ACE[gym] + 2 + 2 * lost
-    top = max((m.level for m in getattr(st, "party", []) or []), default=0)
+    ace = max(getattr(st, "party", []) or [], key=lambda m: m.level, default=None)
+    if gym == "CeruleanCity_Gym" and _s(st, "hm01") and ace is not None and ace.species_id in (4, 5):
+        # 피드백(3회차 game2): 리자드 Lv29 가 스타미를 2/56 까지 깎고 짐. 불 타입은 이슬에게 불리하니, 풀베기를 받고 갈색시티에
+        # 온 김에 바로 옆 11번도로 트레이너들로 더 키우고 간다 (트레이너가 끝나면 레벨이 모자라도 도전)
+        need = max(need, 32)
+    top = ace.level if ace is not None else 0
     return need if top < need else 0
 
 
