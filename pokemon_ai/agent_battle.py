@@ -604,9 +604,34 @@ class BattleMixin:
         교체, 회복이 없다 -> 걸음 수(600) 안에 비전머신을 가져오는 게 목표라 바로 도망친다"""
         if not st.in_battle or "safari" not in (st.battle_kind or ""):
             return ""
+        ball = self._safari_ball(st)
+        if ball:
+            return ball
         self._press_run()
         return ("Safari Zone battle (menu: BALL, BAIT, ROCK, RUN): RUN was chosen to save steps for the HMs. "
                 "Press A to read the text.")
+
+    SAFARI_THROWS = 20                   # 30개를 다 던지면 비전머신을 받기 전에 사파리에서 나가게 된다
+
+    def _safari_ball(self, st) -> str:
+        """피드백(3회차 game1): 3번도로에서 니드런을 못 잡고 지나갔다. 사파리존에도 나온다 (네 구역 모두 니드런 20%, 니드리노 10%).
+        볼은 공짜이고 배틀 중에는 걸음 수가 줄지 않는다. 커서는 왼쪽 위가 BALL"""
+        foe, thrown = getattr(st, "battle_enemy", None), self.__dict__.get("_safari_thrown", 0)
+        if foe is None or not entry_plan.wants(st, foe.species_id) or thrown >= self.SAFARI_THROWS:
+            return ""
+        self._safari_thrown = thrown + 1
+        self._battle_menu_reset()
+        self.bridge.press("A", hold=6, wait=240)
+        self._log_catch(foe, "SAFARI BALL thrown")
+        for _ in range(14):                                  # 잡았으면 도감과 별명 질문 (B = 아니오)
+            now = self.mem.state()
+            if not now.in_battle:
+                got = foe.species_id in {m.species_id for m in now.party}
+                return f"Threw a SAFARI BALL: {foe.species} " + ("was CAUGHT!" if got else "is gone (it ran away).")
+            if self._ctrl_screen(0) == "action":
+                return f"Threw a SAFARI BALL: {foe.species} broke free. Use fight again to throw another."
+            self.bridge.press("B", hold=6, wait=45)
+        return f"Threw a SAFARI BALL at {foe.species}. Press B to read the text."
 
     def _start_surf(self, face: str) -> str:
         self.bridge.press(face, hold=6, wait=12)

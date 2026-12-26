@@ -33,8 +33,9 @@ HUNTS_FILE = "hunts.json"
 # 니드런♂ 14%, 망키 10%, 디그다 95%, 슬리프 25%, 가디 10%, 두두 35%. 줄은 pret map.bin 의 풀숲/동굴 바닥 (들어온 쪽에서 가까운 곳)
 SPOTS = {"ViridianForest": ((PIKACHU,), ("brock",), [(x, 56) for x in range(31, 42)], 60),
          "Route3": ((NIDORAN, MANKEY), ("misty",), [(x, 13) for x in range(34, 46)], 50),
-         "Route11": ((DROWZEE,), ("surge",), [(x, 13) for x in range(18, 31)], 40),
-         "DiglettsCave_B1F": ((DIGLETT,), ("surge",), [(x, 70) for x in range(74, 80)], 20),
+         "Route11": ((DROWZEE,), ("surge", "erika"), [(x, 13) for x in range(18, 31)], 40),
+         # 피드백(3회차 game4): 볼이 안 나가던 때 20번을 다 써 버렸다 -> 40번, 그리고 마티스를 이긴 뒤에도 떠나기 전에 찾는다
+         "DiglettsCave_B1F": ((DIGLETT,), ("surge", "erika"), [(x, 70) for x in range(74, 80)], 40),
          "Route7": ((GROWLITHE,), ("erika", "hideout", "tower"), [(x, 4) for x in range(11, 19)], 50),
          "Route16": ((DODUO,), ("hideout", "tower"), [(x, 6) for x in range(33, 42)], 40),
          # 사용자 ('피카츄 다시 찾기'): 상록숲에서 못 잡았으면 파도타기를 얻은 뒤 무인발전소에서 (25%, Lv22~26). 입구 바로 안쪽 줄
@@ -367,7 +368,7 @@ def line(stage: str, st) -> str:
     """RIGHT NOW 안내를 대신할 한 줄 ('' = 원래 공략대로)"""
     if not WANT:
         return ""
-    from .guide import _exit_open, _flute_first, _hurt, _knows_cut
+    from .guide import _edge_open, _exit_open, _flute_first, _hurt, _knows_cut
     here = st.map_name
     if stage == "zapdos":
         return _plant(st)
@@ -395,6 +396,11 @@ def line(stage: str, st) -> str:
             return (f"go back: go_to EAST (Celadon City). If the small tree is in the way, {tree} first.")
     if stage == "surge":
         return _surge(st)
+    if stage == "erika" and (here in ("Route11", CAVE + "SouthEntrance", CAVE + "B1F") or here == "VermilionCity"
+                             and _edge_open(st, "EAST")):
+        # 체육관 앞마당 (자란 나무 뒤) 에서는 동쪽 길이 막혀 있다 -> 나무를 자르는 원래 안내대로
+        if here != "VermilionCity" or any(hunting(st, s) for s in ("Route11", CAVE + "B1F")):
+            return _surge(st)
     if stage == "misty":
         if here in ("PewterCity", "PewterCity_Mart") and not (here == "PewterCity" and _hurt(st)):
             return _mart_line(st, "PewterCity")

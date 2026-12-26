@@ -11697,6 +11697,42 @@ def test_route_3_hunt_goes_on_after_healing(plan):
     assert "go_to MtMoon_1F" in now("Route4")
 
 
+def test_safari_zone_throws_balls_only_at_the_wanted_team(tmp_path, monkeypatch, plan):
+    """피드백(3회차 game1): 3번도로에서 못 잡은 니드런은 사파리존에서 잡는다. 나머지는 예전처럼 도망"""
+    plan.WANT = plan.PLANS[1]
+    party = [_mon(3, 40, [22])]
+    nido = _battle_state(party, "wild, safari", {}, _mon(33, 30, [30]))
+    caught = _overworld(party + [_mon(33, 30, [30])], map_name="SafariZone_North")
+    agent, bridge = _scripted_agent(tmp_path, monkeypatch, [nido, caught])
+    assert "CAUGHT" in agent._safari_run(nido) and [b for b in bridge.pressed if b != "WAIT"][:4] == ["B", "UP", "LEFT", "A"]
+    agent, _ = _scripted_agent(tmp_path, monkeypatch, [nido])
+    monkeypatch.setattr(agent, "_ctrl_screen", lambda b: "action")
+    assert "broke free" in agent._safari_run(nido)
+    agent._safari_thrown = agent.SAFARI_THROWS
+    assert "RUN" in agent._safari_run(nido)
+    agent._safari_thrown = 0
+    assert "RUN" in agent._safari_run(_battle_state(party, "wild, safari", {}, _mon(111, 25, [30])))
+    owned = _battle_state(party + [_mon(34, 40, [30])], "wild, safari", {}, _mon(33, 30, [30]))
+    assert "RUN" in agent._safari_run(owned)
+
+
+def test_diglett_hunt_goes_on_after_surge(plan):
+    from pokemon_ai import guide
+    plan.WANT, plan.HUNTS = plan.PLANS[4], {"DiglettsCave_B1F": 20}
+    st = _overworld([_mon(8, 33, [33, 44], hp=80, max_hp=80)], {"Poke Balls": [("POKE BALL", 9)]},
+                    ["Boulder", "Cascade", "Thunder"], map_name="VermilionCity")
+    st.nearby = ["MAP EDGE EAST -> Route11; walk: RIGHT 9"]
+    assert "DIGLETT" in guide.now_line("erika", st)
+    st.nearby = ["MAP EDGE EAST -> Route11: no walkable path from here"]
+    assert "DIGLETT" not in guide.now_line("erika", st)               # 자란 나무부터
+    st.map_name = "DiglettsCave_B1F"
+    assert "catch a DIGLETT here" in guide.now_line("erika", st)
+    plan.HUNTS["DiglettsCave_B1F"] = 40
+    assert "SouthEntrance" in guide.now_line("erika", st)
+    st.map_name, st.nearby = "VermilionCity", ["MAP EDGE EAST -> Route11; walk: RIGHT 9"]
+    assert "Route 11" not in guide.now_line("erika", st)
+
+
 def _plan_league(tmp_path, monkeypatch, plan, levels, where="VictoryRoad_2F", at=(46, 11)):
     from pokemon_ai.firered import STORY_FLAGS
     plan.WANT = (4, 131, 50)
