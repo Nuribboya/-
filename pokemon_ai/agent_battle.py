@@ -37,6 +37,10 @@ class BattleMixin:
         if entry_plan.wants(st, foe.species_id):
             # 추천 엔트리 (3회차): 파티가 꽉 찼어도 (박스로 간다), 3마리만 키우는 판이어도 잡는다. 마스터볼은 안 쓴다
             me = st.battle_player
+            if foe.species_id == entry_plan.SNORLAX:
+                # 피드백(3회차 game4): 한 번뿐인 잠만보에게 볼 두 개를 던지고, 내 HP 가 25% 아래라 '그만 잡고 싸우기' 가 됐다
+                # -> HP 와 상관없이 볼이 있으면 계속 던진다 (_battle_heal 이 먼저 회복한다)
+                return entry_plan._balls(st) > 0
             return entry_plan._balls(st) > 0 and not (me and me.max_hp and me.hp < me.max_hp * 0.25)
         if len(st.party) >= 6 or not bag_count(st, BALLS) or self._skip_legend(foe):
             return False
@@ -821,7 +825,8 @@ class BattleMixin:
         (한 번 길을 걷기 전까지 6번까지: 끝없이 회복만 하지 않게)"""
         from .advisor import HEAL_HP, bag_count
         me, foe = st.battle_player, st.battle_enemy
-        legend = foe is not None and foe.species_id in LEGEND_FLAGS
+        legend = foe is not None and (foe.species_id in LEGEND_FLAGS
+                                      or foe.species_id == entry_plan.SNORLAX and self._want_catch(st))
         if not me or not foe or not ("trainer" in (st.battle_kind or "") or legend) or not me.max_hp or me.hp == 0:
             return ""
         if not self._next_hit_kills(st) and (me.hp >= me.max_hp * self.BATTLE_HEAL_AT or foe.hp <= foe.max_hp * 0.25):

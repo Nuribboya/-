@@ -139,6 +139,7 @@ STORY_FLAGS = {
     "silph_freed": 0x053,       # FLAG_HIDE_SILPH_ROCKETS: 실프 11층 지오반니를 이기면 사라짐
     "secret_key": 0x1A8,        # FLAG_HIDE_POKEMON_MANSION_B1F_SECRET_KEY: 열쇠를 주우면 설정
     "snorlax12": 0x054,         # FLAG_HIDE_ROUTE_12_SNORLAX
+    "snorlax16": 0x080,         # FLAG_HIDE_ROUTE_16_SNORLAX
     "silph_scope": 0x037,       # FLAG_HIDE_SILPH_SCOPE: 아지트 B4F 의 실프스코프 볼을 주우면 설정
     "lapras": 0x246,            # FLAG_GOT_LAPRAS_FROM_SILPH (실프 7층 직원)
     # 사천왕: 이기면 설정, 지면 (overworld.c 화이트아웃 -> EventScript_ResetEliteFour) 모두 지워진다

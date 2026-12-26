@@ -12366,7 +12366,7 @@ def test_wanted_team_trips_follow_the_original_maps(plan):
     assert "NIDORAN" not in at("misty", "Route3", bag=ball)
     assert "x=3, y=2" in at("misty", "MtMoon_1F") and "x=5, y=6" in at("misty", "MtMoon_1F", story={"moon_stone": True})
     assert "GREAT BALL and quantity 12" in at("koga", "LavenderTown")
-    assert "SOUTH" in at("koga", "LavenderTown", story={"snorlax12": True})
+    assert "SOUTH" in at("koga", "LavenderTown", story={"snorlax12": True, "snorlax16": True})
     M, D = "CeladonCity_Condominiums_", "CeladonCity_DepartmentStore_"
     for where, ex, up, down in (("1F", (4, 2), M + "2F at x=4, y=2", "CeladonCity at x=2, y=1"),
                                 ("2F", (4, 2), M + "3F at x=2, y=2", M + "1F at x=4, y=2"),
@@ -12451,6 +12451,57 @@ def test_snorlax_is_weakened_and_caught_without_the_master_ball(tmp_path, monkey
     assert "threw" in agent._wild_plan(st, [(80, 0), (0, 1)], moves)[0]
     st.bag = {"Poke Balls": [("MASTER BALL", 1)]}
     assert "threw" not in str(agent._wild_plan(st, [(80, 0), (0, 1)], moves)[0])
+
+
+def test_snorlax_is_not_given_up_when_our_hp_is_low(tmp_path, monkeypatch, plan):
+    """피드백(3회차 game4): 볼 두 개를 던진 뒤 거북왕 HP 가 25% 아래가 되자 잡기를 그만둬 잠만보를 놓쳤다"""
+    plan.WANT = (7, 143, 84, 50)
+    st = _battle_state([_mon(9, 43, [33, 44], hp=20, max_hp=125)], kind="wild",
+                       bag={"Poke Balls": [("POKE BALL", 7), ("GREAT BALL", 2)], "Items": [("SUPER POTION", 2)]})
+    st.battle_player, st.battle_enemy = st.party[0], _mon(143, 30, [29], hp=100, max_hp=143)
+    agent, _ = _scripted_agent(tmp_path, monkeypatch, [st])
+    assert agent._want_catch(st)
+    monkeypatch.setattr(agent, "do_heal", lambda item: "healed")
+    assert "healed" in agent._battle_heal(st)
+    st.battle_enemy = _mon(84, 22, [64], hp=48, max_hp=48)
+    assert not agent._want_catch(st) and agent._battle_heal(st) == ""     # 다시 만날 수 있는 포켓몬은 예전대로
+    st.battle_enemy = _mon(143, 30, [29], hp=100, max_hp=143)
+    opened = []
+    monkeypatch.setattr(agent, "_settled", lambda: st)
+    monkeypatch.setattr(agent, "_foe_down", lambda s: "")
+    monkeypatch.setattr(agent, "_open_bag_item", lambda pocket, i, n: opened.append(i))
+    monkeypatch.setattr(agent, "_after_throw", lambda *a: "ok")
+    agent.do_catch()
+    assert opened[0] == 1                                                # GREAT BALL 부터
+
+
+def test_the_second_snorlax_is_fetched_from_route16(plan):
+    from pokemon_ai import guide
+    plan.WANT = (7, 143, 84, 50)
+    team = [_mon(9, 43, [57, 44], hp=125, max_hp=125), _mon(85, 29, [161], hp=60, max_hp=60), _mon(50, 18, [91], hp=33, max_hp=33)]
+    great, poke = {"Poke Balls": [("GREAT BALL", 12)]}, {"Poke Balls": [("POKE BALL", 6)]}
+
+    def at(where, bag=great, stage="koga", xy=None, party=team, **story):
+        st = _overworld(party, bag=bag, map_name=where,
+                        story={"starter": True, "poke_flute": True, "snorlax12": True, **story})
+        st.money = 33480
+        if xy:
+            st.x, st.y = xy
+        return plan.line(stage, st)
+    D = "CeladonCity_DepartmentStore_"
+    assert "WEST (Route 8)" in at("LavenderTown") and "GREAT BALL and quantity 12" in at("LavenderTown_Mart", poke)
+    assert "UndergroundPath_WestEntrance" in at("UndergroundPath_EastWestTunnel") and "WEST" in at("Route7")
+    assert "buy 12 GREAT BALL" in at("CeladonCity", poke, xy=(48, 12)) and "2F" in at(D + "1F", poke)
+    assert "GREAT BALL and quantity 12" in at(D + "2F", poke) and "1F" in at(D + "2F") and "CeladonCity" in at(D + "1F")
+    assert "WEST (Route 16)" in at("CeladonCity", xy=(48, 12)) and "go_to Snorlax" in at("Route16", xy=(45, 13))
+    assert "WEST (Route 16)" in at("CeladonCity", stage="silph", xy=(48, 12)) and "SNORLAX" not in at("LavenderTown", stage="silph")
+    tired = [_mon(9, 43, [57], hp=10, max_hp=125)]
+    assert "Nurse" in at("CeladonCity", xy=(48, 12), party=tired)
+    # 잡았거나 두 번째도 사라졌으면 원래 길로
+    assert "EAST" in at("Route16", xy=(33, 13), snorlax16=True) and at("Route8", snorlax16=True) == ""
+    assert at("Route8", party=team + [_mon(143, 30, [29])]) == "" and at("Route8", snorlax12=False) == ""
+    assert "go_to Snorlax" not in at("Route16", bag={}, xy=(45, 13))
+    assert "WEST" in guide.STAGE_NOW["erika"]["Route7"]
 
 
 def test_wanted_team_is_trained_first(tmp_path, monkeypatch, plan):

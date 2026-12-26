@@ -110,14 +110,17 @@ class ItemsMixin:
         note = " (your party is full: it goes to the PC box)" if len(st.party) >= 6 else ""
         balls = st.bag.get("Poke Balls", [])
         usable = [(i, n, q) for i, (n, q) in enumerate(balls) if n in BALLS and q > 0]
+        foe = st.battle_enemy
         if not usable:
             raise ValueError("you have no Poke Balls. Fight or run, then buy balls at a Poke Mart (buy tool).")
-        if legend:
+        if planned and foe.species_id == entry_plan.SNORLAX:     # 포획률 25: 좋은 볼부터, 마스터볼은 아낀다
+            rank = ("ULTRA BALL", "GREAT BALL", "POKE BALL", "MASTER BALL")
+            i, name, before = min(usable, key=lambda u: rank.index(u[1]) if u[1] in rank else 2)
+        elif legend:
             rank = ("MASTER BALL", "ULTRA BALL", "GREAT BALL", "POKE BALL")
             i, name, before = min(usable, key=lambda u: rank.index(u[1]) if u[1] in rank else 9)
         else:                                            # 마스터볼은 아껴 둔다 (다른 볼이 있으면)
             i, name, before = next((u for u in usable if u[1] != "MASTER BALL"), usable[0])
-        foe = st.battle_enemy
         for attempt in range(2):
             # 피드백(game2): 배틀 시작 대사('Wild MEOWTH appeared!')가 남아 있을 때 던지면 메뉴 입력이 대사에 먹혀
             # 'NOT thrown'. 한 번 물러났다가 대사가 끝난 뒤 다시 시도한다
@@ -788,13 +791,12 @@ class ItemsMixin:
             plan = guide.league_shop(st, mart)
             if plan is None:
                 raise ValueError("nothing more to buy for the Elite Four here (not enough money). Leave the Mart.")
-        if plan is None and "buy with item" in guide.now_line(stage.key, st):
-            plan = guide._potion_plan(st, mart)
         if plan is None:
             # 피드백(3회차 game3): 백화점 4층 안내는 'buy with item FIRE STONE' 인데 모델이 item 을 빼먹어 목록 맨 위의
             # POKE DOLL 5개 ($5000) 를 사고 불꽃의돌 값이 모자라게 됨 -> 안내에 적힌 도구와 개수 그대로
-            m = re.search(r"buy with item ([A-Z0-9' ]+?) and quantity (\d+)", guide.now_line(stage.key, st))
-            plan = (m.group(1), int(m.group(2))) if m else None
+            now = guide.now_line(stage.key, st)
+            m = re.search(r"buy with item ([A-Z0-9' ]+?) and quantity (\d+)", now)
+            plan = (m.group(1), int(m.group(2))) if m else guide._potion_plan(st, mart) if "buy with item" in now else None
         return plan
 
     def _close_shop(self) -> None:

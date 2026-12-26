@@ -188,7 +188,8 @@ def hunt_note(st) -> str:
 def balls_to_buy(st, mart: str) -> tuple | None:
     """추천 포켓몬을 잡으러 가기 전에 살 공"""
     money = getattr(st, "money", 0)
-    snorlax = SNORLAX in missing(st) and not st.story.get("snorlax12")
+    snorlax = SNORLAX in missing(st) and not (st.story.get("snorlax12") and st.story.get("snorlax16"))
+    good = sum(_bag(st, "Poke Balls").get(b, 0) for b in ("GREAT BALL", "ULTRA BALL"))
     if mart == "ViridianCity_Mart" and _left(st, "ViridianForest"):
         item, price, goal, keep = "POKE BALL", 200, 6, 300
     elif mart == "PewterCity_Mart" and (_left(st, "Route3") or PARAS in missing(st)):       # 파라스는 달맞이산 지하
@@ -199,7 +200,11 @@ def balls_to_buy(st, mart: str) -> tuple | None:
         item, price, goal, keep = "POKE BALL", 200, 10, 0
     elif mart == "LavenderTown_Mart" and (snorlax or _left(st, "Route7") or _left(st, "Route16")):
         # 잠만보는 포획률 25 라 넉넉히. 처음 지날 때 (민화 단계) 는 가디와 두두 몫만
-        item, price, goal, keep = "GREAT BALL", 600, 12 if snorlax and st.story.get("poke_flute") else 6, 1500
+        item, price, goal, keep = "GREAT BALL", 600, 6, 1500
+        if snorlax and st.story.get("poke_flute"):
+            return ("GREAT BALL", n) if (n := min(12 - good, (money - keep) // price)) >= 2 else None
+    elif mart == STORE + "2F" and _snorlax16(st):
+        return ("GREAT BALL", n) if (n := min(12 - good, (money - 1500) // 600)) >= 2 else None
     else:
         return None
     n = min(goal - _balls(st), (money - keep) // price)
@@ -250,6 +255,46 @@ def may_teach(st, mon, tm: str) -> bool:
     if any(m.species_id in species and any(mv.id == move for mv in m.moves) for m in st.party):
         return True
     return bool(spot) and fam in missing(st) and not _left(st, spot)      # 더 찾지 않는 포켓몬 몫은 풀어 준다
+
+
+def _snorlax16(st) -> bool:
+    """12번도로 잠만보를 놓쳤고 16번도로의 두 번째 잠만보 (pret Route16 (31,13), 같은 Lv30) 는 아직 있다"""
+    s = getattr(st, "story", None) or {}
+    return bool(SNORLAX in WANT and SNORLAX in missing(st) and s.get("poke_flute") and s.get("snorlax12") and not s.get("snorlax16"))
+
+
+def _second_snorlax(stage: str, st) -> str:
+    """피드백(3회차 game4): 12번도로 잠만보를 놓치고 Lv43 거북왕 혼자 남았다 -> 무지개시티 서쪽의 두 번째를 잡고 독수에게 간다.
+    보라타운보다 남쪽까지 갔으면 돌아오지 않고, 나중에 무지개시티를 지날 때 들른다"""
+    from .guide import STAGE_NOW, _celadon_sw_closed, _hurt
+    here = st.map_name
+    if here == "Route16" and stage == "koga" and not _snorlax16(st):
+        return "go_to EAST (Celadon City)." if st.x >= 32 else ""
+    if not _snorlax16(st):
+        return ""
+    if here == "Route16":
+        return ("a second SNORLAX sleeps here at x=31, y=13: go_to Snorlax, press A and answer YES to play the POKE FLUTE. "
+                "Weaken it, then use catch." if st.x >= 32 and st.y >= 11 and _balls(st) else "")
+    buy = balls_to_buy(st, STORE + "2F")
+    if here == "CeladonCity" and not _celadon_sw_closed(st):
+        if _hurt(st):
+            return "your Pokemon are hurt: go_to CeladonCity_PokemonCenter_1F and talk to the Nurse first."
+        if buy:
+            return f"buy {buy[1]} GREAT BALLs for the second SNORLAX first: go_to {STORE}1F at x=11, y=14 (the big store)."
+        return "catch the second SNORLAX first: go_to WEST (Route 16)." if _balls(st) else ""
+    if here == STORE + "1F":
+        return f"go_to {STORE}2F at x=4, y=2 (the stairs up)." if buy else "go_to CeladonCity (the door at the bottom)."
+    if here == STORE + "2F":
+        return (f"use buy with item GREAT BALL and quantity {buy[1]}." if buy
+                else f"go_to {STORE}1F at x=3, y=2 (the stairs down).")
+    if stage == "koga" and (_balls(st) or buy):
+        if here == "LavenderTown":
+            return ("heal first: go_to LavenderTown_PokemonCenter_1F (x=6, y=5) and talk to the Nurse." if _hurt(st) else
+                    "a second SNORLAX sleeps west of Celadon City: go_to WEST (Route 8).")
+        if here in ("Route8", "Route7", "UndergroundPath_EastEntrance", "UndergroundPath_EastWestTunnel",
+                    "UndergroundPath_WestEntrance"):
+            return "to the second SNORLAX: " + STAGE_NOW["erika"][here]
+    return ""
 
 
 def _mart_line(st, town: str) -> str:
@@ -422,6 +467,8 @@ def line(stage: str, st) -> str:
             return "your Pokemon are hurt: go_to ViridianCity_PokemonCenter_1F and talk to the Nurse first."
         if here in ("ViridianCity", "ViridianCity_Mart"):
             return _mart_line(st, "ViridianCity")
+    if stage in ("koga", "safari", "silph", "sabrina", "hm02") and (second := _second_snorlax(stage, st)):
+        return second
     spot = SPOTS.get(here)
     if spot and stage in spot[1]:
         grass, fams = spot[2], _left(st, here)
