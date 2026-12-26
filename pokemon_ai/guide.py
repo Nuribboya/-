@@ -576,13 +576,21 @@ def _sea_cottage(st):
 STAGE_NOW.setdefault("bill", {})["Route25_SeaCottage"] = _sea_cottage
 # 피드백(game2): 24번도로 (11,15) 에서 'go_to Route25' no route 반복. pret Route24: 다리 끝 (10..11,15) 을 밟으면 로켓단
 # (12,15) 이 말을 걸고 배틀 (지면 다시 밟을 때 또). 다리 위에서 위로 y=9 까지 간 뒤 오른쪽 끝이 25번도로
+def _bill_road(way_back: str, text: str, near_end: int = 99):
+    """피드백(3회차 game2): 25번도로에서 리자드가 거의 쓰러질 HP 와 불꽃세례 PP 0 으로 다음 트레이너에게 가서 전멸 ($4436, 상처약
+    0개). 많이 다쳤으면 블루시티 센터로 돌아간다 (이긴 트레이너는 다시 싸우지 않는다). 마지막 트레이너 (42,5) 를 지났으면 그냥 간다"""
+    return lambda st: (f"your team is badly hurt: go_to {way_back} and heal at the Cerulean City Pokemon Center before "
+                       "the next trainers." if getattr(st, "party", None) and _badly_hurt(st) and st.x < near_end else text)
+
+
 STAGE_NOW["bill"].update({
     "CeruleanCity": lambda st: (_supplies_stop(st, "CeruleanCity", "many trainers are ahead")
                                 or "go_to NORTH (Route 24, the bridge above the city)."),
     "CeruleanCity_Gym": "leave the gym for now: go_to CeruleanCity.",
-    "Route24": "walk north over the bridge (5 trainers). At the end a man (Team Rocket) talks to you: press A "
-               "through his text and beat him. Then go UP to the wide path (y=9) and go_to EAST (Route 25).",
-    "Route25": "go_to Route25_SeaCottage (Bill's house at the far east end of Route 25).",
+    "Route24": _bill_road("SOUTH (Cerulean City)",
+                          "walk north over the bridge (5 trainers). At the end a man (Team Rocket) talks to you: press A "
+                          "through his text and beat him. Then go UP to the wide path (y=9) and go_to EAST (Route 25)."),
+    "Route25": _bill_road("WEST (Route 24)", "go_to Route25_SeaCottage (Bill's house at the far east end of Route 25).", 43),
 })
 
 

@@ -11468,6 +11468,23 @@ def test_walk_during_a_battle_fights_instead(tmp_path, monkeypatch):
     assert "fight" not in agent._tool_walk({"direction": "UP", "steps": 2})
 
 
+def test_a_hurt_team_heals_on_the_way_to_bill():
+    """피드백(3회차 game2): 25번도로에서 HP 1/74, 불꽃세례 PP 0 인 채로 다음 트레이너와 싸우다 전멸"""
+    from pokemon_ai import guide
+    mon = _mon(5, 26, [10, 52], hp=70, max_hp=74)
+    st = _overworld([mon, _mon(16, 5, [33])], badges=["Boulder"], map_name="Route25")
+    st.x = 28
+    assert "Route25_SeaCottage" in guide.now_line("bill", st)
+    mon.hp = 20
+    assert "go_to WEST" in guide.now_line("bill", st)
+    st.x = 45                                                # 마지막 트레이너를 지났다
+    assert "Route25_SeaCottage" in guide.now_line("bill", st)
+    st.map_name, st.x = "Route24", 11
+    assert "go_to SOUTH" in guide.now_line("bill", st)
+    mon.hp = 70
+    assert "bridge" in guide.now_line("bill", st)
+
+
 def _plan_league(tmp_path, monkeypatch, plan, levels, where="VictoryRoad_2F", at=(46, 11)):
     from pokemon_ai.firered import STORY_FLAGS
     plan.WANT = (4, 131, 50)
