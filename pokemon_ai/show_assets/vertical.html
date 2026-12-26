@@ -1,0 +1,224 @@
+<!doctype html>
+<!-- 세로 방송 화면 (1080 x 1920). pokemon_ai/show_web.py 가 띄우고, Streamlabs 같은 방송 프로그램의 브라우저 소스가 연다.
+     무엇을 어디에 놓을지는 파이썬이 정한다. 여기서는 받은 대로 놓고, 게임 화면을 에뮬레이터에서 바로 받아 그린다. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>AI Pokémon race (vertical)</title>
+<style>
+@font-face { font-family: Head; src: url(data:font/ttf;base64,__FONT__); }
+html, body { margin: 0; height: 100%; overflow: hidden; background: #0b1026 !important; }
+#stage { position: absolute; left: 0; top: 0; width: 1080px; height: 1920px; overflow: hidden; transform-origin: 0 0; background: #0b1026; }
+#stage > * { position: absolute; display: block; }
+.game { overflow: hidden; background: #000; }
+.game canvas { position: absolute; left: 0; top: 0; width: 100%; image-rendering: pixelated; }
+.game i { position: absolute; left: 0; top: 0; right: 0; bottom: 0; background: rgba(0, 0, 0, .47); display: none; }
+#soon { left: 0; top: 0; width: 1080px; height: 1920px; z-index: 1000; background: #1d2a5e; color: #fff; text-align: center;
+        font: 88px/1.15 Head, sans-serif; opacity: 0; transition: opacity .5s; pointer-events: none; }
+#soon.on { opacity: 1; }
+#soon img { width: 912px; margin-top: 520px; image-rendering: pixelated; animation: hop 1.2s steps(2) infinite; }
+#soon p { margin: 60px 0 0; }
+#soon small { display: block; margin-top: 24px; font-size: 44px; color: #ffd23f; }
+@keyframes hop { 50% { transform: translateY(-24px); } }
+</style>
+</head>
+<body>
+<div id="stage"><div id="soon" class="on"><img alt="" src="__ROBOTS__"><p>BACK SOON!</p><small>4 AIs RACE TO BEAT POKÉMON</small></div></div>
+<script>
+'use strict';
+const FRAMES = '__FRAMES__', VERSION = '__VERSION__', W = 240, H = 160;
+const stage = document.getElementById('stage'), soon = document.getElementById('soon');
+const EASE = 'cubic-bezier(.3333,0,.6667,1)';     // 에뮬레이터 창과 같은 움직임: 천천히 출발해서 천천히 멈춤
+const wait = ms => new Promise(r => setTimeout(r, ms));
+let alive = -1e9, drawn = 0;                      // 마지막 방송 중 신호, 그동안 그린 장면 수
+let seated = false;                               // 자리를 얻은 페이지만 게임 화면을 받는다 (미리 보기 창이 방송 쪽을 밀어내지 않게)
+
+// 1080 x 1920 그림판을 소스 크기에 맞춘다
+function fit() {
+  const k = Math.min(innerWidth / 1080, innerHeight / 1920);
+  stage.style.transform = `translate(${(innerWidth - 1080 * k) / 2}px, ${(innerHeight - 1920 * k) / 2}px) scale(${k})`;
+}
+addEventListener('resize', fit);
+fit();
+
+// 끊기지 않는 응답에서 정한 만큼씩 꺼낸다
+class Pipe {
+  constructor(body) { this.from = body.getReader(); this.part = new Uint8Array(0); this.at = 0; }
+  async take(n, into) {
+    const out = into || new Uint8Array(n);
+    for (let k = 0; ;) {
+      const m = Math.min(n - k, this.part.length - this.at);
+      out.set(this.part.subarray(this.at, this.at + m), k);
+      k += m;
+      this.at += m;
+      if (k === n) return out;
+      const r = await this.from.read();
+      if (r.done) throw new Error('closed');
+      this.part = r.value;
+      this.at = 0;
+    }
+  }
+  stop() { this.from.cancel().catch(() => {}); }
+}
+
+// ---- 놓기 ----
+const items = new Map(), games = [];
+
+function game(g) {
+  if (!games[g]) {
+    const box = document.createElement('div'), canvas = document.createElement('canvas'), shade = document.createElement('i');
+    box.className = 'game';
+    box.style.display = 'none';
+    canvas.width = W;
+    canvas.height = H;
+    box.append(canvas, shade);
+    stage.append(box);
+    const ctx = canvas.getContext('2d', { alpha: false }), image = ctx.createImageData(W, H);
+    games[g] = { box, canvas, ctx, image, dots: new Uint32Array(image.data.buffer), shade };
+  }
+  return games[g];
+}
+
+function place(el, x, y, w, h, ms) {
+  el.slide = ms > 0 ? ['left', 'top', 'width', 'height'].map(p => `${p} ${ms}ms ${EASE}`).join() : 'none 0s';
+  el.style.transition = el.slide + (el.fade ? ',' + el.fade : '');
+  el.style.left = x + 'px';
+  el.style.top = y + 'px';
+  el.style.width = w + 'px';
+  el.style.height = h + 'px';
+}
+
+function image(name, x, y, w, h, z, ms, pixels) {
+  let el = items.get(name);
+  const fresh = !el;
+  if (fresh) {
+    el = document.createElement('canvas');
+    items.set(name, el);
+    if (ms > 0) el.style.opacity = 0;
+    stage.append(el);
+  }
+  if (el.width !== w || el.height !== h || fresh) { el.width = w; el.height = h; }
+  el.getContext('2d').putImageData(new ImageData(pixels, w, h), 0, 0);
+  el.style.zIndex = z;
+  const to = [x, y, w, h].join();
+  if (fresh || el.to !== to) { el.to = to; place(el, x, y, w, h, 0); }      // 가던 자리로 온 새 그림이면 움직임을 잇는다
+  if (fresh && ms > 0) {
+    void el.offsetWidth;
+    el.fade = `opacity ${ms}ms linear`;
+    el.style.transition = el.slide + ',' + el.fade;
+    el.style.opacity = 1;
+  }
+}
+
+function drop(name, ms) {
+  for (const [id, el] of [...items]) {
+    if (name !== '*' && name !== id) continue;
+    items.delete(id);
+    if (ms <= 0) { el.remove(); continue; }
+    el.style.transition = `opacity ${ms}ms linear`;
+    el.style.opacity = 0;
+    setTimeout(() => el.remove(), ms);
+  }
+}
+
+function view(g, x, y, w, h, z, ms, sx, sy, sw, sh) {
+  const { box, canvas } = game(g);
+  if (!w || !h) { box.style.display = 'none'; return; }
+  const hidden = box.style.display === 'none';
+  box.style.display = 'block';
+  box.style.zIndex = z;
+  canvas.style.height = 100 * H / sh + '%';
+  place(box, x, y, w, h, hidden ? 0 : ms);
+}
+
+function run(list, blob) {
+  let at = 0;
+  for (const [op, ...a] of list) {
+    if (op === 'IMAGE') {
+      const n = a[3] * a[4] * 4;
+      image(...a, new Uint8ClampedArray(blob.buffer, blob.byteOffset + at, n));
+      at += n;
+    } else if (op === 'VIEW') view(...a);
+    else if (op === 'MOVE') {
+      const el = items.get(a[0]);
+      if (el) { el.to = a.slice(1, 5).join(); place(el, ...a.slice(1)); }
+    } else if (op === 'DROP') drop(...a);
+    else if (op === 'CANVAS') stage.style.background = '#' + a[2];
+    else if (op === 'HELLO' && a[0] !== VERSION) renew();
+  }
+}
+
+function renew() {                                // 새 판이 올라왔다: 새로 고침 (잘못돼도 계속 반복하지 않게 30초에 한 번)
+  const last = +(sessionStorage.renewed || 0);
+  if (Date.now() - last < 30000) return;
+  sessionStorage.renewed = Date.now();
+  location.reload();
+}
+
+// ---- 받기 ----
+async function orders() {
+  const r = await fetch('/stream', { cache: 'no-store' }).catch(() => null);
+  if (!r) return;                                 // START_ALL 이 꺼져 있음
+  seated = r.ok;
+  if (!r.ok) return;
+  const pipe = new Pipe(r.body);
+  for (;;) {
+    const head = new DataView((await pipe.take(8)).buffer);
+    const list = JSON.parse(new TextDecoder().decode(await pipe.take(head.getUint32(0, true))));
+    const blob = await pipe.take(head.getUint32(4, true));
+    run(list, blob);
+    if (!list.length || (list[0][0] !== 'PING' && list[0][0] !== 'HELLO')) alive = performance.now();
+  }
+}
+
+const COLOR = new Uint32Array(32768);
+for (let i = 0; i < 32768; i++) {
+  const five = v => v << 3 | v >> 2, r = five(i >> 10 & 31), g = five(i >> 5 & 31), b = five(i & 31);
+  COLOR[i] = (255 << 24 | b << 16 | g << 8 | r) >>> 0;
+}
+
+async function pictures() {
+  while (!seated) await wait(100);
+  const r = await fetch(`http://${location.hostname}:${FRAMES}/frames?fps=30`, { cache: 'no-store' });
+  if (!r.ok) throw new Error(r.status);
+  const pipe = new Pipe(r.body), bytes = new Uint8Array(W * H * 2), dots = new Uint16Array(bytes.buffer);
+  for (;;) {
+    const head = new DataView((await pipe.take(16)).buffer);
+    if (head.getUint32(0, true) !== 0x31464247) throw new Error('lost');      // "GBF1"
+    const n = head.getUint8(4), changed = head.getUint16(6, true), paused = head.getUint16(8, true);
+    for (let g = 0; g < n; g++) {
+      const it = game(g);
+      it.shade.style.display = paused >> g & 1 ? 'block' : 'none';
+      if (!(changed >> g & 1)) continue;
+      await pipe.take(bytes.length, bytes);
+      for (let i = 0; i < dots.length; i++) it.dots[i] = COLOR[dots[i]];
+      it.ctx.putImageData(it.image, 0, 0);
+    }
+    drawn++;
+  }
+}
+
+async function keep(job) {                        // 끊기면 다시 붙는다 (에뮬레이터나 START_ALL 을 껐다 켜도 그대로 이어진다)
+  for (;;) {
+    try { await job(); } catch (e) { /* 꺼져 있음 */ }
+    await wait(1500);
+  }
+}
+keep(orders);
+keep(pictures);
+setInterval(() => soon.classList.toggle('on', performance.now() - alive > 6000), 300);
+
+let since = performance.now();
+setInterval(() => {                               // 잘 나오는지 피드백 상황표에 숫자만 남긴다
+  const t = performance.now(), fps = Math.round(drawn / ((t - since) / 1000));
+  since = t;
+  drawn = 0;
+  fetch(`/beat?w=${innerWidth}&h=${innerHeight}&fps=${fps}`).catch(() => {});
+}, 20000);
+
+if (navigator.serviceWorker) {
+  navigator.serviceWorker.register('/sw.js').then(() => caches.open('page')).then(c => c.add('/')).catch(() => {});
+}
+</script>
+</body>
+</html>
