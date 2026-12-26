@@ -318,6 +318,7 @@ def _hurt(st) -> bool:
 # 피드백(4게임 모두): 독수에게 VENUSAUR 혼자 회복약 없이 싸우다 전멸 (연막/작아지기로 빗나가고 자폭에 맞음).
 # 관장 전에 그 마을 상점에서 회복약을 산다 (pret 상점 목록: advisor.MART_ITEMS)
 POTIONS_BEFORE_GYM, POTIONS_TO_BUY = 4, 5
+RICH, POTIONS_IF_RICH = 10000, 8      # 피드백(3회차 game2): 5개를 9번도로에서 다 쓰고 $14192 를 든 채 바위터널에서 다침
 
 
 # 피드백(game3): 노랑시티 상점에서 buy 가 계속 실패 -> agent.do_buy 가 두 번 실패한 상점을 여기 넣고, 공략은 그 상점을
@@ -334,7 +335,8 @@ def _potion_plan(st, mart: str):
     item = next((n for n in ("HYPER POTION", "SUPER POTION", "POTION") if n in stock), None)
     if not item or bag_count(st, tuple(HEAL_HP)) >= POTIONS_BEFORE_GYM:
         return None
-    n = min(POTIONS_TO_BUY, getattr(st, "money", 0) // PRICES[item])
+    money = getattr(st, "money", 0)
+    n = min(POTIONS_IF_RICH if money >= RICH and item == "SUPER POTION" else POTIONS_TO_BUY, money // PRICES[item])
     return (item, n) if n >= 2 else None
 
 
@@ -868,6 +870,10 @@ def _rock_tunnel(floor: str):
               ("x=33, y=3", "RockTunnel_1F", "the ladder at the top")])
 
     def now(st):
+        if floor == "1F" and _badly_hurt(st) and _exit_walkable(st, "x=17, y=2", "Route10"):
+            # 피드백(3회차 game2): 상처약 없이 리자드 31/95, 슬리프 기절인데 터널 안으로 계속. 입구 바로 앞이 센터다
+            return ("your Pokemon are badly hurt and the Pokemon Center is right outside: go_to Route10 at x=17, y=2 (the "
+                    "entrance you came in), heal there, then come back.")
         for coords, dest, what in order:
             if _exit_walkable(st, coords, dest):
                 return (f"go_to {dest} at {coords} ({what}). The tunnel is dark; trainers may stop you. "

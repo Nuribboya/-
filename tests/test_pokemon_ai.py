@@ -8899,7 +8899,7 @@ def test_buys_potions_in_the_celadon_store_before_the_hideout(monkeypatch):
     assert "CeladonCity_DepartmentStore_1F at x=11, y=14" in now["CeladonCity"](st)
     assert "DepartmentStore_2F at x=4, y=2" in now["CeladonCity_DepartmentStore_1F"](st)
     st.map_name = "CeladonCity_DepartmentStore_2F"
-    assert "buy with item SUPER POTION and quantity 5" in now[st.map_name](st)
+    assert "buy with item SUPER POTION and quantity 8" in now[st.map_name](st)
     a, seen = Agent.__new__(Agent), []
     a.mem = type("M", (), {"state": lambda self: st})()
     a.do_go_to = lambda t: seen.append(t) or "no route"
@@ -11731,6 +11731,25 @@ def test_diglett_hunt_goes_on_after_surge(plan):
     assert "SouthEntrance" in guide.now_line("erika", st)
     st.map_name, st.nearby = "VermilionCity", ["MAP EDGE EAST -> Route11; walk: RIGHT 9"]
     assert "Route 11" not in guide.now_line("erika", st)
+
+
+def test_rock_tunnel_goes_back_to_heal_near_the_entrance():
+    """피드백(3회차 game2): 리자드 31/95, 상처약 없음, $14192. 입구가 닿는 첫 구역에서만 되돌아간다"""
+    from pokemon_ai import guide
+    lizard = _mon(5, 34, [10, 53], hp=31, max_hp=95)
+    st = _overworld([lizard, _mon(50, 22, [91])], map_name="RockTunnel_1F")
+    ladder = "EXIT (door/stairs/mat) at x=45, y=2 -> RockTunnel_B1F (warp; walk: RIGHT 9)"
+    door = "EXIT (door/stairs/mat) at x=17, y=2 -> Route10 (warp; walk: LEFT 9)"
+    st.nearby = [ladder, door]
+    assert "go_to Route10 at x=17, y=2" in guide.now_line("erika", st)
+    st.nearby = [ladder]
+    assert "RockTunnel_B1F" in guide.now_line("erika", st)
+    st.nearby, lizard.hp = [ladder, door], 60
+    assert "RockTunnel_B1F" in guide.now_line("erika", st)
+    st.money = 14192
+    assert guide._potion_plan(st, "LavenderTown_Mart") == ("SUPER POTION", 8)
+    st.money = 9000
+    assert guide._potion_plan(st, "LavenderTown_Mart") == ("SUPER POTION", 5)
 
 
 def test_report_says_where_money_went(tmp_path, monkeypatch):
