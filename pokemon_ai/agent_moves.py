@@ -241,6 +241,8 @@ class MovesMixin:
             tm, mid = self.TMS[move]
             if move == "SECRET POWER" and any(mv.id == self.TMS["RETURN"][1] for mv in top.moves):
                 continue                                   # 둘 다 노말: RETURN 이 있으면 필요 없음
+            if move == "RETURN" and entry_plan.WANT and any(mv.type == "NORMAL" and mv.power >= 70 for mv in top.moves):
+                continue        # 피드백(3회차 game2): STRENGTH 와 SLASH 가 있는 리자몽이 AERIAL ACE 를 지우고 RETURN 까지 배움
             if tm in tms and top.species_id in species and not any(mv.id == mid for mv in top.moves):
                 return move
         return ""
@@ -350,6 +352,14 @@ class MovesMixin:
             raise ValueError("the TM CASE is not in the Key Items pocket")
         return hm, move_id, slot, drop
 
+    @classmethod
+    def _weak_normal(cls, mon, below: int = 70):
+        """STRENGTH (노말 80) 로 바꾸면 좋은 약한 노말 공격기의 칸 (below 이상인 노말 기술이 이미 있으면 None)"""
+        normal = [(mv.power, k) for k, mv in enumerate(mon.moves) if mv.power and mv.type == "NORMAL" and mv.id != 15]
+        if not normal or max(normal)[0] >= below:
+            return None
+        return min(normal)[1]
+
     def _teach_who(self, st, move: str, forget: str) -> int:
         """배울 포켓몬의 파티 칸. forget 에 포켓몬 이름을 적었으면 그 포켓몬"""
         cands = [(i, m) for i, m in enumerate(st.party) if m.species_id in self.TEACH_SPECIES[move]]
@@ -363,6 +373,9 @@ class MovesMixin:
             return lead[0]
         if move in self.TMS:     # TM 은 한 번 쓰면 없어진다: 가장 센 포켓몬에게
             return max(cands, key=lambda im: im[1].level)[0]
+        top = max(cands, key=lambda im: im[1].level)
+        if move == "STRENGTH" and self._weak_normal(top[1]) is not None:
+            return top[0]          # 피드백(3회차 game1): 이상해꽃 Lv41 이 TACKLE (35) 로 싸운다 -> 망키가 아니라 이쪽에
         # 기술이 4개 미만인 포켓몬이 가장 쉽다 (지울 기술 고르기 없음). 그다음 CUT 은 레벨이 높은 쪽,
         # SURF(90)/STRENGTH(80) 은 약한 포켓몬에게 오히려 좋은 공격기라 레벨이 낮은 쪽
         sign = -1 if move == "CUT" else 1
@@ -373,6 +386,13 @@ class MovesMixin:
         want = next((k for k, mv in enumerate(mon.moves) if plain(mv.name) == plain(forget)), None)
         if want is not None:
             return want
+        if move_id == self.HMS["STRENGTH"][1]:
+            # 피드백(3회차 game2): 리자몽이 SLASH (노말 70) 를 두고 DIG 를 지워 땅 공격을 잃음 -> 같은 노말끼리 바꾼다.
+            # SLASH 처럼 쓸 만한 것은 버릴 변화기가 없을 때만
+            idle = any(not mv.power and mv.id not in self.HM_MOVE_IDS for mv in mon.moves)
+            weak = self._weak_normal(mon, 70 if idle else 80)
+            if weak is not None:
+                return weak
         # 사용자 요청: 자속 공격기는 하나 남기고, 같은 자속 타입의 약한 기술이 있으면 그걸 지운다 (advisor 와 같은 규칙)
         from .advisor import _forget_choice, next_gym
         from .gamedata import MOVES

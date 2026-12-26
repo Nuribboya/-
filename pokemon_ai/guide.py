@@ -1532,6 +1532,10 @@ def _surf_before_koga(st) -> bool:
         return False
     if _s(st, "hm03"):
         return _key(st, "GOLD TEETH") and not _s(st, "hm04")
+    if entry_plan.WANT and getattr(st, "money", 0) >= 500:
+        # 피드백(3회차 game3): 물의파동 (60) 뿐인 거북왕 Lv39 가 독수에게 연달아 밀림. 사파리는 어차피 바로 다음 단계라 순서만
+        # 바꾸면 되고, 파도타기 (95) 와 괴력 (80, 풀 타입인 이상해꽃에게도) 을 들고 독수에게 간다
+        return True
     from .advisor import types_of
     from .agent import Agent
     top = max(st.party, key=lambda m: m.level)

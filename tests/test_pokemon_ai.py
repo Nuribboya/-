@@ -12669,6 +12669,56 @@ def test_the_second_snorlax_is_fetched_from_saffron_after_silph(plan):
     assert "Nurse" in at("SaffronCity", party=hurt)
 
 
+def test_safari_zone_comes_before_koga_for_a_wanted_team(plan):
+    """피드백(3회차 game3): 물의파동 (60) 뿐인 거북왕이 질퍽이를 못 넘음 -> 어차피 갈 사파리존 (파도타기, 괴력) 을 먼저"""
+    from pokemon_ai import guide
+    plan.WANT = plan.PLANS[3]
+    story = {k: True for k in ("fuji", "hideout_giovanni", "hm01", "pokedex", "ss_ticket", "starter")}
+
+    def key(where, money=8668, items=(), **more):
+        st = _overworld([_mon(9, 39, [33, 44, 352, 91], hp=116, max_hp=116)], story={**story, **more}, map_name=where,
+                        badges=("Boulder", "Cascade", "Thunder", "Rainbow"), bag={"Key Items": [(n, 1) for n in items]})
+        st.money = money
+        return guide.current(st)[1].key
+    assert key("FuchsiaCity") == key("FuchsiaCity_Gym") == key("FuchsiaCity_PokemonCenter_1F") == "safari"
+    assert key("FuchsiaCity", money=499) == "koga" and key("Route15") == "koga"
+    assert key("FuchsiaCity", hm03=True, items=("GOLD TEETH",)) == "safari"
+    assert key("FuchsiaCity", hm03=True, hm04=True) == "koga"
+    plan.WANT = ()
+    assert key("FuchsiaCity") == "koga"                      # 물의파동이 있으면 예전 판은 그대로
+
+
+def test_strength_replaces_a_weak_normal_move_of_the_strongest(monkeypatch, plan):
+    from pokemon_ai import advisor
+    from pokemon_ai.agent import Agent
+    monkeypatch.setattr(advisor, "next_gym", lambda st: next(g for g in advisor.GYMS if g[0] == "sabrina"))
+    plan.WANT = plan.PLANS[1]
+    a = Agent.__new__(Agent)
+    ven, mankey = _mon(3, 41, [33, 79, 73, 202]), _mon(56, 25, [43, 67, 332, 154])
+    badges = ("Boulder", "Cascade", "Thunder", "Rainbow", "Soul")
+    st = _overworld([mankey, ven], badges=badges)
+    assert a._teach_who(st, "STRENGTH", "BEST") == 1         # 이상해꽃: TACKLE (35) 자리에
+    assert a._teach_drop(st, ven, 70, "BEST") == 0
+    zard = _mon(6, 44, [332, 91, 53, 163])                   # 리자몽: DIG 가 아니라 SLASH 자리에
+    st = _overworld([mankey, zard], badges=badges)
+    assert a._teach_drop(st, zard, 70, "BEST") == 3
+    assert a._teach_who(st, "STRENGTH", "BEST") == 0         # 이미 SLASH 가 있으면 약한 쪽이 배운다
+    idle = _mon(6, 44, [45, 91, 53, 163])
+    assert a._teach_drop(_overworld([idle], badges=badges), idle, 70, "BEST") == 0      # GROWL 이 있으면 그걸 지운다
+
+
+def test_return_is_not_a_third_normal_move(monkeypatch, plan):
+    from pokemon_ai import advisor
+    from pokemon_ai.agent import Agent
+    plan.WANT = plan.PLANS[2]
+    for f in ("stab_tm_plan", "plan_tm", "spare_tm_plan"):
+        monkeypatch.setattr(advisor, f, lambda *a, **k: None)
+    a = Agent.__new__(Agent)
+    bag = {"TMs & HMs": [("TM27", 1)]}
+    assert a._tm_to_teach(_overworld([_mon(6, 44, [332, 70, 53, 163])], bag=bag)) == ""
+    assert a._tm_to_teach(_overworld([_mon(6, 44, [332, 91, 53, 10])], bag=bag)) == "RETURN"
+
+
 def test_wanted_team_is_trained_first(tmp_path, monkeypatch, plan):
     party = [_mon(9, 50, [57], 99, 99), _mon(41, 40, [44], 99, 99), _mon(46, 39, [10], 99, 99), _mon(34, 30, [30], 99, 99)]
     st = _overworld(party, badges=["Boulder"])
