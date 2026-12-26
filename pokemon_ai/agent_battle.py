@@ -469,6 +469,10 @@ class BattleMixin:
                 self._train_key = key
                 return (f"Training: {t[0].species} Lv{t[0].level} is far behind, so it fights this wild "
                         f"{foe.species} to get EXP: " + self.do_switch(f"{t[0].species} Lv{t[0].level}")), None
+        if entry_plan.WANT and entry_plan.skip_wild(st):
+            ran = self._run_from(foe)
+            if ran:
+                return f"{foe.species} Lv{foe.level} is not the Pokemon you are looking for and gives little EXP: " + ran, None
         return self._wild_escape(st, scores), None
 
     WILD_RUN_AT = 0.35

@@ -146,10 +146,24 @@ def _wild(fams) -> str:
     return " or ".join(SPECIES[f][0] for f in fams)
 
 
+def _fit(st) -> bool:
+    """풀숲에서 기다릴 만한 상태. 피드백(3회차 game1): 이상해풀 공격기 PP 가 0 인데 상록숲을 계속 돌며 꼬렛과 구구로만 싸웠다"""
+    from .advisor import lead_low_attacks
+    from .guide import cut_catch_hp_ok
+    return cut_catch_hp_ok(st) and not lead_low_attacks(st)
+
+
 def hunting(st, spot: str = "") -> bool:
     """이 맵 (또는 spot) 의 풀숲에서 추천 포켓몬을 기다릴지"""
-    from .guide import cut_catch_hp_ok
-    return bool(WANT and _left(st, spot or st.map_name) and _balls(st) > 0 and cut_catch_hp_ok(st))
+    return bool(WANT and _left(st, spot or st.map_name) and _balls(st) > 0 and _fit(st))
+
+
+def skip_wild(st) -> bool:
+    """찾는 포켓몬을 기다리는 풀숲에서 만난, 경험치가 거의 안 되는 (8레벨 넘게 낮은) 다른 야생: 싸우지 말고 도망"""
+    from .guide import current
+    foe, here = st.battle_enemy, st.map_name
+    return (here in SPOTS and bool(WANT and _left(st, here)) and _balls(st) > 0 and not wants(st, foe.species_id)
+            and getattr(current(st)[1], "key", "") in SPOTS[here][1] and foe.level <= max(m.level for m in st.party) - 8)
 
 
 def hunt_note(st) -> str:
@@ -288,11 +302,11 @@ def line(stage: str, st) -> str:
     """RIGHT NOW 안내를 대신할 한 줄 ('' = 원래 공략대로)"""
     if not WANT:
         return ""
-    from .guide import _exit_open, _flute_first, _hurt, _knows_cut, cut_catch_hp_ok
+    from .guide import _exit_open, _flute_first, _hurt, _knows_cut
     here = st.map_name
     if stage == "brock":
         if here in ("ViridianForest", "Route2_ViridianForest_SouthEntrance", "Route2") and _left(st, "ViridianForest") \
-                and _balls(st) and not cut_catch_hp_ok(st) and (here != "Route2" or st.y > 40):
+                and _balls(st) and not _fit(st) and (here != "Route2" or st.y > 40):
             # 피카츄를 기다리다 다치면 바로 아래 상록시티로 (숲을 지나 회색시티까지는 멀다)
             return ("your Pokemon are hurt: go_to " + {"ViridianForest": "Route2_ViridianForest_SouthEntrance",
                     "Route2": "SOUTH"}.get(here, "Route2") + ", back to the Viridian City Pokemon Center.")

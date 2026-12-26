@@ -11434,6 +11434,30 @@ def test_hunt_counts_survive_a_restart_but_not_a_new_run(tmp_path, plan):
     assert plan.HUNTS == {} == json.loads((home / plan.HUNTS_FILE).read_text())
 
 
+def test_a_hunt_heals_empty_moves_and_runs_from_weak_wild(tmp_path, monkeypatch, plan):
+    """피드백(3회차 game1): PP 0 인 이상해풀로 상록숲을 계속 돌고, Lv4 애벌레와도 꼬박꼬박 싸워 피카츄 찾기가 더뎠다"""
+    plan.WANT = plan.PLANS[1]
+    balls = {"Poke Balls": [("POKE BALL", 8)]}
+    ivy = _mon(2, 16, [33, 22], hp=34, max_hp=50)
+    st = _overworld([ivy, _mon(19, 4, [33])], bag=balls, map_name="ViridianForest")
+    st.story = {"starter": True, "parcel": True, "pokedex": True}
+    monkeypatch.setattr("pokemon_ai.guide.current", lambda s: (2, __import__("types").SimpleNamespace(key="brock")))
+    assert plan.hunting(st)
+    ivy.moves[0].pp = ivy.moves[1].pp = 0
+    assert not plan.hunting(st) and "SouthEntrance" in plan.line("brock", st)
+    ivy.moves[0].pp = 30
+    for sid, level, runs in ((10, 5, True), (10, 9, False), (25, 5, False)):
+        b = _battle_state([ivy, _mon(19, 4, [33])], "wild", balls, _mon(sid, level, [33], hp=18, max_hp=18), map_name="ViridianForest")
+        assert plan.skip_wild(b) is runs
+        agent, _ = _scripted_agent(tmp_path, monkeypatch, [b])
+        agent.team = "core"
+        agent._run_from, agent.do_catch = (lambda foe: "RUN chosen."), (lambda *a, **k: "ball")
+        out = agent._wild_plan(b, [(10, 0)], ivy.moves)[0]
+        assert ("RUN chosen" in (out or "")) is runs
+    b.map_name, b.battle_enemy = "Route1", _mon(10, 5, [33])
+    assert not plan.skip_wild(b)
+
+
 def _plan_league(tmp_path, monkeypatch, plan, levels, where="VictoryRoad_2F", at=(46, 11)):
     from pokemon_ai.firered import STORY_FLAGS
     plan.WANT = (4, 131, 50)
