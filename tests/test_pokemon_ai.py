@@ -2694,7 +2694,7 @@ def test_go_to_bare_map_name_uses_the_ladder_the_guide_names(tmp_path, monkeypat
 def test_damage_uses_the_real_gen3_formula_and_prefers_a_sure_knockout(tmp_path, monkeypatch):
     """사용자 요청: 지금 포켓몬이 상대에게 낼 수 있는 최대 데미지를 계산해서 쓰게.
     Lv10 공격 20 / 특공 18 vs 방어 15 / 특방 14, 남은 HP 20:
-    TACKLE (노말 35, 명중 95) = 6*35*20//15//50+2 = 7 (최소 5)
+    TACKLE (노말 35, 명중 95, 회색배지로 공격 22) = 6*35*22//15//50+2 = 8 (최소 6)
     EMBER  (불꽃 40, 자속, 풀에 2배) = (6*40*18//14//50+2)*1.5*2 = 24 (최소 20) -> 확실히 쓰러뜨림"""
     monkeypatch.setenv("ANTHROPIC_API_KEY", "test")
     from pokemon_ai.agent import Agent
@@ -2712,12 +2712,68 @@ def test_damage_uses_the_real_gen3_formula_and_prefers_a_sure_knockout(tmp_path,
                                                                stats=(16, 15, 14, 17, 14)))
     st = fr.FireRedMemory(mem).state()
     text = "\n".join(st.advice)
-    assert "TACKLE = 1x, 5-7 damage" in text and "95% to hit" in text
+    assert "TACKLE = 1x, 6-8 damage" in text and "95% to hit" in text
     assert "EMBER = 2x super effective, same-type bonus, 20-24 damage" in text and "KNOCKS IT OUT" in text
     assert any(a.startswith("BEST MOVE: EMBER") for a in st.advice)
     bridge = FakeBridge(mem, sb1)
     out = Agent(bridge, workdir=tmp_path).execute("fight", {"move": "TACKLE"})
     assert "EMBER (move 2)" in out and "was used instead" in out
+
+
+def _fighters(move, me=6, foe=143, **more):
+    """능력치가 모두 100 인 Lv50 둘 (특성 없음). more: me_ / foe_ 로 시작하는 이름은 그 포켓몬에"""
+    from pokemon_ai.gamedata import MOVES, SPECIES
+    from pokemon_ai.firered import Mon, Move
+    mid = next(k for k, v in MOVES.items() if v[0] == move)
+    name, kind, power, acc, pp = MOVES[mid][:5]
+    mine, his = (Mon(n, SPECIES[n][0], "", 50, 150, 150, "", types=list(SPECIES[n][1]), stats=(100,) * 5) for n in (me, foe))
+    for k, v in more.items():
+        setattr(mine if k.startswith("me_") else his, k.split("_", 1)[1], v)
+    return mine, his, Move(mid, name, pp, power, kind, acc)
+
+
+@pytest.mark.parametrize("move,more,most", [
+    # 사용자: 3세대 데미지 계산식. 값은 pret CalculateBaseDamage 를 그대로 컴파일해 무작위 6만 건과 맞춘 뒤의 것
+    ("FLAMETHROWER", {}, 64), ("FLAMETHROWER", {"me_badges": ("Volcano",)}, 70), ("SURF", {"foe_badges": ("Volcano",)}, 40),
+    ("STRENGTH", {"me_badges": ("Boulder",)}, 40), ("STRENGTH", {"foe_badges": ("Soul",)}, 34),
+    ("FLAMETHROWER", {"foe_ability": 47}, 33), ("FLAMETHROWER", {"foe_ability": 18}, 0), ("SURF", {"foe_ability": 11}, 0),
+    ("FLAMETHROWER", {"me_ability": 66, "me_hp": 50}, 96), ("FLAMETHROWER", {"me_ability": 66, "me_hp": 51}, 64),
+    ("FLAMETHROWER", {"me_item": 215}, 70), ("FLAMETHROWER", {"foe_screens": 2}, 33), ("FLAMETHROWER", {"foe_screens": 1}, 64),
+    ("SURF", {"foe_weather": 1}, 63), ("FLAMETHROWER", {"foe_weather": 1}, 33), ("FLAMETHROWER", {"foe_weather": 0x20}, 94),
+    ("STRENGTH", {"me_status": "BRN"}, 19), ("STRENGTH", {"me_status": "BRN", "me_ability": 62}, 54),
+    ("LOW_KICK", {}, 108), ("LOW_KICK", {"foe_species_id": 25}, 20), ("REVERSAL", {"me_hp": 3}, 180)])
+def test_damage_follows_every_gen3_rule(move, more, most):
+    from pokemon_ai.advisor import damage
+    lo, hi, _ = damage(*_fighters(move.replace("_", " "), **more))
+    assert (hi, lo) == (most, max(1, most * 85 // 100) if most else 0)
+
+
+def test_random_moves_use_their_real_spread_and_average():
+    from pokemon_ai.advisor import damage, expected
+    one = damage(*_fighters("POUND"))
+    many = _fighters("FURY SWIPES")
+    lo, hi, hit = damage(*many)
+    single = 18 * 22 * 100 // 100 // 50 + 2
+    assert (lo, hi, hit) == (max(1, single * 85 // 100) * 2, single * 5, 0.8) and one[2] == 1.0       # 2~5번
+    assert expected(*many) == pytest.approx(single * 0.925 * 3 * 0.8)                                # 평균 3번
+    lo, hi, _ = damage(*_fighters("MAGNITUDE"))
+    assert lo < damage(*_fighters("STRENGTH"))[0] < hi
+    assert damage(*_fighters("SONIC BOOM"))[:2] == (20, 20)                                          # 이름표마다 띄어쓰기가 다르다
+    assert damage(*_fighters("THUNDER", foe_weather=1))[2] == 1.0 and damage(*_fighters("THUNDER", foe_weather=0x20))[2] == 0.5
+
+
+def test_battle_state_reads_badges_weather_screens_ability_and_item():
+    mem, sb1 = build_world(in_battle=True)
+    mine = bytearray(_battle_mon(4, [10], [35], 25, 10, 30, 10, 10, "CHARMANDER", stats=(20, 15, 18, 18, 16)))
+    struct.pack_into("<H", mine, 0x2E, 215)
+    mem.write(fr.G_BATTLE_MONS, bytes(mine))
+    mem.region(0x02023F1C, 2), mem.write(0x02023F1C, struct.pack("<H", 5))
+    mem.region(0x02023DDE, 4), mem.write(0x02023DDE, struct.pack("<HH", 2, 1))
+    st = fr.FireRedMemory(mem).state()
+    me, foe = st.battle_player, st.battle_enemy
+    assert me.badges == ("Boulder", "Cascade") and foe.badges == () and me.item == 215
+    assert (me.weather, foe.weather, me.screens, foe.screens) == (5, 5, 2, 1)
+    assert st.party[0].badges == me.badges and st.party[0].ability == 66                             # 파이리: 맹화
 
 
 def test_far_exits_stay_in_nearby_even_with_many_people_close(tmp_path):

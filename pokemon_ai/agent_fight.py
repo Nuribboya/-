@@ -697,11 +697,11 @@ class FightMixin:
     @staticmethod
     def _turns_left(mon, foe) -> float | None:
         """mon 이 foe 의 가장 센 기술을 평균 몇 대 버티는지. 계산할 수 없으면 None"""
-        from .advisor import damage
-        hits = [damage(foe, mon, mv) for mv in foe.moves or [] if mv.power and mv.pp != 0]
+        from .advisor import expected
+        hits = [expected(foe, mon, mv) for mv in foe.moves or [] if mv.power and mv.pp != 0]
         if any(h is None for h in hits):
             return None
-        take = max(((lo + hi) / 2 * hit for lo, hi, hit in hits), default=0.0)
+        take = max(hits, default=0.0)
         return mon.hp / max(take, 0.5) if take else None
 
     def _fighter_score(self, st):

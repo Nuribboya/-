@@ -7,7 +7,8 @@ from __future__ import annotations
 
 import re
 
-from .gamedata import ITEM_NAMES, LEARNSET, MOVES, SPECIES, TM_LEARN, TM_MOVE, TYPE_CHART, WILD
+from .gamedata import (ITEM_NAMES, LEARNSET, MOVES, SPECIES, TM_LEARN, TM_MOVE, TYPE_CHART, TYPE_ITEMS, TYPE_ORDER,
+                       WEIGHT, WILD)
 
 # 단계(guide.STAGES key) -> 다음 체육관 (관장, 상대 타입들, 상대가 쓰는 공격 타입들)
 GYMS = [
@@ -155,12 +156,13 @@ STAGE_RATIO = [(10, 40), (10, 35), (10, 30), (10, 25), (10, 20), (10, 15), (10, 
 ACC_RATIO = [(33, 100), (36, 100), (43, 100), (50, 100), (60, 100), (75, 100), (1, 1),
              (133, 100), (166, 100), (2, 1), (233, 100), (133, 50), (3, 1)]          # sAccuracyStageRatios
 ABILITY_LEVITATE, ABILITY_WONDER_GUARD = 26, 25
-FIXED = {"SONICBOOM": 20, "DRAGON RAGE": 40}
-LEVEL_DAMAGE = {"SEISMIC TOSS", "NIGHT SHADE"}
+FIXED = {"SONICBOOM": 20, "DRAGONRAGE": 40}           # _plain 이름
+LEVEL_DAMAGE = {"SEISMICTOSS", "NIGHTSHADE"}
 MULTI_HIT = {"DOUBLESLAP": 3, "COMET PUNCH": 3, "FURY ATTACK": 3, "PIN MISSILE": 3, "SPIKE CANNON": 3,
              "BARRAGE": 3, "FURY SWIPES": 3, "BONE RUSH": 3, "ARM THRUST": 3, "BULLET SEED": 3,
              "ICICLE SPEAR": 3, "ROCK BLAST": 3, "DOUBLE KICK": 2, "TWINEEDLE": 2, "BONEMERANG": 2}
-TWO_TURN = {"SOLARBEAM", "SKY ATTACK", "RAZOR WIND", "SKULL BASH", "HYPER BEAM", "BLAST BURN",
+HITS = {re.sub(r"[^A-Z]", "", k): v for k, v in MULTI_HIT.items()}       # 3 = 2~5번 (평균 3번)
+TWO_TURN = {"SOLARBEAM", "SOLAR BEAM", "SKY ATTACK", "RAZOR WIND", "SKULL BASH", "HYPER BEAM", "BLAST BURN",
             "HYDRO CANNON", "FRENZY PLANT"}   # 한 턴을 더 쓰므로 턴당 절반으로 본다
 
 # 첫 턴에 숨고 둘째 턴에 때린다. 숨은 동안은 안 맞으니 턴당 데미지는 그대로 보지만, 바로 끝낼 기술이 있으면 그쪽이 낫다
@@ -179,47 +181,154 @@ def real_stats(mon) -> tuple:
     return getattr(mon, "stats", ()) or getattr(mon, "pstats", ()) or ()
 
 
+# 특성 번호 (pret include/constants/abilities.h). 이 타입의 기술은 아예 안 통한다
+IMMUNE = {("ELECTR", 10), ("WATER", 11), ("FIRE", 18), ("GROUND", ABILITY_LEVITATE)}
+PINCH = {("GRASS", 65), ("FIRE", 66), ("WATER", 67), ("BUG", 68)}      # OVERGROW, BLAZE, TORRENT, SWARM: HP 1/3 이하면 1.5배
+THICK_FAT, HUSTLE, GUTS, MARVEL_SCALE, CLOUD_NINE, AIR_LOCK = 47, 55, 62, 63, 13, 77
+COMPOUND_EYES, SAND_VEIL = 14, 8
+RAIN, RAIN_NOW, SANDSTORM, SUN, HAIL = 0x07, 0x01, 0x18, 0x60, 0x80    # gBattleWeather
+CHOICE_BAND, LIGHT_BALL, THICK_CLUB = 186, 202, 224
+FLAIL_POWER = ((1, 200), (4, 150), (9, 100), (16, 80), (32, 40), (48, 20))
+WEIGHT_POWER = ((100, 20), (250, 40), (500, 60), (1000, 80), (2000, 100))
+
+
+def _plain(name: str) -> str:
+    return re.sub(r"[^A-Z]", "", name.upper())             # 이름표마다 SONICBOOM / SONIC BOOM 처럼 다르다
+
+
+def _weather(user, foe) -> int:
+    calm = {getattr(user, "ability", 0), getattr(foe, "ability", 0)} & {CLOUD_NINE, AIR_LOCK}
+    return 0 if calm else getattr(foe, "weather", 0) or getattr(user, "weather", 0)
+
+
+def _powers(user, foe, mv) -> tuple:
+    """(낮을 때, 평균, 높을 때) 위력. 매번 달라지거나 지금 상태로 정해지는 기술 (pret battle_script_commands.c)"""
+    name, status = _plain(mv.name), (user.status or "")[:3]
+    p = mv.power
+    if name == "MAGNITUDE":
+        return 30, 71, 110                                 # 10~150 이지만 열에 아홉은 이 안
+    if name in ("FLAIL", "REVERSAL"):
+        left = max(1, user.hp * 48 // max(user.max_hp, 1)) if user.hp else 0
+        p = next(v for top, v in FLAIL_POWER if left <= top)
+    elif name == "LOWKICK" and foe.species_id in WEIGHT:
+        p = next((v for top, v in WEIGHT_POWER if WEIGHT[foe.species_id] < top), 120)
+    elif name in ("ERUPTION", "WATERSPOUT"):
+        p = max(1, p * user.hp // max(user.max_hp, 1))
+    elif name == "FACADE" and status in ("PSN", "BRN", "PAR") or name == "SMELLINGSALT" and "PAR" in (foe.status or ""):
+        p *= 2
+    return p, p, p
+
+
+def _before_roll(user, foe, mv, power) -> int:
+    """pret CalculateBaseDamage + Cmd_typecalc 를 같은 순서와 같은 버림으로. 급소와 85~100% 난수는 빼고"""
+    us, fs = real_stats(user), real_stats(foe)
+    st_u, st_f = user.stages or (6,) * 8, foe.stages or (6,) * 8
+    mine, his = getattr(user, "ability", 0), getattr(foe, "ability", 0)
+    phys = mv.type in PHYSICAL
+    a, d = us[0 if phys else 3], fs[1 if phys else 4]
+    badge_u, badge_f = getattr(user, "badges", ()), getattr(foe, "badges", ())
+    if ("Boulder" if phys else "Volcano") in badge_u:      # 배지는 우리 포켓몬만 10%
+        a = a * 110 // 100
+    if ("Soul" if phys else "Volcano") in badge_f:
+        d = d * 110 // 100
+    item, kind = getattr(user, "item", 0), user.species_id
+    if TYPE_ITEMS.get(item, ("",))[0] == mv.type:
+        a = a * (100 + TYPE_ITEMS[item][1]) // 100
+    if phys:
+        a = a * 150 // 100 if item == CHOICE_BAND else a
+        a = a * 2 if item == THICK_CLUB and kind in (104, 105) else a
+        a = a * 150 // 100 if mine == HUSTLE else a
+        a = a * 150 // 100 if mine == GUTS and user.status else a
+        d = d * 150 // 100 if his == MARVEL_SCALE and foe.status else d
+        d = d // 2 if _self_ko(mv) else d                  # EXPLOSION / SELFDESTRUCT 는 상대 방어를 절반으로
+    else:
+        a = a * 2 if item == LIGHT_BALL and kind == 25 else a
+        a = a // 2 if his == THICK_FAT and mv.type in ("FIRE", "ICE") else a
+    if (mv.type, mine) in PINCH and user.hp <= user.max_hp // 3:
+        power = power * 150 // 100
+    a, d = _stage(a, st_u[1 if phys else 4]), max(1, _stage(d, st_f[2 if phys else 5]))
+    base = a * power * (2 * user.level // 5 + 2) // d // 50
+    if phys and "BRN" in (user.status or "") and mine != GUTS:
+        base //= 2
+    if getattr(foe, "screens", 0) & (1 if phys else 2):    # REFLECT / LIGHT SCREEN
+        base //= 2
+    if phys:
+        base = max(1, base)
+    else:
+        sky = _weather(user, foe)
+        if sky & RAIN_NOW and mv.type in ("FIRE", "WATER"):
+            base = base * 15 // 10 if mv.type == "WATER" else base // 2
+        if sky & (RAIN | SANDSTORM | HAIL) and _plain(mv.name) == "SOLARBEAM":
+            base //= 2
+        if sky & SUN and mv.type in ("FIRE", "WATER"):
+            base = base * 15 // 10 if mv.type == "FIRE" else base // 2
+    base += 2
+    if _plain(mv.name) == "STRUGGLE":
+        return base                                        # 타입 상성도 자속도 없다
+    if mv.type in types_of(user):
+        base = base * 15 // 10
+    for kind in TYPE_ORDER.get(mv.type, ()):
+        if kind in types_of(foe):                          # 0배는 _damage 에서 먼저 걸러진다
+            base = max(1, int(base * TYPE_CHART[mv.type, kind]))
+    return base
+
+
+def _hit_chance(user, foe, mv) -> float:
+    if mv.accuracy == 0:
+        return 1.0
+    name, sky, acc = _plain(mv.name), _weather(user, foe), mv.accuracy
+    if name == "THUNDER" and sky & RAIN:
+        return 1.0
+    if name == "THUNDER" and sky & SUN:
+        acc = 50
+    st_u, st_f = user.stages or (6,) * 8, foe.stages or (6,) * 8
+    an, ad = ACC_RATIO[max(0, min(12, st_u[6] + 6 - st_f[7]))]
+    calc = acc * an // ad
+    if getattr(user, "ability", 0) == COMPOUND_EYES:
+        calc = calc * 130 // 100
+    if getattr(foe, "ability", 0) == SAND_VEIL and sky & SANDSTORM:
+        calc = calc * 80 // 100
+    if getattr(user, "ability", 0) == HUSTLE and mv.type in PHYSICAL:
+        calc = calc * 80 // 100
+    return min(1.0, calc / 100)
+
+
 def damage(user, foe, mv) -> tuple[int, int, float] | None:
-    """(최소, 최대 데미지, 명중 확률). 능력치를 못 읽었으면 None."""
+    """(최소, 최대 데미지, 명중 확률). 능력치를 못 읽었으면 None. 급소 (1/16, 2배) 는 운이라 넣지 않는다"""
+    full = _damage(user, foe, mv)
+    return full and (full[0], full[2], full[3])
+
+
+def expected(user, foe, mv) -> float | None:
+    """한 번 썼을 때 평균 데미지 (명중률 반영)"""
+    full = _damage(user, foe, mv)
+    return full and full[1] * full[3]
+
+
+def _damage(user, foe, mv):
+    """(최소, 평균, 최대, 명중 확률) 또는 None"""
     us, fs = real_stats(user), real_stats(foe)
     if not us or not fs or not us[0] or not fs[1]:
         return None
-    ft = types_of(foe)
-    m = mult(mv.type, ft)
-    if (mv.type == "GROUND" and foe.ability == ABILITY_LEVITATE) or (foe.ability == ABILITY_WONDER_GUARD and m < 2):
+    hit, name = _hit_chance(user, foe, mv), _plain(mv.name)
+    m = mult(mv.type, types_of(foe)) if name != "STRUGGLE" else 1.0
+    his = getattr(foe, "ability", 0)
+    if name != "STRUGGLE" and ((mv.type, his) in IMMUNE or his == ABILITY_WONDER_GUARD and m < 2):
         m = 0.0
-    name = mv.name.upper()
-    st_u = user.stages or (6,) * 8
-    st_f = foe.stages or (6,) * 8
-    acc_stage = max(0, min(12, st_u[6] + 6 - st_f[7]))
-    an, ad = ACC_RATIO[acc_stage]
-    hit = 1.0 if mv.accuracy == 0 else min(1.0, mv.accuracy * an / ad / 100)
-    if m == 0:
-        return 0, 0, hit
-    if name == "DREAM EATER" and "SLP" not in (foe.status or ""):
-        return 0, 0, hit           # 잠든 상대에게만 통한다
+    same = lambda n: (n, n, n, hit)
+    if m == 0 or name == "DREAMEATER" and "SLP" not in (foe.status or ""):       # 잠든 상대에게만 통한다
+        return same(0)
     if name in FIXED:
-        return FIXED[name], FIXED[name], hit
+        return same(FIXED[name])
     if name in LEVEL_DAMAGE:
-        return user.level, user.level, hit
-    if name == "SUPER FANG":
-        return max(1, foe.hp // 2), max(1, foe.hp // 2), hit
-    phys = mv.type in PHYSICAL
-    atk_i, def_i = (0, 1) if phys else (3, 4)
-    a = _stage(us[atk_i], st_u[1 if phys else 4])
-    d = max(1, _stage(fs[def_i], st_f[2 if phys else 5]))
-    if _self_ko(mv):
-        d = max(1, d // 2)         # pret pokemon.c: EXPLOSION / SELFDESTRUCT 는 상대 방어를 절반으로
-    if phys and "BRN" in (user.status or ""):
-        a //= 2
-    base = (2 * user.level // 5 + 2) * mv.power * a // d // 50 + 2
-    if mv.type in types_of(user):
-        base = base * 15 // 10
-    base = int(base * m)
-    hits = MULTI_HIT.get(name, 1)
-    hi = max(1, base) * hits
-    lo = max(1, base * 85 // 100) * hits
-    return lo, hi, hit
+        return same(user.level)
+    if name == "PSYWAVE":
+        return max(1, user.level // 2), user.level, user.level * 3 // 2, hit
+    if name == "SUPERFANG":
+        return same(max(1, foe.hp // 2))
+    low, mid, high = (_before_roll(user, foe, mv, p) for p in _powers(user, foe, mv))
+    few, usual, many = (2, 3, 5) if HITS.get(name) == 3 else (HITS.get(name, 1),) * 3
+    return max(1, low * 85 // 100) * few, max(1.0, mid * 0.925) * usual, high * many, hit
 
 
 SELF_KO = {"EXPLOSION", "SELFDESTRUCT", "MEMENTO"}      # 이름은 빈칸/줄표 없이 비교 (이름표에는 SELF DESTRUCT)
@@ -262,7 +371,7 @@ def _move_scores(user, enemy_types, foe=None):
         elif dmg is not None:
             lo, hi, hit = dmg
             per_turn = 0.5 if mv.name.upper() in TWO_TURN else 1.0
-            score = (lo + hi) / 2 * hit * per_turn
+            score = expected(user, foe, mv) * per_turn
             ko = foe.hp and lo >= foe.hp
             if ko:
                 # 확실히 쓰러뜨리는 기술 중에서는 잘 맞는 것. 피드백(3회차 game3): 라이츄 14/62 앞에서 물의파동 대신 두 턴짜리
@@ -283,10 +392,8 @@ def exchange(me, foe):
     if not me or not foe or not me.moves or not foe.moves:
         return None
     def best(user, target):
-        hits = [damage(user, target, mv) for mv in user.moves if mv.power and mv.pp != 0 and not _self_ko(mv)]
-        if not hits or any(h is None for h in hits):
-            return None
-        return max((lo + hi) / 2 * hit for lo, hi, hit in hits)
+        hits = [expected(user, target, mv) for mv in user.moves if mv.power and mv.pp != 0 and not _self_ko(mv)]
+        return None if not hits or any(h is None for h in hits) else max(hits)
     deal, take = best(me, foe), best(foe, me)
     if deal is None or take is None:
         return None

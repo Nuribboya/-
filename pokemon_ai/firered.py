@@ -15,6 +15,7 @@ from dataclasses import dataclass, field
 from typing import Protocol
 
 from . import sevii
+from .gamedata import ABILITIES
 from .maps import map_name
 from .pathing import is_rom, warp_kind
 
@@ -33,6 +34,8 @@ G_PLAYER_PARTY = 0x02024284
 G_ENEMY_PARTY = 0x0202402C
 G_BATTLE_TYPE_FLAGS = 0x02022B4C
 G_BATTLE_MONS = 0x02023BE4
+G_BATTLE_WEATHER = 0x02023F1C     # u16 (pokefirered.sym)
+G_SIDE_STATUSES = 0x02023DDE      # u16 두 개: 우리, 상대
 G_TRAINER_OPPONENT = 0x020386AE   # gTrainerBattleOpponent_A (u16): opponents.h 트레이너 번호
 G_SPECIES_NAMES = 0x08245EE0  # 11바이트씩
 G_MOVE_NAMES = 0x08247094     # 13바이트씩
@@ -264,6 +267,11 @@ class Mon:
     ability: int = 0
     # 파티 능력치 (배틀 밖에서도): pret struct Pokemon 0x5A~ atk, def, spe, spa, spd (기술 배치 계산용)
     pstats: tuple = ()
+    # 데미지 계산용 (advisor._before_roll): 지닌 도구 번호, 우리 배지, 날씨 (gBattleWeather), 이쪽의 리플렉터(1)/빛의장막(2)
+    item: int = 0
+    badges: tuple = ()
+    weather: int = 0
+    screens: int = 0
     confused: bool = False   # 배틀 중에만: pret STATUS2_CONFUSION (BattlePokemon +0x50, 아래 3비트)
 
     def line(self) -> str:
@@ -472,6 +480,8 @@ class FireRedMemory:
         species = struct.unpack_from("<H", growth, 0)[0]
         if species == 0:
             return None
+        second = struct.unpack_from("<I", dec, pos[3] * 12 + 4)[0] >> 31          # pret PokemonSubstruct3 abilityNum
+        kinds = ABILITIES.get(species, (0, 0))
         moves_ids = struct.unpack_from("<4H", attacks, 0)
         pps = attacks[8:12]
         status, level = struct.unpack_from("<IB", raw, 0x50)
@@ -485,6 +495,7 @@ class FireRedMemory:
             types=list(_species_types(species)),
             shiny=is_shiny(personality, ot_id),
             pstats=struct.unpack_from("<5H", raw, 0x5A) if len(raw) >= 0x64 else (),
+            ability=kinds[second] or kinds[0], item=struct.unpack_from("<H", growth, 2)[0],
         )
 
     def decode_battle_mon(self, raw: bytes) -> Mon | None:
@@ -506,7 +517,7 @@ class FireRedMemory:
             types=types,
             # pret struct BattlePokemon: +0x02 attack, defense, speed, spAttack, spDefense / +0x18 statStages[8] / +0x20 ability
             stats=struct.unpack_from("<5H", raw, 0x02), stages=tuple(raw[0x18:0x20]), ability=raw[0x20],
-            confused=bool(raw[0x50] & 7),
+            confused=bool(raw[0x50] & 7), item=struct.unpack_from("<H", raw, 0x2E)[0],
         )
 
     def var(self, sb1: int, var_id: int) -> int:
@@ -695,6 +706,20 @@ class FireRedMemory:
         except Exception:
             pass
 
+    def _read_field(self, st: GameState) -> None:
+        """데미지에 걸리는 바깥 조건 (pret CalculateBaseDamage): 우리 배지, 날씨, 양쪽의 리플렉터/빛의장막"""
+        try:
+            weather = struct.unpack("<H", self.r.read(G_BATTLE_WEATHER, 2))[0]
+            ours, theirs = struct.unpack("<HH", self.r.read(G_SIDE_STATUSES, 4))
+        except Exception:
+            weather = ours = theirs = 0
+        for m in (st.battle_player, st.battle_partner, *st.party):
+            if m:
+                m.badges, m.weather, m.screens = tuple(st.badges), weather, ours & 3
+        for m in (st.battle_enemy, st.battle_enemy2):
+            if m:
+                m.weather, m.screens = weather, theirs & 3
+
     def _read_battle(self, st: GameState, light: bool) -> None:
         """배틀 중에만 읽는 것: 종류, 나와 상대 (2:2 면 넷), 상대 트레이너 번호. light (방송 화면) 면 상대 남은 수까지"""
         flags = self.u32(G_BATTLE_TYPE_FLAGS)
@@ -711,6 +736,8 @@ class FireRedMemory:
         mons = self.r.read(G_BATTLE_MONS, BATTLE_MON_SIZE * 2)
         st.battle_player = self.decode_battle_mon(mons[:BATTLE_MON_SIZE])
         st.battle_enemy = self.decode_battle_mon(mons[BATTLE_MON_SIZE:])
+        if not light:
+            self._read_field(st)
         if flags & BATTLE_TYPE_TRAINER:
             try:
                 st.foe_trainer = struct.unpack("<H", self.r.read(G_TRAINER_OPPONENT, 2))[0]
