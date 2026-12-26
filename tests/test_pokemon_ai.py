@@ -11770,6 +11770,20 @@ def test_heal_skips_items_that_would_do_nothing(tmp_path, monkeypatch):
     assert heal("BEST", 60, "PSN", {"Items": [("AWAKENING", 1)]})[1] == []
 
 
+def test_route_10_center_becomes_the_wake_up_point_before_rock_tunnel():
+    """피드백(3회차 game2): 돌산터널에서 전멸하고 갈색시티에서 깨어났다"""
+    from pokemon_ai import guide
+    st = _overworld([_mon(5, 35, [10, 53], hp=97, max_hp=97)], map_name="Route10")
+    st.y, st.heal_map = 8, "VermilionCity"
+    now = lambda where: (setattr(st, "map_name", where), guide.now_line("erika", st))[1]
+    assert "go_to Route10_PokemonCenter_1F" in now("Route10") and "Nurse" in now("Route10_PokemonCenter_1F")
+    for heal in ("Route10", ""):                                      # 이미 했거나 못 읽었으면 평소처럼
+        st.heal_map = heal
+        assert "go_to RockTunnel_1F" in now("Route10") and "leave with go_to Route10" in now("Route10_PokemonCenter_1F")
+    st.y, st.heal_map = 60, "VermilionCity"
+    assert "SOUTH" in now("Route10")
+
+
 def test_report_says_where_money_went(tmp_path, monkeypatch):
     st = _overworld([_mon(2, 24, [22])], map_name="CeruleanCity_Mart")
     agent, _ = _scripted_agent(tmp_path, monkeypatch, [st])

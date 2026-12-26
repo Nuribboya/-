@@ -1002,7 +1002,17 @@ def _route10(st):
     # 한 번에 누군가 70% 아래가 되어 다시 센터로 감 -> 가장 센 포켓몬이 많이 다쳤을 때만 되돌아간다
     if _badly_hurt(st):
         return "heal first: go_to Route10_PokemonCenter_1F (x=13, y=20) and talk to the Nurse."
+    if not (getattr(st, "heal_map", "") or "Route10").startswith("Route10"):
+        # 피드백(3회차 game2): 여기서 회복하지 않고 터널에 들어갔다가 전멸 -> 갈색시티에서 깨어나 25분을 다시 걸어왔다
+        return ("go_to Route10_PokemonCenter_1F (x=13, y=20) and talk to the Nurse first: if you lose in Rock Tunnel you "
+                "wake up here instead of far away.")
     return "go_to RockTunnel_1F at x=8, y=19 (the cave entrance next to the Pokemon Center)."
+
+
+def _route10_center(st):
+    if not (getattr(st, "heal_map", "") or "Route10").startswith("Route10"):
+        return "go_to Nurse and press A through her text to heal (this also moves your wake-up point here)."
+    return _center("Route10")(st)
 
 
 # pret map.json 좌표 (warp_events). 갈색시티 -> 지하통로 -> 블루시티 -> 9/10번도로 -> 바위터널 -> 보라타운 ->
@@ -1025,6 +1035,7 @@ STAGE_NOW.setdefault("erika", {}).update({
     "CeruleanCity_House2": "go_to CeruleanCity at x=4, y=1 (the hole in the back wall, at the top of the room).",
     "Route9": _route9,
     "Route10": _route10,
+    "Route10_PokemonCenter_1F": _route10_center,
     "RockTunnel_1F": _rock_tunnel("1F"),
     "RockTunnel_B1F": _rock_tunnel("B1F"),
     "LavenderTown": _lavender_west,
