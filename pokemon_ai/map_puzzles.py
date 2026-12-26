@@ -34,6 +34,11 @@ def _route11(mem, st, sb1, bit):
     return {"r11_beaten": _beaten(ROUTE11_TRAINERS, bit)}
 
 
+def _route15(mem, st, sb1, bit):
+    from .guide import ROUTE15_TRAINERS
+    return {"r15_beaten": _beaten(ROUTE15_TRAINERS, bit)}
+
+
 def _mt_moon_b2f(mem, st, sb1, bit):
     # pret MtMoon_B2F/scripts.inc: 괴짜 미구엘 (TRAINER_SUPER_NERD_MIGUEL 170) 을 이긴 뒤 화석 하나를 가져가야 길이 열린다
     return {"nerd_beaten": bit(TRAINER_FLAGS + 170)}
@@ -119,6 +124,7 @@ def _elevator(mem, st, sb1, bit):
 
 
 BY_MAP = {"VermilionCity_Gym": _vermilion_gym, "Route25": _route25, "VermilionCity": _route11, "Route11": _route11,
+          "Route15": _route15, "Route15_WestEntrance_1F": _route15, "FuchsiaCity": _route15,
           "MtMoon_B2F": _mt_moon_b2f, "RocketHideout_B1F": _hideout_b1f, "RocketHideout_B4F": _hideout_b4f, **dict.fromkeys(SILPH_DOORS, _silph),
           "CinnabarIsland_Gym": _cinnabar_gym, "CinnabarIsland": _cinnabar, "PalletTown_ProfessorOaksLab": _oaks_lab}
 BY_START = {"PokemonMansion_": _mansion, "SSAnne_": _ss_anne, "VictoryRoad_": _victory_road, "SeafoamIslands_": _seafoam}

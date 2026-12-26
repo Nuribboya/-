@@ -12719,6 +12719,73 @@ def test_return_is_not_a_third_normal_move(monkeypatch, plan):
     assert a._tm_to_teach(_overworld([_mon(6, 44, [332, 91, 53, 10])], bag=bag)) == "RETURN"
 
 
+def test_route15_trainers_pay_for_the_safari_zone(monkeypatch, plan):
+    """피드백(3회차 game3): 독수에게 거듭 져서 사파리존 입장료 $500 도 없어질 판"""
+    from pokemon_ai import guide
+    from pokemon_ai.agent import Agent
+    from pokemon_ai.maps import map_name
+    plan.WANT = plan.PLANS[3]
+    monkeypatch.setattr(guide, "ROUTE15_SKIP", set())
+    story = {k: True for k in ("fuji", "hideout_giovanni", "hm01", "pokedex", "ss_ticket", "starter")}
+    st = _overworld([_mon(9, 39, [33, 44, 352, 91], hp=116, max_hp=116)], story=story, map_name="FuchsiaCity",
+                    badges=("Boulder", "Cascade", "Thunder", "Rainbow"))
+    st.puzzle = {"r15_beaten": set()}
+    text = lambda: guide.goal_text(st)
+    assert "go_to EAST" in text()
+    st.map_name, st.x = "Route15_WestEntrance_1F", 5
+    assert "x=11, y=6" in text()
+    st.map_name, st.x, st.y = "Route15", 17, 11
+    assert "person at x=31, y=12" in text()
+    a, done = Agent.__new__(Agent), []
+    a.mem = type("M", (), {"state": lambda self: st, "reach": {(31, 13): ["RIGHT"] * 14}})()
+    a._ensure_trainee_lead, a._walk_path = lambda: "", lambda p: done.append(len(p)) or ""
+    a.do_go_to = lambda t: done.append(t) or "arrived"
+    assert "Earning money" in a._victory_road_hook() and done == [14, "person at x=31, y=12"]
+    st.party[0].hp = 10
+    assert a._victory_road_hook() == ""
+    st.party[0].hp, st.money = 116, 700                       # 돈이 되면 돌아간다
+    assert a._victory_road_hook() == "" and "west door" in text()
+    st.map_name = "FuchsiaCity"
+    assert "SafariZone_Entrance" in text()
+    st.money, st.puzzle = 0, {"r15_beaten": set(guide.ROUTE15_TRAINERS)}      # 다 이겼으면 독수에게
+    assert "FuchsiaCity_Gym" in text()
+    group, num = next((g, n) for g in range(44) for n in range(70) if map_name(g, n) == "Route15")
+    mem, sb1 = build_world()
+    mem.write(sb1, struct.pack("<hhbb", 5, 5, group, num))
+    f = 0x500 + 305
+    mem.write(sb1 + fr.SB1_FLAGS + f // 8, bytes([1 << (f % 8)]))
+    assert fr.FireRedMemory(mem).state().puzzle == {"r15_beaten": {(31, 12)}}
+
+
+def test_silph_takes_lapras_and_heals_before_giovanni(plan):
+    """피드백(3회차 game2): 라이벌 다음 HP 80/145 로 비주기에게 져서 라프라스도 없이 연분홍시티로 돌아감"""
+    from pokemon_ai import guide
+    now = guide.STAGE_NOW["silph"]
+    zard = _mon(6, 46, [53, 163], hp=80, max_hp=145)
+    st = _overworld([zard, _mon(97, 27, [93], hp=87, max_hp=87)], map_name="SilphCo_7F",
+                    bag={"Key Items": [("CARD KEY", 1)], "Items": [("SUPER POTION", 9)]})
+    st.x, st.y = 5, 8
+    assert "go_to SilphCo_3F at x=5, y=4" in now["SilphCo_7F"](st)
+    plan.WANT = plan.PLANS[2]
+    assert "person at x=0, y=7" in now["SilphCo_7F"](st)
+    st.story["lapras"] = True
+    for floor, way in (("7F", "SilphCo_3F"), ("3F", "SilphCo_2F"), ("2F", "SilphCo_1F"), ("1F", "SaffronCity")):
+        st.map_name = f"SilphCo_{floor}"
+        assert f"go_to {way}" in now[st.map_name](st), floor
+    for hp, pp in ((80, 10), (145, 0)):                       # 층의 기준과 도시, 센터의 기준이 어긋나면 그 사이를 맴돈다
+        zard.hp, zard.moves[0].pp = hp, pp
+        st.map_name = "SilphCo_1F"
+        assert "go_to SaffronCity" in now["SilphCo_1F"](st)
+        assert "PokemonCenter" in now["SaffronCity"](st) and "Nurse" in now["SaffronCity_PokemonCenter_1F"](st)
+    zard.hp, zard.moves[0].pp = 145, 10
+    st.map_name = "SilphCo_7F"
+    assert "go_to SilphCo_11F" in now["SilphCo_7F"](st)
+    st.heal_map = "FuchsiaCity"                               # 져도 가까이 돌아오게 센터에 먼저 들른다
+    assert "PokemonCenter_1F" in now["SaffronCity"](st)
+    st.heal_map = "SaffronCity"
+    assert "go_to SilphCo_1F" in now["SaffronCity"](st)
+
+
 def test_wanted_team_is_trained_first(tmp_path, monkeypatch, plan):
     party = [_mon(9, 50, [57], 99, 99), _mon(41, 40, [44], 99, 99), _mon(46, 39, [10], 99, 99), _mon(34, 30, [30], 99, 99)]
     st = _overworld(party, badges=["Boulder"])

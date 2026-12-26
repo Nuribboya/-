@@ -9,7 +9,7 @@ class CavesMixin:
 
     # 이 맵에서는 모델이 고른 go_to/walk 보다 먼저 할 일이 있다 (할 일이 없으면 '' 을 돌려줘 보통대로 간다)
     MAP_JOBS = {"SeafoamIslands_B3F": "_seafoam_job", "Route23": "_route23_job", "Route6": "_route6_job",
-                "Route25": "_route25_job", "Route11": "_route11_job"}
+                "Route25": "_route25_job", "Route11": "_route11_job", "Route15": "_route15_job"}
 
     def _victory_road_hook(self) -> str:
         """지금 맵에서 먼저 할 일 (바위 퍼즐, 풀숲 훈련, 엔트리 포켓몬 찾기) 을 하고 그 결과. 없으면 '' """
@@ -87,6 +87,12 @@ class CavesMixin:
         from .guide import _badly_hurt
         return self._route11_train(st) if self._stage_key(st) in ("misty", "surge") and not _badly_hurt(st) else ""
 
+    def _route15_job(self, st) -> str:
+        from .guide import ROUTE15_SKIP, _badly_hurt, route15_left
+        if self._stage_key(st) != "koga" or st.x < 16 or _badly_hurt(st):
+            return ""
+        return self._trainer_walk(st, route15_left(st), ROUTE15_SKIP, "Earning money for the Safari Zone on Route 15")
+
     def _cave_job(self, st) -> str:
         from .guide import prep_ready
         if self._stage_key(st) != "league":
@@ -100,9 +106,13 @@ class CavesMixin:
         """이슬 (또는 마티스) 에게 진 팀: 11번도로에서 안 이긴 가장 가까운 트레이너에게 걸어가 말을 건다. 사람은 화면 근처에 있어야
         목록에 나오므로 옆 칸까지 먼저 걷는다. 3번 가도 배틀이 안 되면 그 트레이너는 건너뛴다"""
         from .guide import ROUTE11_SKIP, route11_left
+        return self._trainer_walk(st, route11_left(st), ROUTE11_SKIP, "Training on Route 11 before the gym")
+
+    def _trainer_walk(self, st, left: list, skip: set, what: str) -> str:
+        """left 의 트레이너 중 가장 가까운 쪽으로"""
         reach = getattr(self.mem, "reach", None) or {}
         best = None
-        for x, y in route11_left(st):
+        for x, y in left:
             for spot in ((x, y + 1), (x - 1, y), (x + 1, y), (x, y - 1)):
                 path = [] if spot == (st.x, st.y) else reach.get(spot)
                 if path is not None and (best is None or len(path) < len(best[1])):
@@ -111,7 +121,7 @@ class CavesMixin:
             return ""
         (x, y), path = best
         lead = (self._ensure_trainee_lead() or "").strip()
-        label = f"Training on Route 11 before the gym (trainer at x={x}, y={y})" + (f" {lead}" if lead else "")
+        label = f"{what} (trainer at x={x}, y={y})" + (f" {lead}" if lead else "")
         why = self._walk_path(path) if path else ""
         if self.mem.state().in_battle:
             return f"{label}: a battle started, fight it."
@@ -119,7 +129,7 @@ class CavesMixin:
         tries = self.__dict__.setdefault("_r11_tries", {})
         tries[(x, y)] = tries.get((x, y), 0) + 1
         if tries[(x, y)] >= 3:
-            ROUTE11_SKIP.add((x, y))
+            skip.add((x, y))
         if why:
             return f"{label}: stopped on the way ({why}). go_to again."
         return f"{label}: " + self.do_go_to(f"person at x={x}, y={y}")

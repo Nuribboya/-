@@ -1532,7 +1532,7 @@ def _surf_before_koga(st) -> bool:
         return False
     if _s(st, "hm03"):
         return _key(st, "GOLD TEETH") and not _s(st, "hm04")
-    if entry_plan.WANT and getattr(st, "money", 0) >= 500:
+    if entry_plan.WANT and getattr(st, "money", 0) >= SAFARI_PRICE:
         # 피드백(3회차 game3): 물의파동 (60) 뿐인 거북왕 Lv39 가 독수에게 연달아 밀림. 사파리는 어차피 바로 다음 단계라 순서만
         # 바꾸면 되고, 파도타기 (95) 와 괴력 (80, 풀 타입인 이상해꽃에게도) 을 들고 독수에게 간다
         return True
@@ -1608,7 +1608,39 @@ def _route12(st):
     return "go_to SOUTH (Route 13)."
 
 
+# pret data/maps/Route15/map.json 에서 제자리에 서 있는 트레이너 (Lv25~29), 값은 opponents.h 번호
+ROUTE15_TRAINERS = {(31, 12): 305, (37, 14): 306, (50, 12): 274, (59, 12): 198, (63, 13): 197}
+ROUTE15_SKIP: set = set()
+SAFARI_PRICE = 500
+
+
+def route15_left(st) -> list:
+    """피드백(3회차 game3): 독수에게 세 번 지고 상처약까지 사서 $1424 (질 때마다 -1872). 사파리존 입장료도 없으면 파도타기를 못
+    받는다 -> 15번도로 트레이너에게서 번다. 싸울 트레이너 (돈이 있거나 플래그를 못 읽으면 없음)"""
+    beaten = (getattr(st, "puzzle", None) or {}).get("r15_beaten")
+    if beaten is None or not entry_plan.WANT or _s(st, "hm03") or getattr(st, "money", 0) >= SAFARI_PRICE:
+        return []
+    return [xy for xy in ROUTE15_TRAINERS if xy not in beaten and xy not in ROUTE15_SKIP]
+
+
+def _fuchsia_koga(st):
+    if route15_left(st) and not _hurt(st):
+        return "you need $500 for the Safari Zone (SURF beats Koga): go_to EAST (Route 15) and beat the trainers there."
+    return _town_with_gym("FuchsiaCity_PokemonCenter_1F", "FuchsiaCity_Gym", "FuchsiaCity_Mart")(st)
+
+
+def _gate15_koga(st):
+    if route15_left(st) and not _hurt(st):
+        return "go_to Route15 at x=11, y=6 (the east door): the trainers there pay money for the Safari Zone."
+    return "go_to Route15 at x=1, y=6 (the west door), then WEST to Fuchsia City."
+
+
 def _route15(st):
+    if (left := route15_left(st)) and not _badly_hurt(st):
+        if st.x < 16:
+            return "go_to Route15_WestEntrance_1F at x=9, y=11 (the gate building), then leave by its east door."
+        return (f"earn money for the Safari Zone: go_to person at x={left[0][0]}, y={left[0][1]} and battle "
+                "(it walks to the next trainer).")
     if st.x >= 16:
         return ("go_to Route15_WestEntrance_1F at x=16, y=11 (the gate building) and walk through it, then leave by "
                 "its west door.")
@@ -1628,8 +1660,8 @@ STAGE_NOW["koga"] = {
     "Route13": "go_to WEST (Route 14). Trainers here will battle you.",
     "Route14": "go_to WEST (Route 15).",
     "Route15": _route15,
-    "Route15_WestEntrance_1F": "go_to Route15 at x=1, y=6 (the west door), then WEST to Fuchsia City.",
-    "FuchsiaCity": _town_with_gym("FuchsiaCity_PokemonCenter_1F", "FuchsiaCity_Gym", "FuchsiaCity_Mart"),
+    "Route15_WestEntrance_1F": _gate15_koga,
+    "FuchsiaCity": _fuchsia_koga,
     "FuchsiaCity_Mart": _mart_before_gym("FuchsiaCity"),
     "FuchsiaCity_PokemonCenter_1F": _center("FuchsiaCity"),
     "FuchsiaCity_Gym": lambda st: (
@@ -1885,10 +1917,18 @@ SILPH_DOWN = {"2F": "go_to SilphCo_1F at x=30, y=2 (the stairs down)", "3F": "go
               "11F": "go_to SilphCo_7F at x=2, y=5 (the warp tile at the top left)"}
 
 
+def _boss_ready(st) -> bool:
+    """피드백(3회차 game2): 라이벌을 이긴 리자몽 46 이 HP 80/145 로 바로 비주기에게 가서 졌다. 기준은 센터 안내
+    (_not_ready) 보다 넓지 않아야 층과 센터를 오가지 않는다"""
+    top = max((m for m in getattr(st, "party", []) or [] if m.hp > 0), key=lambda m: m.level, default=None)
+    return top is None or top.hp >= top.max_hp * 0.7 and not any(mv.power and mv.pp == 0 for mv in top.moves)
+
+
 def _silph_hurt(st, floor: str) -> str:
     """피드백(game3): 라이벌전에서 BLASTOISE 47 이 쓰러졌는데 GOLBAT/GLOOM 만으로 바로 비주기에게 감 -> 먼저 회복.
     예전 글에는 go_to 목표가 없어서 (계단 좌표만) 돌아가는 길을 코드가 못 잡았다"""
-    if not (_badly_hurt(st) or _ace_down(st)):
+    boss = floor in ("7F", "3F", "2F") and _card(st) and not _boss_ready(st)
+    if not (boss or _badly_hurt(st) or _ace_down(st)):
         return ""
     if floor == "5F" and ((st.y >= 20 and st.x >= 10) or (st.x == 35 and st.y >= 8)):
         return ""                 # 카드키 복도에는 계단이 없다: 원래 안내 (카드키 -> 9F 워프) 대로 나온다
@@ -1902,11 +1942,15 @@ def _door_open(st) -> bool:
 
 def _silph(floor: str):
     def now(st):
+        if floor == "7F" and st.x <= 5 and entry_plan.LAPRAS in entry_plan.WANT and not _s(st, "lapras"):
+            # pret SilphCo_7F LaprasGuy: 비주기를 이기기 전에도 준다. 져도 라프라스는 남는다
+            return ("go_to person at x=0, y=7 (the Silph worker on the far left) and press A through his text: he gives "
+                    "you LAPRAS.")
         if hurt := _silph_hurt(st, floor):
             return hurt
         card = _card(st)
         if floor == "1F":
-            if _badly_hurt(st) or _ace_down(st):
+            if _badly_hurt(st) or _ace_down(st) or card and not _boss_ready(st):
                 return "your Pokemon are badly hurt: go_to SaffronCity (the door at the bottom) and heal first."
             return "go_to SilphCo_2F (the stairs at the top right, x=31, y=2). Beat the Team Rocket members on the way."
         if floor == "2F":
@@ -1955,8 +1999,13 @@ def _silph(floor: str):
 
 
 def _saffron(st):
-    if _badly_hurt(st) or _hurt(st):
+    if _badly_hurt(st) or _not_ready(st):
         return "your Pokemon are hurt: go_to SaffronCity_PokemonCenter_1F (x=24, y=38) and talk to the Nurse."
+    if getattr(st, "heal_map", "") not in ("", "SaffronCity"):
+        # 피드백(3회차 game2/4): 비주기나 라이벌에게 지면 마지막에 들른 센터 (연분홍시티, 보라타운) 로 돌아가 다시 걸어온다.
+        # pret setrespawn: 센터에 들어가기만 하면 바뀐다
+        return ("go_to SaffronCity_PokemonCenter_1F (x=24, y=38) first: if you lose in Silph Co., you come back to the "
+                "last Pokemon Center you visited.")
     # 피드백(game1/3): 돈이 $46000/$36000 인데 회복약 0개로 들어가 7층 라이벌에게 둘 다 전멸
     return (_supplies_stop(st, "SaffronCity", "Silph Co. is long and your rival waits on 7F")
             or "go_to SilphCo_1F (the tall building in the middle, door at x=33, y=30).")
