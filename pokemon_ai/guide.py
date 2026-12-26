@@ -462,7 +462,8 @@ def route11_level(st) -> int:
 def route11_left(st) -> list:
     """11번도로에서 더 싸울 트레이너 (레벨이 됐거나 플래그를 못 읽으면 없음)"""
     beaten = (getattr(st, "puzzle", None) or {}).get("r11_beaten")
-    if beaten is None or not route11_level(st):
+    team = "Cascade" in (getattr(st, "badges", None) or []) and entry_plan.low(st, "surge")
+    if beaten is None or not (route11_level(st) or team):
         return []
     return [xy for xy in ROUTE11_TRAINERS if xy not in beaten and xy not in ROUTE11_SKIP]
 
@@ -482,12 +483,16 @@ def misty_grind(st) -> int:
     return need if top.level < need else 0
 
 
+def _route11_goal(st) -> str:
+    need = route11_level(st)
+    return f"your strongest Pokemon is Lv{need}" if need else f"you have {entry_plan.low_text(st, 'surge')}"
+
+
 def _route11_misty(st):
     """이슬 단계와 마티스 단계에서 같이 쓴다"""
     if route11_left(st) and not _badly_hurt(st):
         x, y = route11_left(st)[0]
-        return (f"train here: battle the trainers on this road until your strongest Pokemon is "
-                f"Lv{route11_level(st)}. go_to person at x={x}, y={y} (it walks to the next trainer).")
+        return (f"train here: battle the trainers on this road until {_route11_goal(st)}. go_to person at x={x}, y={y} (it walks to the next trainer).")
     return "go_to WEST (Vermilion City)."
 
 
@@ -789,7 +794,7 @@ def _surge_prep(st) -> str:
         what = f"before Lt. Surge: {todo}."
     elif route11_left(st):
         todo = "go_to EAST (Route 11)"
-        what = f"train before Lt. Surge: {todo} and battle the trainers there until your strongest is Lv{route11_level(st)}."
+        what = f"train before Lt. Surge: {todo} and battle the trainers there until {_route11_goal(st)}."
     else:
         return ""
     if _exit_open(st, 14, 25) and not _exit_open(st, 15, 6) and not _exit_open(st, 29, 17):
@@ -1636,12 +1641,15 @@ def route15_left(st) -> list:
     """피드백(3회차 game3): 독수에게 세 번 지고 상처약까지 사서 $1424 (질 때마다 -1872). 사파리존 입장료도 없으면 파도타기를 못
     받는다 -> 15번도로 트레이너에게서 번다. 싸울 트레이너 (돈이 있거나 플래그를 못 읽으면 없음)"""
     beaten = (getattr(st, "puzzle", None) or {}).get("r15_beaten")
-    if beaten is None or getattr(st, "money", 0) >= _money_needed(st):
+    team = "Soul" not in (getattr(st, "badges", None) or []) and entry_plan.low(st, "koga")
+    if beaten is None or getattr(st, "money", 0) >= _money_needed(st) and not team:
         return []
     return [xy for xy in ROUTE15_TRAINERS if xy not in beaten and xy not in ROUTE15_SKIP]
 
 
 def _fuchsia_koga(st):
+    if route15_left(st) and not _hurt(st) and getattr(st, "money", 0) >= _money_needed(st):
+        return f"train before Koga until you have {entry_plan.low_text(st, 'koga')}: go_to EAST (Route 15) and beat the trainers there."
     if route15_left(st) and not _hurt(st):
         why = "potions for Koga" if _s(st, "hm03") else "the Safari Zone (SURF beats Koga)"
         return f"you need ${_money_needed(st)} for {why}: go_to EAST (Route 15) and beat the trainers there."
@@ -1650,7 +1658,7 @@ def _fuchsia_koga(st):
 
 def _gate15_koga(st):
     if route15_left(st) and not _hurt(st):
-        return "go_to Route15 at x=11, y=6 (the east door): the trainers there pay money you need."
+        return "go_to Route15 at x=11, y=6 (the east door): the trainers there give the money and EXP you need."
     return "go_to Route15 at x=1, y=6 (the west door), then WEST to Fuchsia City."
 
 
@@ -1658,7 +1666,7 @@ def _route15(st):
     if (left := route15_left(st)) and not _badly_hurt(st):
         if st.x < 16:
             return "go_to Route15_WestEntrance_1F at x=9, y=11 (the gate building), then leave by its east door."
-        return (f"earn money first: go_to person at x={left[0][0]}, y={left[0][1]} and battle "
+        return (f"earn money and EXP first: go_to person at x={left[0][0]}, y={left[0][1]} and battle "
                 "(it walks to the next trainer).")
     if st.x >= 16:
         return ("go_to Route15_WestEntrance_1F at x=16, y=11 (the gate building) and walk through it, then leave by "
@@ -1961,7 +1969,8 @@ def _door_open(st) -> bool:
 
 def _silph(floor: str):
     def now(st):
-        if floor == "7F" and st.x <= 5 and entry_plan.LAPRAS in entry_plan.WANT and not _s(st, "lapras"):
+        if floor == "7F" and st.x <= 5 and not _s(st, "lapras") and (
+                entry_plan.LAPRAS in entry_plan.WANT or entry_plan.small() and _no_surfer(st)):
             # pret SilphCo_7F LaprasGuy: 비주기를 이기기 전에도 준다. 져도 라프라스는 남는다
             return ("go_to person at x=0, y=7 (the Silph worker on the far left) and press A through his text: he gives "
                     "you LAPRAS.")

@@ -12469,12 +12469,12 @@ def test_wanted_team_starts_only_in_a_new_run(tmp_path, monkeypatch, plan):
     assert plan.WANT == ()
     a._begin_plan(_overworld([], story={"starter": False}))
     for again in (False, True):
-        assert [plan.NAMES[f] for f in plan.WANT] == ["BLASTOISE", "SNORLAX", "DODRIO", "DUGTRIO"]
-        assert (a.team, a.starter, a.TEAM_TARGET, guide.STARTER) == ("core", "SQUIRTLE", 4, "SQUIRTLE")
-        assert "4 STRONG Pokemon: BLASTOISE" in a.style_block() and "take SQUIRTLE" in a.style_block()
+        assert [plan.NAMES[f] for f in plan.WANT] == ["BLASTOISE", "NIDOKING", "SNORLAX"]
+        assert (a.team, a.starter, a.TEAM_TARGET, guide.STARTER) == ("core", "SQUIRTLE", 3, "SQUIRTLE")
+        assert "3 STRONG Pokemon: BLASTOISE" in a.style_block() and "take SQUIRTLE" in a.style_block()
         plan.WANT, guide.STARTER = (), ""
         a = Agent(bridge, workdir=game4)                                    # AI 가 다시 켜졌다
-    assert "missing BLASTOISE, SNORLAX, DODRIO, DUGTRIO" in plan.note(running)
+    assert "missing BLASTOISE, NIDOKING, SNORLAX" in plan.note(running)
 
 
 def test_wanted_teams_differ_and_can_be_had_without_trading():
@@ -12491,6 +12491,110 @@ def test_wanted_teams_differ_and_can_be_had_without_trading():
         assert 145 not in team                                           # 사용자: 썬더는 필수가 아니다
         final = {entry_plan.LINES[f][-1] for f in team}
         assert final & Agent.CUT_SPECIES and final & Agent.SURF_SPECIES and final & Agent.STRENGTH_SPECIES
+
+
+def test_the_next_run_keeps_three_pokemon_and_this_run_its_own_team(tmp_path, monkeypatch, plan):
+    """사용자: '3마리 집중으로 만들어줘'. 3회차 판은 끝까지 원래 엔트리, 태초마을에서 새로 시작하면 3마리"""
+    from pokemon_ai.agent import Agent
+    teams = plan.SMALL
+    assert all(len(t) == 3 and t[0] == plan.PLANS[g][0] for g, t in teams.items())
+    assert len({f for g in (1, 2, 3) for f in teams[g]}) == 9 and not set(teams.values()) & set(plan.PLANS.values())
+    for g, t in teams.items():
+        final = {plan.LINES[f][-1] for f in t}
+        assert final & Agent.CUT_SPECIES and final & Agent.STRENGTH_SPECIES and (final & Agent.SURF_SPECIES or g == 1)
+    home = tmp_path / "game1"
+    home.mkdir()
+    (home / plan.MARK).write_text("on")
+    assert plan.begin(home) and plan.WANT == plan.PLANS[1] and not plan.small()
+    off = _overworld([], story={"starter": False}, map_name="BattleColosseum_2P")
+    assert not plan.begin(home, off) and plan.WANT == plan.PLANS[1]                   # 전원을 켠 직후
+    plan.WANT = ()
+    assert plan.begin(home, off) and plan.WANT == plan.PLANS[1] and (home / plan.MARK).read_text() == "on"
+    new = _overworld([], story={"starter": False}, map_name="PalletTown_PlayersHouse_2F")
+    assert plan.begin(home, new) and plan.WANT == teams[1] == plan.peek(home)[0]
+    assert not plan.begin(home, new)
+    plan.WANT = ()
+    assert plan.begin(home) and plan.WANT == teams[1]
+
+
+def test_three_pokemon_reach_a_floor_level_before_each_gym(tmp_path, monkeypatch, plan):
+    """사용자: 앞으로 미리미리 육성. 11번도로와 15번도로의 트레이너, 민화 전에는 7번도로 풀숲"""
+    from pokemon_ai import guide
+    plan.WANT = plan.SMALL[4]
+    war, nido = _mon(8, 31, [55], 90, 90), _mon(32, 15, [30], 45, 45)
+    st = _overworld([war, nido, _mon(19, 4, [33], 15, 15)], badges=["Boulder", "Cascade"], map_name="Route11")
+    st.money, st.puzzle = 9000, {"r11_beaten": set(), "r15_beaten": set()}
+    assert len(guide.route11_left(st)) == 8 and "until you have NIDORAN" in guide._route11_misty(st) and "Lv20" in guide._route11_misty(st)
+    st.badges = ["Boulder"]
+    assert not guide.route11_left(st)                                                 # 이슬 전에는 들르지 않는다
+    st.badges, nido.level = ["Boulder", "Cascade"], 20
+    assert not guide.route11_left(st) and guide.route15_left(st)
+    st.map_name = "FuchsiaCity"
+    assert "Lv33" in guide._fuchsia_koga(st) and "EAST" in guide._fuchsia_koga(st)
+    nido.level = 33
+    war.level = 40
+    assert not guide.route15_left(st)
+    nido.level = 20
+    st.badges.append("Soul")
+    assert not guide.route15_left(st)
+    # 7번도로
+    st.badges = ["Boulder", "Cascade", "Thunder"]
+    agent, _ = _scripted_agent(tmp_path, monkeypatch, [st])
+    agent.mem.state, agent._stage_key = (lambda: st), (lambda s: "erika")
+    walks = []
+    agent._grass_train = lambda s, grass, label, done, note=None, trainee=True: walks.append((label, trainee, done(s), note(s))) or ""
+    st.map_name = "Route7"
+    assert "tall grass" in plan.line("erika", st)
+    agent._victory_road_hook()
+    assert walks == [("Route7", True, False, "until NIDORAN♂ Lv26")] and plan.HUNTS == {"drill": 1}      # 못 닿아도 센다
+    st.map_name = "CeladonCity"
+    assert "EAST (Route 7)" in plan.line("erika", st)
+    nido.hp = 5
+    assert not plan.drilling(st)
+    nido.hp, plan.HUNTS["drill"] = 45, plan.DRILL_MAX
+    assert not plan.drilling(st) and not plan.line("erika", st)
+    plan.HUNTS.clear()
+    plan.WANT = plan.PLANS[4]
+    assert not plan.drilling(st) and not plan.low(st, "koga")                         # 3회차 판은 그대로
+
+
+def test_three_pokemon_share_gym_exp_and_fight_what_they_can_beat(tmp_path, monkeypatch, plan):
+    from types import SimpleNamespace as NS
+    plan.WANT = (7, 50)
+    turtle, low, foe = _fighter(), _fighter(50, 30, (89,), 90), _weak(41, 40, 40)
+    agent, game = _text_battle(tmp_path, monkeypatch, [turtle, low], [_weak(100, 40, 60)])
+
+    def pick(foe=foe, where="VermilionCity_Gym"):
+        return agent._share_next(NS(party=[turtle, low], battle_kind="trainer", map_name=where, foe_trainer=0), turtle, foe)
+    assert pick() is None
+    monkeypatch.setitem(plan.SMALL, 9, (7, 50))
+    assert pick() is low
+    strong = _fighter(65, 55, (94,), 300)
+    strong.stats = (120, 200, 200, 300, 200)
+    assert pick(strong) is None                                                       # 센 포켓몬도 많이 다칠 상대
+    # 디그다의 지진은 전기 타입 Lv40 을 쓰러뜨린다: 바꾸지 않고 경험치를 다 가진다
+    monkeypatch.setattr(agent, "do_switch", lambda who: "to " + who)
+    game.me = low
+    st = agent.mem.state()
+    from pokemon_ai.advisor import switch_cost
+    cost = switch_cost(st.battle_player, st.battle_enemy, entering=False)
+    assert cost <= agent.ALONE, cost
+    assert agent._switch_plan(st, kinds=("trainee",)) is None
+    monkeypatch.delitem(plan.SMALL, 9)
+    assert agent._switch_plan(st, kinds=("trainee",)).endswith("to BLASTOISE Lv55")
+    monkeypatch.setitem(plan.SMALL, 9, (7, 50))
+    agent._matchup_swaps, st.battle_player.hp = set(), 3
+    assert agent._switch_plan(st, kinds=("trainee",)).endswith("to BLASTOISE Lv55")   # HP 가 줄면 바꾼다
+
+
+def test_the_silph_lapras_carries_a_team_that_cannot_surf(plan):
+    from pokemon_ai import guide
+    st = _overworld([_mon(3, 45, [75])], map_name="SilphCo_7F")
+    st.x, st.y, st.story["lapras"] = 3, 7, False
+    plan.WANT = plan.SMALL[1]
+    assert "LAPRAS" in guide._silph("7F")(st)[:200] and "x=0, y=7" in guide._silph("7F")(st)
+    st.party.append(_mon(34, 40, [57]))
+    assert "x=0, y=7" not in guide._silph("7F")(st)
 
 
 def test_new_runs_skip_the_zapdos_trip(tmp_path, monkeypatch, plan):

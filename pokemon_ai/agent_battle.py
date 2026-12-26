@@ -250,7 +250,8 @@ class BattleMixin:
         from .advisor import better_switch, switch_cost
         factor = self._learned_factor(st)
         top = max(m.level for m in st.party)
-        if "trainee" in kinds and me.level <= top - self.STRONG_GAP and foe.level > me.level + 4:
+        if ("trainee" in kinds and me.level <= top - self.STRONG_GAP and foe.level > me.level + 4
+                and not self._trainee_wins(me, foe)):
             strong = [m for m in st.party if m.hp > m.max_hp * 0.4 and m.level > top - self.STRONG_GAP
                       and not self._viewer_benched(m)]
             if strong:
@@ -274,6 +275,23 @@ class BattleMixin:
                         + (" (it would faint first)" if c_me >= 1 else "") + f" against {foe.species}; {m.species} "
                         f"only about {c_m * 100:.0f}%, so it comes in: " + self.do_switch(f"{m.species} Lv{m.level}"))
         return None
+
+    ALONE = 0.5              # 상대를 쓰러뜨릴 때까지 잃을 HP 가 이만큼 아래면 약한 포켓몬이 직접 싸워 경험치를 다 가진다
+    GYM_SHARE = 0.4          # 체육관: 다시 들어올 센 포켓몬이 이만큼도 잃지 않을 상대에게만 경험치를 나눈다
+
+    def _trainee_wins(self, me, foe) -> bool:
+        """3마리 팀: 레벨이 밀려도 상성으로 이길 상대면 바꾸지 않는다 (바꾸면 경험치의 절반이 센 포켓몬에게 간다)"""
+        from .advisor import switch_cost
+        cost = switch_cost(me, foe, entering=False) if entry_plan.small() else None
+        return cost is not None and cost <= self.ALONE
+
+    def _gym_share(self, st, me, foe) -> bool:
+        """3마리 팀: 관장과 체육관 트레이너의 큰 경험치도, 센 포켓몬이 넉넉히 이길 상대면 나눈다"""
+        from .advisor import switch_cost
+        if not (entry_plan.small() and str(st.map_name).endswith("_Gym")):
+            return False
+        cost = switch_cost(me, foe, entering=True)
+        return cost is not None and cost <= self.GYM_SHARE
 
     def _count_switch(self, kind: str, what: str) -> None:
         n = self.__dict__.setdefault("_switch_counts", {})
@@ -338,7 +356,7 @@ class BattleMixin:
         # 사용자: 사천왕에 도전하면서 키운다 -> 앞의 세 방에서는 추천 엔트리가 Lv45 가 될 때까지 나눠 준다. 목호까지 갔으면 이기는 데 집중
         from .guide import to_train
         league = st.map_name in self.SHARE_ROOMS and bool(entry_plan.WANT and to_train(st))
-        if ("trainer" not in (st.battle_kind or "") or "double" in st.battle_kind or not league and (boss_battle(st)
+        if ("trainer" not in (st.battle_kind or "") or "double" in st.battle_kind or not league and (boss_battle(st) and not self._gym_share(st, me, foe)
                 or str(st.map_name).startswith("PokemonLeague_")) or me.level <= top - self.TRAIN_GAP
                 or me.hp < me.max_hp * self.SHARE_HP):
             return None

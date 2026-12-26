@@ -65,7 +65,13 @@ class CavesMixin:
         """추천 엔트리의 포켓몬이 나오는 풀숲 (entry_plan.SPOTS)"""
         here = st.map_name
         _fams, stages, grass, _tries = entry_plan.SPOTS[here]
-        if self._stage_key(st) not in stages or not entry_plan.hunting(st):
+        stage = self._stage_key(st)
+        if here == entry_plan.DRILL and stage == "erika" and not entry_plan.hunting(st) and entry_plan.drilling(st):
+            out = self._grass_train(st, grass, here, lambda s: s.map_name != here or not entry_plan.drilling(s),
+                                    lambda s: f"until {entry_plan.low_text(s, 'erika')}" if entry_plan.low(s, "erika") else "done")
+            entry_plan.hunted(self.workdir, "drill")       # 풀숲에 못 닿아도 센다: 끝없이 돌아오지 않게
+            return out
+        if stage not in stages or not entry_plan.hunting(st):
             return ""
         # 피드백(3회차 game4): 볼이 두 번 안 나간 디그다와 레벨, HP 가 같은 다른 디그다를 잡지 않고 쓰러뜨렸다
         self._catch_fails = {}
@@ -91,7 +97,7 @@ class CavesMixin:
         from .guide import ROUTE15_SKIP, _badly_hurt, route15_left
         if self._stage_key(st) != "koga" or st.x < 16 or _badly_hurt(st):
             return ""
-        return self._trainer_walk(st, route15_left(st), ROUTE15_SKIP, "Earning money on Route 15")
+        return self._trainer_walk(st, route15_left(st), ROUTE15_SKIP, "Earning money and EXP on Route 15")
 
     def _cave_job(self, st) -> str:
         from .guide import prep_ready

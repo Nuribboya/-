@@ -27,7 +27,18 @@ PLANS = {1: (1, NIDORAN, PIKACHU, FLAREON, MANKEY),
          2: (4, LAPRAS, JOLTEON, DIGLETT, DROWZEE),
          3: (7, SNORLAX, PARAS, DODUO, GROWLITHE),
          4: (7, SNORLAX, DODUO, DIGLETT)}
-MARK = "entry_plan.on"
+# 사용자 (4회차부터): '3마리 집중으로 만들어줘'. 3회차에서 스타팅은 Lv40 -> 53 인데 나머지는 28 -> 30 으로 멈췄고, 모은 경험치를
+# 똑같이 나눠도 다섯 마리면 Lv37 쯤이다. 사천왕 모의전 (같은 경험치): 3마리 평균 2.5방, 4마리 2.4방, 5마리 1.7방. 셋씩 짠 225 팀에서
+# 멀리 가고 경험치를 일찍 나눠 받게 초반부터 구할 수 있는 쪽. 게임1~3 은 겹치지 않는다. 파도타기를 배울 포켓몬이 없는 게임1 은
+# 실프의 라프라스가 태워 준다
+SMALL = {1: (1, GROWLITHE, MANKEY),
+         2: (4, NIDORAN, JOLTEON),
+         3: (7, DODUO, DIGLETT),
+         4: (7, NIDORAN, SNORLAX)}
+# 관장에게 가기 전에 셋 모두 넘길 레벨 (단계 이름 -> 레벨). 3회차가 그때까지 모은 경험치를 셋으로 나눈 만큼이라 무리한 훈련이 아니다
+FLOORS = {"surge": 20, "erika": 26, "koga": 33}
+DRILL, DRILL_MAX = "Route7", 25       # 민화 전: 7번도로 풀숲 (Lv17~22) 을 이만큼까지만 돈다
+MARK = "entry_plan.on"                # 내용이 'small' 이면 SMALL, 아니면 PLANS (3회차에 시작한 판)
 HUNTS_FILE = "hunts.json"
 # 풀숲에서 기다리는 곳: 맵 -> (계열들, 단계들, 걸을 줄, 이만큼 돌아도 없으면 그만둠). pret wild_encounters: 피카츄 5%,
 # 니드런♂ 14%, 망키 10%, 디그다 95%, 슬리프 25%, 가디 10%, 두두 35%. 줄은 pret map.bin 의 풀숲/동굴 바닥 (들어온 쪽에서 가까운 곳)
@@ -50,6 +61,35 @@ BOXED: set = set()         # PC 박스에 있는 포켓몬 번호 (agent 가 채
 HUNTS: dict = {}          # 맵 -> 풀숲을 돈 횟수
 
 
+def small() -> bool:
+    return WANT in SMALL.values()
+
+
+def low(st, stage: str) -> list:
+    """3마리 팀에서 이 관장의 기준 레벨에 못 미친 포켓몬"""
+    return [m for m in getattr(st, "party", None) or [] if small() and line_of(m.species_id) and m.level < FLOORS[stage]]
+
+
+def low_text(st, stage: str) -> str:
+    return f"{' and '.join(m.species for m in low(st, stage))} Lv{FLOORS[stage]}"
+
+
+def drilling(st) -> bool:
+    """민화에게 가기 전에 7번도로 풀숲에서 뒤처진 포켓몬을 키울지"""
+    return bool(any(m.hp >= m.max_hp * 0.3 for m in low(st, "erika")) and HUNTS.get("drill", 0) < DRILL_MAX and _fit(st))
+
+
+def _team(workdir) -> tuple:
+    """이 게임 폴더의 추천 엔트리 (표시가 없으면 빈 목록)"""
+    game = re.fullmatch(r"game(\d+)", Path(workdir).name)
+    try:
+        mark = (Path(workdir) / MARK).read_text(encoding="utf-8").strip()
+    except OSError:
+        return ()
+    plans = SMALL if mark == "small" else PLANS
+    return plans[(int(game.group(1)) - 1) % len(plans) + 1] if game else ()
+
+
 def begin(workdir: Path, st=None) -> bool:
     """스타팅을 받기 전의 판이면 표시를 남기고 켠다. 표시가 있는 판은 다시 켜도 이어서 켜진다. True = 방금 켰다"""
     global WANT
@@ -59,14 +99,16 @@ def begin(workdir: Path, st=None) -> bool:
     if fresh and HUNTS:
         HUNTS.clear()                              # 새 판: 지난 판에서 돈 횟수는 버린다
         _save_hunts(workdir)
-    if WANT or not game:
+    if fresh and (_team(workdir) or WANT) and not small():
+        # 진행 중이던 판을 새 판으로 잘못 보지 않게 (전원을 껐다 켠 직후에는 플래그가 잠깐 0): 새 판은 태초마을에서 시작한다
+        fresh = str(st.map_name).startswith("PalletTown")
+    if not game or WANT and (small() or not fresh):
         return False
-    mark = Path(workdir) / MARK
-    if fresh and not mark.exists():
-        mark.write_text("on", encoding="utf-8")
-    if not mark.exists():
+    if fresh:
+        (Path(workdir) / MARK).write_text("small", encoding="utf-8")       # 지난 판의 표시가 남아 있어도 새 판은 3마리
+    if not (team := _team(workdir)):
         return False
-    WANT = PLANS[(int(game.group(1)) - 1) % len(PLANS) + 1]
+    WANT = team
     if not fresh:
         try:
             HUNTS.update(json.loads((Path(workdir) / HUNTS_FILE).read_text(encoding="utf-8")))
@@ -77,14 +119,13 @@ def begin(workdir: Path, st=None) -> bool:
 
 def peek(workdir) -> tuple:
     """방송 화면용: 다른 프로세스가 돌리는 판의 (모을 계열, 돈 횟수)"""
-    game = re.fullmatch(r"game(\d+)", Path(workdir).name)
-    if not game or not (Path(workdir) / MARK).exists():
+    if not (team := _team(workdir)):
         return (), {}
     try:
         hunts = json.loads((Path(workdir) / HUNTS_FILE).read_text(encoding="utf-8"))
     except (OSError, ValueError):
         hunts = {}
-    return PLANS[(int(game.group(1)) - 1) % len(PLANS) + 1], hunts if isinstance(hunts, dict) else {}
+    return team, hunts if isinstance(hunts, dict) else {}
 
 
 def _save_hunts(workdir) -> None:
@@ -511,6 +552,13 @@ def line(stage: str, st) -> str:
             if hunting(st) and _knows_cut(st):
                 return f"DODUO live in the grass on the north side: {tree}, then go_to Route16 at x=41, y=8."
             return (f"go back: go_to EAST (Celadon City). If the small tree is in the way, {tree} first.")
+    if stage == "erika" and drilling(st):
+        if here == DRILL:
+            grass = SPOTS[DRILL][2]
+            return (f"train {low_text(st, 'erika')} before Erika: walk in the tall grass (x={grass[0][0]}..{grass[-1][0]}, "
+                    f"y={grass[0][1]}) and fight what appears.")
+        if here == "CeladonCity" and not _hurt(st):
+            return f"train {low_text(st, 'erika')} before Erika: go_to EAST (Route 7), its tall grass is close."
     if stage == "surge":
         return _surge(st)
     if stage in ("erika", "koga") and (side := _cave_trip(stage, st)):
