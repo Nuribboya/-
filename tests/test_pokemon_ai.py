@@ -12757,6 +12757,35 @@ def test_route15_trainers_pay_for_the_safari_zone(monkeypatch, plan):
     assert fr.FireRedMemory(mem).state().puzzle == {"r15_beaten": {(31, 12)}}
 
 
+def test_route15_trainers_pay_for_potions_after_losing_to_koga(monkeypatch, plan):
+    """피드백(3회차 game3): 상처약 0개, $0 으로 독수에게 10번 짐. (game1): $14300 인데 상처약 4개로 재도전"""
+    from pokemon_ai import guide
+    plan.WANT = plan.PLANS[3]
+    monkeypatch.setattr(guide, "ROUTE15_SKIP", set())
+    monkeypatch.setattr(guide, "GYM_LOSSES", {"FuchsiaCity_Gym": 10})
+    story = {k: True for k in ("fuji", "hideout_giovanni", "hm01", "hm03", "hm04", "pokedex", "ss_ticket", "starter")}
+    st = _overworld([_mon(9, 42, [70, 44, 57, 91], hp=124, max_hp=124)], story=story, map_name="FuchsiaCity",
+                    badges=("Boulder", "Cascade", "Thunder", "Rainbow"))
+    st.puzzle = {"r15_beaten": {(31, 12)}}
+    text = lambda: guide.goal_text(st)
+    assert "$3500 for potions" in text() and "go_to EAST" in text()
+    st.map_name, st.x = "Route15", 30
+    assert "person at x=37, y=14" in text()
+    st.money, st.map_name = 3600, "FuchsiaCity"               # 벌었으면 상점으로, 그다음 독수에게
+    assert "FuchsiaCity_Mart" in text() and "quantity 5" in text()
+    st.money, st.bag = 100, {"Items": [("SUPER POTION", 5)]}
+    assert "go_to FuchsiaCity_Gym" in text()
+    st.money = 14300
+    assert "quantity 5" in text()                             # 한 번 졌으면 10개까지
+    st.bag = {"Items": [("SUPER POTION", 10)]}
+    assert "go_to FuchsiaCity_Gym" in text()
+    guide.GYM_LOSSES.clear()
+    st.bag, st.money = {"Items": [("SUPER POTION", 4)]}, 14300
+    assert "go_to FuchsiaCity_Gym" in text()                  # 진 적이 없으면 4개로 충분
+    st.bag, st.money = {}, 0
+    assert "go_to FuchsiaCity_Gym" in text()
+
+
 def test_silph_takes_lapras_and_heals_before_giovanni(plan):
     """피드백(3회차 game2): 라이벌 다음 HP 80/145 로 비주기에게 져서 라프라스도 없이 연분홍시티로 돌아감"""
     from pokemon_ai import guide

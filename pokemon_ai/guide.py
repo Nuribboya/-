@@ -318,6 +318,7 @@ def _hurt(st) -> bool:
 # 피드백(4게임 모두): 독수에게 VENUSAUR 혼자 회복약 없이 싸우다 전멸 (연막/작아지기로 빗나가고 자폭에 맞음).
 # 관장 전에 그 마을 상점에서 회복약을 산다 (pret 상점 목록: advisor.MART_ITEMS)
 POTIONS_BEFORE_GYM, POTIONS_TO_BUY = 4, 5
+POTIONS_AFTER_LOSS = 10
 RICH, POTIONS_IF_RICH = 10000, 8      # 피드백(3회차 game2): 5개를 9번도로에서 다 쓰고 $14192 를 든 채 바위터널에서 다침
 
 
@@ -333,10 +334,15 @@ def _potion_plan(st, mart: str):
         return None
     stock = MART_ITEMS.get(mart, []) + MART_SECOND.get(mart, ([], ""))[0]
     item = next((n for n in ("HYPER POTION", "SUPER POTION", "POTION") if n in stock), None)
-    if not item or bag_count(st, tuple(HEAL_HP)) >= POTIONS_BEFORE_GYM:
-        return None
+    have = bag_count(st, tuple(HEAL_HP))
     money = getattr(st, "money", 0)
-    n = min(POTIONS_IF_RICH if money >= RICH and item == "SUPER POTION" else POTIONS_TO_BUY, money // PRICES[item])
+    lost = money >= RICH and GYM_LOSSES.get(mart.replace("_Mart", "_Gym"), 0)
+    if not item or have >= (POTIONS_IF_RICH if lost else POTIONS_BEFORE_GYM):
+        return None
+    n = POTIONS_IF_RICH if money >= RICH and item == "SUPER POTION" else POTIONS_TO_BUY
+    if lost:        # 피드백(3회차 game1): $14300 를 들고 상처약 4개로 독수에게 다시 갔다 -> 한 번 졌으면 10개까지 채운다
+        n = POTIONS_AFTER_LOSS - have
+    n = min(n, money // PRICES[item])
     return (item, n) if n >= 2 else None
 
 
@@ -1612,26 +1618,39 @@ def _route12(st):
 ROUTE15_TRAINERS = {(31, 12): 305, (37, 14): 306, (50, 12): 274, (59, 12): 198, (63, 13): 197}
 ROUTE15_SKIP: set = set()
 SAFARI_PRICE = 500
+POTION_MONEY = 3500       # 상처약 5개
+
+
+def _money_needed(st) -> int:
+    """15번도로에서 벌 때까지의 돈. 피드백(3회차 game3): 파도타기로 또도가스까지 갔지만 상처약 0개, $0 으로 10번째 패배"""
+    from .advisor import HEAL_HP, bag_count
+    if not entry_plan.WANT:
+        return 0
+    if not _s(st, "hm03"):
+        return SAFARI_PRICE
+    broke = GYM_LOSSES.get("FuchsiaCity_Gym", 0) >= 3 and not bag_count(st, tuple(HEAL_HP))
+    return POTION_MONEY if broke and "Soul" not in (getattr(st, "badges", None) or []) else 0
 
 
 def route15_left(st) -> list:
     """피드백(3회차 game3): 독수에게 세 번 지고 상처약까지 사서 $1424 (질 때마다 -1872). 사파리존 입장료도 없으면 파도타기를 못
     받는다 -> 15번도로 트레이너에게서 번다. 싸울 트레이너 (돈이 있거나 플래그를 못 읽으면 없음)"""
     beaten = (getattr(st, "puzzle", None) or {}).get("r15_beaten")
-    if beaten is None or not entry_plan.WANT or _s(st, "hm03") or getattr(st, "money", 0) >= SAFARI_PRICE:
+    if beaten is None or getattr(st, "money", 0) >= _money_needed(st):
         return []
     return [xy for xy in ROUTE15_TRAINERS if xy not in beaten and xy not in ROUTE15_SKIP]
 
 
 def _fuchsia_koga(st):
     if route15_left(st) and not _hurt(st):
-        return "you need $500 for the Safari Zone (SURF beats Koga): go_to EAST (Route 15) and beat the trainers there."
+        why = "potions for Koga" if _s(st, "hm03") else "the Safari Zone (SURF beats Koga)"
+        return f"you need ${_money_needed(st)} for {why}: go_to EAST (Route 15) and beat the trainers there."
     return _town_with_gym("FuchsiaCity_PokemonCenter_1F", "FuchsiaCity_Gym", "FuchsiaCity_Mart")(st)
 
 
 def _gate15_koga(st):
     if route15_left(st) and not _hurt(st):
-        return "go_to Route15 at x=11, y=6 (the east door): the trainers there pay money for the Safari Zone."
+        return "go_to Route15 at x=11, y=6 (the east door): the trainers there pay money you need."
     return "go_to Route15 at x=1, y=6 (the west door), then WEST to Fuchsia City."
 
 
@@ -1639,7 +1658,7 @@ def _route15(st):
     if (left := route15_left(st)) and not _badly_hurt(st):
         if st.x < 16:
             return "go_to Route15_WestEntrance_1F at x=9, y=11 (the gate building), then leave by its east door."
-        return (f"earn money for the Safari Zone: go_to person at x={left[0][0]}, y={left[0][1]} and battle "
+        return (f"earn money first: go_to person at x={left[0][0]}, y={left[0][1]} and battle "
                 "(it walks to the next trainer).")
     if st.x >= 16:
         return ("go_to Route15_WestEntrance_1F at x=16, y=11 (the gate building) and walk through it, then leave by "

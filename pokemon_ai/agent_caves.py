@@ -91,7 +91,7 @@ class CavesMixin:
         from .guide import ROUTE15_SKIP, _badly_hurt, route15_left
         if self._stage_key(st) != "koga" or st.x < 16 or _badly_hurt(st):
             return ""
-        return self._trainer_walk(st, route15_left(st), ROUTE15_SKIP, "Earning money for the Safari Zone on Route 15")
+        return self._trainer_walk(st, route15_left(st), ROUTE15_SKIP, "Earning money on Route 15")
 
     def _cave_job(self, st) -> str:
         from .guide import prep_ready
