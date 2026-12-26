@@ -232,6 +232,25 @@ def stone_for(mon) -> str:
     return _stone(mon.species_id)
 
 
+# 한 번 쓰면 없어지는 TM 중 특정 포켓몬 몫: 쥬피썬더는 Lv25 에 진화해 THUNDER SHOCK (Lv16) 을 놓치고 전기 기술이 Lv52 까지 없다
+# -> 마티스의 SHOCK WAVE. 니드킹은 스스로 배우는 땅 기술이 없다 -> DIG. 값 = (계열, 쓸 종, 기술 번호, 잡는 곳)
+TM_FOR = {"TM34": (JOLTEON, (135,), 351, ""), "TM28": (NIDORAN, (32, 33, 34), 91, "Route3")}
+
+
+def may_teach(st, mon, tm: str) -> bool:
+    """이 TM 을 mon 에게 써도 되는지. 추천 엔트리 판에서는 엔트리에게만 (풀베기 담당 꼬렛 등에게 쓰면 아깝다)"""
+    if not WANT:
+        return True
+    if line_of(mon.species_id) not in WANT:
+        return False
+    fam, species, move, spot = TM_FOR.get(tm, (0, (), 0, ""))
+    if fam not in WANT or mon.species_id in species:
+        return True
+    if any(m.species_id in species and any(mv.id == move for mv in m.moves) for m in st.party):
+        return True
+    return bool(spot) and fam in missing(st) and not _left(st, spot)      # 더 찾지 않는 포켓몬 몫은 풀어 준다
+
+
 def _mart_line(st, town: str) -> str:
     plan = balls_to_buy(st, f"{town}_Mart")
     if not plan:

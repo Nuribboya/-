@@ -162,6 +162,9 @@ MULTI_HIT = {"DOUBLESLAP": 3, "COMET PUNCH": 3, "FURY ATTACK": 3, "PIN MISSILE":
 TWO_TURN = {"SOLARBEAM", "SKY ATTACK", "RAZOR WIND", "SKULL BASH", "HYPER BEAM", "BLAST BURN",
             "HYDRO CANNON", "FRENZY PLANT"}   # 한 턴을 더 쓰므로 턴당 절반으로 본다
 
+# 첫 턴에 숨고 둘째 턴에 때린다. 숨은 동안은 안 맞으니 턴당 데미지는 그대로 보지만, 바로 끝낼 기술이 있으면 그쪽이 낫다
+HIDE_FIRST = {"DIG", "FLY", "DIVE", "BOUNCE"}
+
 
 def _stage(value: int, stage: int) -> int:
     n, d = STAGE_RATIO[max(0, min(12, stage))]
@@ -261,7 +264,9 @@ def _move_scores(user, enemy_types, foe=None):
             score = (lo + hi) / 2 * hit * per_turn
             ko = foe.hp and lo >= foe.hp
             if ko:
-                score += 1000 * hit   # 확실히 쓰러뜨리는 기술 중에서는 잘 맞는 것
+                # 확실히 쓰러뜨리는 기술 중에서는 잘 맞는 것. 피드백(3회차 game3): 라이츄 14/62 앞에서 물의파동 대신 두 턴짜리
+                # 구멍파기를 골랐다 (그 사이 상대가 회복하거나 한 대 더 때릴 수 있다)
+                score += (500 if mv.name.upper() in HIDE_FIRST else 1000) * hit
             pct = f"{lo * 100 // max(foe.max_hp, 1)}-{hi * 100 // max(foe.max_hp, 1)}% of its max HP"
             desc = (f"{word(m)}" + (", same-type bonus" if stab > 1 else "") + f", {lo}-{hi} damage ({pct})"
                     + (f", {round(hit * 100)}% to hit" if hit < 1 else "") + (", KNOCKS IT OUT" if ko else ""))
@@ -639,8 +644,9 @@ def _forget_choice(mon, new_mid: int, gym):
         if same:
             worst = min(same, key=lambda t: t[0])
             return worst[2].name, worst[1]
-    # (1) 지워도 자속 공격기가 남는 기술만 지운다 (HM 의 SURF 같은 자속기도 남는 것으로 친다)
-    keeps = lambda t: new_stab or any(stab(mv) for k, mv in enumerate(mon.moves) if k != t[1])
+    # (1) 지워도 자속 공격기가 남는 기술만 지운다 (HM 의 SURF 같은 자속기도 남는 것으로 친다). 자속 공격기가 처음부터 없으면
+    # 지킬 것도 없다: 모의(3회차 엔트리)에서 니드킹이 THRASH 를, 쥬피썬더/부스터가 DOUBLE KICK/BITE 를 거절하고 LEER 를 남겼다
+    keeps = lambda t: new_stab or not any(stab(mv) for mv in mon.moves) or any(stab(mv) for k, mv in enumerate(mon.moves) if k != t[1])
     allowed = [t for t in cur if keeps(t)]
     if not allowed:
         return None
@@ -694,6 +700,8 @@ def tm_tips(state) -> list[str]:
         best = None
         for slot, mon in enumerate(state.party):
             if iid not in TM_LEARN.get(mon.species_id, []) or any(mv.id == mid for mv in mon.moves):
+                continue
+            if mid not in HM_MOVES and not _may_teach(state, mon, name):
                 continue
             types = types_of(mon)
             gain = move_value(mid, types, gym)
@@ -836,6 +844,11 @@ def team_value(party, movesets, foes, core) -> float:
     return total
 
 
+def _may_teach(state, mon, tm: str) -> bool:
+    from . import entry_plan
+    return entry_plan.may_teach(state, mon, tm)
+
+
 def plan_tm(state, banned=()):
     """가방 TM 중 팀을 가장 강하게 만드는 (gain, TM 이름, 기술 번호, 파티 칸, 지울 칸 또는 None, 설명) 또는 None.
     TM 은 한 번 쓰면 없어지니 핵심 멤버 (레벨 상위 4) 를 우선한다. HM 기술은 지우지 않는다.
@@ -858,7 +871,8 @@ def plan_tm(state, banned=()):
         if not mid or mid not in MOVES or (tm, mid) in banned or not _move_power(mid, party[0]):
             continue
         for i, mon in enumerate(party):
-            if item not in TM_LEARN.get(mon.species_id, []) or any(mv.id == mid for mv in mon.moves):
+            if (item not in TM_LEARN.get(mon.species_id, []) or any(mv.id == mid for mv in mon.moves)
+                    or not _may_teach(state, mon, tm)):
                 continue
             ids = sets[i]
             types = types_of(mon)
@@ -926,7 +940,8 @@ def spare_tm_plan(state, banned=()):
             item = item_of.get(tm)
             mid = TM_MOVE.get(item)
             if (mid not in MOVES or (tm, mid) in banned or item not in TM_LEARN.get(mon.species_id, [])
-                    or any(mv.id == mid for mv in mon.moves) or MOVES[mid][0] in UNSTEADY or MOVES[mid][4] < 10):
+                    or any(mv.id == mid for mv in mon.moves) or MOVES[mid][0] in UNSTEADY or MOVES[mid][4] < 10
+                    or not _may_teach(state, mon, tm)):
                 continue
             if MOVES[mid][2] and _real_power(mid, mon) >= 60:
                 found.append((sum(_move_hit(mid, mon, ft) for ft in foes), tm, mid))
@@ -956,7 +971,8 @@ def stab_tm_plan(state, banned=()):
             for tm in tms:
                 item = name_to_item.get(tm)
                 mid = TM_MOVE.get(item)
-                if not mid or mid not in MOVES or (tm, mid) in banned or item not in TM_LEARN.get(mon.species_id, []):
+                if (not mid or mid not in MOVES or (tm, mid) in banned or item not in TM_LEARN.get(mon.species_id, [])
+                        or not _may_teach(state, mon, tm)):
                     continue
                 name, mtype, power = MOVES[mid][0], MOVES[mid][1], MOVES[mid][2]
                 if power and mtype[:6] == want and not any(mv.id == mid for mv in mon.moves):

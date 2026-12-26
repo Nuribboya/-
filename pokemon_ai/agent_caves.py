@@ -83,7 +83,7 @@ class CavesMixin:
 
     def _route11_job(self, st) -> str:
         from .guide import _badly_hurt
-        return self._route11_train(st) if self._stage_key(st) == "misty" and not _badly_hurt(st) else ""
+        return self._route11_train(st) if self._stage_key(st) in ("misty", "surge") and not _badly_hurt(st) else ""
 
     def _cave_job(self, st) -> str:
         from .guide import prep_ready
@@ -95,7 +95,7 @@ class CavesMixin:
         return self._victory_road(st)
 
     def _route11_train(self, st) -> str:
-        """이슬에게 진 팀: 11번도로에서 안 이긴 가장 가까운 트레이너에게 걸어가 말을 건다. 사람은 화면 근처에 있어야
+        """이슬 (또는 마티스) 에게 진 팀: 11번도로에서 안 이긴 가장 가까운 트레이너에게 걸어가 말을 건다. 사람은 화면 근처에 있어야
         목록에 나오므로 옆 칸까지 먼저 걷는다. 3번 가도 배틀이 안 되면 그 트레이너는 건너뛴다"""
         from .guide import ROUTE11_SKIP, route11_left
         reach = getattr(self.mem, "reach", None) or {}
@@ -109,7 +109,7 @@ class CavesMixin:
             return ""
         (x, y), path = best
         lead = (self._ensure_trainee_lead() or "").strip()
-        label = f"Training on Route 11 before Misty (trainer at x={x}, y={y})" + (f" {lead}" if lead else "")
+        label = f"Training on Route 11 before the gym (trainer at x={x}, y={y})" + (f" {lead}" if lead else "")
         why = self._walk_path(path) if path else ""
         if self.mem.state().in_battle:
             return f"{label}: a battle started, fight it."

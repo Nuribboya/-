@@ -441,10 +441,17 @@ ROUTE11_TRAINERS = {(19, 8): 97, (16, 17): 258, (31, 8): 98, (32, 18): 222, (38,
 ROUTE11_SKIP: set = set()      # 여러 번 가도 배틀이 안 된 트레이너 (agent_walk 가 넣음)
 
 
+def route11_level(st) -> int:
+    """11번도로에서 키울 목표 레벨 (0 = 필요 없음): 이슬에게 진 팀, 그리고 마티스에게 네 번 넘게 진 팀"""
+    if "Cascade" not in (getattr(st, "badges", None) or []):
+        return loss_level(st, "CeruleanCity_Gym")
+    return loss_level(st, "VermilionCity_Gym") if GYM_LOSSES.get("VermilionCity_Gym", 0) >= 4 else 0
+
+
 def route11_left(st) -> list:
-    """이슬에게 진 팀이 11번도로에서 더 싸울 트레이너 (레벨이 됐거나 플래그를 못 읽으면 없음)"""
+    """11번도로에서 더 싸울 트레이너 (레벨이 됐거나 플래그를 못 읽으면 없음)"""
     beaten = (getattr(st, "puzzle", None) or {}).get("r11_beaten")
-    if beaten is None or not loss_level(st, "CeruleanCity_Gym"):
+    if beaten is None or not route11_level(st):
         return []
     return [xy for xy in ROUTE11_TRAINERS if xy not in beaten and xy not in ROUTE11_SKIP]
 
@@ -465,10 +472,11 @@ def misty_grind(st) -> int:
 
 
 def _route11_misty(st):
+    """이슬 단계와 마티스 단계에서 같이 쓴다"""
     if route11_left(st) and not _badly_hurt(st):
         x, y = route11_left(st)[0]
         return (f"train here: battle the trainers on this road until your strongest Pokemon is "
-                f"Lv{loss_level(st, 'CeruleanCity_Gym')}. go_to person at x={x}, y={y} (it walks to the next trainer).")
+                f"Lv{route11_level(st)}. go_to person at x={x}, y={y} (it walks to the next trainer).")
     return "go_to WEST (Vermilion City)."
 
 
@@ -712,7 +720,7 @@ STAGE_NOW.setdefault("ssanne", {}).update({
 for _k in ("CeruleanCity", "CeruleanCity_House2", "Route5", "UndergroundPath_NorthEntrance",
            "UndergroundPath_NorthSouthTunnel", "UndergroundPath_SouthEntrance", "Route6"):
     STAGE_NOW.setdefault("surge", {}).setdefault(_k, STAGE_NOW["ssanne"][_k])
-STAGE_NOW["surge"].setdefault("Route11", "go_to WEST (Vermilion City).")
+STAGE_NOW["surge"].setdefault("Route11", _route11_misty)
 STAGE_NOW["surge"].setdefault("Route24", "go_to SOUTH (Cerulean City), then south to Vermilion City.")
 STAGE_NOW["surge"].setdefault("Route25", "go_to WEST (Route 24), then south to Cerulean City and Vermilion City.")
 
@@ -759,7 +767,30 @@ def _knows_cut(st) -> bool:
     return any(mv.id == 15 for m in getattr(st, "party", []) or [] for mv in m.moves)
 
 
+def _surge_prep(st) -> str:
+    """피드백(3회차 game3): 돈 $7344 를 들고도 상처약 없이, 다친 채로 마티스와 싸워 두 번 넘게 짐 (마지막 라이츄 14/62).
+    체육관 문 쪽은 나무 (19,24) 로 막힌 구역이라, 나무가 다시 생겼으면 그것부터 자른다"""
+    if _not_ready(st):
+        todo = "go_to VermilionCity_PokemonCenter_1F and talk to the Nurse"
+        what = f"your Pokemon are hurt: {todo} first."
+    elif plan := _potion_plan(st, "VermilionCity_Mart"):
+        todo = f"go_to VermilionCity_Mart and use buy with item {plan[0]} and quantity {plan[1]}"
+        what = f"before Lt. Surge: {todo}."
+    elif route11_left(st):
+        todo = "go_to EAST (Route 11)"
+        what = f"train before Lt. Surge: {todo} and battle the trainers there until your strongest is Lv{route11_level(st)}."
+    else:
+        return ""
+    if _exit_open(st, 14, 25) and not _exit_open(st, 15, 6) and not _exit_open(st, 29, 17):
+        return ("the small tree at x=19, y=24 closes this area again: go_to small tree, press A and answer YES to cut "
+                f"it, then {todo}.")
+    return what
+
+
 def _vermilion_surge(st):
+    prep = _surge_prep(st) if _knows_cut(st) or _cut_learner(st) else ""
+    if prep:
+        return prep
     # pret VermilionCity map.json: 체육관 문 (14,25), 풀베기 나무 (19,24)
     # 피드백(game4): 체육관 문까지 이미 길이 있는데 나무 앞에서 A 만 반복 -> 길이 있으면 체육관부터
     if any("-> VermilionCity_Gym" in n and "walk:" in n for n in getattr(st, "nearby", []) or []):
@@ -788,6 +819,8 @@ def _trash_can_xy(n: int) -> tuple[int, int]:
 
 def _vermilion_gym(st):
     pz = getattr(st, "puzzle", {}) or {}
+    if getattr(st, "party", None) and (_not_ready(st) if pz.get("found_both") else _badly_hurt(st)):      # 두 스위치를 다 찾으면 나갔다 와도 열려 있다 (pret)
+        return "your Pokemon are hurt: leave (go_to VermilionCity) and heal at the Pokemon Center before Lt. Surge."
     if not pz:  # 스위치 정보를 못 읽음 (예전엔 '열렸다' 고 해서 입구에서 'go_to Lt. Surge' no route 반복)
         return ("(switch data unknown) check the trash cans (sign or machine) with A to find the two hidden "
                 "switches: start with go_to sign or machine at x=1, y=10. Then go_to Lt. Surge at the top.")
@@ -806,6 +839,8 @@ def _vermilion_gym(st):
 STAGE_NOW.setdefault("surge", {}).update({
     "VermilionCity_Gym": _vermilion_gym,
     "VermilionCity": _vermilion_surge,
+    "VermilionCity_Mart": _mart_before_gym("VermilionCity"),
+    "VermilionCity_PokemonCenter_1F": _center("VermilionCity"),
     "Route6": _route6_surge,
     "SSAnne_CaptainsOffice": "you have HM01: leave the ship (go_to SSAnne_2F_Corridor, then down to the exit).",
     "SSAnne_2F_Corridor": "go_to SSAnne_1F_Corridor at x=2, y=2 (the stairs at the far left).",

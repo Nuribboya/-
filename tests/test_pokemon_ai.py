@@ -11577,6 +11577,76 @@ def test_route_11_training_still_runs_for_a_wanted_team(tmp_path, monkeypatch, p
     assert agent._victory_road_hook() == "hunted"
 
 
+def test_surge_is_fought_healed_and_with_potions(monkeypatch):
+    """피드백(3회차 game3): 돈 $7344 를 들고 상처약 0개, 다친 채로 마티스에게 두 번 넘게 짐"""
+    from pokemon_ai import guide
+    monkeypatch.setattr(guide, "GYM_LOSSES", {"VermilionCity_Gym": 3})
+    monkeypatch.setattr(guide, "ROUTE11_SKIP", set())
+    turtle, paras = _mon(8, 28, [44, 91], hp=74, max_hp=74), _mon(46, 17, [15], hp=19, max_hp=39)
+    st = _overworld([turtle, paras], badges=["Boulder", "Cascade"], map_name="VermilionCity_Gym")
+    st.puzzle, st.nearby = {"found_both": True, "switch1": 7, "switch2": 8, "r11_beaten": set()}, []
+    now = lambda where=None: (setattr(st, "map_name", where or st.map_name), guide.now_line("surge", st))[1]
+    assert "leave (go_to VermilionCity)" in now()
+    assert "go_to VermilionCity_PokemonCenter_1F" in now("VermilionCity")
+    gym = "EXIT (door/stairs/mat) at x=14, y=25 -> VermilionCity_Gym (5 LEFT; walk: LEFT 5, UP 1)"
+    st.nearby = [gym]                                               # 나무가 다시 생겨 체육관 앞에 갇힘
+    assert "small tree" in now() and "VermilionCity_PokemonCenter_1F" in now()
+    paras.hp, st.money = 39, 7344
+    st.nearby = [gym, "EXIT (door/stairs/mat) at x=29, y=17 -> VermilionCity_Mart (walk: UP 5)"]
+    assert "SUPER POTION and quantity 5" in now() and "small tree" not in now()
+    assert "SUPER POTION and quantity 5" in now("VermilionCity_Mart")
+    st.bag = {"Items": [("SUPER POTION", 5)]}
+    assert "go_to VermilionCity_Gym" in now("VermilionCity") and "Lt. Surge" in now("VermilionCity_Gym")
+    guide.GYM_LOSSES["VermilionCity_Gym"] = 4                       # 준비하고도 또 지면 11번도로 트레이너로 키운다
+    assert "EAST (Route 11)" in now("VermilionCity") and "until your strongest Pokemon is Lv34" in now("Route11")
+    turtle.level = 34
+    assert "Gym" in now("VermilionCity") and "WEST" in now("Route11")
+
+
+def test_a_one_turn_knockout_beats_dig():
+    from pokemon_ai.advisor import _move_scores, types_of
+    me, foe = _mon(8, 28, [352, 91], hp=11, max_hp=74), _mon(26, 24, [84], hp=14, max_hp=62)
+    me.stats, foe.stats = (45, 55, 42, 45, 52), (45, 35, 52, 45, 42)
+    best = lambda: max(_move_scores(me, types_of(foe), foe))[2]
+    assert best() == "WATER PULSE"
+    foe.hp = 62
+    assert best() == "DIG"
+
+
+def test_every_wanted_pokemon_gets_real_attacks(monkeypatch, plan):
+    """사용자: 기술 배치는 잡은 포켓몬도. 자속 공격기가 아직 없어도 좋은 기술은 배우고, TM 은 엔트리에게만 쓴다"""
+    from pokemon_ai import advisor
+    king = _mon(34, 22, [43, 64, 116, 24])                          # LEER PECK FOCUS ENERGY DOUBLE KICK
+    assert advisor._forget_choice(king, 37, None)[0] in ("LEER", "FOCUS ENERGY")          # THRASH
+    jolt = _mon(135, 30, [270, 28, 45, 98])
+    assert advisor._forget_choice(jolt, 24, None) is not None                              # DOUBLE KICK
+    pair = _mon(57, 40, [2, 43, 43, 43])
+    pair.moves[0].type = "FIGHT"
+    assert advisor._forget_choice(pair, 37, None)[1] != 0                                  # 하나뿐인 자속기는 지킨다
+
+    monkeypatch.setattr(advisor, "next_gym", lambda st: ("misty", "Misty", ("WATER",), 21))
+    rat, liz = _mon(19, 40, [33, 15]), _mon(6, 40, [53, 17])
+    st = _overworld([liz, rat], bag={"TMs & HMs": [("TM34", 1)]}, badges=["Boulder"])
+    assert advisor.plan_tm(st) is not None                          # 엔트리 없는 판은 예전 그대로
+    plan.WANT = plan.PLANS[2]
+    assert advisor.plan_tm(st) is None and not any("TM34" in t for t in advisor.tm_tips(st))
+    assert not plan.may_teach(st, rat, "TM43") and plan.may_teach(st, liz, "TM43")
+    lap = _mon(131, 25, [55])
+    st.party.append(lap)
+    assert not plan.may_teach(st, lap, "TM34") and advisor.plan_tm(st) is None             # 쥬피썬더 몫
+    st.party.append(_mon(135, 25, [33, 98]))
+    assert advisor.stab_tm_plan(st)[3] == 3
+    st.party[3].moves.append(_mon(135, 25, [351]).moves[0])
+    assert plan.may_teach(st, lap, "TM34")
+
+    plan.WANT = plan.PLANS[1]
+    ape = _mon(56, 12, [10])
+    st = _overworld([ape], bag={"TMs & HMs": [("TM28", 1)]}, badges=["Boulder"])
+    assert not plan.may_teach(st, ape, "TM28") and plan.may_teach(st, _mon(32, 12, [64]), "TM28")
+    plan.HUNTS["Route3"] = 50                                       # 니드런을 더 찾지 않으면 풀어 준다
+    assert plan.may_teach(st, ape, "TM28")
+
+
 def _plan_league(tmp_path, monkeypatch, plan, levels, where="VictoryRoad_2F", at=(46, 11)):
     from pokemon_ai.firered import STORY_FLAGS
     plan.WANT = (4, 131, 50)
@@ -12144,7 +12214,8 @@ def test_running_game_with_an_unread_party_gets_no_wanted_team(tmp_path, plan):
 def test_vermilion_side_trip_for_drowzee_and_diglett(plan):
     """게임2/4: 서지 전에 11번도로와 디그다굴. 길과 풀숲은 pret map.bin 의 BFS 로 확인"""
     from pokemon_ai import guide
-    ball = {"Poke Balls": [("POKE BALL", 6)]}
+    pots = [("SUPER POTION", 5)]                                     # 마티스 전 상처약은 따로 시험한다
+    ball = {"Poke Balls": [("POKE BALL", 6)], "Items": pots}
 
     def at(where, hp=60, bag=ball, money=3000, stage="surge"):
         st = _overworld([_mon(5, 24, [52, 15], hp, 60)], bag=bag, map_name=where)
@@ -12152,7 +12223,7 @@ def test_vermilion_side_trip_for_drowzee_and_diglett(plan):
         return guide.now_line(stage, st)
     normal = at("VermilionCity")
     plan.WANT = plan.PLANS[2]
-    assert "POKE BALL and quantity 6" in at("VermilionCity", bag={}) and "POKE BALL" in at("VermilionCity_Mart", bag={})
+    assert "POKE BALL and quantity 6" in at("VermilionCity", bag={"Items": pots}) and "POKE BALL" in at("VermilionCity_Mart", bag={"Items": pots})
     assert "PokemonCenter" in at("VermilionCity", hp=20)
     assert "DROWZEE first: go_to EAST" in at("VermilionCity") and "catch a DROWZEE here" in at("Route11")
     plan.BOXED = {96}
