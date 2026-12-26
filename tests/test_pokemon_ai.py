@@ -12183,12 +12183,16 @@ def test_the_team_levels_up_by_challenging_the_elite_four(tmp_path, monkeypatch,
     assert agent._vr_strong_lead(st) and "TRAIN" not in guide.STAGE_NOW["league"]["VictoryRoad_2F"](st)
     # 앞의 세 방에서는 다음 상대 앞에 키울 포켓몬이 공짜로 나와 경험치를 나눠 받는다
     boss, lapras, digda, rat = st.party
-    foe = _mon(87, 52, [58], 170, 170)
+    boss, foe = _fighter(), _weak(95, 51, 120)
+    st.party[0] = boss
 
-    def pick(where, party=st.party, me=boss):
+    def pick(where, party=st.party, me=boss, foe=foe):
         s = NS(party=list(party), battle_kind="trainer", map_name=where, foe_trainer=410)
         return agent._share_next(s, me, foe)
     assert pick("PokemonLeague_LoreleisRoom") is digda and pick("PokemonLeague_AgathasRoom") is digda
+    hard = _fighter(131, 54, (58,), 220)
+    hard.stats = (120, 200, 200, 300, 200)
+    assert pick("PokemonLeague_LoreleisRoom", foe=hard) is None                      # 다시 들어올 때 크게 맞을 상대
     assert pick("PokemonLeague_LancesRoom") is None and pick("PokemonLeague_ChampionsRoom") is None
     assert pick("PokemonLeague_BrunosRoom", [boss, rat]) is None                      # 꼬렛에게는 주지 않는다
     lapras.level = digda.level = 45
@@ -12199,7 +12203,7 @@ def test_sharing_exp_in_loreleis_room_swaps_the_strong_one_back(tmp_path, monkey
     """칸나 방: 키울 포켓몬이 공짜로 나왔다가 바로 거북왕과 바뀐다 (맞는 쪽은 거북왕)"""
     turtle, low = _fighter(), _fighter(50, 30, (89,), 60)
     plan.WANT = (7, 50)
-    agent, game = _text_battle(tmp_path, monkeypatch, [turtle, low], [_weak(86, 40, 40), _weak(87, 52, 200), _weak(87, 52, 200)])
+    agent, game = _text_battle(tmp_path, monkeypatch, [turtle, low], [_weak(86, 40, 40), _weak(95, 52, 90), _weak(95, 52, 90)])
     game.where = "PokemonLeague_LoreleisRoom"
     out = agent.execute("fight", {"move": "BEST"})
     assert game.me is low and "to share the EXP" in out, out
