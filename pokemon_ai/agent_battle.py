@@ -326,6 +326,7 @@ class BattleMixin:
         self.bridge.press("A", hold=6, wait=60)             # SHIFT
         return mon, foe, why
 
+    SHARE_ROOMS = frozenset(("PokemonLeague_LoreleisRoom", "PokemonLeague_BrunosRoom", "PokemonLeague_AgathasRoom"))
     SHARE_HP = 0.6           # 센 포켓몬이 다시 들어오며 한 대 맞으니, 이보다 HP 가 적으면 그냥 이어서 싸운다
 
     def _share_next(self, st, me, foe):
@@ -334,8 +335,11 @@ class BattleMixin:
         그래서 키울 포켓몬이 맨 앞에 나왔다가 바뀌면 첫 상대의 경험치만 나눠 받았다 -> 보통 트레이너와 싸울 때는 다음 상대
         앞에도 공짜로 내보낸다. 상대가 세면 _switch_plan 이 바로 센 포켓몬과 바꾼다 (맞는 쪽은 센 포켓몬)"""
         top = max(m.level for m in st.party)
-        if ("trainer" not in (st.battle_kind or "") or "double" in st.battle_kind or boss_battle(st)
-                or str(st.map_name).startswith("PokemonLeague_") or me.level <= top - self.TRAIN_GAP
+        # 사용자: 사천왕에 도전하면서 키운다 -> 앞의 세 방에서는 추천 엔트리가 Lv45 가 될 때까지 나눠 준다. 목호까지 갔으면 이기는 데 집중
+        from .guide import to_train
+        league = st.map_name in self.SHARE_ROOMS and bool(entry_plan.WANT and to_train(st))
+        if ("trainer" not in (st.battle_kind or "") or "double" in st.battle_kind or not league and (boss_battle(st)
+                or str(st.map_name).startswith("PokemonLeague_")) or me.level <= top - self.TRAIN_GAP
                 or me.hp < me.max_hp * self.SHARE_HP):
             return None
         core = self._core(st)
@@ -344,7 +348,9 @@ class BattleMixin:
                 # 레벨 차가 작아 _switch_plan 이 바꿔 주지 않는 포켓몬은 스스로 싸울 만한 상대에게만
                 and (foe.level <= m.level + 4 or m.level <= top - self.STRONG_GAP)
                 and any(mv.power and mv.pp > 0 for mv in m.moves)]
-        weak = [m for m in weak if entry_plan.line_of(m.species_id)] or weak
+        weak = [m for m in weak if entry_plan.line_of(m.species_id)] or ([] if league else weak)
+        if league:
+            weak = [m for m in weak if any(m is t for _, t in to_train(st))]
         return min(weak, key=lambda m: m.level, default=None)
 
     def _ensure_trainee_lead(self, strongest: bool = False, toward: str = "") -> str:

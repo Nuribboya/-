@@ -3379,6 +3379,7 @@ def test_no_attacks_left_and_nobody_else_runs_and_heals(tmp_path, monkeypatch):
 
 def test_runs_from_wild_pokemon_on_the_way_through_victory_road(tmp_path, monkeypatch, plan):
     """피드백(3회차 game2/game4): 챔피언로드에서 야생과 다 싸우다 PP 와 HP 가 바닥나 두 번씩 전멸"""
+    monkeypatch.setattr("pokemon_ai.guide.TEAM_TRAIN_FIRST", True)     # 2F 출구에서 훈련하던 때
     def said(here, x=5, y=17, seen=False, kind="wild"):
         st = _battle_state([_mon(9, 57, [57], hp=160, max_hp=160), _mon(85, 33, [65], hp=80, max_hp=80)], kind=kind,
                            enemy=_mon(42, 44, [17], hp=120, max_hp=120))
@@ -12095,7 +12096,9 @@ def test_missed_diglett_is_fetched_from_cerulean_or_route_12(plan):
 
 
 def _plan_league(tmp_path, monkeypatch, plan, levels, where="VictoryRoad_2F", at=(46, 11)):
+    from pokemon_ai import guide
     from pokemon_ai.firered import STORY_FLAGS
+    monkeypatch.setattr(guide, "TEAM_TRAIN_FIRST", True)                             # 예전 규칙: 모두 Lv45 까지 훈련
     plan.WANT = (4, 131, 50)
     party = [_mon(6, levels[0], [53], 150, 150), _mon(131, levels[1], [57], 150, 150), _mon(50, levels[2], [89], 80, 80),
              _mon(19, 10, [33], 30, 30)]                                             # RATTATA 는 엔트리가 아니다
@@ -12162,6 +12165,46 @@ def test_a_weak_pokemon_shares_the_exp_of_every_foe(tmp_path, monkeypatch):
     assert agent._switch_note().startswith(" | switches: share 1")
     monkeypatch.setattr(agent, "do_switch", lambda who: "to " + who)
     assert agent._switch_plan(agent.mem.state()).endswith("to BLASTOISE Lv55")       # 바로 센 포켓몬이 맞아 준다
+
+
+def test_the_team_levels_up_by_challenging_the_elite_four(tmp_path, monkeypatch, plan):
+    """사용자: '걍 사천왕 박으면서 레벨올리는게 나을듯'"""
+    from types import SimpleNamespace as NS
+    from pokemon_ai import guide
+    assert guide.TEAM_TRAIN_FIRST is False
+    agent, st = _plan_league(tmp_path, monkeypatch, plan, (60, 34, 30), "IndigoPlateau_PokemonCenter_1F", (11, 10))
+    assert guide.TEAM_TRAIN_FIRST and not guide.league_ready(st)
+    monkeypatch.setattr(guide, "TEAM_TRAIN_FIRST", False)
+    door = "PokemonLeague_LoreleisRoom at x=4, y=1"
+    assert guide.league_ready(st) and agent._train_first(door) == door
+    st.money = 0
+    assert "LoreleisRoom" in guide.STAGE_NOW["league"][st.map_name](st)
+    st.map_name, st.x, st.y = "VictoryRoad_2F", 46, 11
+    assert agent._vr_strong_lead(st) and "TRAIN" not in guide.STAGE_NOW["league"]["VictoryRoad_2F"](st)
+    # 앞의 세 방에서는 다음 상대 앞에 키울 포켓몬이 공짜로 나와 경험치를 나눠 받는다
+    boss, lapras, digda, rat = st.party
+    foe = _mon(87, 52, [58], 170, 170)
+
+    def pick(where, party=st.party, me=boss):
+        s = NS(party=list(party), battle_kind="trainer", map_name=where, foe_trainer=410)
+        return agent._share_next(s, me, foe)
+    assert pick("PokemonLeague_LoreleisRoom") is digda and pick("PokemonLeague_AgathasRoom") is digda
+    assert pick("PokemonLeague_LancesRoom") is None and pick("PokemonLeague_ChampionsRoom") is None
+    assert pick("PokemonLeague_BrunosRoom", [boss, rat]) is None                      # 꼬렛에게는 주지 않는다
+    lapras.level = digda.level = 45
+    assert pick("PokemonLeague_LoreleisRoom") is None                                # 다 컸으면 이기는 데 집중
+
+
+def test_sharing_exp_in_loreleis_room_swaps_the_strong_one_back(tmp_path, monkeypatch, plan):
+    """칸나 방: 키울 포켓몬이 공짜로 나왔다가 바로 거북왕과 바뀐다 (맞는 쪽은 거북왕)"""
+    turtle, low = _fighter(), _fighter(50, 30, (89,), 60)
+    plan.WANT = (7, 50)
+    agent, game = _text_battle(tmp_path, monkeypatch, [turtle, low], [_weak(86, 40, 40), _weak(87, 52, 200), _weak(87, 52, 200)])
+    game.where = "PokemonLeague_LoreleisRoom"
+    out = agent.execute("fight", {"move": "BEST"})
+    assert game.me is low and "to share the EXP" in out, out
+    monkeypatch.setattr(agent, "do_switch", lambda who: "to " + who)
+    assert agent._switch_plan(agent.mem.state()).endswith("to BLASTOISE Lv55")
 
 
 def test_no_exp_sharing_when_it_would_cost_the_battle(tmp_path, monkeypatch):

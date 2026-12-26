@@ -2527,6 +2527,9 @@ CHALLENGE_NOW = True
 # 사용자 요청 (3회차, 'Lv45 훈련 넣기'): 추천 엔트리를 모으는 판은 파티에 있는 추천 포켓몬이 모두 이 레벨이 되면 도전한다.
 # 챔피언로드를 먼저 뚫고 2F 출구 쪽 (야생 Lv34~48) 에서 석영고원 센터를 오가며, 가장 낮은 포켓몬부터 키운다
 TEAM_LEVEL = 45
+# 사용자 (3회차): '걍 사천왕 박으면서 레벨올리는게 나을듯'. game4 의 훈련은 게임 시간 1시간 46분에 7레벨이라 19시간쯤 남았는데,
+# 사천왕의 포켓몬은 한 마리에 야생의 두 배쯤 준다. True 로 두면 예전처럼 모두 Lv45 가 될 때까지 챔피언로드에서 키운다
+TEAM_TRAIN_FIRST = False
 
 
 def to_train(st) -> list:
@@ -2536,7 +2539,7 @@ def to_train(st) -> list:
 
 
 def league_ready(st) -> bool:
-    if entry_plan.WANT:
+    if entry_plan.WANT and TEAM_TRAIN_FIRST:
         return not to_train(st)
     if CHALLENGE_NOW:
         return True
