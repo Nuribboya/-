@@ -1488,7 +1488,7 @@ def parcel_goal(state: GameState, has: bool) -> str:
 _PLANT_STAGE = Stage("zapdos", "Catch PIKACHU (Power Plant, Route 10)", lambda st: not entry_plan.plant_trip(st),
                      "A side trip for PIKACHU (it becomes RAICHU). From Saffron go NORTH through the gate to Route 5 and "
                      "Cerulean City, then EAST on Route 9 to Route 10. Surf down the river south of the Pokemon Center to "
-                     "the Power Plant. PIKACHU appear on the floor near the entrance. Then take the THUNDER STONE.", 26)
+                     "the Power Plant. PIKACHU appear on the floor near the entrance. Then take the THUNDERSTONE.", 26)
 
 
 def current(state: GameState) -> tuple[int, Stage | None]:

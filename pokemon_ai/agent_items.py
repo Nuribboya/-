@@ -759,6 +759,9 @@ class ItemsMixin:
         got = bag_count(after, (name,)) - before
         if got > 0:
             return f"Bought {got} {name.title()}s (${st.money} -> ${after.money}). Now leave the Mart."
+        if after.money < st.money:
+            # 피드백(3회차 game2): 돈은 $2100 나갔는데 가방에서 이름을 못 찾아 '못 샀다' -> 천둥의돌을 두 번 삼. 돈이 줄었으면 산 것
+            return f"Paid for {name.title()} (${st.money} -> ${after.money}), so do not buy it again. Now leave the Mart."
         # 피드백(game3): 노랑시티 상점에서 HYPER POTION 'buy' 가 6번 연속 실패 (원인 미확인). 진단값을 남기고,
         # 같은 상점에서 두 번 실패하면 더 사지 말고 상점을 나간다 (안내가 계속 'buy' 를 시켜도 멈추지 않게)
         diag = f"(money ${st.money} -> ${after.money}, tried {quantity} x ${price}, list index {index})"

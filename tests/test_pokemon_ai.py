@@ -11544,7 +11544,7 @@ def test_pikachu_is_caught_at_the_power_plant_after_surf(tmp_path, monkeypatch, 
     assert guide.current(st)[1].key != "zapdos"                     # 30번 돌아도 없으면 그만둔다
     plan.HUNTS.clear()
     st.party.append(_mon(25, 24, [84], hp=50, max_hp=50))
-    assert "THUNDER STONE" in now("PowerPlant") and "x=45, y=4" in now("PowerPlant")
+    assert "THUNDERSTONE" in now("PowerPlant") and "x=45, y=4" in now("PowerPlant")
     st.story["thunder_stone"] = True
     assert guide.current(st)[1].key != "zapdos"
     plan.WANT = plan.PLANS[2]                                       # 피카츄가 없는 팀은 가지 않는다
@@ -11811,6 +11811,36 @@ def test_buy_without_an_item_buys_what_the_guide_names(tmp_path, monkeypatch, pl
     with pytest.raises(ValueError, match="no Poke Balls"):             # 공이 없는 가게: 맨 위 물건을 대신 사지 않는다
         agent._do_buy(5)
     assert went == []
+
+
+def test_shop_names_are_the_names_in_the_bag():
+    """피드백(3회차 game2): 가방에는 THUNDERSTONE 인데 'THUNDER STONE' 으로 찾아, 산 돌을 못 보고 또 샀다"""
+    from pokemon_ai import advisor, entry_plan
+    from pokemon_ai.gamedata import ITEM_NAMES
+    known = set(ITEM_NAMES.values())
+    stock = {n for items in advisor.MART_ITEMS.values() for n in items} | {n for items, _ in advisor.MART_SECOND.values() for n in items}
+    bad = {n for n in stock | set(advisor.PRICES) if n not in known and not n.startswith("TM")}
+    assert not bad, bad
+    for team in ((entry_plan.JOLTEON,), ()):
+        entry_plan.WANT, was = team or (25, 58), entry_plan.WANT
+        try:
+            assert {entry_plan._stone(s) for s in (25, 33, 58, 133)} - {""} <= known
+        finally:
+            entry_plan.WANT = was
+
+
+def test_money_gone_means_it_was_bought(tmp_path, monkeypatch):
+    """피드백(3회차 game2): 돈이 $2100 줄었는데 '못 샀다' 고 해서 한 번 더 삼"""
+    before, after = (_overworld([_mon(133, 25, [33])], map_name="CeladonCity_DepartmentStore_4F") for _ in range(2))
+    before.money, after.money = 17644, 15544
+    agent, _bridge = _scripted_agent(tmp_path, monkeypatch, [before])
+    seen = [before]
+    monkeypatch.setattr(agent.mem, "state", lambda *a, **k: seen[0])
+    monkeypatch.setattr(agent, "do_go_to", lambda t: "faced UP and pressed A")
+    monkeypatch.setattr(agent, "_open_shop_at", lambda clerk, i: True)
+    monkeypatch.setattr(agent, "_back_out", lambda: seen.__setitem__(0, after))
+    out = agent._do_buy(1, "THUNDER STONE")
+    assert out.startswith("Paid for") and "do not buy it again" in out, out
 
 
 def _on_stairs(tmp_path, monkeypatch, works_after):
@@ -12357,7 +12387,7 @@ def test_wanted_team_trips_follow_the_original_maps(plan):
         assert "go_to " + dn in at("hideout", where, bag=done, **got) and dn in at("tower", where, bag=done, **got)
     plan.WANT = (4, 131, 25, 32, 143, 46)
     pika = dict(party=[*team, _mon(25, 27, [85])])
-    assert "THUNDER STONE and quantity 1" in at("hideout", D + "4F", bag=pots, **pika)
+    assert "THUNDERSTONE and quantity 1" in at("hideout", D + "4F", bag=pots, **pika)
     plan.WANT = (1, 131, 143, 32, 136, 46)
     assert "FIRE STONE" not in at("hideout", "CeladonCity", bag=pots, money=2000, **got)
 
@@ -12404,7 +12434,7 @@ def test_evolution_stones_are_used_on_the_wanted_team(tmp_path, monkeypatch, pla
     assert agent._use_stone(st) == ""
     pika = _mon(25, 24, [84])
     assert plan.stone_for(pika) == ""                                    # 라이츄는 기술을 더 안 배운다: 10만볼트 뒤에
-    assert plan.stone_for(_mon(25, 26, [84, 85])) == plan.stone_for(_mon(25, 30, [84])) == "THUNDER STONE"
+    assert plan.stone_for(_mon(25, 26, [84, 85])) == plan.stone_for(_mon(25, 30, [84])) == "THUNDERSTONE"
 
 
 def test_snorlax_is_weakened_and_caught_without_the_master_ball(tmp_path, monkeypatch, plan):
@@ -12503,8 +12533,8 @@ def test_growlithe_paras_and_the_eevee_stones(plan):
     plan.WANT = plan.PLANS[1]
     assert plan.stone_for(_mon(133, 25, [33])) == "FIRE STONE" and "FLAREON" in at("hideout", "CeladonCity")
     plan.WANT = plan.PLANS[2]
-    assert plan.stone_for(_mon(133, 25, [33])) == "THUNDER STONE" and "JOLTEON" in at("hideout", "CeladonCity")
-    assert "THUNDER STONE and quantity 1" in at("hideout", "CeladonCity_DepartmentStore_4F", [_mon(133, 25, [33])])
+    assert plan.stone_for(_mon(133, 25, [33])) == "THUNDERSTONE" and "JOLTEON" in at("hideout", "CeladonCity")
+    assert "THUNDERSTONE and quantity 1" in at("hideout", "CeladonCity_DepartmentStore_4F", [_mon(133, 25, [33])])
 
 
 def test_a_third_attack_is_taught_before_the_elite_four(tmp_path, monkeypatch):

@@ -48,7 +48,7 @@ MART_ITEMS = {
 MART_ITEMS["IndigoPlateau_PokemonCenter_1F"] = ["ULTRA BALL", "GREAT BALL", "FULL RESTORE", "MAX POTION", "REVIVE",
                                                 "FULL HEAL", "MAX REPEL"]
 # pret CeladonCity_DepartmentStore_4F_Items (추천 엔트리의 불꽃의돌)
-MART_ITEMS["CeladonCity_DepartmentStore_4F"] = ["POKE DOLL", "RETRO MAIL", "FIRE STONE", "THUNDER STONE", "WATER STONE",
+MART_ITEMS["CeladonCity_DepartmentStore_4F"] = ["POKE DOLL", "RETRO MAIL", "FIRE STONE", "THUNDERSTONE", "WATER STONE",
                                                 "LEAF STONE"]
 MART_CLERK = {"CeladonCity_DepartmentStore_2F": "shop clerk at x=1, y=6",
               "IndigoPlateau_PokemonCenter_1F": "shop clerk at x=0, y=7"}   # 점원이 여럿인 가게: MART_ITEMS 를 파는 점원
@@ -61,7 +61,7 @@ PRICES = {"TM05": 1000, "TM15": 7500, "TM28": 2000, "TM31": 3000, "TM43": 3000, 
           "HYPER POTION": 1200, "REVIVE": 1500, "FULL HEAL": 600, "ANTIDOTE": 100, "PARLYZ HEAL": 200,
           "AWAKENING": 250, "BURN HEAL": 250, "ICE HEAL": 250, "ESCAPE ROPE": 550, "REPEL": 350, "SUPER REPEL": 500,
           "MAX REPEL": 700, "POKE DOLL": 1000, "RETRO MAIL": 50,
-          "FIRE STONE": 2100, "THUNDER STONE": 2100, "WATER STONE": 2100, "LEAF STONE": 2100, "FULL RESTORE": 3000, "MAX POTION": 2500}
+          "FIRE STONE": 2100, "THUNDERSTONE": 2100, "WATER STONE": 2100, "LEAF STONE": 2100, "FULL RESTORE": 3000, "MAX POTION": 2500}
 
 BALLS = ("POKE BALL", "GREAT BALL", "ULTRA BALL", "MASTER BALL", "SAFARI BALL", "NET BALL", "DIVE BALL",
          "NEST BALL", "REPEAT BALL", "TIMER BALL", "LUXURY BALL", "PREMIER BALL")

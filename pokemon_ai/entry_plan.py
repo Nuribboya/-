@@ -208,8 +208,8 @@ def balls_to_buy(st, mart: str) -> tuple | None:
 
 def _stone(species_id: int) -> str:
     """이 판에서 이 포켓몬을 진화시키는 돌"""
-    return {33: "MOON STONE", 25: "THUNDER STONE", 58: "FIRE STONE",
-            133: "THUNDER STONE" if JOLTEON in WANT else "FIRE STONE"}.get(species_id, "") if line_of(species_id) else ""
+    return {33: "MOON STONE", 25: "THUNDERSTONE", 58: "FIRE STONE",
+            133: "THUNDERSTONE" if JOLTEON in WANT else "FIRE STONE"}.get(species_id, "") if line_of(species_id) else ""
 
 
 def _stone_to_buy(st) -> str:
@@ -381,7 +381,7 @@ def plant_trip(st) -> bool:
     if PIKACHU in missing(st):
         return bool(_left(st, "PowerPlant")) and (_balls(st) > 0 or getattr(st, "money", 0) >= 1000)
     owned = {m.species_id for m in st.party} | BOXED
-    return 26 not in owned and not _bag(st).get("THUNDER STONE") and not st.story.get("thunder_stone")
+    return 26 not in owned and not _bag(st).get("THUNDERSTONE") and not st.story.get("thunder_stone")
 
 
 def _plant(st) -> str:
@@ -401,7 +401,7 @@ def _plant(st) -> str:
     if need:
         return ("catch a PIKACHU here (for RAICHU): walk LEFT and RIGHT on the floor near the entrance (x=1..9, y=37) and "
                 "use catch when one appears.")
-    return "pick up the THUNDER STONE (it makes RAICHU): go_to Poke Ball at x=45, y=4 and press A."
+    return "pick up the THUNDERSTONE (it makes RAICHU): go_to Poke Ball at x=45, y=4 and press A."
 
 
 def line(stage: str, st) -> str:
