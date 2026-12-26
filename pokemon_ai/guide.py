@@ -1331,6 +1331,9 @@ def _tower(floor: int):
                 # pret PokemonTower_5F coord_events (10~12, 8~10): 정화된 자리, 밟으면 모두 회복
                 return ("your Pokemon are hurt: step into the purified zone in the middle (walk onto x=11, y=10); "
                         "it heals your whole team. Then go on.")
+            if floor == 6:
+                return ("your Pokemon are badly hurt: go_to PokemonTower_5F (the stairs down): the purified zone in the "
+                        "middle of 5F heals your whole team.")
             if floor <= 4:
                 return f"your Pokemon are hurt: go back down (go_to {down.get(floor, 'LavenderTown')}) and heal " \
                        f"at the Lavender Pokemon Center."
@@ -1354,7 +1357,9 @@ def _lavender_tower(st):
                 "hideout B4F (it lies where Giovanni stood, x=20, y=5). Do not enter the tower now.")
     if _hurt(st):
         return "heal first: go_to LavenderTown_PokemonCenter_1F (x=6, y=5) and talk to the Nurse."
-    return "go_to PokemonTower_1F (the tall tower at x=18, y=6) and climb it to the top."
+    # 피드백(3회차 game2): 상처약 없이 $15620 을 든 채 타워 6층, 리자몽 HP 20/127
+    return (_supplies_stop(st, "LavenderTown", "the tower has many trainers")
+            or "go_to PokemonTower_1F (the tall tower at x=18, y=6) and climb it to the top.")
 
 
 # 피드백(game1/2): 비주기 뒤 셀라돈에서 Route7 갔다 돌아옴 / 백화점 엘리베이터 왕복 -> 10단계 길 안내가 없었다.
@@ -1380,6 +1385,7 @@ STAGE_NOW["tower"].update({
     "LavenderTown": _lavender_tower,
     **{f"PokemonTower_{i}F": _tower(i) for i in range(1, 8)},
 })
+STAGE_NOW["tower"]["LavenderTown_Mart"] = STAGE_NOW["erika"]["LavenderTown_Mart"]
 STAGE_NOW["tower"]["CeladonCity_DepartmentStore_1F"] = "go_to CeladonCity (the door at the bottom), then EAST."
 for _n in range(2, 6):
     STAGE_NOW["tower"][f"CeladonCity_DepartmentStore_{_n}F"] = (

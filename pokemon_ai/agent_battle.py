@@ -798,7 +798,7 @@ class BattleMixin:
         return ("All your Pokemon fainted, so this battle is lost. The text after it did not end "
                 f"[screen {self._ctrl_screen(0)}, script {self._script_at():08X}].")
 
-    BATTLE_HEAL_AT, BATTLE_HEAL_MAX = 0.35, 6
+    BATTLE_HEAL_AT, BATTLE_HEAL_MAX = 0.35, 8      # 피드백(3회차 game4): 독수전에서 8개를 사 가서 6개만 쓰고 짐
 
     def _next_hit_kills(self, st) -> bool:
         """피드백(game2, 이슬): 리자드 HP 32/83 (39%) 이라 35% 기준에 안 걸려 공격 -> 물의파동 (최대 36) 에 쓰러짐, 상처약은 남음.

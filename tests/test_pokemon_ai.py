@@ -12542,6 +12542,22 @@ def test_potions_are_bought_before_erika(plan):
     assert "tree" in at("CeladonCity", 2, money=900)
 
 
+def test_tower_is_climbed_with_potions_and_healed_on_5f(plan):
+    """피드백(3회차 game2): 상처약 없이 $15620 을 든 채 타워 6층, 리자몽 HP 20/127"""
+    from pokemon_ai import guide
+
+    def at(where, hp, potions=0, money=15620):
+        st = _overworld([_mon(6, 40, [53], hp=hp, max_hp=127)], bag={"Items": [("SUPER POTION", potions)] if potions else []},
+                        map_name=where, story={"starter": True, "silph_scope": True, "hideout_giovanni": True})
+        st.money = money
+        return guide.now_line("tower", st)
+    assert "SUPER POTION and quantity 8" in at("LavenderTown", 127) and "PokemonTower_1F" in at("LavenderTown", 127, 8)
+    assert "PokemonTower_1F" in at("LavenderTown", 127, money=500)
+    assert "SUPER POTION" in at("LavenderTown_Mart", 127) and "go_to LavenderTown" in at("LavenderTown_Mart", 127, 8)
+    assert "PokemonTower_5F" in at("PokemonTower_6F", 20) and "x=11, y=10" in at("PokemonTower_5F", 20)
+    assert "PokemonTower_7F" in at("PokemonTower_6F", 120) and "PokemonTower_6F" in at("PokemonTower_5F", 120)
+
+
 def test_wanted_team_is_trained_first(tmp_path, monkeypatch, plan):
     party = [_mon(9, 50, [57], 99, 99), _mon(41, 40, [44], 99, 99), _mon(46, 39, [10], 99, 99), _mon(34, 30, [30], 99, 99)]
     st = _overworld(party, badges=["Boulder"])
