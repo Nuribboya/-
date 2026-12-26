@@ -173,7 +173,8 @@ class Store:
     def losses(self, game: int, boss: str, gyms: dict | None = None) -> int:
         """이 보스에게 진 횟수. 체육관은 AI 가 적는 gym_losses.json 과 비교해 큰 쪽"""
         gym = GYM_OF.get(boss, "")
-        noted = int((gyms or {}).get(gym, 0)) - int(self.d["base"].get(str(game), {}).get(gym, 0))
+        now, base = int((gyms or {}).get(gym, 0)), int(self.d["base"].get(str(game), {}).get(gym, 0))
+        noted = now - base if now >= base else now          # 줄었으면 AI 가 지난 판 기록을 지운 것이다
         return max(int(self.d["losses"].get(f"{game}:{boss}", 0)), noted)
 
     def lost(self, game: int, boss: str, total: int) -> None:

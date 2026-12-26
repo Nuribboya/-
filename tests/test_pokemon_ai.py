@@ -11365,6 +11365,27 @@ def test_only_the_wanted_team_is_caught(tmp_path, monkeypatch, plan):
     assert agent._want_catch(meet(19))                   # 추천 엔트리가 없는 판은 그대로
 
 
+def test_losses_of_the_last_run_do_not_change_the_route(tmp_path, monkeypatch):
+    """피드백(3회차 game2/4): 2회차에 이슬에게 진 기록 때문에 이슬을 건너뛰고 배표 단계 -> 회색시티에서 2번도로만 오감"""
+    from pokemon_ai import guide
+    from pokemon_ai.firered import STORY_FLAGS
+    old = {"PewterCity_Gym": 3, "CeruleanCity_Gym": 4, "SilphCo_7F": 2, "PokemonLeague_LancesRoom": 9, "Route22": 1}
+    monkeypatch.setattr(guide, "GYM_LOSSES", dict(old))
+    st = _overworld([_mon(4, 15, [232])], badges=["Boulder"], map_name="PewterCity")
+    st.story = {k: k in ("starter", "parcel", "pokedex", "map_PalletTown", "map_ViridianCity", "map_PewterCity") for k in STORY_FLAGS}
+    agent, _ = _scripted_agent(tmp_path, monkeypatch, [st])
+    agent.mem.state = lambda: st
+    monkeypatch.setattr(guide, "GYM_LOSSES", dict(old))
+    assert guide.current(st)[1].key == "bill"                                        # 이렇게 잘못 갔다
+    agent.after_action("look")
+    assert guide.GYM_LOSSES == {"PewterCity_Gym": 3, "Route22": 1} == json.loads((tmp_path / "gym_losses.json").read_text())
+    assert guide.current(st)[1].key == "misty" and "EAST" in guide.now_line("misty", st)
+    st.story["map_CeruleanCity"], guide.GYM_LOSSES["CeruleanCity_Gym"] = True, 1     # 이번 판에서 진 것은 남는다
+    assert guide.drop_old_losses(st) == [] and guide.current(st)[1].key == "bill"
+    st.story = {k: False for k in STORY_FLAGS}
+    assert guide.drop_old_losses(st) == []                                           # 잘못 읽은 상태로는 지우지 않는다
+
+
 def _plan_league(tmp_path, monkeypatch, plan, levels, where="VictoryRoad_2F", at=(46, 11)):
     from pokemon_ai.firered import STORY_FLAGS
     plan.WANT = (4, 131, 50)

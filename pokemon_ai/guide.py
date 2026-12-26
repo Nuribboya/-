@@ -379,6 +379,25 @@ GYM_ACE = {"PewterCity_Gym": 14, "CeruleanCity_Gym": 21, "VermilionCity_Gym": 24
            "FuchsiaCity_Gym": 43, "SaffronCity_Gym": 43, "CinnabarIsland_Gym": 47, "ViridianCity_Gym": 50}
 
 
+_LOSS_TOWNS = {"SilphCo": "SaffronCity", "SSAnne": "VermilionCity", "PokemonTower": "LavenderTown",
+               "RocketHideout": "CeladonCity", "PokemonLeague": "IndigoPlateau"}
+
+
+def drop_old_losses(st) -> list:
+    """피드백(3회차 game2/4): 웅을 이기자 이슬을 건너뛰고 배표 단계로 가서 회색시티에 갇힘. gym_losses.json 에 2회차의 이슬
+    패배가 남아 _misty_later 가 켜졌다 -> 이번 판에서 아직 가 보지 않은 도시의 기록은 지난 판 것이니 지운다. 지운 맵들"""
+    if not _s(st, "starter"):
+        return []                 # 스타팅도 없으면 새 판이거나 잘못 읽은 상태: 스타팅을 받은 뒤에 본다
+    old = []
+    for where in GYM_LOSSES:
+        town = _LOSS_TOWNS.get(where.split("_")[0], where.split("_")[0])
+        if f"map_{town}" in (st.story or {}) and not _s(st, f"map_{town}"):
+            old.append(where)
+    for where in old:
+        del GYM_LOSSES[where]
+    return old
+
+
 def loss_level(st, gym: str) -> int:
     """진 적 있는 체육관이면 가장 센 포켓몬이 도달해야 할 레벨 (0 = 진 적 없거나 이미 도달)"""
     lost = GYM_LOSSES.get(gym, 0)

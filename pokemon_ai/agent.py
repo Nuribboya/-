@@ -924,6 +924,16 @@ class Agent(WalkMixin, CavesMixin, FightMixin, BattleMixin, ItemsMixin, MovesMix
         self._boss_prev = state
         self._note_gym_turn(state)
 
+    def _forget_old_losses(self, state) -> None:
+        """지난 판에서 진 기록이 새 판의 순서를 바꾸지 않게 (guide.drop_old_losses). 파일에서도 지운다"""
+        from . import guide
+        if state.in_battle or state.in_intro or not guide.drop_old_losses(state):
+            return
+        try:
+            (self.workdir / "gym_losses.json").write_text(json.dumps(guide.GYM_LOSSES), encoding="utf-8")
+        except OSError:
+            pass
+
     def after_action(self, summary: str) -> tuple[GameState, list[str], dict]:
         """행동 뒤 공통 처리: 학습 기록, 체크포인트, 전멸 시 되감기. (상태, 알림, 이벤트) 반환"""
         state = self.mem.state()
@@ -946,6 +956,7 @@ class Agent(WalkMixin, CavesMixin, FightMixin, BattleMixin, ItemsMixin, MovesMix
             self._matchup_swaps = set()       # 상대마다 한 번 교체는 배틀마다 새로 (다음 도전의 같은 상대도 다시 본다)
             self._switch_lock = None          # 방금 바꿔 넣은 포켓몬 기억: 남아 있으면 다음 도전의 같은 대면에서 교체를 막는다
             self._boss_sleep_tries = {}       # 재우기도: 안 지우면 한 번 진 상대에게는 다시 쓰지 않았다
+        self._forget_old_losses(state)
         self.push_meter()
         party = [f"{m.species} Lv{m.level}" for m in state.party]
         self.log(event="state", actions=self.actions, map=state.map_name, x=state.x, y=state.y,
