@@ -8,10 +8,50 @@ from .agent_common import _where, _version  # noqa: F401
 
 class ItemsMixin:
 
-    def _open_bag_item(self, pocket: str, index: int, count: int) -> None:
+    # pret item_menu.c (심볼표): 가방 화면의 callback2 와 gBagMenuState (pocket +6, itemsAbove[3] +8, cursorPos[3] +14)
+    CB2_BAG, BAG_STATE = 0x08107EE0, 0x0203ACFC
+
+    def _bag_open(self) -> bool | None:
+        """가방 화면이 떠 있는지 (못 읽으면 None)"""
+        try:
+            cb = self._cb2()
+        except Exception:
+            return None
+        return cb == self.CB2_BAG if cb else None
+
+    def _bag_at(self) -> tuple[int, int]:
+        """(주머니 0~2, 그 주머니에서 커서가 있는 줄)"""
+        raw = self.mem.r.read(self.BAG_STATE, 20)
+        at = lambda k: int.from_bytes(raw[k:k + 2], "little")
+        pocket = at(6)
+        return pocket, at(8 + 2 * pocket) + at(14 + 2 * pocket) if pocket < 3 else -1
+
+    def _aim_bag(self, pocket: int, index: int) -> bool:
+        """누른 버튼이 연출에 먹혔어도 주머니와 줄이 맞을 때까지 고친다. 끝내 안 맞으면 False"""
+        for _ in range(8):
+            here = self._bag_at()[0]
+            if here == pocket:
+                break
+            self.bridge.press("RIGHT" if here < pocket else "LEFT", hold=4, wait=16)
+        for _ in range(30):
+            here, row = self._bag_at()
+            if here != pocket or row == index:
+                break
+            self.bridge.press("DOWN" if row < index else "UP", hold=4, wait=8)
+        return self._bag_at() == (pocket, index)
+
+    def _open_bag_item(self, pocket: str, index: int, count: int) -> bool:
+        """False = 볼을 고르지 못해 A 를 누르지 않았다 (배틀 메뉴에서 누르면 FIGHT 와 기술이 골라져 잡을 상대를 때린다)"""
         self._battle_menu_reset()
         self.bridge.press("RIGHT", hold=4, wait=8)       # BAG (오른쪽 위)
         self.bridge.press("A", hold=6, wait=60)
+        for _ in range(8):
+            if self._bag_open() is not False:
+                break
+            self.bridge.wait(20)
+        if pocket == "Poke Balls" and self._bag_open() is False:
+            self._bag_why = f"the bag did not open, screen {self._cb2():#x}, {self._ctrl_screen(0)}"
+            return False
         for _ in range(5):
             self.bridge.press("LEFT", hold=4, wait=10)
         for _ in range(self.BAG_POCKET_INDEX[pocket]):
@@ -20,8 +60,21 @@ class ItemsMixin:
             self.bridge.press("UP", hold=4, wait=6)
         for _ in range(index):
             self.bridge.press("DOWN", hold=4, wait=6)
+        if self._bag_open() and not self._aim_bag(self.BAG_POCKET_INDEX[pocket], index) and pocket == "Poke Balls":
+            self._bag_why = f"bag cursor at {self._bag_at()}, wanted {(self.BAG_POCKET_INDEX[pocket], index)}"
+            return False
         self.bridge.press("A", hold=6, wait=20)          # 도구 선택 -> USE / CANCEL
         self.bridge.press("A", hold=6, wait=40)          # USE
+        self._bag_why = ""
+        return True
+
+    def _log_catch(self, foe, what: str) -> None:
+        """보고서용: 추천 포켓몬을 만났을 때 무슨 일이 있었는지 (마지막 네 번)"""
+        if foe is None or not entry_plan.WANT or entry_plan.line_of(foe.species_id) not in entry_plan.WANT:
+            return
+        log = self.__dict__.setdefault("_catch_log", [])
+        log.append(f"{foe.species.title()}{foe.level} {foe.hp}/{foe.max_hp} {what}")
+        del log[:-4]
 
     def _back_out(self) -> None:
         for _ in range(3):
@@ -78,8 +131,11 @@ class ItemsMixin:
             if attempt == 0:
                 self.bridge.wait(90)
         if after.in_battle and left >= before:
+            why = getattr(self, "_bag_why", "") or f"no ball used, screen {self._menu_shown()}, {self._ctrl_screen(0)}"
+            self._log_catch(foe, f"{name} NOT thrown ({why})")
             return (f"catch: the {name} was NOT thrown (the bag menu did not go as expected). Pressed B to go "
                     "back. Use fight or run_away instead, or try catch once more.")
+        self._log_catch(foe, f"{name} thrown")
         return self._after_throw(st, foe, f"Threw a {name}{note}", left)
 
     def _after_throw(self, st, foe, threw: str, left: int) -> str:

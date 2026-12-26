@@ -11597,9 +11597,9 @@ def test_surge_is_fought_healed_and_with_potions(monkeypatch):
     assert "SUPER POTION and quantity 5" in now("VermilionCity_Mart")
     st.bag = {"Items": [("SUPER POTION", 5)]}
     assert "go_to VermilionCity_Gym" in now("VermilionCity") and "Lt. Surge" in now("VermilionCity_Gym")
-    guide.GYM_LOSSES["VermilionCity_Gym"] = 4                       # 준비하고도 또 지면 11번도로 트레이너로 키운다
-    assert "EAST (Route 11)" in now("VermilionCity") and "until your strongest Pokemon is Lv34" in now("Route11")
-    turtle.level = 34
+    guide.GYM_LOSSES["VermilionCity_Gym"] = 7                       # 준비하고도 또 지면 11번도로 트레이너로 키운다
+    assert "EAST (Route 11)" in now("VermilionCity") and "until your strongest Pokemon is Lv32" in now("Route11")
+    turtle.level = 32
     assert "Gym" in now("VermilionCity") and "WEST" in now("Route11")
 
 
@@ -11645,6 +11645,56 @@ def test_every_wanted_pokemon_gets_real_attacks(monkeypatch, plan):
     assert not plan.may_teach(st, ape, "TM28") and plan.may_teach(st, _mon(32, 12, [64]), "TM28")
     plan.HUNTS["Route3"] = 50                                       # 니드런을 더 찾지 않으면 풀어 준다
     assert plan.may_teach(st, ape, "TM28")
+
+
+def test_ball_is_picked_only_on_the_open_bag_screen(tmp_path, monkeypatch, plan):
+    """피드백(3회차 game4): 디그다 10번에 볼이 하나도 안 줄었다. 가방이 열렸는지, 커서가 맞는지 게임에서 읽고 A 를 누른다"""
+    plan.WANT = plan.PLANS[4]
+    foe = _mon(50, 18, [10], hp=12, max_hp=34)
+    st = _battle_state([_mon(8, 30, [33])], "wild", {"Poke Balls": [("GREAT BALL", 1), ("POKE BALL", 5)]}, foe)
+    agent, bridge = _scripted_agent(tmp_path, monkeypatch, [st])
+    bag, cb = {"pocket": 0, "row": 0, "eat": 3}, [agent.CB2_BAG]
+    monkeypatch.setattr(agent, "_cb2", lambda: cb[0])
+    monkeypatch.setattr(agent, "_bag_at", lambda: (bag["pocket"], bag["row"]))
+    real, aimed = bridge.press, []
+
+    def press(b, **kw):
+        real(b, **kw)
+        if b in ("RIGHT", "DOWN") and bag["eat"]:
+            bag["eat"] -= 1                                          # 첫 버튼들은 연출에 먹힌다
+        elif b in ("LEFT", "RIGHT"):
+            bag["pocket"] = max(0, min(2, bag["pocket"] + (1 if b == "RIGHT" else -1)))
+        elif b in ("UP", "DOWN"):
+            bag["row"] = max(0, bag["row"] + (1 if b == "DOWN" else -1))
+        elif b == "A":
+            aimed.append((bag["pocket"], bag["row"]))
+    monkeypatch.setattr(bridge, "press", press)
+    assert agent._open_bag_item("Poke Balls", 1, 2) is True and aimed[1:] == [(2, 1), (2, 1)]
+    cb[0], aimed[:] = agent.CB2_BATTLE, []
+    assert agent._open_bag_item("Poke Balls", 1, 2) is False and len(aimed) == 1           # BAG 을 누른 A 뿐
+    out = agent.do_catch()
+    assert "NOT thrown" in out and "bag did not open" in agent._catch_log[-1] and "Diglett18 12/34" in agent._catch_log[-1]
+    agent._log_catch(_mon(19, 3, [33]), "fainted")                   # 추천 포켓몬만 적는다
+    assert len(agent._catch_log) == 1
+
+
+def test_route_3_hunt_goes_on_after_healing(plan):
+    from pokemon_ai import guide
+    plan.WANT, plan.HUNTS = plan.PLANS[1], {"Route3": 22}
+    ivy = _mon(2, 20, [22, 33], hp=61, max_hp=61)
+    st = _overworld([ivy], {"Poke Balls": [("POKE BALL", 8)]}, ["Boulder"], map_name="MtMoon_1F")
+    st.story, st.x, st.y = {"moon_stone": False}, 7, 3
+    now = lambda where=None: (setattr(st, "map_name", where or st.map_name), guide.now_line("misty", st))[1]
+    assert "MOON STONE" in now()
+    st.story["moon_stone"] = True
+    assert "go_to Route4 " in now()
+    st.x = 12
+    assert "go_to SOUTH (Route 3)" in now("Route4") and "leave with go_to Route4" in now("Route4_PokemonCenter_1F")
+    for mv in ivy.moves:
+        mv.pp = 0
+    assert "heal" in now("Route4") and "Nurse" in now("Route4_PokemonCenter_1F")
+    ivy.moves[0].pp, plan.HUNTS["Route3"] = 20, 50
+    assert "go_to MtMoon_1F" in now("Route4")
 
 
 def _plan_league(tmp_path, monkeypatch, plan, levels, where="VictoryRoad_2F", at=(46, 11)):

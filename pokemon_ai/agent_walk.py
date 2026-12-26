@@ -701,6 +701,7 @@ class WalkMixin:
             return detour, target
         self._battle_heals = 0   # 배틀 밖에서 걸으면 다음 배틀의 회복약 횟수를 새로 센다
         self._bag_failed, self._bag_fails = set(), {}
+        self._catch_fails = {}   # 다음 배틀의 같은 레벨 같은 HP 상대는 다른 포켓몬이다
         return "", self._guide_exit(target)
 
     def _lead_for(self, dest: str) -> str:

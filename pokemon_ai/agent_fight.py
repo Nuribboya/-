@@ -62,6 +62,8 @@ class FightMixin:
         over = st.battle_enemy and st.battle_enemy.hp == 0 or st.party and not any(m.hp > 0 for m in st.party)
         down = self._foe_down(st) if st.in_battle and over else None
         if down:
+            if "wild" in (st.battle_kind or "") or not st.in_battle:
+                self._log_catch(foe, f"fainted from {name}")
             return f"FIGHT -> {name} (move {slot + 1}){note}. {down}"
         now = self._after_move(name, slot)
         self._note_repeats(me, name, now)

@@ -298,6 +298,7 @@ class Agent(WalkMixin, CavesMixin, FightMixin, BattleMixin, ItemsMixin, MovesMix
                               + (f" | pc: {self._pc_note[:200]}" if getattr(self, "_pc_note", "") else "")
                               + (f" | lead: {self._lead_note}" if getattr(self, "_lead_note", "") else "")
                               + self._evolution_note(state) + entry_plan.note(state)
+                              + (f" | catch log: {'; '.join(self._catch_log)}" if getattr(self, "_catch_log", None) else "")
                               # 사용자 요청 (사천왕 도전): 돈을 기력의조각/회복약에 나눠 샀는지 피드백에서 확인
                               + f" | ${getattr(state, 'money', 0)} " + self._league_bag_note(state)
                               + (f" | last league shop: {self._shop_log}" if getattr(self, "_shop_log", "") else "")

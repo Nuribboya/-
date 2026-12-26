@@ -67,6 +67,8 @@ class CavesMixin:
         _fams, stages, grass, _tries = entry_plan.SPOTS[here]
         if self._stage_key(st) not in stages or not entry_plan.hunting(st):
             return ""
+        # 피드백(3회차 game4): 볼이 두 번 안 나간 디그다와 레벨, HP 가 같은 다른 디그다를 잡지 않고 쓰러뜨렸다
+        self._catch_fails = {}
         out = self._grass_train(st, grass, here, lambda s: s.map_name != here or not entry_plan.hunting(s),
                                 entry_plan.hunt_note, trainee=False)
         if out:

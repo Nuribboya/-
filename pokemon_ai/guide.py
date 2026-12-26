@@ -422,6 +422,8 @@ def loss_level(st, gym: str) -> int:
         # 피드백(3회차 game2): 리자드 Lv29 가 스타미를 2/56 까지 깎고 짐. 불 타입은 이슬에게 불리하니, 풀베기를 받고 갈색시티에
         # 온 김에 바로 옆 11번도로 트레이너들로 더 키우고 간다 (트레이너가 끝나면 레벨이 모자라도 도전)
         need = max(need, 32)
+    if gym == "VermilionCity_Gym":
+        need = min(need, 32)
     top = ace.level if ace is not None else 0
     return need if top < need else 0
 
@@ -442,10 +444,11 @@ ROUTE11_SKIP: set = set()      # 여러 번 가도 배틀이 안 된 트레이�
 
 
 def route11_level(st) -> int:
-    """11번도로에서 키울 목표 레벨 (0 = 필요 없음): 이슬에게 진 팀, 그리고 마티스에게 네 번 넘게 진 팀"""
+    """11번도로에서 키울 목표 레벨 (0 = 필요 없음): 이슬에게 진 팀, 그리고 마티스에게 일곱 번 넘게 진 팀
+    (3회차 game3 의 다섯 번은 다친 채 상처약 없이 진 것이라, 먼저 준비하고 다시 붙는다)"""
     if "Cascade" not in (getattr(st, "badges", None) or []):
         return loss_level(st, "CeruleanCity_Gym")
-    return loss_level(st, "VermilionCity_Gym") if GYM_LOSSES.get("VermilionCity_Gym", 0) >= 4 else 0
+    return loss_level(st, "VermilionCity_Gym") if GYM_LOSSES.get("VermilionCity_Gym", 0) >= 7 else 0
 
 
 def route11_left(st) -> list:

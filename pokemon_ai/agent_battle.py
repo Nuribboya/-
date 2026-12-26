@@ -407,6 +407,10 @@ class BattleMixin:
             press("B", 40)
         after = self.mem.state().party
         ok = bool(after) and after[0].species_id == mon.species_id and after[0].level == mon.level
+        if not ok and shown == f"screen {self.CB2_BATTLE:#x}":
+            # 피드백(3회차 game3, 마티스): 남은 대사를 넘기다 배틀이 시작됐다. 메뉴 실패가 아니니 다음번에 쉬지 않는다
+            self._lead_note = f"battle began before {mon.species.title()}{mon.level} could go first at {st.map_name}"
+            return ""
         if not ok:
             # 피드백(game2, 칸나 방): PARASECT Lv28 이 선두인 채 사천왕전. 한 번 실패하면 50번 행동 동안 다시 안 해서 배틀이
             # 시작돼 버린다 -> 관장/사천왕 앞에서는 바로 다시 하고, 세 번 이어서 안 되면 쉰다 (사천왕 길에서는 잠깐만)
@@ -419,6 +423,8 @@ class BattleMixin:
         self._lead_fails = 0
         why = "as a viewer asked" if slot != planned else "for the leader battle" if strongest else "to share battle EXP"
         return f"({mon.species} Lv{mon.level} was put first in the party {why}) "
+
+    CB2_BATTLE = 0x08011100              # pret BattleMainCB2
 
     def _menu_shown(self) -> str:
         """포켓몬 목록을 연 뒤 실제로 떠 있는 화면 (피드백에 남긴다). START 가 안 먹었으면 'the map'."""
