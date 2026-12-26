@@ -11752,6 +11752,24 @@ def test_rock_tunnel_goes_back_to_heal_near_the_entrance():
     assert guide._potion_plan(st, "LavenderTown_Mart") == ("SUPER POTION", 5)
 
 
+def test_heal_skips_items_that_would_do_nothing(tmp_path, monkeypatch):
+    """피드백(3회차 game3): 안 자는데 'heal AWAKENING was NOT used'"""
+    bag = {"Items": [("AWAKENING", 1), ("SUPER POTION", 2)]}
+    def heal(item, hp, status="", bag=bag):
+        me = _mon(8, 31, [44], hp=hp, max_hp=80)
+        me.status = status
+        agent, _ = _scripted_agent(tmp_path, monkeypatch, [_battle_state([me], enemy=_mon(69, 18, [22]), bag=bag)])
+        opened = []
+        monkeypatch.setattr(agent, "_open_bag_item", lambda pocket, i, n: opened.append(bag["Items"][i][0]))
+        monkeypatch.setattr(agent, "do_fight", lambda m: "FIGHT")
+        return agent.do_heal(item), opened
+    assert heal("AWAKENING", 60) == ("AWAKENING would do nothing now, so you fight this turn: FIGHT", [])
+    assert heal("AWAKENING", 20)[1] == ["SUPER POTION"]
+    assert heal("BEST", 80)[1] == [] and heal("SUPER POTION", 80)[1] == []
+    assert heal("AWAKENING", 80, "SLP")[1] == ["AWAKENING"]
+    assert heal("BEST", 60, "PSN", {"Items": [("AWAKENING", 1)]})[1] == []
+
+
 def test_report_says_where_money_went(tmp_path, monkeypatch):
     st = _overworld([_mon(2, 24, [22])], map_name="CeruleanCity_Mart")
     agent, _ = _scripted_agent(tmp_path, monkeypatch, [st])

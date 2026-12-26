@@ -205,6 +205,16 @@ class ItemsMixin:
             # 피드백(game2 STUCK): ZAPDOS Lv51 이 야생 MANKEY Lv3 앞에서 POTION 만 시도 -> 한 방이면 끝난다
             return (f"The foe {foe.species} is only Lv{foe.level}, so you attack instead of healing: "
                     + self.do_fight("BEST"))
+        if me is not None and me.hp > 0:
+            # 피드백(3회차 game3): 잠들지 않았는데 'heal AWAKENING' -> 파티 화면에서 효과가 없어 한 턴 동안 가방만 여닫았다
+            fixes = CURES.get((me.status or "")[:3], ())
+            wrong = {n for n in cures if n not in fixes}
+            healers = [h for h in healers if h[1] not in wrong and (h[1] in fixes or me.hp < me.max_hp)]
+            asked = next((n for n in wrong if plain(n) == plain(item)), "")
+            if asked:
+                item = "BEST"
+            if not healers or asked and not fixes and me.hp > me.max_hp * 0.5:
+                return f"{asked or 'A healing item'} would do nothing now, so you fight this turn: " + self.do_fight("BEST")
         foe_key = (foe.species_id, foe.max_hp) if foe else None
         if foe_key in self.__dict__.get("_bag_failed", set()):
             return ("The bag did not open right twice against this foe, so you fight this turn: "
