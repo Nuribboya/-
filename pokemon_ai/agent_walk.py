@@ -729,6 +729,9 @@ class WalkMixin:
         """피드백(game1): 실프 7층은 워프에서 세 걸음이면 (2,4)/(2,5) 에서 라이벌이 말을 건다 (pret SilphCo_7F coord_events).
         훈련용 약한 포켓몬 (GASTLY Lv21) 이 맨 앞이면 첫 턴을 교체에 쓰고, 들어온 VENUSAUR 가 한 대를 공짜로 맞는다"""
         from .guide import current
+        if st.map_name == "Route22" and (st.story or {}).get("route22_rival"):
+            # 피드백(3회차 game4): 디그다 Lv24 가 맨 앞이라 교체하는 턴에 거북왕이 31 을 공짜로 맞고, 이상해꽃 33/163 을 남기고 짐
+            return True
         stage = current(st)[1]
         return st.map_name == "SilphCo_7F" and stage is not None and stage.key == "silph"
 

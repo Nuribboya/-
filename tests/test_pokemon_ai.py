@@ -12786,6 +12786,22 @@ def test_route15_trainers_pay_for_potions_after_losing_to_koga(monkeypatch, plan
     assert "go_to FuchsiaCity_Gym" in text()
 
 
+def test_strongest_leads_when_the_route22_rival_waits():
+    """피드백(3회차 game4): 배지 8개 뒤 22번도로 라이벌전을 디그다 Lv24 로 시작해서 짐 (pret VAR_MAP_SCENE_ROUTE22 = 3)"""
+    from pokemon_ai.agent import Agent
+    a, asked = Agent.__new__(Agent), []
+    st = _overworld([_mon(50, 24, [91]), _mon(9, 54, [57])], map_name="Route22")
+    a.mem = type("M", (), {"state": lambda self: st})()
+    a._ensure_trainee_lead = lambda strongest=False, toward="": asked.append(bool(strongest)) or "ok"
+    st.story["route22_rival"] = True
+    a._lead_for("Route22_NorthEntrance")
+    st.story["route22_rival"] = False                         # 이겼거나 아직 안 나타났으면 평소처럼 키울 포켓몬
+    a._lead_for("Route22_NorthEntrance")
+    st.map_name, st.story["route22_rival"] = "ViridianCity", True
+    a._lead_for("Route22")
+    assert asked == [True, False, False]
+
+
 def test_silph_takes_lapras_and_heals_before_giovanni(plan):
     """피드백(3회차 game2): 라이벌 다음 HP 80/145 로 비주기에게 져서 라프라스도 없이 연분홍시티로 돌아감"""
     from pokemon_ai import guide
