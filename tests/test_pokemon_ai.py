@@ -2748,6 +2748,54 @@ def test_damage_follows_every_gen3_rule(move, more, most):
     assert (hi, lo) == (most, max(1, most * 85 // 100) if most else 0)
 
 
+def test_earthquake_is_not_kept_in_the_bag_for_ever(plan, monkeypatch):
+    """피드백(3회차 game2/3/4): 비주기의 TM26 EARTHQUAKE 가 '팀 점수 5%' 에 못 미쳐 끝까지 가방에 있었다"""
+    from pokemon_ai import advisor
+    def team(*mons):
+        for m, stats in mons:
+            m.pstats = stats
+        return _overworld([m for m, _ in mons], bag={"TMs & HMs": [("TM26", 1)]})
+    monkeypatch.setattr(advisor, "next_gym", lambda s: None)
+    plan.WANT = plan.PLANS[3]
+    st = team((_mon(9, 52, [70, 44, 57, 91], 153, 153), (104, 122, 99, 106, 127)),
+              (_mon(143, 31, [29, 281, 156, 173], 148, 148), (80, 53, 31, 53, 80)),
+              (_mon(47, 38, [332, 202, 163, 15], 97, 97), (86, 75, 37, 60, 75)),
+              (_mon(131, 27, [54, 34, 109, 195], 108, 108), (57, 54, 44, 57, 63)))
+    st.party[0].moves[2].power = 95
+    assert advisor.plan_tm(st) is None                                       # 5% 에는 못 미친다
+    _g, tm, mid, slot, drop, why = advisor.plan_tm(st, spend=True)
+    assert (tm, mid, slot, drop) == ("TM26", 89, 0, 3) and "replaces DIG" in why
+    assert advisor.plan_tm(st, spend=True, banned={("TM26", 89)}) is None
+    # 게임2: OVERHEAT 이 있다고 리자몽의 FIRE BLAST 를 지우지 않는다
+    plan.WANT = plan.PLANS[2]
+    lizard = _mon(6, 58, [126, 70, 315, 19], 182, 182)
+    st = team((lizard, (114, 107, 134, 143, 115)), (_mon(51, 29, [189, 222, 91, 154], 67, 67), (58, 41, 81, 41, 52)),
+              (_mon(131, 31, [58, 34, 352, 57], 127, 127), (65, 62, 50, 65, 71)),
+              (_mon(135, 30, [351, 28, 24, 98], 85, 85), (51, 48, 90, 78, 69)))
+    assert advisor.plan_tm(st, spend=True)[3] == 1
+    assert advisor._drop_value(lizard, 126, [126, 315]) > 100 > advisor._drop_value(lizard, 52, [52, 126])
+
+
+def test_nidoking_drops_poison_sting_not_double_kick_for_earthquake(plan):
+    from pokemon_ai import advisor
+    plan.WANT = plan.PLANS[1]
+    st = _overworld([_mon(34, 30, [24, 40, 70, 57], 94, 94)], bag={"TMs & HMs": [("TM26", 1)]})
+    assert advisor.stab_tm_plan(st)[1:5] == ("TM26", 89, 0, 1)
+
+
+def test_few_pp_moves_are_kept_for_foes_that_need_them():
+    """사용자(3회차 game1): 이상해꽃이 바위 타입에게 은혜갚기를 쓴다 (GIGA DRAIN 5번을 약한 상대에게 다 써 버려서)"""
+    from pokemon_ai.advisor import _move_scores, types_of
+    venu, foe = _mon(3, 53, [33, 216, 202], 170, 170), _mon(111, 45, [89], 140, 140)
+    venu.stats, foe.stats, venu.moves[1].power = (110, 110, 100, 130, 130), (100, 100, 40, 50, 60), 80
+    venu.moves[1].pp, venu.moves[2].pp = 20, 5
+    best = lambda: max(_move_scores(venu, types_of(foe), foe))[2]
+    assert best() == "GIGA DRAIN"                           # 바위/땅: 이것만 통한다
+    foe = _mon(19, 5, [33], 18, 18)
+    foe.stats = (20, 20, 20, 20, 20)
+    assert best() == "TACKLE" or best() == "RETURN"         # 어느 기술로도 끝나는 상대
+
+
 def test_random_moves_use_their_real_spread_and_average():
     from pokemon_ai.advisor import damage, expected
     one = damage(*_fighters("POUND"))

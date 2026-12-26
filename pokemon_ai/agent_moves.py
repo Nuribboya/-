@@ -229,7 +229,7 @@ class MovesMixin:
         try:
             # 사용자(2회차): 리자몽/거북왕 포함 모든 포켓몬이 자속 공격기를 갖게 (없으면 먼저), 그다음 팀 전체 최적 배치
             plan = (stab_tm_plan(st, banned=banned) or plan_tm(st, banned=banned)
-                    or spare_tm_plan(st, banned=banned))
+                    or spare_tm_plan(st, banned=banned) or plan_tm(st, banned=banned, spend=True))
         except Exception:
             plan = None
         if plan:

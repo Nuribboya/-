@@ -376,7 +376,10 @@ def _move_scores(user, enemy_types, foe=None):
             if ko:
                 # 확실히 쓰러뜨리는 기술 중에서는 잘 맞는 것. 피드백(3회차 game3): 라이츄 14/62 앞에서 물의파동 대신 두 턴짜리
                 # 구멍파기를 골랐다 (그 사이 상대가 회복하거나 한 대 더 때릴 수 있다)
-                score += (500 if mv.name.upper() in HIDE_FIRST else 1000) * hit
+                # 사용자(3회차 game1): 이상해꽃의 GIGA DRAIN (PP 5) 이 약한 상대에게 다 쓰여 RHYHORN 앞에서 RETURN 만 남음 ->
+                # 어느 기술로도 끝나면 PP 가 8 아래로 떨어진 기술은 아낀다
+                slow = mv.name.upper() in HIDE_FIRST or mv.name.upper() in TWO_TURN
+                score = (500 if slow else 1000) * hit + min(mv.pp, 8) + min(hi, 999) / 1000
             pct = f"{lo * 100 // max(foe.max_hp, 1)}-{hi * 100 // max(foe.max_hp, 1)}% of its max HP"
             desc = (f"{word(m)}" + (", same-type bonus" if stab > 1 else "") + f", {lo}-{hi} damage ({pct})"
                     + (f", {round(hit * 100)}% to hit" if hit < 1 else "") + (", KNOCKS IT OUT" if ko else ""))
@@ -965,10 +968,11 @@ def _may_teach(state, mon, tm: str) -> bool:
     return entry_plan.may_teach(state, mon, tm)
 
 
-def plan_tm(state, banned=()):
+def plan_tm(state, banned=(), spend=False):
     """가방 TM 중 팀을 가장 강하게 만드는 (gain, TM 이름, 기술 번호, 파티 칸, 지울 칸 또는 None, 설명) 또는 None.
     TM 은 한 번 쓰면 없어지니 핵심 멤버 (레벨 상위 4) 를 우선한다. HM 기술은 지우지 않는다.
-    자속 공격기를 하나도 안 남기는 배치는 하지 않는다 (사용자 규칙)."""
+    자속 공격기를 하나도 안 남기는 배치는 하지 않는다 (사용자 규칙).
+    spend: 사천왕만 남았으면 팀 점수가 조금만 올라도 한눈에 나은 TM 은 쓴다"""
     party = list(getattr(state, "party", []) or [])
     if not party:
         return None
@@ -976,6 +980,7 @@ def plan_tm(state, banned=()):
     if not tms:
         return None
     who, foes = plan_foes(state)
+    last = spend and (next_gym(state) or ("league",))[0] == "league"
     core = {i for i, _ in sorted(enumerate(party), key=lambda im: -im[1].level)[:4]}
     sets = [[mv.id for mv in m.moves] for m in party]
     base = team_value(party, sets, foes, core)
@@ -1000,7 +1005,7 @@ def plan_tm(state, banned=()):
                     continue
                 trial = sets[:i] + [new_ids] + sets[i + 1:]
                 gain = team_value(party, trial, foes, core) - base
-                if gain <= max(5.0, base * 0.05):
+                if gain <= 5.0 or gain <= base * 0.05 and not (last and _clear_upgrade(mon, mid, ids, drop)):
                     continue
                 # 피드백(game3): DIG 이 WARTORTLE 의 WATER PULSE 를 지움 (WATER GUN, RAPID SPIN 은 남음). 다음 관장
                 # (전기) 상대로는 DIG 이 가장 세서 어느 칸을 지워도 gain 이 같았고 첫 칸이 뽑혔다 -> 같으면 약한 기술을 지운다
@@ -1014,6 +1019,18 @@ def plan_tm(state, banned=()):
     return best[:6] if best else None
 
 
+def _clear_upgrade(mon, mid, ids, drop) -> bool:
+    """사천왕만 남았을 때: 지우는 기술보다 한눈에 나은 TM 인지. 피드백(3회차 game2/3/4): 비주기의 TM26 EARTHQUAKE 로 DIG 을
+    바꾸면 좋은데 팀 점수가 5% 까지는 안 올라서 끝까지 가방에 있었다. 뒤에 쓸 데가 없으니 아끼지 않는다"""
+    name, mtype, _power, _acc, pp = MOVES[mid][:5]
+    if name in UNSTEADY or pp < 10:
+        return False
+    if drop is None:
+        return True
+    value = _real_power(mid, mon) * (1.5 if mtype in types_of(mon) else 1.0)
+    return MOVES[ids[drop]][0] not in SLEEP_MOVES and value >= 1.5 * _drop_value(mon, ids[drop], ids + [mid])
+
+
 def _drop_value(mon, mid, kept=()) -> float:
     """지울 후보 기술의 값어치: 위력 x 자속(1.5). 같은 타입의 더 센 기술이 (새 기술 포함) 있으면 거의 0 (겹침).
     상태기 (수면가루 등) 는 30 으로 쳐서, 겹치는 약한 공격기보다는 남긴다"""
@@ -1022,7 +1039,7 @@ def _drop_value(mon, mid, kept=()) -> float:
         return 30.0
     value = power * (1.5 if mtype in types_of(mon) else 1.0)
     if any(x != mid and MOVES.get(x, ("", "", 0))[1] == mtype and _real_power(x, mon) > power
-           and not _few_uses(x, mid) for x in kept):
+           and not _few_uses(x, mid) and MOVES[x][0] not in UNSTEADY for x in kept):     # OVERHEAT 이 있어도 불대문자는 남긴다
         value *= 0.1
     return value
 
@@ -1101,7 +1118,9 @@ def stab_tm_plan(state, banned=()):
             if len(mon.moves) >= 4:
                 # 지울 기술: HM 도, 이미 있는 자기 타입 공격기도 아닌 것 중 위력이 가장 낮은 것 (변화기 먼저)
                 cands = [(mv.power or 0, k) for k, mv in enumerate(mon.moves)
-                         if mv.id not in HM_MOVES and not (mv.power and (mv.type or "")[:6] in types)]
+                         if mv.id not in HM_MOVES
+                         # 니드킹의 POISON STING (15) 같은 것은 자기 타입이어도 지킬 값어치가 없다
+                         and not ((mv.power or 0) >= 40 and (mv.type or "")[:6] in types)]
                 if not cands:
                     continue
                 drop = min(cands)[1]
