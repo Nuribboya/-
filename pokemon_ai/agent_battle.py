@@ -525,6 +525,12 @@ class BattleMixin:
         slot = next((i for i, m in enumerate(moves) if m.id in LEGEND_SLEEP and m.pp > 0), None)
         if slot is None:
             return None
+        # 사용자: 한 방에 보낼 수 있는 상대에게도 수면가루를 쓴다 -> 한 번에 쓰러뜨리거나, 두 번이면 되고 우리가 그 두 배를
+        # 버티면 재우지 않고 바로 때린다 (재우기는 한 턴을 쓰고 빗나가기도 한다)
+        from .advisor import exchange
+        turns = exchange(st.battle_player, foe)
+        if turns and (turns[0] <= 1 or turns[0] <= 2 and turns[1] >= 2 * turns[0]):
+            return None
         tries = self.__dict__.setdefault("_boss_sleep_tries", {})
         key = (foe.species_id, foe.level, foe.max_hp)
         if tries.get(key, 0) >= self.BOSS_SLEEP_TRIES:

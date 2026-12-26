@@ -4626,6 +4626,21 @@ def test_gym_leader_gets_sleep_powder_first(tmp_path, monkeypatch):
     assert "SLEEP POWDER" not in agent.execute("fight", {"move": "RAZOR LEAF"})   # 길가 트레이너는 그냥
 
 
+def test_no_sleep_powder_when_the_foe_falls_in_one_hit(tmp_path, monkeypatch):
+    """사용자: 한 방에 보낼 수 있는 상대에게도 수면가루를 쓴다"""
+    def said(foe_hp, foe_atk=60, my_hp=160):
+        venu, foe = _mon(3, 51, [75, 79], hp=my_hp, max_hp=160), _mon(111, 45, [89], hp=foe_hp, max_hp=foe_hp)
+        venu.stats, foe.stats = (100, 100, 100, 120, 120), (foe_atk, 100, 60, 60, 60)
+        st = _battle_state([venu], kind="trainer", enemy=foe, map_name="ViridianCity_Gym")
+        agent, _ = _scripted_agent(tmp_path, monkeypatch, [st])
+        return "SLEEP POWDER first" in agent.execute("fight", {"move": "RAZOR LEAF"})
+    from pokemon_ai import advisor
+    monkeypatch.setattr(advisor, "types_of", lambda m: ("NORMAL",) if m.species_id == 111 else ("GRASS", "POISON"))
+    assert not said(60)                                       # 한 방
+    assert not said(130)                                      # 두 방, 상대 공격은 약하다
+    assert said(130, foe_atk=250) and said(400)               # 상대가 세거나 오래 걸리면 먼저 재운다
+
+
 def test_rival_and_giovanni_get_sleep_powder_first_and_the_loss_is_reported(tmp_path, monkeypatch):
     """피드백(game1): 실프 7층 라이벌에게 계속 전멸. SLEEP POWDER 가 있는데 체육관이 아니라 안 썼고, 진 과정도 안 남았다"""
     from pokemon_ai import guide
