@@ -513,7 +513,9 @@ class ItemsMixin:
         from .advisor import HEAL_HP
         bag = {n: q for n, q in st.bag.get("Items", []) if q > 0}
         fails = self.__dict__.setdefault("_use_fails", {})
-        best = sorted(enumerate(st.party), key=lambda im: -im[1].level)[:2]
+        # 피드백(3회차 game2, 챔피언로드 3F): CHARIZARD 의 PP 가 모두 0, LAPRAS 는 기절인데 기력의조각 14개를 든 채 걸음
+        # -> 공격할 수 있는 포켓몬을 먼저 살린다
+        best = sorted(enumerate(st.party), key=lambda im: (not can_attack(im[1]), -im[1].level, -im[1].max_hp))[:2]
         pots = sorted((n for n in bag if n in HEAL_HP and n not in ("ORAN BERRY", "BERRY JUICE")), key=HEAL_HP.get)
         for k, (i, m) in enumerate(best):
             if m.hp == 0 and k == 0:                        # 기력의조각은 제일 센 포켓몬에게만

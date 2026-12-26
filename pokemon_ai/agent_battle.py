@@ -375,6 +375,8 @@ class BattleMixin:
             book = getattr(self, "bossbook", None)
             learned = (lambda m: book.room_bonus(room, m.species)) if room and book else (lambda m: 0.0)
             alive = [(i, m) for i, m in enumerate(st.party) if m.hp > 0]
+            # 피드백(3회차 game2, 챔피언로드 3F): 공격 PP 가 모두 0 인 CHARIZARD Lv55 가 맨 앞 -> 때릴 수 있는 포켓몬 중에서
+            alive = [im for im in alive if can_attack(im[1])] or alive
             top = max((m.level for _, m in alive), default=0)
             # 피드백(game3, 목호 방): ZAPDOS Lv70 이 선두, LAPRAS Lv60 (냉동빔: 드래곤/비행에 4배) 은 레벨 차 6 이상이라
             # 후보에서 빠졌다. 사천왕 방에서는 방 타입에 효과가 굉장한 공격기가 있으면 레벨 차 LEAGUE_GAP 까지 후보

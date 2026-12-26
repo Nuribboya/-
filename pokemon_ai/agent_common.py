@@ -38,6 +38,11 @@ def MOVES_NAME(mid: int) -> str:
     return MOVES[mid][0] if mid in MOVES else ""
 
 
+def can_attack(mon) -> bool:
+    """PP 가 남은 공격기가 있는지"""
+    return any(mv.power and mv.pp > 0 for mv in getattr(mon, "moves", None) or [])
+
+
 def has_status(mon, *kinds: str) -> bool:
     """상태 이상이 kinds 중 하나인지 (SLP, PAR, FRZ, PSN, BRN)"""
     return mon is not None and str(mon.status or "").upper()[:3] in kinds

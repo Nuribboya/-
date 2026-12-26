@@ -12799,6 +12799,29 @@ def test_fight_result_names_our_status():
     assert "HP 45/160, PAR (SURF" in a._after_move("SURF", 2)
 
 
+def test_pokemon_without_pp_neither_lead_nor_get_the_revive(monkeypatch):
+    """피드백(3회차 game2, 챔피언로드 3F): CHARIZARD Lv55 PP 0, LAPRAS 기절인데 CHARIZARD 가 맨 앞, 기력의조각 14개는 그대로"""
+    from pokemon_ai.agent import Agent
+    a, used, opened = Agent.__new__(Agent), [], []
+    zard, lapras = _mon(6, 55, [70, 53], 97, 173), _mon(131, 29, [57], 0, 120)
+    zap = _mon(135, 28, [351], 80, 80)
+    st = _overworld([zard, zap, lapras], bag={"Items": [("REVIVE", 14), ("HYPER POTION", 7)]}, map_name="VictoryRoad_3F")
+    a.do_use_item = lambda item, i: used.append((item, i)) or "ok"
+    assert a._field_patch_up(st) == ""                        # PP 가 있으면 예전처럼: 제일 센 포켓몬이 멀쩡하면 그냥 간다
+    for mv in zard.moves:
+        mv.pp = 0
+    a._field_patch_up(st)
+    assert used == [("REVIVE", 2)]
+    a.mem = type("M", (), {"state": lambda self: st})()
+    a.actions = 1
+    a._viewer_lead = lambda st, slot, strongest: opened.append(slot) or None
+    a._ensure_trainee_lead(strongest=True)
+    for mv in zard.moves:
+        mv.pp = 5
+    a._ensure_trainee_lead(strongest=True)
+    assert opened == [1, 0]
+
+
 def test_strongest_leads_when_the_route22_rival_waits():
     """피드백(3회차 game4): 배지 8개 뒤 22번도로 라이벌전을 디그다 Lv24 로 시작해서 짐 (pret VAR_MAP_SCENE_ROUTE22 = 3)"""
     from pokemon_ai.agent import Agent
