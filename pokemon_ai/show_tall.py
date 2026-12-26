@@ -70,7 +70,7 @@ def mission(k: Track) -> Head:
         return Head(f"{me} vs {k.boss.name}", one_line((so_far, left)), game=k.i, alert=True)
     if k.shiny:
         return Head("A SHINY POKÉMON!", f"{me} found a 1 in 8,192 Pokémon", game=k.i, alert=True)
-    aim = goal(st, k.gyms)
+    aim = goal(st, k.gyms, k.plan)
     have = f"{k.badges} of 8 badges"
     boss = aim[5:].upper() if aim.startswith("Beat ") else ""
     lost = k.store.losses(k.i, boss, k.gyms) if KINDS.get(boss) == "leader" else 0

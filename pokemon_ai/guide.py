@@ -142,7 +142,8 @@ STAGES: list[Stage] = [
     Stage("sabrina", "Beat Sabrina (Saffron City)", _badge("Marsh"),
           "Saffron Gym is a maze of warp tiles: step on them to move between rooms. Sabrina uses Psychic types: Bug "
           "and Ghost moves help, Dark types are safe.", 43),
-    Stage("zapdos", "Catch ZAPDOS (Power Plant, Route 10)", lambda st: bool(entry_plan.WANT) or _s(st, "fought_zapdos"),
+    Stage("zapdos", "Catch ZAPDOS (Power Plant, Route 10)", 
+          lambda st: not entry_plan.plant_trip(st) if entry_plan.WANT else _s(st, "fought_zapdos"),
           "A side trip for the legendary bird ZAPDOS (Lv50). From Saffron go NORTH through the gate to Route 5 and "
           "Cerulean City, then EAST on Route 9 to Route 10. Surf down the river south of the Pokemon Center to the "
           "Power Plant. Inside, walk to ZAPDOS (far west side) and press A. Throw the MASTER BALL (from the Silph "
@@ -1397,6 +1398,8 @@ def now_line(stage_key: str, state: GameState) -> str:
     now = STAGE_NOW.get(stage_key, {}).get(state.map_name)
     if callable(now):
         now = now(state)
+    if now and stage_key == "zapdos" and entry_plan.WANT:
+        now = now.replace("the legendary ZAPDOS", "PIKACHU").replace("ZAPDOS", "PIKACHU")
     if now is None and state.map_name.endswith("_PokemonCenter_1F"):
         # 피드백(game3): 배표 단계에서 블루시티 센터 안 안내가 없어 들어갔다 나왔다 반복 -> 어느 단계든 센터 안 할 일
         now = _center(state.map_name[:-len("_PokemonCenter_1F")])(state)
@@ -1426,6 +1429,13 @@ def parcel_goal(state: GameState, has: bool) -> str:
     return f"RIGHT NOW ({state.map_name}): {now}\nWhole plan: {text}" if now else text
 
 
+# 추천 엔트리 판에서는 썬더 대신 같은 곳의 피카츄 (entry_plan.plant_trip). 길이 같아서 같은 단계 이름을 쓴다
+_PLANT_STAGE = Stage("zapdos", "Catch PIKACHU (Power Plant, Route 10)", lambda st: not entry_plan.plant_trip(st),
+                     "A side trip for PIKACHU (it becomes RAICHU). From Saffron go NORTH through the gate to Route 5 and "
+                     "Cerulean City, then EAST on Route 9 to Route 10. Surf down the river south of the Pokemon Center to "
+                     "the Power Plant. PIKACHU appear on the floor near the entrance. Then take the THUNDER STONE.", 26)
+
+
 def current(state: GameState) -> tuple[int, Stage | None]:
     """아직 안 끝난 첫 단계. 다 끝났으면 (len, None)"""
     for i, stage in enumerate(STAGES):
@@ -1434,6 +1444,8 @@ def current(state: GameState) -> tuple[int, Stage | None]:
         if not stage.done(state):
             if stage.key == "koga" and _surf_before_koga(state):
                 return i, next(s for s in STAGES if s.key == "safari")
+            if stage.key == "zapdos" and entry_plan.WANT:
+                return i, _PLANT_STAGE
             return i, stage
     return len(STAGES), None
 
@@ -2264,7 +2276,7 @@ def _blaine_route9(st):
 # 썬더를 만난 뒤 홍련섬으로: 10번도로 -> 9번도로 -> 블루시티 -> 5번도로 -> 노랑시티 (블레인 안내로 이어짐)
 STAGE_NOW["blaine"].update({
     "PowerPlant": lambda st: (
-        "first pick up TM25 THUNDER for ZAPDOS (it knows no strong Electric move; THUNDER is not sold anywhere): "
+        "first pick up TM25 THUNDER (a strong Electric move that is not sold anywhere): "
         "go_to Poke Ball at x=46, y=37 and press A. Then go_to Route10."
         if not _s(st, "tm25") and not _badly_hurt(st) else "go_to Route10 (the exit at the bottom, x=5, y=39)."),
     "Route10": _blaine_route10,

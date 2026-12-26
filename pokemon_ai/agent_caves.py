@@ -19,7 +19,9 @@ class CavesMixin:
             if st.in_battle:
                 return ""
             if entry_plan.WANT and here in entry_plan.SPOTS and here not in ("Route6", "Route23"):
-                return self._hunt_job(st)
+                out = self._hunt_job(st)
+                if out:                       # 찾을 것이 없는 단계면 아래의 원래 할 일 (11번도로의 이슬전 훈련) 로
+                    return out
             if here in self.MAP_JOBS:
                 return getattr(self, self.MAP_JOBS[here])(st)
             return self._cave_job(st) if here.startswith("VictoryRoad_") else ""

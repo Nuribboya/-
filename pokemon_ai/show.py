@@ -15,7 +15,7 @@ import struct
 import time
 from pathlib import Path
 
-from . import firered as fr, show_art as art, show_panels as panels
+from . import entry_plan, firered as fr, show_art as art, show_panels as panels
 from .chatplay import put_json
 from .show_canvas import Alerts, Canvas
 from .show_music import Music
@@ -327,6 +327,7 @@ class Director:
             return
         self.files_at = t
         for k in self.tracks:
+            k.plan = entry_plan.peek(self.root / f"game{k.i + 1}")
             try:
                 d = json.loads((self.root / f"game{k.i + 1}" / "gym_losses.json").read_text(encoding="utf-8"))
                 k.gyms = d if isinstance(d, dict) else {}

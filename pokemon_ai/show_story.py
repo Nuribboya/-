@@ -6,13 +6,14 @@
 
 from __future__ import annotations
 
+import contextlib
 import json
 import re
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from . import guide
+from . import entry_plan, guide
 from .advisor import map_key
 from .gamedata import SPECIES, WILD
 from .highlights import GYMS, Moments
@@ -61,6 +62,17 @@ GOALS = {"starter": "Pick a starter", "parcel": "Deliver Oak's parcel", "brock":
          "giovanni": "Beat Giovanni", "articuno": "Catch Articuno", "hm02": "Learn Fly", "league": "Become Champion"}
 
 
+@contextlib.contextmanager
+def _plan_of(plan: tuple):
+    """이 게임의 추천 엔트리 (entry_plan.peek) 로 guide 에게 묻는다. 방송 화면은 네 게임을 한 프로세스에서 본다"""
+    old = entry_plan.WANT, entry_plan.HUNTS
+    entry_plan.WANT, entry_plan.HUNTS = plan
+    try:
+        yield
+    finally:
+        entry_plan.WANT, entry_plan.HUNTS = old
+
+
 def progress(st) -> float:
     """0(시작) ~ 9(챔피언). 배지 하나가 한 층이고, 그 사이는 다음 배지까지의 이야기 단계로 나눈다"""
     if st.game_clear:
@@ -73,11 +85,14 @@ def progress(st) -> float:
     return min(total, 7.95)
 
 
-def goal(st, losses: dict) -> str:
-    """지금 목표 한 줄. guide 는 진 횟수에 따라 순서를 바꾸므로(이슬을 나중에) 이 게임의 기록을 넣고 묻는다"""
+def goal(st, losses: dict, plan: tuple = ((), {})) -> str:
+    """지금 목표 한 줄. guide 는 진 횟수와 추천 엔트리에 따라 순서를 바꾸므로 이 게임의 기록을 넣고 묻는다"""
     guide.GYM_LOSSES.clear()
     guide.GYM_LOSSES.update(losses)
-    stage = guide.current(st)[1]
+    with _plan_of(plan):
+        stage = guide.current(st)[1]
+        if stage and stage.key == "zapdos" and entry_plan.WANT:
+            return "Catch Pikachu"
     if stage and stage.key == "league" and guide.ice_trip(st):
         return "Get Blizzard for Lapras"
     return GOALS.get(stage.key, stage.title) if stage else "The game is beaten!"
@@ -236,6 +251,7 @@ class Track:
         self.say = self.act = self.model = ""
         self.asked = ""                            # 시청자 부탁에서 온 말풍선 (소리 내어 읽지 않는다)
         self.gyms: dict = {}                       # gym_losses.json
+        self.plan: tuple = ((), {})                # 추천 엔트리 (entry_plan.peek)
         self.boss: Boss | None = None
         self.trainer, self.arena = 0, ""
         self.losses, self.wins, self.lost = 0, 0, False   # 지금 보스에게 (이 싸움 전까지) 진 / 이긴 횟수, 이번에 졌는지
@@ -254,7 +270,8 @@ class Track:
     @property
     def progress(self) -> float:
         try:
-            return progress(self.st) if self.st else 0.0
+            with _plan_of(self.plan):
+                return progress(self.st) if self.st else 0.0
         except Exception:
             return float(self.badges)
 
@@ -281,7 +298,7 @@ class Track:
             return f"BOSS: {self.boss.name}{count}{left}", True
         if self.shiny:
             return "A SHINY POKÉMON!", True
-        return "NEXT: " + goal(st, self.gyms).upper(), False
+        return "NEXT: " + goal(st, self.gyms, self.plan).upper(), False
 
     def note(self) -> tuple[str, bool]:
         """작은 화면 이름표의 한마디"""

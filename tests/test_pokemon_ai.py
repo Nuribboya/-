@@ -11513,6 +11513,70 @@ def test_charmeleon_trains_on_route_11_before_the_misty_rematch(monkeypatch):
     assert "go_to NORTH" in guide.now_line("misty", st)
 
 
+def test_pikachu_is_caught_at_the_power_plant_after_surf(tmp_path, monkeypatch, plan):
+    """사용자: '피카츄 다시 찾기' - 상록숲에서 60번 못 만난 판은 파도타기 뒤 무인발전소에서 잡고 천둥의돌도 줍는다"""
+    from pokemon_ai import guide, show_story as ss
+    from pokemon_ai.firered import STORY_FLAGS
+    plan.WANT, plan.HUNTS = plan.PLANS[1], {"ViridianForest": 60}
+    venu, king = _mon(3, 45, [22], hp=150, max_hp=150), _mon(34, 43, [57], hp=140, max_hp=140)
+    balls = {"Poke Balls": [("MASTER BALL", 1), ("POKE BALL", 3)], "Items": []}
+    st = _overworld([venu, king], balls, ["Boulder", "Cascade", "Thunder", "Rainbow", "Soul", "Marsh"], map_name="SaffronCity")
+    st.story, st.money = {k: True for k in STORY_FLAGS}, 9000
+    st.story["thunder_stone"] = False
+    now = lambda where: (setattr(st, "map_name", where), guide.goal_text(st))[1]
+    assert guide.current(st)[1].title.startswith("Catch PIKACHU")
+    text = now("SaffronCity")
+    assert "side trip for PIKACHU" in text and "Route5_SouthEntrance" in text and "ZAPDOS" not in text
+    assert "CeruleanCity_Mart" in now("CeruleanCity") and "POKE BALL and quantity 7" in now("CeruleanCity_Mart")
+    st.nearby = []
+    assert "go_to PowerPlant" in now("Route10")
+    assert "catch a PIKACHU here" in now("PowerPlant") and plan.hunting(st)
+    fight = _battle_state([venu, king], "wild", balls, _mon(81, 24, [33], hp=50, max_hp=50), map_name="PowerPlant")
+    fight.story, fight.badges, fight.money = st.story, st.badges, st.money
+    assert plan.skip_wild(fight)
+    assert ss.goal(st, {}, (plan.WANT, dict(plan.HUNTS))) == "Catch Pikachu"
+    balls["Poke Balls"].pop()                                       # 마스터볼만 남으면 사러 나간다
+    assert "leave (go_to Route10)" in now("PowerPlant") and "WEST" in now("Route10")
+    st.money = 0
+    assert guide.current(st)[1].key != "zapdos"                     # 살 돈도 없으면 그만둔다
+    balls["Poke Balls"].append(("POKE BALL", 3))
+    plan.HUNTS["PowerPlant"] = 30
+    assert guide.current(st)[1].key != "zapdos"                     # 30번 돌아도 없으면 그만둔다
+    plan.HUNTS.clear()
+    st.party.append(_mon(25, 24, [84], hp=50, max_hp=50))
+    assert "THUNDER STONE" in now("PowerPlant") and "x=45, y=4" in now("PowerPlant")
+    st.story["thunder_stone"] = True
+    assert guide.current(st)[1].key != "zapdos"
+    plan.WANT = plan.PLANS[2]                                       # 피카츄가 없는 팀은 가지 않는다
+    st.party.pop()
+    assert guide.current(st)[1].key != "zapdos"
+
+
+def test_the_screen_reads_each_games_plan(tmp_path, plan):
+    from pokemon_ai import show_story as ss
+    home = tmp_path / "game1"
+    home.mkdir()
+    assert plan.peek(home) == ((), {})
+    (home / plan.MARK).write_text("on")
+    (home / plan.HUNTS_FILE).write_text('{"PowerPlant": 2}')
+    assert plan.peek(home) == (plan.PLANS[1], {"PowerPlant": 2})
+    with ss._plan_of(plan.peek(home)):
+        assert plan.WANT == plan.PLANS[1]
+    assert plan.WANT == () and plan.HUNTS == {}
+
+
+def test_route_11_training_still_runs_for_a_wanted_team(tmp_path, monkeypatch, plan):
+    """슬리프를 찾는 풀숲이 11번도로라, 이슬 단계의 11번도로 훈련이 한 번도 켜지지 않았다"""
+    plan.WANT = plan.PLANS[2]
+    st = _overworld([_mon(5, 29, [10])], badges=["Boulder"], map_name="Route11")
+    agent, _ = _scripted_agent(tmp_path, monkeypatch, [st])
+    agent.mem.state = lambda: st
+    agent._hunt_job, agent._route11_job = (lambda s: ""), (lambda s: "trained")
+    assert agent._victory_road_hook() == "trained"
+    agent._hunt_job = lambda s: "hunted"
+    assert agent._victory_road_hook() == "hunted"
+
+
 def _plan_league(tmp_path, monkeypatch, plan, levels, where="VictoryRoad_2F", at=(46, 11)):
     from pokemon_ai.firered import STORY_FLAGS
     plan.WANT = (4, 131, 50)

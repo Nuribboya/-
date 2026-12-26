@@ -36,7 +36,9 @@ SPOTS = {"ViridianForest": ((PIKACHU,), ("brock",), [(x, 56) for x in range(31, 
          "Route11": ((DROWZEE,), ("surge",), [(x, 13) for x in range(18, 31)], 40),
          "DiglettsCave_B1F": ((DIGLETT,), ("surge",), [(x, 70) for x in range(74, 80)], 20),
          "Route7": ((GROWLITHE,), ("erika", "hideout", "tower"), [(x, 4) for x in range(11, 19)], 50),
-         "Route16": ((DODUO,), ("hideout", "tower"), [(x, 6) for x in range(33, 42)], 40)}
+         "Route16": ((DODUO,), ("hideout", "tower"), [(x, 6) for x in range(33, 42)], 40),
+         # 사용자 ('피카츄 다시 찾기'): 상록숲에서 못 잡았으면 파도타기를 얻은 뒤 무인발전소에서 (25%, Lv22~26). 입구 바로 안쪽 줄
+         "PowerPlant": ((PIKACHU,), ("zapdos",), [(x, 37) for x in range(1, 10)], 30)}
 CAVE = "DiglettsCave_"
 STORE = "CeladonCity_DepartmentStore_"
 MANSION = "CeladonCity_Condominiums_"
@@ -70,6 +72,18 @@ def begin(workdir: Path, st=None) -> bool:
         except (OSError, ValueError, TypeError):
             pass
     return True
+
+
+def peek(workdir) -> tuple:
+    """방송 화면용: 다른 프로세스가 돌리는 판의 (모을 계열, 돈 횟수)"""
+    game = re.fullmatch(r"game(\d+)", Path(workdir).name)
+    if not game or not (Path(workdir) / MARK).exists():
+        return (), {}
+    try:
+        hunts = json.loads((Path(workdir) / HUNTS_FILE).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        hunts = {}
+    return PLANS[(int(game.group(1)) - 1) % len(PLANS) + 1], hunts if isinstance(hunts, dict) else {}
 
 
 def _save_hunts(workdir) -> None:
@@ -180,6 +194,8 @@ def balls_to_buy(st, mart: str) -> tuple | None:
         item, price, goal, keep = "POKE BALL", 200, 8, 600
     elif mart == "VermilionCity_Mart" and (_left(st, "Route11") or _left(st, "DiglettsCave_B1F")):
         item, price, goal, keep = "POKE BALL", 200, 6, 600
+    elif mart == "CeruleanCity_Mart" and _left(st, "PowerPlant"):
+        item, price, goal, keep = "POKE BALL", 200, 10, 0
     elif mart == "LavenderTown_Mart" and (snorlax or _left(st, "Route7") or _left(st, "Route16")):
         # 잠만보는 포획률 25 라 넉넉히. 처음 지날 때 (민화 단계) 는 가디와 두두 몫만
         item, price, goal, keep = "GREAT BALL", 600, 12 if snorlax and st.story.get("poke_flute") else 6, 1500
@@ -298,12 +314,44 @@ def _surge(st) -> str:
     return ""
 
 
+def plant_trip(st) -> bool:
+    """무인발전소에 갈 일이 남았는지: 피카츄, 그리고 라이츄로 진화시킬 천둥의돌 (pret PowerPlant (45,4))"""
+    if PIKACHU not in WANT:
+        return False
+    if PIKACHU in missing(st):
+        return bool(_left(st, "PowerPlant")) and (_balls(st) > 0 or getattr(st, "money", 0) >= 1000)
+    owned = {m.species_id for m in st.party} | BOXED
+    return 26 not in owned and not _bag(st).get("THUNDER STONE") and not st.story.get("thunder_stone")
+
+
+def _plant(st) -> str:
+    """피카츄를 잡으러 무인발전소로: 길은 썬더 때의 안내 (guide.STAGE_NOW["zapdos"]) 를 그대로 쓰고, 공과 할 일만 여기서"""
+    from .guide import _badly_hurt, _blaine_route9
+    here, need = st.map_name, PIKACHU in missing(st)
+    if _badly_hurt(st):
+        return ""
+    if need and here in ("CeruleanCity", "CeruleanCity_Mart"):
+        return _mart_line(st, "CeruleanCity")
+    if need and not _balls(st):
+        return {"PowerPlant": "you have no Poke Balls: leave (go_to Route10) and buy some in Cerulean City.",
+                "Route10": "you have no Poke Balls: go_to WEST (Route 9) and buy some in Cerulean City.",
+                "Route9": _blaine_route9(st)}.get(here, "")
+    if here != "PowerPlant":
+        return ""
+    if need:
+        return ("catch a PIKACHU here (for RAICHU): walk LEFT and RIGHT on the floor near the entrance (x=1..9, y=37) and "
+                "use catch when one appears.")
+    return "pick up the THUNDER STONE (it makes RAICHU): go_to Poke Ball at x=45, y=4 and press A."
+
+
 def line(stage: str, st) -> str:
     """RIGHT NOW 안내를 대신할 한 줄 ('' = 원래 공략대로)"""
     if not WANT:
         return ""
     from .guide import _exit_open, _flute_first, _hurt, _knows_cut
     here = st.map_name
+    if stage == "zapdos":
+        return _plant(st)
     if stage == "brock":
         if here in ("ViridianForest", "Route2_ViridianForest_SouthEntrance", "Route2") and _left(st, "ViridianForest") \
                 and _balls(st) and not _fit(st) and (here != "Route2" or st.y > 40):
