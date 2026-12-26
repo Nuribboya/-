@@ -467,6 +467,11 @@ class BattleMixin:
                 return f"Your team needs more Pokemon, so you try to CATCH this {foe.species}: " + out, None
             best_safe = max(safe)
             return None, (best_safe[1], f" (weakening {foe.species} without knocking it out, to catch it next)")
+        if entry_plan.WANT and self._vr_strong_lead(st):
+            # 피드백(3회차 game2/game4): 챔피언로드에서 야생과 다 싸우다 PP 와 HP 가 바닥나 두 게임 모두 두 번씩 전멸
+            ran = self._run_from(foe)
+            if ran:
+                return f"Saving HP and PP for the way through to Indigo Plateau, so away from this wild {foe.species}: " + ran, None
         top = max(m.level for m in st.party)
         if me.level <= top - self.TRAIN_GAP and me.hp < me.max_hp * 0.35:
             strong = next((m for m in st.party if m.level == top and m.hp > 0), None)

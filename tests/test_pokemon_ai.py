@@ -3273,6 +3273,22 @@ def test_no_attacks_left_and_nobody_else_runs_and_heals(tmp_path, monkeypatch):
     assert advisor.lead_low_attacks(st) and not advisor.lead_out_of_attacks(st)
 
 
+def test_runs_from_wild_pokemon_on_the_way_through_victory_road(tmp_path, monkeypatch, plan):
+    """피드백(3회차 game2/game4): 챔피언로드에서 야생과 다 싸우다 PP 와 HP 가 바닥나 두 번씩 전멸"""
+    def said(here, x=5, y=17, seen=False, kind="wild"):
+        st = _battle_state([_mon(9, 57, [57], hp=160, max_hp=160), _mon(85, 33, [65], hp=80, max_hp=80)], kind=kind,
+                           enemy=_mon(42, 44, [17], hp=120, max_hp=120))
+        st.map_name, st.x, st.y = here, x, y
+        st.story = {"starter": True, "map_IndigoPlateau": seen}
+        agent, _ = _scripted_agent(tmp_path, monkeypatch, [st])
+        return agent.execute("fight", {"move": "SURF"})
+    plan.WANT = plan.PLANS[4]
+    assert "RUN chosen" in said("VictoryRoad_3F") and "RUN chosen" in said("Route23")
+    assert "RUN chosen" not in said("VictoryRoad_3F", kind="trainer")
+    assert "RUN chosen" not in said("VictoryRoad_2F", 40, 10)           # 2F 출구 쪽은 훈련하는 곳
+    assert "RUN chosen" not in said("Route23", seen=True) and "RUN chosen" not in said("Route9")
+
+
 def test_struggles_when_running_away_does_not_work(tmp_path, monkeypatch):
     """피드백(3회차 game2, 챔피언로드): PP 0 인 CHARIZARD 가 MEAN LOOK 을 쓰는 GOLBAT 앞에서 RUN 만 되풀이"""
     zard = _mon(6, 55, [126, 70, 315, 19], hp=140, max_hp=173)

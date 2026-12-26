@@ -351,6 +351,8 @@ class CavesMixin:
         """사용자 요청: 챔피언로드를 지나는 동안은 센 포켓몬을 맨 앞에 (game1/game2 가 약한 훈련 포켓몬을 앞세웠다가
         계속 전멸). 2F 출구 쪽 훈련 자리에서만 예전처럼 키울 포켓몬을 앞에 세운다"""
         name = str(getattr(st, "map_name", "") or "")
+        if name == "Route23":        # 처음 올라가는 길. 석영고원에 가 본 뒤에는 훈련 자리와 센터 사이의 짧은 길일 뿐이다
+            return not (getattr(st, "story", None) or {}).get("map_IndigoPlateau")
         if not name.startswith("VictoryRoad_"):
             return False
         try:
