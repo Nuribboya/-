@@ -6363,6 +6363,23 @@ def test_hyper_potions_are_bought_after_losing_to_the_route22_rival(monkeypatch)
     assert "Route22_NorthEntrance" in now("Route22")
 
 
+def test_cinnabar_and_its_mart_agree_on_what_to_buy(monkeypatch):
+    """피드백(3회차 game3): 돈 3060 으로 홍련섬 <-> 상점만 오감 (밖은 '2개 사라', 안은 '다 샀다')"""
+    from pokemon_ai import guide
+    monkeypatch.setattr(guide, "FLY_GAVE_UP", False)
+    monkeypatch.setattr(guide, "GYM_LOSSES", {"Route22": 1})
+    monkeypatch.setattr(guide, "MART_GAVE_UP", set())
+    st = _before_blaine("CinnabarIsland", map_CinnabarIsland=True, route22_rival=True)
+    st.badges = st.badges + ["Volcano", "Earth"]
+    now = lambda here: (setattr(st, "map_name", here), guide.now_line("league", st))[1]
+    for money in (0, 1300, 3060, 5900, 9000, 38192):
+        for have in (0, 2, 5):
+            st.money, st.bag = money, {"Items": [("HYPER POTION", have)] if have else []}
+            assert ("go_to CinnabarIsland_Mart" in now("CinnabarIsland")) == ("use buy" in now("CinnabarIsland_Mart")), (money, have)
+    st.money, st.bag = 3060, {"Items": []}
+    assert "HYPER POTION and quantity 2" in now("CinnabarIsland_Mart")
+
+
 def test_potions_are_bought_after_a_wipe_in_victory_road(tmp_path, monkeypatch):
     """피드백(세 게임): 회복약 없이 챔피언로드에서 전멸 -> 상록시티. 홍련섬에서 기력의조각과 고급상처약을 산다"""
     from pokemon_ai import guide

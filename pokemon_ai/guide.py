@@ -3215,9 +3215,15 @@ def _rival_stop(m: str, orig):
     return now
 
 
+def _cinnabar_counter(st):
+    """피드백(3회차 game3): 돈 3060 -> 홍련섬은 '고급상처약 2개를 사라', 상점 안은 '다 샀으니 나가라' 라서 문만 들락거림"""
+    return (_mart_before_gym("CinnabarIsland")(st) if _potion_plan(st, "CinnabarIsland_Mart")
+            else "done shopping: leave with go_to CinnabarIsland.")
+
+
 for _m in (*_TO_CINNABAR, "CinnabarIsland", "CinnabarIsland_Mart"):
     STAGE_NOW["league"][_m] = _rival_stop(_m, STAGE_NOW["league"].get(_m) or (
-        "done shopping: leave with go_to CinnabarIsland." if _m == "CinnabarIsland_Mart" else STAGE_NOW["giovanni"][_m]))
+        _cinnabar_counter if _m == "CinnabarIsland_Mart" else STAGE_NOW["giovanni"][_m]))
 STAGE_NOW["league"].setdefault("CinnabarIsland_PokemonCenter_1F", _center("CinnabarIsland"))
 
 
