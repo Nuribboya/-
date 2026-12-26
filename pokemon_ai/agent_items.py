@@ -537,7 +537,7 @@ class ItemsMixin:
 
     def _field_patch_up(self, st) -> str:
         """사천왕 방 사이 (센터 없음): 기절한 포켓몬은 REVIVE, HP 가 깎였으면 회복약. 하나 쓰고 돌아간다"""
-        from .advisor import HEAL_HP
+        from .advisor import CURES, HEAL_HP
         here = str(getattr(st, "map_name", ""))
         if getattr(st, "in_battle", False):
             return ""
@@ -554,6 +554,11 @@ class ItemsMixin:
                     if m.hp == 0 and fails.get((rev, i), 0) < 2:
                         return (f"Before the next battle: {m.species} has fainted, so {rev} was used: "
                                 + self.do_use_item(rev, i))
+        # 피드백(3회차 game4): 거북왕이 마비된 채 시바에게 감 -> 상태 이상은 제일 센 포켓몬만 고친다 (약이 두 개뿐이라)
+        i, m = max(party, key=lambda im: im[1].level, default=(0, None))
+        cure = next((c for c in CURES.get((m.status or "")[:3], ()) if bag.get(c) and fails.get((c, i), 0) < 2), "") if m else ""
+        if cure and m.hp:
+            return f"Before the next battle: {m.species} has a status problem ({m.status}), so {cure} was used: " + self.do_use_item(cure, i)
         pots = sorted((n for n in bag if n in HEAL_HP and n not in ("ORAN BERRY", "BERRY JUICE")), key=HEAL_HP.get)
         # 사용자 요청: 사천왕 방이 끝날 때마다 가능한 한 모두 풀피로 (전엔 절반 아래만). 레벨 높은 포켓몬부터, 깎인 만큼을
         # 채우는 가장 작은 약 (없으면 가장 센 약). 한 번에 하나 쓰고, go_to 마다 다시 불려 다 찰 때까지 반복
@@ -719,6 +724,12 @@ class ItemsMixin:
         st = self.mem.state()
         if st.in_battle or not (st.map_name.endswith("_Mart") or st.map_name in MART_ITEMS):
             raise ValueError("buy works inside a Poke Mart (a map ending in _Mart). go_to the town's Mart first.")
+        if st.map_name == "IndigoPlateau_PokemonCenter_1F":
+            # 피드백(3회차 game4): 모델이 여기서 buy 를 직접 써서 $5000 로 풀회복약 2개를 샀다. 사용자: 고급상처약을 사라 (노랑시티)
+            from . import guide
+            if guide.saffron_trip(st):
+                return ("(HYPER POTION is $1200 at Saffron, MAX POTION here is $2500, so you shop at Saffron) "
+                        + self.do_go_to("IndigoPlateau_Exterior"))
         stock = MART_ITEMS.get(st.map_name, ["POKE BALL"])
         want = plain(item) if item else ""
         if not want:

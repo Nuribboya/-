@@ -2577,6 +2577,10 @@ LEAGUE_MARTS = {"IndigoPlateau_PokemonCenter_1F": "MAX POTION", "SaffronCity_Mar
                 "CinnabarIsland_Mart": "HYPER POTION"}
 
 
+# 피드백(3회차 game4): 거북왕이 칸나에게 마비된 채 시바 방에 두 번 들어감 (약은 있는데 만병통치제가 없었다)
+LEAGUE_HEALS, LEAGUE_HEAL_MONEY = 2, 6000
+
+
 def league_shop(st, mart: str = "IndigoPlateau_PokemonCenter_1F"):
     """(살 것, 개수) 또는 None. 사용자 요청: 가진 돈을 기력의조각과 회복약에 몰빵하되 고르게 나눈다
     (가방의 기력의조각 수와 센 회복약 수가 비슷해지게 번갈아 산다). 석영고원 상점엔 고급상처약이 없어서 (pret
@@ -2587,6 +2591,9 @@ def league_shop(st, mart: str = "IndigoPlateau_PokemonCenter_1F"):
         return None
     potion = LEAGUE_MARTS.get(mart, "MAX POTION")
     money = getattr(st, "money", 0)
+    sick = LEAGUE_HEALS - bag_count(st, ("FULL HEAL",))
+    if sick > 0 and money >= LEAGUE_HEAL_MONEY:
+        return "FULL HEAL", sick
     rp, pp = PRICES["REVIVE"], PRICES[potion]
     revs = bag_count(st, ("REVIVE", "MAX REVIVE"))
     pots = bag_count(st, STRONG_POTIONS)

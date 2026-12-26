@@ -6370,7 +6370,7 @@ def test_elite_four_rooms_use_revive_and_potions_before_the_next_battle(tmp_path
     assert p[i + 7:i + 10] == ["UP"] * 3 and p[i + 10:i + 15] == ["DOWN", "A", "A", "LEFT", "DOWN"], p[i:i + 16]
     # 석영고원 센터: 준비가 됐으면 기력의조각, 그다음 MAX POTION 을 산다
     team = [_mon(3, 62, [22]), _mon(145, 55, [65]), _mon(131, 52, [57]), _mon(75, 50, [89])]
-    shop = _overworld(team, bag={"Items": []}, map_name="IndigoPlateau_PokemonCenter_1F")
+    shop = _overworld(team, bag={"Items": [("FULL HEAL", 2)]}, map_name="IndigoPlateau_PokemonCenter_1F")
     shop.money = 20000
     assert "buy with item REVIVE and quantity 5" in guide.STAGE_NOW["league"]["IndigoPlateau_PokemonCenter_1F"](shop)
     shop.bag, shop.money = {"Items": [("REVIVE", 4)]}, 5000
@@ -7576,15 +7576,18 @@ def test_challenge_now_spends_all_money_on_revives_and_potions(tmp_path, monkeyp
     party = [_mon(131, 40, [57]), _mon(3, 72, [22])]
     st = _overworld(party, map_name="IndigoPlateau_PokemonCenter_1F")
     assert guide.league_ready(st)
-    st.money, st.bag = 20000, {"Items": []}
+    cure = ("FULL HEAL", 2)
+    st.money, st.bag = 21200, {"Items": []}
+    assert guide.league_shop(st) == cure                   # 피드백(3회차 game4): 마비된 채 시바 방에 두 번
+    st.money, st.bag = 20000, {"Items": [cure]}
     assert guide.league_shop(st) == ("REVIVE", 5)          # 5 + MAX POTION 5 = 20000
     st.money = 20000 - 5 * PRICES["REVIVE"]
-    st.bag = {"Items": [("REVIVE", 5)]}
+    st.bag = {"Items": [("REVIVE", 5), cure]}
     assert guide.league_shop(st) == ("MAX POTION", 5)
     st.money = 1000
     assert guide.league_shop(st) is None
     # 지고 돌아와 돈이 반만 남아도 다시 나눠 산다 (가방에 고급상처약 3개 있으면 회복약으로 센다)
-    st.money, st.bag = 6000, {"Items": [("HYPER POTION", 3)]}
+    st.money, st.bag = 6000, {"Items": [("HYPER POTION", 3), cure]}
     assert guide.league_shop(st) == ("REVIVE", 4)
 
 
@@ -12620,6 +12623,40 @@ def test_venusaur_keeps_giga_drain_when_solarbeam_comes():
     assert advisor._forget_choice(venu(33, 79, 216, 202), 76, gym) == ("TACKLE", 0)
     assert advisor._forget_choice(venu(70, 79, 216, 75), 76, gym) is None             # 약한 공격기가 없으면 배우지 않는다
     assert advisor._forget_choice(venu(70, 79, 216, 22), 76, gym) == ("VINE WHIP", 3)  # 덩굴채찍보다는 솔라빔
+
+
+def test_buy_at_the_plateau_goes_to_saffron_when_it_can(tmp_path, monkeypatch):
+    """피드백(3회차 game4): 모델이 석영고원에서 buy 를 직접 써서 $5000 로 풀회복약 2개를 샀다 (사용자: 고급상처약을 사라)"""
+    from pokemon_ai import guide
+    story = {"starter": True, "map_SaffronCity": True, "map_IndigoPlateau": True}
+    st = _overworld([_mon(145, 63, [19, 65])], bag={"Items": []}, map_name="IndigoPlateau_PokemonCenter_1F", story=story)
+    st.money = 8100
+    agent, _ = _scripted_agent(tmp_path, monkeypatch, [st] * 3)
+    went = []
+    agent.do_go_to = lambda t: went.append(t) or "went"
+    out = agent.do_buy(5, "MAX POTION")
+    assert went == ["IndigoPlateau_Exterior"] and "Saffron" in out, (went, out)
+    monkeypatch.setattr(guide, "MART_GAVE_UP", {"SaffronCity_Mart"})         # 노랑시티에서 못 샀으면 여기서 산다
+    went.clear()
+    agent._open_shop_at = lambda *a: False
+    try:
+        agent.do_buy(5, "MAX POTION")
+    except ValueError:
+        pass
+    assert "IndigoPlateau_Exterior" not in went
+
+
+def test_full_heal_cures_the_strongest_between_league_rooms(tmp_path, monkeypatch):
+    """피드백(3회차 game4): 거북왕이 칸나에게 마비된 채 시바 방에 두 번 들어감"""
+    turtle, lax = _mon(9, 74, [57], 212, 212), _mon(143, 37, [34], 166, 166)
+    turtle.status = "PAR"
+    room = _overworld([lax, turtle], bag={"Items": [("FULL HEAL", 1)]}, map_name="PokemonLeague_LoreleisRoom")
+    agent, _ = _scripted_agent(tmp_path, monkeypatch, [room])
+    used = []
+    agent.do_use_item = lambda item, i, k=None: used.append((item, i)) or "ok"
+    assert "PAR" in agent._field_patch_up(room) and used == [("FULL HEAL", 1)]
+    turtle.status, lax.status = "", "PAR"
+    assert agent._field_patch_up(room) == "" and len(used) == 1               # 약한 포켓몬에게는 쓰지 않는다
 
 
 def test_new_runs_skip_the_zapdos_trip(tmp_path, monkeypatch, plan):
