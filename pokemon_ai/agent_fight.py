@@ -313,7 +313,9 @@ class FightMixin:
             me, foe = after.battle_player, after.battle_enemy
             if after.in_battle and me and foe:
                 pp = me.moves[slot].pp if slot < len(me.moves) else "?"
-                return (f" Now: your {me.species} HP {me.hp}/{me.max_hp} ({name} PP {pp}), "
+                # 피드백(3회차 game4, 챔피언로드): BLASTOISE 가 SURF PP 10 그대로 세 번 맞기만 했는데 까닭을 알 수 없었다
+                bad = f", {me.status}" if getattr(me, "status", "") else ""
+                return (f" Now: your {me.species} HP {me.hp}/{me.max_hp}{bad} ({name} PP {pp}), "
                         f"foe {foe.species} HP {foe.hp}/{foe.max_hp}.")
         except Exception:
             pass

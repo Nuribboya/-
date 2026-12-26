@@ -423,7 +423,7 @@ class Agent(WalkMixin, CavesMixin, FightMixin, BattleMixin, ItemsMixin, MovesMix
             names = ("REVIVE", "MAX REVIVE") + tuple(HEAL_HP)
             have = [f"{n.title()} {c}" for n in names for c in (bag_count(state, (n,)),) if c]
             return ("bag: " + (", ".join(have) or "no healing items") + f", balls {bag_count(state, BALLS)}"
-                    + " | HP " + " ".join(f"{m.hp}/{m.max_hp}" for m in state.party))
+                    + " | HP " + " ".join(f"{m.hp}/{m.max_hp}{getattr(m, 'status', '') or ''}" for m in state.party))
         except Exception:
             return ""
 

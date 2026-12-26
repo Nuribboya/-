@@ -12786,6 +12786,19 @@ def test_route15_trainers_pay_for_potions_after_losing_to_koga(monkeypatch, plan
     assert "go_to FuchsiaCity_Gym" in text()
 
 
+def test_fight_result_names_our_status():
+    """피드백(3회차 game4): 기술이 안 나간 까닭 (마비, 잠듦) 이 결과와 보고서에 보이게"""
+    from types import SimpleNamespace
+    from pokemon_ai.agent import Agent
+    me = _mon(9, 55, [70, 216, 57, 91], 45, 160)
+    st = SimpleNamespace(in_battle=True, battle_player=me, battle_enemy=_mon(77, 42, [36], 83, 99))
+    a = Agent.__new__(Agent)
+    a.mem = SimpleNamespace(state=lambda: st)
+    assert "HP 45/160 (SURF" in a._after_move("SURF", 2)
+    me.status = "PAR"
+    assert "HP 45/160, PAR (SURF" in a._after_move("SURF", 2)
+
+
 def test_strongest_leads_when_the_route22_rival_waits():
     """피드백(3회차 game4): 배지 8개 뒤 22번도로 라이벌전을 디그다 Lv24 로 시작해서 짐 (pret VAR_MAP_SCENE_ROUTE22 = 3)"""
     from pokemon_ai.agent import Agent
