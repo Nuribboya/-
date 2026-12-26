@@ -46,6 +46,8 @@ class ItemsMixin:
         if legend and not getattr(self, "_legend_throwing", False):
             return "Legendary battle: " + self.do_fight("BEST")     # _legend_plan 이 깎을지 던질지 정한다
         planned = st.battle_enemy is not None and entry_plan.wants(st, st.battle_enemy.species_id)
+        if entry_plan.WANT and not (legend or planned or self._want_catch(st)):
+            return "Not catching: it is not on your wanted team, so the Poke Balls are saved. " + self.do_fight("BEST")
         if not (legend or planned) and getattr(self, "team", "") == "core" and len(st.party) >= self.TEAM_TARGET:
             return (f"Not catching: this game keeps {self.TEAM_TARGET} strong Pokemon only, so it fights for EXP instead. "
                     + self.do_fight("BEST"))

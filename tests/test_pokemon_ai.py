@@ -11342,6 +11342,29 @@ def test_a_filler_pokemon_takes_no_exp_from_the_wanted_team(tmp_path, monkeypatc
     assert "to DODUO Lv3" in agent._wild_plan(battle, [], turtle.moves)[0]
 
 
+def test_only_the_wanted_team_is_caught(tmp_path, monkeypatch, plan):
+    """사용자(3회차): 꼬렛은 왜 잡은 거야 -> 추천 엔트리만. 스타팅 혼자여도 볼을 아낀다"""
+    from pokemon_ai import advisor
+    turtle, ball = _mon(7, 6, [33], 22, 22), {"Poke Balls": [("POKE BALL", 5)]}
+
+    def meet(sid, where="Route1", party=(turtle,)):
+        st = _battle_state(list(party), "wild", active=party[0], enemy=_mon(sid, 4, [33], 16, 16), map_name=where, bag=ball)
+        st.x = st.y = 1
+        return st
+    agent, _ = _scripted_agent(tmp_path, monkeypatch, [meet(19)])
+    agent.team, agent.TEAM_TARGET, plan.WANT = "core", 5, (7, 143, 46, 84, 58)
+    rat = meet(19)                                       # RATTATA 는 CUT 을 배우지만 그 까닭으로도 잡지 않는다
+    assert not agent._want_catch(rat) and not agent._want_catch(meet(16)) and advisor.catch_tips(rat, rat.battle_enemy) == []
+    agent._settled, agent.do_fight = (lambda: rat), (lambda m: "fought")
+    assert "not on your wanted team" in agent.do_catch() and agent.do_catch().endswith("fought")
+    para = meet(46)
+    assert agent._want_catch(para) and "wanted team" in advisor.catch_tips(para, para.battle_enemy)[0]
+    agent._stage_key = lambda st: "surge"                # CUT 담당이 없어 막혔을 때 공략이 보내는 곳
+    assert agent._want_catch(meet(43, "Route6")) and not agent._want_catch(meet(19, "Route11"))
+    plan.WANT = ()
+    assert agent._want_catch(meet(19))                   # 추천 엔트리가 없는 판은 그대로
+
+
 def _plan_league(tmp_path, monkeypatch, plan, levels, where="VictoryRoad_2F", at=(46, 11)):
     from pokemon_ai.firered import STORY_FLAGS
     plan.WANT = (4, 131, 50)

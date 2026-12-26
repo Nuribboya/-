@@ -85,7 +85,7 @@ def wants(st, species_id: int) -> bool:
 def text() -> str:
     team = ", ".join(NAMES[f] for f in WANT)
     return (f"Team plan: {len(WANT)} STRONG Pokemon: {team}. Catch these when the Advice says so and train only them, "
-            "with their levels close together." if WANT else "")
+            "with their levels close together. Do not catch any other Pokemon." if WANT else "")
 
 
 def note(st) -> str:

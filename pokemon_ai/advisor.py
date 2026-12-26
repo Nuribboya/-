@@ -443,6 +443,8 @@ def catch_value(state, sid: int) -> tuple[int, str]:
     from . import entry_plan
     if entry_plan.wants(state, sid):
         return 2, f"it is on your wanted team ({entry_plan.NAMES[entry_plan.line_of(sid)]})"
+    if entry_plan.WANT:
+        return 0, "not on your wanted team"
     if bst < WEAK_BST:  # MAGIKARP, CATERPIE 처럼 처음엔 싸우지 못하는 포켓몬
         return 0, "too weak to fight with for now"
     gym = next_gym(state)
@@ -468,6 +470,8 @@ def catch_tips(state, foe) -> list[str]:
     score, why = catch_value(state, foe.species_id)
     from . import entry_plan
     if len(state.party) >= 6 and not entry_plan.wants(state, foe.species_id):
+        return []
+    if score == 0 and entry_plan.WANT:
         return []
     if score == 0:
         # 성격별 잡기 기준(탐험가/와일드카드는 새 종류도 잡음)을 따를 수 있게 '처음 보는 종류' 인지만 알려 준다

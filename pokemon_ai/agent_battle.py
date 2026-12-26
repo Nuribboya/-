@@ -46,8 +46,12 @@ class BattleMixin:
             me = st.battle_player
             return not (me and me.max_hp and me.hp < me.max_hp * 0.25)      # 시청자 부탁
         from .guide import need_cut_catch
-        if foe.species_id in self.CUT_SPECIES and need_cut_catch(st):
+        # 추천 엔트리를 모으는 판은 엔트리에 CUT 담당이 있다: 정말 막혀서 공략이 6번도로로 보냈을 때만
+        if (foe.species_id in self.CUT_SPECIES and need_cut_catch(st)
+                and (not entry_plan.WANT or st.map_name == "Route6" and self._stage_key(st) == "surge")):
             return True    # 피드백(game3): 파티에 CUT 을 배울 포켓몬이 없다 -> 6번도로 뚜벅쵸/나옹은 꼭 잡는다
+        if entry_plan.WANT:
+            return False   # 사용자(3회차): 꼬렛은 왜 잡은 거야 -> 추천 엔트리만 잡는다 (예비로도 안 잡고 볼을 아낀다)
         if SPECIES.get(foe.species_id, (None, None, None, 0))[3] < WEAK_BST and len(st.party) >= 2:
             return False
         me = st.battle_player
@@ -56,8 +60,6 @@ class BattleMixin:
         if getattr(self, "team", "") == "core" and len(st.party) >= self.TEAM_TARGET:
             return False   # 사용자: 센 3마리만 키우는 판
         value = catch_value(st, foe.species_id)[0]
-        if entry_plan.WANT and len(st.party) >= 3 and value < 2:
-            return False   # 추천 엔트리를 모으는 판: 나머지 자리는 비워 둔다
         if len(st.party) >= 3 and value < 2:
             # 사용자(2회차): 다양하게 잡기 -> 팀에 이미 있는 타입뿐이면 굳이 안 잡고, 레벨도 스타팅 포켓몬과 가까운 쪽을 잡는다
             # (너무 낮으면 키우느라 오래 걸림). 관장 대비로 꼭 필요한 포켓몬(점수 2)은 예외
