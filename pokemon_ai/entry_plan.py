@@ -35,7 +35,7 @@ SPOTS = {"ViridianForest": ((PIKACHU,), ("brock",), [(x, 56) for x in range(31, 
          "Route3": ((NIDORAN, MANKEY), ("misty",), [(x, 13) for x in range(34, 46)], 50),
          "Route11": ((DROWZEE,), ("surge", "erika"), [(x, 13) for x in range(18, 31)], 40),
          # 피드백(3회차 game4): 볼이 안 나가던 때 20번을 다 써 버렸다 -> 40번, 그리고 마티스를 이긴 뒤에도 떠나기 전에 찾는다
-         "DiglettsCave_B1F": ((DIGLETT,), ("surge", "erika"), [(x, 70) for x in range(74, 80)], 40),
+         "DiglettsCave_B1F": ((DIGLETT,), ("surge", "erika", "koga"), [(x, 70) for x in range(74, 80)], 40),
          "Route7": ((GROWLITHE,), ("erika", "hideout", "tower"), [(x, 4) for x in range(11, 19)], 50),
          "Route16": ((DODUO,), ("hideout", "tower"), [(x, 6) for x in range(33, 42)], 40),
          # 사용자 ('피카츄 다시 찾기'): 상록숲에서 못 잡았으면 파도타기를 얻은 뒤 무인발전소에서 (25%, Lv22~26). 입구 바로 안쪽 줄
@@ -334,6 +334,46 @@ def _surge(st) -> str:
     return ""
 
 
+GATE11 = "Route11_EastEntrance_"
+ROUTE5_WAY = ("CeruleanCity", "CeruleanCity_House2", "Route5", "UndergroundPath_NorthEntrance",
+              "UndergroundPath_NorthSouthTunnel", "UndergroundPath_SouthEntrance", "Route6")
+
+
+def _cave_trip(stage: str, st) -> str:
+    """마티스를 이긴 뒤에도 디그다 (갈색시티에서는 슬리프도) 를 찾으러 간다. 피드백(3회차 game4): 볼이 안 나가던 때 횟수를 다 쓰고
+    못 잡은 채 블루시티로 떠났다. 민화 단계: 블루시티에서 남쪽으로 돌아간다. 거기도 지났으면 독수 단계에 12번도로에서 서쪽으로"""
+    from .guide import STAGE_NOW, _edge_open
+    here, cave = st.map_name, CAVE + "B1F"
+    todo = bool(_left(st, cave) and _balls(st))
+    if stage == "erika":
+        if here in ROUTE5_WAY and todo:
+            now = STAGE_NOW["surge"][here] if here != "Route6" else "go_to SOUTH (Vermilion City), to catch a DIGLETT."
+            return now(st) if callable(now) else now
+        if here == "Route9" and todo and _edge_open(st, "WEST"):
+            return "a DIGLETT is still missing (it becomes DUGTRIO): go_to WEST (Cerulean City), then south."
+        if here in ("Route11", CAVE + "SouthEntrance", cave):
+            return _surge(st)
+        left = _balls(st) and any(_left(st, s) for s in ("Route11", cave))
+        # 체육관 앞마당 (자란 나무 뒤) 에서는 동쪽 길이 막혀 있다 -> 나무를 자르는 원래 안내대로
+        if here == "VermilionCity" and left and _edge_open(st, "EAST"):
+            return (_surge(st) if _fit(st) else
+                    "your Pokemon are tired: go_to VermilionCity_PokemonCenter_1F and talk to the Nurse first.")
+        return ""
+    go = hunting(st, cave)
+    if here == "Route12" and go and _edge_open(st, "WEST"):
+        return "catch a DIGLETT first (it becomes DUGTRIO): go_to WEST (Route 11), to Diglett's Cave."
+    if here == "Route11" and go:
+        return STAGE_NOW["league"][here](st).replace(", toward Viridian City", ": DIGLETT live inside")
+    if here in (GATE11 + "1F", GATE11 + "2F"):
+        now = STAGE_NOW["league" if go else "articuno"][here]
+        return now(st) if callable(now) else now
+    if here == "Route11":
+        return STAGE_NOW["articuno"][here](st)
+    if here == CAVE + "SouthEntrance":
+        return f"go_to {cave} (the ladder down)." if go else "go_to Route11 (outside)."
+    return f"go_to {CAVE}SouthEntrance at x=82, y=71 (the ladder at the bottom right)." if here == cave and not go else ""
+
+
 def plant_trip(st) -> bool:
     """무인발전소에 갈 일이 남았는지: 피카츄, 그리고 라이츄로 진화시킬 천둥의돌 (pret PowerPlant (45,4))"""
     if PIKACHU not in WANT:
@@ -368,7 +408,7 @@ def line(stage: str, st) -> str:
     """RIGHT NOW 안내를 대신할 한 줄 ('' = 원래 공략대로)"""
     if not WANT:
         return ""
-    from .guide import _edge_open, _exit_open, _flute_first, _hurt, _knows_cut
+    from .guide import _exit_open, _flute_first, _hurt, _knows_cut
     here = st.map_name
     if stage == "zapdos":
         return _plant(st)
@@ -396,11 +436,8 @@ def line(stage: str, st) -> str:
             return (f"go back: go_to EAST (Celadon City). If the small tree is in the way, {tree} first.")
     if stage == "surge":
         return _surge(st)
-    if stage == "erika" and (here in ("Route11", CAVE + "SouthEntrance", CAVE + "B1F") or here == "VermilionCity"
-                             and _edge_open(st, "EAST")):
-        # 체육관 앞마당 (자란 나무 뒤) 에서는 동쪽 길이 막혀 있다 -> 나무를 자르는 원래 안내대로
-        if here != "VermilionCity" or any(hunting(st, s) for s in ("Route11", CAVE + "B1F")):
-            return _surge(st)
+    if stage in ("erika", "koga") and (side := _cave_trip(stage, st)):
+        return side
     if stage == "misty":
         if here in ("PewterCity", "PewterCity_Mart") and not (here == "PewterCity" and _hurt(st)):
             return _mart_line(st, "PewterCity")

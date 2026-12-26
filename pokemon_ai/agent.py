@@ -297,7 +297,7 @@ class Agent(WalkMixin, CavesMixin, FightMixin, BattleMixin, ItemsMixin, MovesMix
                               # 피드백 진단: 박스에 간 전설 포켓몬을 왜 못 꺼냈는지 (game1 의 썬더)
                               + (f" | pc: {self._pc_note[:200]}" if getattr(self, "_pc_note", "") else "")
                               + (f" | lead: {self._lead_note}" if getattr(self, "_lead_note", "") else "")
-                              + self._evolution_note(state) + entry_plan.note(state)
+                              + self._evolution_note(state) + entry_plan.note(state) + self._money_note(state)
                               + (f" | catch log: {'; '.join(self._catch_log)}" if getattr(self, "_catch_log", None) else "")
                               # 사용자 요청 (사천왕 도전): 돈을 기력의조각/회복약에 나눠 샀는지 피드백에서 확인
                               + f" | ${getattr(state, 'money', 0)} " + self._league_bag_note(state)
@@ -577,6 +577,15 @@ class Agent(WalkMixin, CavesMixin, FightMixin, BattleMixin, ItemsMixin, MovesMix
 
     # pret pokefirered (v1.0) symbols: 진화 화면의 gMain.callback2
     EVOLUTION_CB2 = frozenset([0x080CDD18, 0x080CE0E8, 0x080CE710])   # Begin / LoadGraphics / Update
+
+    def _money_note(self, st) -> str:
+        """피드백(3회차 game1): 14분 사이 돈이 $2588 -> $0 이 됐는데 왜인지 보고서에 없었다. 줄어든 때와 그때 하던 일을 남긴다"""
+        money, log = getattr(st, "money", 0), self.__dict__.setdefault("_money_log", [])
+        was, self._money_was = self.__dict__.get("_money_was", money), money
+        if money < was:
+            log.append(f"-{was - money} at {st.map_name} ({self._doing[0][:40]})")
+            del log[:-5]
+        return f" | money spent or lost: {'; '.join(log)}" if log else ""
 
     def _cb2(self) -> int:
         """지금 화면의 gMain.callback2 (Thumb 끝 비트 지움)"""

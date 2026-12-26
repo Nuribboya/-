@@ -11733,6 +11733,47 @@ def test_diglett_hunt_goes_on_after_surge(plan):
     assert "Route 11" not in guide.now_line("erika", st)
 
 
+def test_report_says_where_money_went(tmp_path, monkeypatch):
+    st = _overworld([_mon(2, 24, [22])], map_name="CeruleanCity_Mart")
+    agent, _ = _scripted_agent(tmp_path, monkeypatch, [st])
+    st.money = 2588
+    assert agent._money_note(st) == ""
+    st.money = 0
+    assert "-2588 at CeruleanCity_Mart" in agent._money_note(st)
+    st.money = 500
+    assert agent._money_note(st).count("-") == 1
+
+
+def test_missed_diglett_is_fetched_from_cerulean_or_route_12(plan):
+    """피드백(3회차 game4): 디그다를 못 잡고 블루시티로 떠났다 -> 되돌아가고, 이미 지났으면 12번도로에서 11번도로로"""
+    from pokemon_ai import guide
+    plan.WANT, plan.HUNTS = plan.PLANS[4], {"DiglettsCave_B1F": 20}
+    turtle = _mon(8, 33, [33, 44], hp=80, max_hp=80)
+    st = _overworld([turtle], {"Poke Balls": [("POKE BALL", 9)]}, ["Boulder", "Cascade", "Thunder"], map_name="CeruleanCity")
+    def now(where, stage="erika", nearby=()):
+        st.map_name, st.nearby = where, list(nearby)
+        return guide.now_line(stage, st)
+    south, west = "MAP EDGE SOUTH -> Route5; walk: DOWN 3", "MAP EDGE WEST -> CeruleanCity; walk: LEFT 9"
+    assert "go_to SOUTH" in now("CeruleanCity", nearby=[south]) and "UndergroundPath_NorthEntrance" in now("Route5")
+    assert "go_to Route6" in now("UndergroundPath_SouthEntrance") and "SOUTH" in now("Route6", nearby=[south])
+    assert "go_to WEST" in now("Route9", nearby=[west]) and "WEST" not in now("Route9")
+    for mv in turtle.moves:                                          # PP 가 없으면 갈색시티 센터부터 (왕복하지 않는다)
+        mv.pp = 0
+    assert "PokemonCenter" in now("VermilionCity", nearby=["MAP EDGE EAST -> Route11; walk: RIGHT 9"])
+    assert "Nurse" in now("VermilionCity_PokemonCenter_1F")
+    for mv in turtle.moves:
+        mv.pp = 10
+    st.x, st.y, st.story = 14, 72, {"poke_flute": True, "snorlax12": True}
+    west = "MAP EDGE WEST -> Route11; walk: LEFT 9"
+    assert "go_to WEST" in now("Route12", "koga", [west]) and "SOUTH" in now("Route12", "koga")
+    assert "x=65, y=10" in now("Route11", "koga") and "x=1, y=6" in now("Route11_EastEntrance_1F", "koga")
+    assert "catch a DIGLETT here" in now("DiglettsCave_B1F", "koga")
+    st.party.append(_mon(50, 20, [10]))
+    assert "SouthEntrance" in now("DiglettsCave_B1F", "koga") and "Route11" in now("DiglettsCave_SouthEntrance", "koga")
+    assert "x=58, y=10" in now("Route11", "koga") and "x=11, y=6" in now("Route11_EastEntrance_1F", "koga")
+    assert "SOUTH" in now("Route12", "koga", [west]) and "go_to EAST" in now("CeruleanCity", nearby=["MAP EDGE EAST -> Route9; walk: RIGHT 3"])
+
+
 def _plan_league(tmp_path, monkeypatch, plan, levels, where="VictoryRoad_2F", at=(46, 11)):
     from pokemon_ai.firered import STORY_FLAGS
     plan.WANT = (4, 131, 50)
