@@ -11458,6 +11458,16 @@ def test_a_hunt_heals_empty_moves_and_runs_from_weak_wild(tmp_path, monkeypatch,
     assert not plan.skip_wild(b)
 
 
+def test_walk_during_a_battle_fights_instead(tmp_path, monkeypatch):
+    """피드백(3회차 game1 STUCK): 야생 배틀 중에 'walk UP 2' 만 6번"""
+    st = _battle_state([_mon(2, 16, [33])], "wild")
+    agent, _ = _scripted_agent(tmp_path, monkeypatch, [st])
+    agent.do_fight, agent.do_walk = (lambda m: f"fight {m}"), (lambda d, n: f"walk {d}")
+    assert agent.execute("walk", {"direction": "UP", "steps": 2}).endswith("fight BEST")
+    st.in_battle = False
+    assert "fight" not in agent._tool_walk({"direction": "UP", "steps": 2})
+
+
 def _plan_league(tmp_path, monkeypatch, plan, levels, where="VictoryRoad_2F", at=(46, 11)):
     from pokemon_ai.firered import STORY_FLAGS
     plan.WANT = (4, 131, 50)

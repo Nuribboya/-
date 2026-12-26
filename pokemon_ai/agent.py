@@ -746,6 +746,9 @@ class Agent(WalkMixin, CavesMixin, FightMixin, BattleMixin, ItemsMixin, MovesMix
         if args.get("direction") not in DIRECTIONS or not isinstance(args.get("steps"), int):
             raise ValueError("walk needs direction (UP/DOWN/LEFT/RIGHT) and integer steps")
         st = self.mem.state()
+        if st.in_battle:
+            # 피드백(3회차 game1 STUCK): 야생 배틀 중에 'walk UP' 만 6번 ('battle started' 만 되풀이) -> 이 턴을 싸운다
+            return "walk does not work in a BATTLE, so you fight this turn first: " + self.do_fight("BEST")
         back = self.BACK_DOORS.get((st.map_name, st.x, st.y, args["direction"]))
         if back and self._find_route(back)[1] is not None:
             # 피드백(game1/2): 블루시티 경찰 집 뒷문 (31,8) 에서 'walk DOWN' -> 다시 집 안 -> 'go_to CeruleanCity' 왕복
