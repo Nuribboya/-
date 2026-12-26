@@ -961,6 +961,11 @@ def _celadon(st):
             return "go_to CeladonCity_Gym (the door at x=11, y=30) and battle Erika."
     if _hurt(st):
         return "your Pokemon are hurt: go_to CeladonCity_PokemonCenter_1F and talk to the Nurse first."
+    plan = _potion_plan(st, CELADON_STORE) if not _celadon_sw_closed(st) else None
+    if plan:
+        # 피드백(3회차 game1): 민화에게 진 뒤 상처약 2개, $7556 인데 그대로 다시 도전
+        return (f"buy {plan[1]} {plan[0]} for the battle with Erika first: go_to CeladonCity_DepartmentStore_1F at "
+                "x=11, y=14 (the big store).")
     if _exit_walkable(st, "x=11, y=30", "CeladonCity_Gym"):
         return "go_to CeladonCity_Gym (the door at x=11, y=30) and battle Erika."
     return ("the gym (door at x=11, y=30, south-west) is behind a small tree: go_to small tree (needs CUT) at "
@@ -1260,6 +1265,12 @@ def _celadon_store(st):
     return "go_to CeladonCity_DepartmentStore_1F at x=3, y=2 (the stairs down), then leave the store."
 
 
+STAGE_NOW["erika"].update({
+    "CeladonCity_DepartmentStore_1F": lambda st: (
+        "go_to CeladonCity_DepartmentStore_2F at x=4, y=2 (the stairs up)." if _potion_plan(st, CELADON_STORE) else
+        "go_to CeladonCity (the door at the bottom)."),
+    "CeladonCity_DepartmentStore_2F": _celadon_store,
+})
 STAGE_NOW["hideout"] = {
     "CeladonCity_Gym": "you have the Rainbow Badge: leave with go_to CeladonCity.",
     "CeladonCity": _celadon_hideout,

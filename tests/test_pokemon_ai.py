@@ -12504,6 +12504,44 @@ def test_the_second_snorlax_is_fetched_from_route16(plan):
     assert "WEST" in guide.STAGE_NOW["erika"]["Route7"]
 
 
+def test_the_store_never_sends_us_up_and_down(plan):
+    """피드백(3회차 game3): 돌 사러 2층 <-> 상처약이 적으면 1층. 어느 단계, 어느 돈이든 두 층이 서로를 가리키면 안 된다"""
+    from pokemon_ai import guide
+    D = "CeladonCity_DepartmentStore_"
+    plan.WANT = (7, 143, 46, 84, 58)
+    team = [_mon(8, 35, [57], hp=91, max_hp=91), _mon(58, 21, [52], hp=55, max_hp=55), _mon(47, 33, [202], hp=86, max_hp=86)]
+
+    def at(stage, floor, money, potions, balls=6, stone=0):
+        items = [("SUPER POTION", potions)] * bool(potions) + [("FIRE STONE", 1)] * stone
+        st = _overworld(team, bag={"Items": items, "Poke Balls": [("POKE BALL", balls)]}, map_name=D + floor,
+                        story={"starter": True, "poke_flute": stage == "koga", "snorlax12": stage == "koga"})
+        st.money = money
+        return guide.now_line(stage, st)
+    assert "SUPER POTION and quantity 5" in at("tower", "2F", 9320, 3)
+    assert D + "3F" in at("tower", "2F", 5820, 8) and D + "3F" in at("tower", "2F", 3000, 0)
+    for stage in ("erika", "hideout", "tower", "koga"):
+        for money in (300, 2200, 3000, 5000, 9320, 40000):
+            for potions in (0, 3, 8):
+                for stone in (0, 1):
+                    up, down = at(stage, "1F", money, potions, stone=stone), at(stage, "2F", money, potions, stone=stone)
+                    assert not (D + "2F" in up and D + "1F" in down), (stage, money, potions, stone, up, down)
+
+
+def test_potions_are_bought_before_erika(plan):
+    """피드백(3회차 game1): 민화에게 진 뒤 상처약 2개, $7556 으로 그대로 다시 도전"""
+    from pokemon_ai import guide
+    team = [_mon(3, 38, [75], hp=125, max_hp=125)]
+
+    def at(where, potions, money=7556):
+        st = _overworld(team, bag={"Items": [("SUPER POTION", potions)]}, map_name=where, story={"starter": True})
+        st.x, st.y, st.money = 48, 12, money
+        return guide.now_line("erika", st)
+    D = "CeladonCity_DepartmentStore_"
+    assert "DepartmentStore_1F" in at("CeladonCity", 2) and "2F" in at(D + "1F", 2) and "SUPER POTION and quantity 5" in at(D + "2F", 2)
+    assert "1F" in at(D + "2F", 7) and "go_to CeladonCity (" in at(D + "1F", 7) and "tree" in at("CeladonCity", 7)
+    assert "tree" in at("CeladonCity", 2, money=900)
+
+
 def test_wanted_team_is_trained_first(tmp_path, monkeypatch, plan):
     party = [_mon(9, 50, [57], 99, 99), _mon(41, 40, [44], 99, 99), _mon(46, 39, [10], 99, 99), _mon(34, 30, [30], 99, 99)]
     st = _overworld(party, badges=["Boulder"])

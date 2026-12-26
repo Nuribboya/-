@@ -342,7 +342,12 @@ def _celadon(st, stage: str) -> str:
         floor = here[len(STORE):]
         if floor == "1F" and stone:
             return f"go_to {STORE}2F at x=4, y=2 (the stairs up)."
-        if floor == "2F" and stone and not _potion_plan(st, here):
+        if floor == "2F" and stone:
+            from .advisor import PRICES
+            plan = _potion_plan(st, here)
+            if plan and st.money - plan[1] * PRICES[plan[0]] >= STONE_PRICE:
+                # 피드백(3회차 game3): 타워 단계에서 1층은 '돌 사러 2층', 2층은 (상처약이 적으면) '1층으로' -> 끝없이 오르내림
+                return f"use buy with item {plan[0]} and quantity {plan[1]} (the clerk at x=1, y=8 sells items)."
             return f"go_to {STORE}3F at x=9, y=2 (the stairs up): the {stone} is sold on 4F."
         if floor == "3F":
             return (f"go_to {STORE}4F at x=3, y=2 (the stairs up)." if stone
