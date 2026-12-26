@@ -11793,6 +11793,67 @@ def test_multi_hit_moves_are_worth_all_their_hits():
     assert advisor._real_power(31, dodo) == 45 and advisor._real_power(99, dodo) == 20
 
 
+def test_buy_without_an_item_buys_what_the_guide_names(tmp_path, monkeypatch, plan):
+    """피드백(3회차 game3): 백화점 4층에서 item 없이 buy -> 불꽃의돌 대신 POKE DOLL 5개 ($5000)"""
+    from pokemon_ai import guide
+    from pokemon_ai.agent_items import plain
+    st = _overworld([_mon(58, 20, [52])], map_name="CeladonCity_DepartmentStore_4F")
+    st.money = 6076
+    agent, _bridge = _scripted_agent(tmp_path, monkeypatch, [st])
+    line = ["use buy with item FIRE STONE and quantity 1."]
+    monkeypatch.setattr(guide, "current", lambda s: (0, type("S", (), {"key": "hideout"})()))
+    monkeypatch.setattr(guide, "now_line", lambda key, s: f"RIGHT NOW ({s.map_name}): {line[0]}")
+    assert agent._planned_buy(st) == ("FIRE STONE", 1)
+    line[0] = "go_to CeladonCity_DepartmentStore_3F at x=3, y=2 (the stairs down)."
+    assert agent._planned_buy(st) is None
+    went = []
+    monkeypatch.setattr(agent, "do_go_to", lambda t: went.append(t) or "no")
+    with pytest.raises(ValueError, match="no Poke Balls"):             # 공이 없는 가게: 맨 위 물건을 대신 사지 않는다
+        agent._do_buy(5)
+    assert went == []
+
+
+def _on_stairs(tmp_path, monkeypatch, works_after):
+    """계단 칸 (3,2) 위에서 LEFT 로 나가는 마지막 걸음. works_after(걸음들) 이 참이면 그 걸음에 넘어간다"""
+    from pokemon_ai.agent_walk import Trip
+    agent, _bridge = _scripted_agent(tmp_path, monkeypatch, [_overworld([_mon(58, 20, [52])])])
+    pos, walks = [10, 3, 3, 2], []
+
+    def walk(d, n):
+        walks.append((d, n))
+        if works_after(walks):
+            pos[1] = 2
+            return f"walk {d}: moved 1/{n} tiles, stopped: map changed. Position"
+        if d == "RIGHT":
+            pos[2] += 1
+            return f"walk {d}: moved 1/{n} tiles, stopped: done. Position"
+        return f"walk {d}: moved 0/{n} tiles, stopped: blocked (wall). Position"
+    monkeypatch.setattr(agent, "do_walk", walk)
+    monkeypatch.setattr(agent, "_position", lambda: tuple(pos))
+    monkeypatch.setattr(agent, "_in_battle", lambda: False)
+    monkeypatch.setattr(agent, "_replan", lambda trip: True)
+    monkeypatch.setattr(agent, "_avoid_tile", lambda st, d: None)
+    monkeypatch.setattr(agent, "_spin_map", lambda: False)
+    trip = Trip("celadoncity_departmentstore_3f", "exit", ["LEFT"])
+    return agent, trip, walks, pos
+
+
+def test_stairs_that_did_not_work_are_entered_again(tmp_path, monkeypatch):
+    """피드백(3회차 game2/3): 내려가는 계단 위에서 'LEFT 0' 네 번. 한 칸 비켜섰다가 다시 들어간다"""
+    agent, trip, walks, pos = _on_stairs(tmp_path, monkeypatch, lambda w: w[-2:] == [("RIGHT", 1), ("LEFT", 2)])
+    agent._walk_all(trip)
+    assert walks == [("LEFT", 1), ("RIGHT", 1), ("LEFT", 2)] and trip.path == [] and pos[1] == 2
+    assert "map changed" in trip.log and any("dbg exit" in x for x in trip.log), trip.log
+    agent, trip, walks, pos = _on_stairs(tmp_path, monkeypatch, lambda w: False)      # 끝내 안 되면 멈춘다
+    agent._walk_all(trip)
+    assert trip.path and walks.count(("RIGHT", 1)) == 1 and len(walks) < 9
+    # 이미 넘어가는 중 (조작 잠김): 비켜서지 않고 기다린다
+    agent, trip, walks, pos = _on_stairs(tmp_path, monkeypatch, lambda w: False)
+    monkeypatch.setattr(agent, "_step_in", lambda start: pos.__setitem__(1, 2))
+    agent._walk_all(trip)
+    assert walks == [("LEFT", 1)] and trip.path == []
+
+
 def test_report_says_where_money_went(tmp_path, monkeypatch):
     st = _overworld([_mon(2, 24, [22])], map_name="CeruleanCity_Mart")
     agent, _ = _scripted_agent(tmp_path, monkeypatch, [st])

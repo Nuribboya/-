@@ -721,7 +721,9 @@ class ItemsMixin:
             stock, clerk = stock2 or stock, clerk2 or clerk      # 무지개 백화점 2층: 도구 점원은 TM 점원과 따로
         if not want or want in ("BALL", "BALLS", "POKEBALLS"):
             # 피드백: 연분홍 상점 목록 맨 위는 ULTRA BALL (1200). 공은 이 상점에서 가장 싼 공으로
-            name = next((n for n in stock if n in BALLS), stock[0])
+            name = next((n for n in stock if n in BALLS), None)
+            if name is None:
+                raise ValueError(f"this shop sells no Poke Balls, so nothing was bought. It sells: {', '.join(stock)}.")
         else:
             name = next((n for n in stock if plain(n) == want or plain(n) == want.rstrip("S")), None)
             if name is None:
@@ -785,6 +787,11 @@ class ItemsMixin:
                 raise ValueError("nothing more to buy for the Elite Four here (not enough money). Leave the Mart.")
         if plan is None and "buy with item" in guide.now_line(stage.key, st):
             plan = guide._potion_plan(st, mart)
+        if plan is None:
+            # 피드백(3회차 game3): 백화점 4층 안내는 'buy with item FIRE STONE' 인데 모델이 item 을 빼먹어 목록 맨 위의
+            # POKE DOLL 5개 ($5000) 를 사고 불꽃의돌 값이 모자라게 됨 -> 안내에 적힌 도구와 개수 그대로
+            m = re.search(r"buy with item ([A-Z0-9' ]+?) and quantity (\d+)", guide.now_line(stage.key, st))
+            plan = (m.group(1), int(m.group(2))) if m else None
         return plan
 
     def _close_shop(self) -> None:

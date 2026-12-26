@@ -985,6 +985,8 @@ class WalkMixin:
         """걷다가 막힘 (움직이는 사람 등) -> 다시 계산"""
         if self._battle_stops(trip):
             return False
+        if trip.kind == "exit" and len(trip.path) == 1 and self._retry_exit(trip, d, before):
+            return False
         trip.replans += 1
         if trip.replans > 3:
             return False
@@ -997,6 +999,31 @@ class WalkMixin:
                 # 피드백(game4): 13번도로 다리에서 돌아다니는 트레이너 옆 'UP 0' 을 1초 안에 네 번 -> 비킬 때까지 잠깐 기다린다
                 self.bridge.press("B", hold=2, wait=48)
         return self._replan(trip)
+
+    def _retry_exit(self, trip: Trip, d: str, before: tuple) -> bool:
+        """출구 칸 위에서 마지막 한 걸음이 안 먹었다. 피드백(3회차 game2/3): 무지개시티 저택 옥상 (4,2) 과 백화점 4층 (3,2) 의
+        내려가는 계단에서 'RIGHT 0' / 'LEFT 0' 네 번 (원인 미확인). 이미 넘어가는 중이면 기다리고, 아니면 한 칸 비켜섰다가
+        다시 들어간다. 그때의 상태는 보고서에 남긴다. True = 다음 맵으로 넘어갔거나 배틀이 시작됐다"""
+        def gone() -> bool:
+            if self._position()[:2] == before[:2]:
+                return self._battle_stops(trip)
+            trip.path = []
+            trip.log.append("map changed")
+            return True
+
+        try:
+            locked = self.mem.u8(self.FIELD_LOCKED)
+            trip.log.append(f"dbg exit facing={self._facing() or '?'} locked={locked}")
+        except Exception:
+            return False
+        self._step_in(before)
+        if gone():
+            return True
+        if trip.replans == 0 and "moved 1/" in self.do_walk(OPPOSITE[d], 1) and not gone():
+            self.do_walk(d, 2)
+            trip.log.append(f"stepped {OPPOSITE[d]} and back, {d}")
+            self._step_in(before)
+        return gone()
 
     def _avoid_tile(self, st, d: str) -> None:
         """d 쪽 칸을 잠깐만 피한다 (BAD_TILE_SECONDS). 피드백: 트레이너가 말을 걸어 입력이 막힌 칸까지 영구히 '못 가는 칸'
