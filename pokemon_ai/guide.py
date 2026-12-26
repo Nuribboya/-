@@ -3165,7 +3165,18 @@ def rival_shop(st) -> int:
     return n if n >= 5 else 0
 
 
+FULL_HEALS = 3       # 피드백(3회차 game2/game4): 챔피언로드에서 마비된 채 싸우다 무너짐 (치료약 0개)
+
+
 def cinnabar_shop(st):
+    """홍련섬에서 (살 것, 개수) 또는 None. 회복약을 사러 갔으면 만병통치제부터 챙긴다"""
+    from .advisor import bag_count
+    plan = _cinnabar_potions(st)
+    heals = FULL_HEALS - bag_count(st, ("FULL HEAL",)) if plan else 0
+    return ("FULL HEAL", heals) if heals > 0 and getattr(st, "money", 0) >= CAVE_MONEY else plan
+
+
+def _cinnabar_potions(st):
     """홍련섬에서 (살 것, 개수) 또는 None. 라이벌에게 졌거나, 라이벌은 넘었는데 석영고원에 못 가 본 채 센 회복약이 없을 때.
     피드백(세 게임): 회복약 0개, $30000~$60000 로 챔피언로드에서 전멸. 석영고원의 풀회복약은 2500, 여기 고급상처약은 1200"""
     from .advisor import bag_count

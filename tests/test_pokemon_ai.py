@@ -6318,6 +6318,8 @@ def test_hyper_potions_are_bought_after_losing_to_the_route22_rival(monkeypatch)
     for here in ("Route22", "ViridianCity", "Route1", "PalletTown", "Route21_North", "Route21_South", "CinnabarIsland"):
         assert "HYPER POTION" in now(here) and "FLY" not in now(here), here
     assert "SOUTH" in now("ViridianCity") and "CinnabarIsland_Mart" in now("CinnabarIsland")
+    assert "item FULL HEAL and quantity 3" in now("CinnabarIsland_Mart")
+    st.bag = {"Items": [("FULL HEAL", 3)]}
     assert "item HYPER POTION and quantity 20" in now("CinnabarIsland_Mart")
     # 산 뒤에는 같은 길을 거꾸로
     st.bag = {"Items": [("HYPER POTION", 20)]}
@@ -6350,9 +6352,9 @@ def test_potions_are_bought_after_a_wipe_in_victory_road(tmp_path, monkeypatch):
             break
         assert f"item {plan[0]} and quantity {plan[1]}" in now("CinnabarIsland_Mart") and plan[1] <= 20
         bag[plan[0]] = bag.get(plan[0], 0) + plan[1]
-        st.money -= plan[1] * {"REVIVE": 1500, "HYPER POTION": 1200}[plan[0]]
+        st.money -= plan[1] * {"REVIVE": 1500, "HYPER POTION": 1200, "FULL HEAL": 600}[plan[0]]
         st.bag = {"Items": list(bag.items())}
-    assert st.money >= 0 and bag["REVIVE"] >= 15 and bag["HYPER POTION"] >= 15, bag
+    assert st.money >= 0 and bag["FULL HEAL"] == 3 and bag["REVIVE"] >= 15 and bag["HYPER POTION"] >= 15, bag
     assert "leave" in now("CinnabarIsland_Mart") and "WEST" in now("ViridianCity")
     # 석영고원에 가 봤거나 돈이 없으면 가지 않는다
     st.bag, st.money = {"Items": []}, 5000
@@ -12809,7 +12811,7 @@ def test_pokemon_without_pp_neither_lead_nor_get_the_revive(monkeypatch):
     a.do_use_item = lambda item, i: used.append((item, i)) or "ok"
     assert a._field_patch_up(st) == ""                        # PP 가 있으면 예전처럼: 제일 센 포켓몬이 멀쩡하면 그냥 간다
     for mv in zard.moves:
-        mv.pp = 0
+        mv.pp = 1                                             # OVERHEAT PP 1 만 남아도 싸울 수 있는 포켓몬이 아니다
     a._field_patch_up(st)
     assert used == [("REVIVE", 2)]
     a.mem = type("M", (), {"state": lambda self: st})()
@@ -12820,6 +12822,26 @@ def test_pokemon_without_pp_neither_lead_nor_get_the_revive(monkeypatch):
         mv.pp = 5
     a._ensure_trainee_lead(strongest=True)
     assert opened == [1, 0]
+
+
+def test_paralysis_is_cured_in_victory_road(monkeypatch):
+    """피드백(3회차 game4, 챔피언로드): 마비된 BLASTOISE 가 PP 그대로 턴을 쉬며 160 -> 7"""
+    from pokemon_ai.agent import Agent
+    a, used = Agent.__new__(Agent), []
+    ace = _mon(9, 57, [57], 150, 165)
+    ace.status = "PAR"
+    st = _overworld([ace, _mon(85, 32, [65], 81, 81)], bag={"Items": [("FULL HEAL", 2)]}, map_name="VictoryRoad_2F")
+    a.do_use_item = lambda item, i: used.append((item, i)) or "ok"
+    a._field_patch_up(st)
+    assert used == [("FULL HEAL", 0)]
+    a.do_heal = lambda item: "healed"
+    st.in_battle, st.battle_kind = True, "trainer"
+    st.battle_player, st.battle_enemy = ace, _mon(105, 42, [125], 100, 117)
+    assert "status problem (PAR)" in a._battle_heal(st)
+    st.battle_enemy.hp = 8                                    # 곧 쓰러질 상대면 그냥 때린다
+    assert a._battle_heal(st) == ""
+    st.battle_enemy.hp, st.bag = 100, {"Items": [("HYPER POTION", 2)]}
+    assert a._battle_heal(st) == ""
 
 
 def test_strongest_leads_when_the_route22_rival_waits():

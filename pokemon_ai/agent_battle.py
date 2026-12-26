@@ -825,17 +825,21 @@ class BattleMixin:
         """피드백(4게임 모두): 독수전에서 VENUSAUR 가 HP 20/154 인데 'fight CUT' 만 하다 쓰러짐 (회복약은 heal 도구로만 씀).
         트레이너 배틀에서 가장 센 포켓몬의 HP 가 35% 아래이고 상대가 곧 쓰러질 상태가 아니면 회복약을 먼저 쓴다
         (한 번 길을 걷기 전까지 6번까지: 끝없이 회복만 하지 않게)"""
-        from .advisor import HEAL_HP, bag_count
+        from .advisor import CURES, HEAL_HP, bag_count
         me, foe = st.battle_player, st.battle_enemy
         legend = foe is not None and (foe.species_id in LEGEND_FLAGS
                                       or foe.species_id == entry_plan.SNORLAX and self._want_catch(st))
         if not me or not foe or not ("trainer" in (st.battle_kind or "") or legend) or not me.max_hp or me.hp == 0:
             return ""
-        if not self._next_hit_kills(st) and (me.hp >= me.max_hp * self.BATTLE_HEAL_AT or foe.hp <= foe.max_hp * 0.25):
+        # 피드백(3회차 game4, 챔피언로드): 마비된 BLASTOISE 가 턴을 계속 쉬며 MAROWAK 에게 72 -> 7
+        fixes = CURES.get((me.status or "")[:3], ()) if has_status(me, "PAR", "SLP", "FRZ") else ()
+        sick = bool(fixes and bag_count(st, fixes) and foe.hp > foe.max_hp * 0.25)
+        if not sick and not self._next_hit_kills(st) and (me.hp >= me.max_hp * self.BATTLE_HEAL_AT or foe.hp <= foe.max_hp * 0.25):
             return ""
         # 피드백(game3, 실프 라이벌): BLASTOISE 가 쓰러진 뒤 GLOOM/GOLBAT 이 '가장 센 포켓몬' 이 아니라서 고급상처약 3개를
         # 남기고, 상대 마지막 GROWLITHE 39/87 앞에서 짐 -> 살아 있는 포켓몬 중에서 가장 세면 쓴다
-        if me.level < max((m.level for m in st.party if m.hp > 0), default=0) or not bag_count(st, tuple(HEAL_HP)):
+        if me.level < max((m.level for m in st.party if m.hp > 0), default=0) or not (
+                sick or bag_count(st, tuple(HEAL_HP))):
             return ""
         if self.__dict__.pop("_skip_battle_heal", False):
             return ""
@@ -850,7 +854,8 @@ class BattleMixin:
         if used >= self.BATTLE_HEAL_MAX:
             return ""
         self._battle_heals = used + 1
-        return f"Your {me.species} HP is low ({me.hp}/{me.max_hp}), so a potion was used first: " + self.do_heal("BEST")
+        why = f"has a status problem ({me.status})" if sick else f"HP is low ({me.hp}/{me.max_hp})"
+        return f"Your {me.species} {why}, so {'its cure' if sick else 'a potion'} was used first: " + self.do_heal("BEST")
 
     def do_run(self) -> str:
         st = self._settled()        # '야생의 ... 나타났다!' 가 끝나고 메뉴가 떠야 RUN 이 눌린다

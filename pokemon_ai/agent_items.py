@@ -510,13 +510,18 @@ class ItemsMixin:
     DUNGEON_HEAL_AT = 0.5
 
     def _dungeon_patch_up(self, st) -> str:
-        from .advisor import HEAL_HP
+        from .advisor import CURES, HEAL_HP
         bag = {n: q for n, q in st.bag.get("Items", []) if q > 0}
         fails = self.__dict__.setdefault("_use_fails", {})
         # 피드백(3회차 game2, 챔피언로드 3F): CHARIZARD 의 PP 가 모두 0, LAPRAS 는 기절인데 기력의조각 14개를 든 채 걸음
         # -> 공격할 수 있는 포켓몬을 먼저 살린다
         best = sorted(enumerate(st.party), key=lambda im: (not can_attack(im[1]), -im[1].level, -im[1].max_hp))[:2]
         pots = sorted((n for n in bag if n in HEAL_HP and n not in ("ORAN BERRY", "BERRY JUICE")), key=HEAL_HP.get)
+        for i, m in best:
+            # 피드백(3회차 game4/game2, 챔피언로드): 마비된 채 턴을 계속 쉬며 160 -> 7 까지 맞았다
+            cure = next((c for c in CURES.get((m.status or "")[:3], ()) if bag.get(c) and fails.get((c, i), 0) < 2), "")
+            if m.hp and cure:
+                return f"{m.species} has a status problem ({m.status}), so {cure} was used: " + self.do_use_item(cure, i)
         for k, (i, m) in enumerate(best):
             if m.hp == 0 and k == 0:                        # 기력의조각은 제일 센 포켓몬에게만
                 item = next((n for n in ("REVIVE", "MAX REVIVE") if bag.get(n) and fails.get((n, i), 0) < 2), None)

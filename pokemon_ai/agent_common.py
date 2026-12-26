@@ -38,9 +38,9 @@ def MOVES_NAME(mid: int) -> str:
     return MOVES[mid][0] if mid in MOVES else ""
 
 
-def can_attack(mon) -> bool:
-    """PP 가 남은 공격기가 있는지"""
-    return any(mv.power and mv.pp > 0 for mv in getattr(mon, "moves", None) or [])
+def can_attack(mon, pp: int = 5) -> bool:
+    """공격기 PP 가 더해서 pp 이상 남았는지 (피드백(3회차 game2): OVERHEAT PP 1 만 남은 CHARIZARD 로 챔피언로드를 걸음)"""
+    return sum(mv.pp for mv in getattr(mon, "moves", None) or [] if mv.power) >= pp
 
 
 def has_status(mon, *kinds: str) -> bool:

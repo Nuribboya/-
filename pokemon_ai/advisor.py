@@ -25,8 +25,9 @@ GYMS = [
 HEAL_HP = {"POTION": 20, "SUPER POTION": 50, "HYPER POTION": 200, "MAX POTION": 999, "FULL RESTORE": 999,
            "FRESH WATER": 50, "SODA POP": 60, "LEMONADE": 80, "MOOMOO MILK": 100, "BERRY JUICE": 20,
            "ORAN BERRY": 10, "SITRUS BERRY": 30, "ENERGYPOWDER": 50, "ENERGY ROOT": 200}
-CURES = {"PSN": ("ANTIDOTE", "PECHA BERRY"), "PAR": ("PARLYZ HEAL", "CHERI BERRY"), "SLP": ("AWAKENING", "CHESTO BERRY"),
-         "BRN": ("BURN HEAL", "RAWST BERRY"), "FRZ": ("ICE HEAL", "ASPEAR BERRY")}
+CURES = {"PSN": ("ANTIDOTE", "PECHA BERRY", "FULL HEAL"), "PAR": ("PARLYZ HEAL", "CHERI BERRY", "FULL HEAL"),
+         "SLP": ("AWAKENING", "CHESTO BERRY", "FULL HEAL"), "BRN": ("BURN HEAL", "RAWST BERRY", "FULL HEAL"),
+         "FRZ": ("ICE HEAL", "ASPEAR BERRY", "FULL HEAL")}
 # pret data/maps/<Town>_Mart/scripts.inc 의 pokemart 목록 (위에서부터 순서) / src/data/items.h 가격
 MART_ITEMS = {
     "ViridianCity_Mart": ["POKE BALL", "POTION", "ANTIDOTE", "PARLYZ HEAL"],
