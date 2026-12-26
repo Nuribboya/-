@@ -11485,6 +11485,18 @@ def test_a_hurt_team_heals_on_the_way_to_bill():
     assert "bridge" in guide.now_line("bill", st)
 
 
+def test_the_best_move_is_refilled_before_a_gym():
+    """피드백(3회차 game1): 이상해풀이 덩굴채찍 PP 0 으로 웅의 체육관에 들어감 (몸통박치기 PP 만 남음)"""
+    from pokemon_ai import guide
+    ivy = _mon(2, 17, [33, 22], hp=53, max_hp=53)
+    st = _overworld([ivy, _mon(19, 4, [33])])
+    for pp, words in ((0, ("PokemonCenter", "Pokemon Center", "Nurse")), (10, ("PewterCity_Gym", "go_to Brock", "you are healed"))):
+        ivy.moves[1].pp = pp
+        for name, word in zip(("PewterCity", "PewterCity_Gym", "PewterCity_PokemonCenter_1F"), words):
+            st.map_name = name
+            assert word in guide.now_line("brock", st), (name, pp)
+
+
 def _plan_league(tmp_path, monkeypatch, plan, levels, where="VictoryRoad_2F", at=(46, 11)):
     from pokemon_ai.firered import STORY_FLAGS
     plan.WANT = (4, 131, 50)

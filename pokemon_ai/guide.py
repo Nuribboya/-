@@ -337,9 +337,17 @@ def _potion_plan(st, mart: str):
     return (item, n) if n >= 2 else None
 
 
+def _not_ready(st) -> bool:
+    """관장 전에 센터에 들를지: 다쳤거나, 가장 센 포켓몬의 공격기 하나라도 PP 0. 피드백(3회차 game1): 이상해풀이 덩굴채찍 PP 0
+    인 채로 웅의 체육관에 들어가 몸통박치기로만 싸움 (PP 합계로는 넉넉해 보였다)"""
+    party = [m for m in getattr(st, "party", []) or [] if m.hp > 0]
+    top = max(party, key=lambda m: m.level, default=None)
+    return _hurt(st) or top is not None and any(mv.power and mv.pp == 0 for mv in getattr(top, "moves", None) or [])
+
+
 def _town_with_gym(center: str, gym: str, mart: str | None = None):
     def now(st):
-        if _hurt(st):
+        if _not_ready(st):
             return f"your Pokemon are hurt: go_to {center} and talk to the Nurse first."
         plan = _potion_plan(st, mart) if mart else None
         if plan:
@@ -359,12 +367,12 @@ def _mart_before_gym(town: str):
 
 
 def _gym(town: str, leader: str):
-    return lambda st: (f"your Pokemon are hurt: leave (go_to {town}) and heal at the Pokemon Center first." if _hurt(st)
-                       else f"go_to {leader} and battle (use fight with the BEST MOVE). Beat the trainers in the way.")
+    return lambda st: (f"your Pokemon are hurt: leave (go_to {town}) and heal at the Pokemon Center first."
+                       if _not_ready(st) else f"go_to {leader} and battle (use fight with the BEST MOVE). Beat the trainers in the way.")
 
 
 def _center(town: str):
-    return lambda st: ("go_to Nurse and press A through her text to heal." if _hurt(st)
+    return lambda st: ("go_to Nurse and press A through her text to heal." if _not_ready(st)
                        else f"you are healed: leave with go_to {town}.")
 
 
