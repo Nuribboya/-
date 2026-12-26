@@ -797,6 +797,11 @@ class BattleMixin:
             return ""
         if self.__dict__.pop("_skip_battle_heal", False):
             return ""
+        # 피드백(3회차 game4): 꼬렛은 기절, 어니부기 공격기 PP 0 이라 TAIL WHIP 만 쓰면서 상처약까지 써 질 싸움이 길어졌다
+        # (PP 가 전부 0 이면 STRUGGLE 로 때릴 수 있으니 그때는 회복한다)
+        live = [mv for mv in me.moves if mv.pp > 0]
+        if live and not any(mv.power or plain(mv.name) in ("LEECHSEED", "POISONPOWDER", "TOXIC") for mv in live):
+            return ""
         if foe and (foe.species_id, foe.max_hp) in self.__dict__.get("_bag_failed", set()):
             return ""             # 이 상대 앞에서 가방이 두 번 안 열림 -> 이 상대와는 그냥 싸운다
         used = getattr(self, "_battle_heals", 0)

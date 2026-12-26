@@ -7,6 +7,7 @@
 
 from __future__ import annotations
 
+import json
 import re
 from pathlib import Path
 
@@ -27,6 +28,7 @@ PLANS = {1: (1, NIDORAN, PIKACHU, FLAREON, MANKEY),
          3: (7, SNORLAX, PARAS, DODUO, GROWLITHE),
          4: (7, SNORLAX, DODUO, DIGLETT)}
 MARK = "entry_plan.on"
+HUNTS_FILE = "hunts.json"
 # 풀숲에서 기다리는 곳: 맵 -> (계열들, 단계들, 걸을 줄, 이만큼 돌아도 없으면 그만둠). pret wild_encounters: 피카츄 5%,
 # 니드런♂ 14%, 망키 10%, 디그다 95%, 슬리프 25%, 가디 10%, 두두 35%. 줄은 pret map.bin 의 풀숲/동굴 바닥 (들어온 쪽에서 가까운 곳)
 SPOTS = {"ViridianForest": ((PIKACHU,), ("brock",), [(x, 56) for x in range(31, 42)], 60),
@@ -49,17 +51,38 @@ def begin(workdir: Path, st=None) -> bool:
     """스타팅을 받기 전의 판이면 표시를 남기고 켠다. 표시가 있는 판은 다시 켜도 이어서 켜진다. True = 방금 켰다"""
     global WANT
     game = re.fullmatch(r"game(\d+)", Path(workdir).name)
+    story = getattr(st, "story", None) or {}
+    fresh = st is not None and bool(story) and not story.get("starter") and not st.party and not st.in_battle
+    if fresh and HUNTS:
+        HUNTS.clear()                              # 새 판: 지난 판에서 돈 횟수는 버린다
+        _save_hunts(workdir)
     if WANT or not game:
         return False
     mark = Path(workdir) / MARK
-    story = getattr(st, "story", None) or {}
-    fresh = st is not None and bool(story) and not story.get("starter") and not st.party and not st.in_battle
     if fresh and not mark.exists():
         mark.write_text("on", encoding="utf-8")
     if not mark.exists():
         return False
     WANT = PLANS[(int(game.group(1)) - 1) % len(PLANS) + 1]
+    if not fresh:
+        try:
+            HUNTS.update(json.loads((Path(workdir) / HUNTS_FILE).read_text(encoding="utf-8")))
+        except (OSError, ValueError, TypeError):
+            pass
     return True
+
+
+def _save_hunts(workdir) -> None:
+    try:
+        (Path(workdir) / HUNTS_FILE).write_text(json.dumps(HUNTS), encoding="utf-8")
+    except OSError:
+        pass
+
+
+def hunted(workdir, spot: str) -> None:
+    """풀숲을 한 번 더 돌았다. 업데이트로 AI 가 다시 켜질 때마다 0 부터 세면 '이만큼 돌면 그만' 이 끝나지 않아 파일에 남긴다"""
+    HUNTS[spot] = HUNTS.get(spot, 0) + 1
+    _save_hunts(workdir)
 
 
 def line_of(species_id: int) -> int | None:
@@ -94,9 +117,11 @@ def note(st) -> str:
         return ""
     from .guide import TEAM_LEVEL, to_train
     left, low = missing(st), len(to_train(st))
+    tries = ", ".join(f"{k} {n}/{SPOTS[k][3]}" for k, n in HUNTS.items() if k in SPOTS)
     return (f" | wanted team: {len(WANT) - len(left)}/{len(WANT)}"
             + (f", missing {', '.join(NAMES[f] for f in left)}" if left else "")
-            + (f", {low} below Lv{TEAM_LEVEL}" if low else "" if left else f", all Lv{TEAM_LEVEL}+"))
+            + (f", {low} below Lv{TEAM_LEVEL}" if low else "" if left else f", all Lv{TEAM_LEVEL}+")
+            + (f", hunts {tries}" if tries else ""))
 
 
 # ---- 공략: 추천 엔트리를 얻으러 잠깐 들르는 곳 --------------------------------------------------------------------

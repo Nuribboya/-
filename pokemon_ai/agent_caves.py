@@ -67,7 +67,8 @@ class CavesMixin:
             return ""
         out = self._grass_train(st, grass, here, lambda s: s.map_name != here or not entry_plan.hunting(s),
                                 entry_plan.hunt_note, trainee=False)
-        entry_plan.HUNTS[here] = entry_plan.HUNTS.get(here, 0) + bool(out)
+        if out:
+            entry_plan.hunted(self.workdir, here)
         return out
 
     def _route25_job(self, st) -> str:

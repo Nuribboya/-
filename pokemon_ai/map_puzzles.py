@@ -34,6 +34,11 @@ def _route11(mem, st, sb1, bit):
     return {"r11_beaten": _beaten(ROUTE11_TRAINERS, bit)}
 
 
+def _mt_moon_b2f(mem, st, sb1, bit):
+    # pret MtMoon_B2F/scripts.inc: 괴짜 미구엘 (TRAINER_SUPER_NERD_MIGUEL 170) 을 이긴 뒤 화석 하나를 가져가야 길이 열린다
+    return {"nerd_beaten": bit(TRAINER_FLAGS + 170)}
+
+
 def _hideout_b1f(mem, st, sb1, bit):
     # pret RocketHideout_B1F OnLoad: GRUNT_12 (21,27) 을 이기기 전까지 엘리베이터 쪽과 계단 쪽 사이 바리케이드
     return {"grunt_21_27": bit(TRAINER_FLAGS + 362)}
@@ -114,7 +119,7 @@ def _elevator(mem, st, sb1, bit):
 
 
 BY_MAP = {"VermilionCity_Gym": _vermilion_gym, "Route25": _route25, "VermilionCity": _route11, "Route11": _route11,
-          "RocketHideout_B1F": _hideout_b1f, "RocketHideout_B4F": _hideout_b4f, **dict.fromkeys(SILPH_DOORS, _silph),
+          "MtMoon_B2F": _mt_moon_b2f, "RocketHideout_B1F": _hideout_b1f, "RocketHideout_B4F": _hideout_b4f, **dict.fromkeys(SILPH_DOORS, _silph),
           "CinnabarIsland_Gym": _cinnabar_gym, "CinnabarIsland": _cinnabar, "PalletTown_ProfessorOaksLab": _oaks_lab}
 BY_START = {"PokemonMansion_": _mansion, "SSAnne_": _ss_anne, "VictoryRoad_": _victory_road, "SeafoamIslands_": _seafoam}
 NO_FLAGS = (_ss_anne, _oaks_lab, _elevator)      # 플래그를 못 읽었어도 읽을 수 있는 것

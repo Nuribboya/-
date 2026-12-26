@@ -11386,6 +11386,54 @@ def test_losses_of_the_last_run_do_not_change_the_route(tmp_path, monkeypatch):
     assert guide.drop_old_losses(st) == []                                           # 잘못 읽은 상태로는 지우지 않는다
 
 
+def test_a_beaten_fossil_nerd_is_left_alone():
+    """피드백(3회차 game3 STUCK): 이미 이긴 과학자에게만 6번 말을 걸고 화석을 안 집음"""
+    import types
+    from pokemon_ai import guide, map_puzzles
+    st = _overworld([_mon(8, 19, [55])], badges=["Boulder"], map_name="MtMoon_B2F")
+    st.nearby = ["person at x=13, y=11 (1 UP; to talk: then face UP and press A)"]
+    st.story = {"starter": True}
+    for beaten in (False, True):
+        flags = bytearray(0x200)
+        if beaten:
+            flags[(0x500 + 170) // 8] |= 1 << ((0x500 + 170) % 8)
+        map_puzzles.read(types.SimpleNamespace(var=lambda sb1, v: 0), st, 0, bytes(flags))
+        now = guide.now_line("misty", st)
+        assert st.puzzle == {"nerd_beaten": beaten} and "go_to Fossil at x=13, y=7" in now
+        assert ("go_to person at x=13, y=11" in now) is (not beaten)
+
+
+def test_no_potion_when_nothing_can_hurt_the_foe(tmp_path, monkeypatch):
+    """피드백(3회차 game4): 공격기 PP 0 인데 상처약을 써 가며 TAIL WHIP -> 질 싸움만 길어짐"""
+    st = _battle_state([_mon(8, 18, [33, 39, 55], hp=13, max_hp=49), _mon(19, 3, [33], hp=0)], "trainer",
+                       {"Items": [("POTION", 2)]}, _mon(19, 13, [33], hp=30, max_hp=30))
+    agent, _ = _scripted_agent(tmp_path, monkeypatch, [st])
+    agent.do_heal = lambda *a, **k: "healed"
+    tackle, tail, water = st.battle_player.moves
+    assert "healed" in agent._battle_heal(st)
+    tackle.pp = water.pp = 0
+    assert agent._battle_heal(st) == ""
+    tail.pp = 0                                                    # 전부 0 이면 STRUGGLE 로 때린다
+    assert "healed" in agent._battle_heal(st)
+
+
+def test_hunt_counts_survive_a_restart_but_not_a_new_run(tmp_path, plan):
+    """피드백(3회차 game1): 업데이트로 다시 켜질 때마다 피카츄를 기다린 횟수가 0 이 되어 상록숲을 떠나지 못한다"""
+    home = tmp_path / "game1"
+    home.mkdir()
+    (home / plan.MARK).write_text("on")
+    assert plan.begin(home)
+    for _ in range(3):
+        plan.hunted(home, "ViridianForest")
+    plan.WANT, plan.HUNTS = (), {}
+    assert plan.begin(home) and plan.HUNTS == {"ViridianForest": 3}
+    st = _overworld([_mon(1, 9, [33])], map_name="ViridianForest")
+    assert "hunts ViridianForest 3/60" in plan.note(st)
+    st.party, st.story = [], {"starter": False}
+    plan.begin(home, st)
+    assert plan.HUNTS == {} == json.loads((home / plan.HUNTS_FILE).read_text())
+
+
 def _plan_league(tmp_path, monkeypatch, plan, levels, where="VictoryRoad_2F", at=(46, 11)):
     from pokemon_ai.firered import STORY_FLAGS
     plan.WANT = (4, 131, 50)

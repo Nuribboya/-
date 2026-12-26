@@ -300,6 +300,10 @@ def _mt_moon_b2f(st):
                     "the ladder at x=22, y=18 down to here.")
     # 피드백(game3 STUCK, B2F (13,14)): 화석 두 개가 북쪽 통로 (13,7)(14,7) 를 막고 있다 (pret MtMoon_B2F).
     # 과학자(미구엘)를 이기고 화석 하나를 가져가야 길이 열린다
+    if (getattr(st, "puzzle", None) or {}).get("nerd_beaten"):
+        # 피드백(3회차 game3 STUCK): 이미 이긴 과학자에게 6번 말을 걸었다 ('skip if already beaten' 을 모델이 못 가림)
+        return ("the scientist is beaten, do not talk to him again. go_to Fossil at x=13, y=7, press A and answer YES (A) "
+                "to take it. That opens the path to the exit ladder (x=5, y=10).")
     return ("two FOSSILS block the only path to the exit. go_to person at x=13, y=11 (the scientist) and press A "
             "through his battle (skip if already beaten). Then go_to Fossil at x=13, y=7, press A and answer YES (A) "
             "to take it. Do NOT climb the ladder: the exit ladder (x=5, y=10) opens after you take a fossil.")
