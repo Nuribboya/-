@@ -11784,6 +11784,15 @@ def test_route_10_center_becomes_the_wake_up_point_before_rock_tunnel():
     assert "SOUTH" in now("Route10")
 
 
+def test_multi_hit_moves_are_worth_all_their_hits():
+    """피드백(3회차 game4): 두두가 FURY ATTACK (15 x 평균 3번) 을 지우고 RAGE (20) 를 배웠다"""
+    from pokemon_ai import advisor
+    dodo = _mon(84, 25, [332, 228, 31, 161])                         # AERIAL ACE, PURSUIT, FURY ATTACK, TRI ATTACK
+    assert advisor._forget_choice(dodo, 99, None) is None
+    assert advisor._forget_choice(dodo, 65, None) is not None         # DRILL PECK 은 배운다
+    assert advisor._real_power(31, dodo) == 45 and advisor._real_power(99, dodo) == 20
+
+
 def test_report_says_where_money_went(tmp_path, monkeypatch):
     st = _overworld([_mon(2, 24, [22])], map_name="CeruleanCity_Mart")
     agent, _ = _scripted_agent(tmp_path, monkeypatch, [st])

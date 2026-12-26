@@ -614,7 +614,7 @@ def move_value(mid: int, user_types, gym=None, known: int = 0) -> float:
     if power == 1:  # 위력이 상황에 따라 다른 기술
         power = known if known > 1 else 50
     acc = acc or 100
-    v = power * acc / 100 * (1.5 if mtype in user_types else 1.0)
+    v = power * MULTI_HIT.get(name, 1) * acc / 100 * (1.5 if mtype in user_types else 1.0)
     if effect in ("RECHARGE",):  # 파괴광선류: 다음 턴 쉼
         v *= 0.6
     if effect in ("SKULL_BASH", "SOLAR_BEAM", "RAZOR_WIND", "SKY_ATTACK"):  # 모으는 턴
@@ -795,9 +795,9 @@ def plan_foes(state) -> tuple[str, list[tuple]]:
 
 def _real_power(mid: int, mon) -> int:
     """기술 표의 위력. 표에 1 로만 적힌 기술 (RETURN: 친밀도, MAGNITUDE ...) 은 이 포켓몬이 알고 있으면 읽어 둔 실제 위력, 모르면 60"""
-    power = (MOVES.get(mid) or ("", "", 0))[2] or 0
+    name, _type, power = (MOVES.get(mid) or ("", "", 0))[:3]
     if power != 1:
-        return power
+        return (power or 0) * MULTI_HIT.get(name, 1)       # 피드백(3회차 game4): 두두가 FURY ATTACK (15 x 3번) 을 RAGE (20) 로 바꿈
     known = next((mv.power or 0 for mv in getattr(mon, "moves", None) or [] if mv.id == mid), 0)
     return known if known > 1 else 60
 
