@@ -251,8 +251,9 @@ LEGEND_MAPS = {"SeafoamIslands_B4F": 144, "PowerPlant": 145, "MtEmber_Summit": 1
 LEGEND_SLEEP = frozenset({47, 79, 95, 142, 147, 320})
 LEGEND_PARA = frozenset({78, 86, 137})
 # pret opponents.h: 체육관 밖에서 만나는 센 트레이너. 라이벌 (연구소, 22번도로, 블루시티, 상트앙느호, 포켓몬타워, 실프) 과
-# 비주기 (로켓단 아지트 348, 실프 349)
-STRONG_TRAINERS = frozenset((*range(326, 335), *range(426, 438), 348, 349))
+# 비주기 (로켓단 아지트 348, 실프 349), 사천왕 (410~413), 챔피언 (438~440). 피드백(3회차 game4): 그린에게 세 번 졌는데
+# 보고서에는 며칠 전 22번도로 기록만 나와, 어떻게 졌는지 알 수 없었다
+STRONG_TRAINERS = frozenset((*range(326, 335), *range(410, 414), *range(426, 441), 348, 349))
 
 
 def boss_battle(st) -> bool:

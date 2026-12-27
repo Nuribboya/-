@@ -12756,6 +12756,26 @@ def test_league_battles_spare_pp_for_later_foes(tmp_path, monkeypatch):
         assert agent._pick_move(st, turtle.moves, scores, None, True)[1] == want, where
 
 
+def test_a_loss_to_the_champion_is_in_the_report(tmp_path, monkeypatch):
+    """피드백(3회차 game4): 그린에게 진 과정이 보고서에 없고 22번도로 기록만 남아 있었다. 챔피언로드의 트레이너는 그대로 뺀다"""
+    from pokemon_ai import guide
+    from pokemon_ai.agent_common import boss_battle
+    monkeypatch.setattr(guide, "GYM_LOSSES", {})
+    room = "PokemonLeague_ChampionsRoom"
+    st = _battle_state([_mon(9, 82, [57], 0, 233)], kind="trainer", enemy=_mon(112, 59, [89], 211, 211), map_name=room)
+    for number, want in ((410, True), (413, True), (438, True), (440, True), (409, False), (441, False)):
+        st.foe_trainer = number
+        assert boss_battle(st) is want, number
+    st.foe_trainer = 439
+    agent, _ = _scripted_agent(tmp_path, monkeypatch, [st])
+    agent._doing = ("use SURF",)
+    agent._note_gym_turn(st)
+    agent._record_gym_loss(st)
+    assert guide.GYM_LOSSES == {room: 1}
+    monkeypatch.setattr(guide, "current", lambda s: (20, type("Step", (), {"key": "league", "title": "Become Champion"})()))
+    assert "Blastoise82 0/233 vs Rhydon59 211/211" in agent._gym_loss_text(st)
+
+
 def test_new_runs_skip_the_zapdos_trip(tmp_path, monkeypatch, plan):
     from pokemon_ai import guide
     zap = next(s for s in guide.STAGES if s.key == "zapdos")
