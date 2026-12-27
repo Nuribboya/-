@@ -126,6 +126,11 @@ class FightMixin:
             if mine is None or mine[0] < best[0] * 0.7:
                 note = f" ({moves[slot].name} was weaker here, so the strongest move {best[2]} was used instead)"
                 slot = best[1]
+        if best and best[0] > 0 and str(getattr(st, "map_name", "")).startswith("PokemonLeague_"):
+            from .advisor import spare_slot
+            k = spare_slot(st.battle_player, st.battle_enemy)
+            if k is not None and k != slot and moves[k].pp > moves[slot].pp:
+                slot, note = k, f" ({moves[k].name} needs about as many turns and has more PP left, which nothing refills here)"
         if "trainer" in st.battle_kind:
             slot, note = self._boss_sleep(st, moves) or (slot, note)
         switching = getattr(self, "_no_dmg_switching", False)

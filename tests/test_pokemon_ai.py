@@ -12727,6 +12727,35 @@ def test_revives_are_kept_for_the_strongest_in_the_league(tmp_path, monkeypatch)
     assert between([turtle(228), lax(50)], ("HYPER POTION", 4)) == [("HYPER POTION", 1)]
 
 
+def test_league_battles_spare_pp_for_later_foes(tmp_path, monkeypatch):
+    """피드백(3회차 game4): 챔피언의 RHYDON (물 4배) 앞에서 SURF 0, BLIZZARD 0, RETURN 1. 거의 같은 턴 수면 PP 많은 기술"""
+    from pokemon_ai import advisor
+    turtle = _mon(9, 82, [70, 216, 57, 59], 233, 233)                     # STRENGTH/RETURN/SURF/BLIZZARD
+    turtle.moves[1].power, turtle.stats = 90, (180, 200, 170, 180, 210)
+    for mv, pp in zip(turtle.moves, (15, 20, 6, 5)):
+        mv.pp = pp
+    def foe(sid, hp, stats):
+        m = _mon(sid, 57, [89], hp, 200)
+        m.stats = stats
+        return m
+    kadabra, rhydon = foe(65, 40, (60, 70, 150, 160, 110)), foe(112, 211, (160, 150, 60, 65, 65))
+    assert advisor.spare_slot(turtle, kadabra) == 1                      # 어느 기술이든 한 방 -> PP 20 인 RETURN
+    assert advisor.spare_slot(turtle, rhydon) == 2                       # 바위/땅: SURF 만 한 방
+    turtle.moves[1].pp, turtle.moves[2].pp, turtle.moves[3].pp = 1, 0, 0
+    assert advisor.spare_slot(turtle, rhydon) == 0                       # PP 0 은 세지 않는다
+    venu = _mon(3, 74, [76, 216], 237, 237)                              # SOLAR BEAM 은 두 턴이다
+    venu.moves[1].power, venu.stats = 90, (170, 180, 170, 210, 210)
+    venu.moves[0].pp, venu.moves[1].pp = 10, 2
+    assert advisor.spare_slot(venu, foe(65, 60, (60, 70, 150, 160, 110))) == 1
+    # 리그 방에서만 쓴다
+    turtle.moves[1].pp, turtle.moves[2].pp = 20, 6
+    for where, want in (("PokemonLeague_ChampionsRoom", 1), ("ViridianCity_Gym", 2)):
+        st = _battle_state([turtle], kind="trainer", enemy=kadabra, map_name=where)
+        agent, _ = _scripted_agent(tmp_path, monkeypatch, [st])
+        scores = [(80.0, 0, "STRENGTH"), (90.0, 1, "RETURN"), (140.0, 2, "SURF"), (0.0, 3, "BLIZZARD")]
+        assert agent._pick_move(st, turtle.moves, scores, None, True)[1] == want, where
+
+
 def test_new_runs_skip_the_zapdos_trip(tmp_path, monkeypatch, plan):
     from pokemon_ai import guide
     zap = next(s for s in guide.STAGES if s.key == "zapdos")

@@ -305,6 +305,27 @@ def expected(user, foe, mv) -> float | None:
     return full and full[1] * full[3]
 
 
+SPARE_TURNS = 0.3
+
+
+def spare_slot(user, foe) -> int | None:
+    """거의 같은 턴 수로 쓰러뜨릴 수 있는 기술 중 PP 가 가장 많이 남은 칸 (못 재면 None). 피드백(3회차 game4): 사천왕부터 챔피언까지
+    PP 를 채울 곳이 없는데 센 기술만 써서, 그린의 RHYDON (물 4배) 앞에서 SURF 0, BLIZZARD 0, RETURN 1 이었다.
+    모의 (PP 를 세고 회복약 8개, Lv82): 챔피언까지 깬 비율 0% -> 9%, 목호까지 이긴 비율 55% -> 79%"""
+    turns = {}
+    for k, mv in enumerate(user.moves):
+        hit = expected(user, foe, mv) if mv.pp > 0 and mv.power and "DESTRUCT" not in _plain(mv.name) else 0
+        rate = _hit_chance(user, foe, mv) if hit else 0
+        if hit and rate:
+            turns[k] = -(-foe.hp // max(1, hit / rate)) / rate
+            if _plain(mv.name) in {_plain(n) for n in TWO_TURN} | HIDE_FIRST:
+                turns[k] *= 2
+    if not turns:
+        return None
+    soon = min(turns.values()) + SPARE_TURNS
+    return max((k for k in turns if turns[k] <= soon), key=lambda k: (user.moves[k].pp, -turns[k]))
+
+
 def _damage(user, foe, mv):
     """(최소, 평균, 최대, 명중 확률) 또는 None"""
     us, fs = real_stats(user), real_stats(foe)
