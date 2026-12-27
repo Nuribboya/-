@@ -94,7 +94,7 @@ def goal(st, losses: dict, plan: tuple = ((), {})) -> str:
         if stage and stage.key == "zapdos" and entry_plan.WANT:
             return "Catch Pikachu"
     if stage and stage.key == "league" and guide.ice_trip(st):
-        return "Get Blizzard for Lapras"
+        return "Get Blizzard for Lance"
     return GOALS.get(stage.key, stage.title) if stage else "The game is beaten!"
 
 

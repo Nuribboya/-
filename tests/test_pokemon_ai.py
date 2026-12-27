@@ -9834,7 +9834,7 @@ def test_screen_progress_and_goal_follow_the_guide(tmp_path):
     assert ss.progress(a) >= 4 > 2 > ss.progress(b) >= 1
     assert ss.progress(_snap("Route3", _TURBO, 8, clear=True)) == 9.0
     assert ss.goal(b, {}) == "Beat Misty"
-    assert ss.goal(_blizzard_state(), {}) == "Get Blizzard for Lapras"
+    assert ss.goal(_blizzard_state(), {}) == "Get Blizzard for Lance"
     assert ss.goal(_blizzard_state(tm14=True), {}) == "Become Champion"
     assert [ss.nice_name(x) for x in ("LT. SURGE", "FARFETCH'D", "MR. MIME")] == ["Lt. Surge", "Farfetch'd", "Mr. Mime"]
     keep = dict(guide.GYM_LOSSES)
@@ -12657,6 +12657,39 @@ def test_full_heal_cures_the_strongest_between_league_rooms(tmp_path, monkeypatc
     assert "PAR" in agent._field_patch_up(room) and used == [("FULL HEAL", 1)]
     turtle.status, lax.status = "", "PAR"
     assert agent._field_patch_up(room) == "" and len(used) == 1               # 약한 포켓몬에게는 쓰지 않는다
+
+
+def test_blastoise_fetches_blizzard_for_lance(tmp_path, monkeypatch):
+    """피드백(3회차 game4): 거북왕 Lv73~76 으로 목호까지 네 번 가서 네 번 졌다. 얼음 기술이 없으면 눈보라를 가져와 배운다"""
+    from pokemon_ai import guide
+    def turtle(level=77, last=56):                                        # STRENGTH/RETURN/SURF/HYDRO PUMP
+        m = _mon(9, level, [70, 216, 57, last], 220, 220)
+        m.moves[1].power = 90
+        return m
+    dodrio, lapras = _mon(85, 37, [19, 161], 92, 92), _mon(131, 29, [54, 34, 109, 195], 116, 116)
+    def at(where, mon, **story):
+        st = _blizzard_state(where, **story)
+        st.party = [mon, dodrio, lapras]
+        return st
+    center = at("IndigoPlateau_PokemonCenter_1F", turtle())
+    assert guide.ice_trip(center) and "BLIZZARD" in guide.now_line("league", center)
+    assert not guide.ice_trip(at("IndigoPlateau_Exterior", turtle(69)))             # 아직 목호까지 갈 레벨이 아니다
+    assert not guide.ice_trip(at("IndigoPlateau_Exterior", turtle(last=59)))        # 이미 안다
+    assert not guide.ice_trip(at("IndigoPlateau_Exterior", turtle(), tm14=True))
+    # 모델이 바로 칸나에게 가려 해도 먼저 가져온다. 가져왔거나 다쳤으면 그대로
+    agent, _ = _scripted_agent(tmp_path, monkeypatch, [center])
+    now = [center]
+    agent.mem.state = lambda: now[0]
+    assert agent._train_first("PokemonLeague_LoreleisRoom") == "IndigoPlateau_Exterior"
+    now[0] = at("IndigoPlateau_Exterior", turtle())
+    assert agent._train_first("PokemonLeague_LoreleisRoom") == "CinnabarIsland"
+    now[0] = at("IndigoPlateau_PokemonCenter_1F", turtle(), tm14=True)
+    assert agent._train_first("PokemonLeague_LoreleisRoom") == "PokemonLeague_LoreleisRoom"
+    # 가르칠 때: 라프라스가 아니라 거북왕에게, 하이드로펌프 자리에 (파도타기가 있다)
+    st = at("PokemonMansion_B1F", turtle(), tm14=True)
+    st.bag = {"TMs & HMs": [("TM14", 1)], "Key Items": [("TM CASE", 1)]}
+    assert agent._tm_to_teach(st) == "BLIZZARD"
+    assert agent._teach_plan(st, "BLIZZARD", "BEST")[1:] == (59, 0, 3)
 
 
 def test_new_runs_skip_the_zapdos_trip(tmp_path, monkeypatch, plan):

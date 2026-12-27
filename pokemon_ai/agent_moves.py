@@ -208,7 +208,7 @@ class MovesMixin:
     # 사용자 요청: 썬더에 전기 공격기가 없으면 번개, 라프라스에 얼음 공격기가 없으면 눈보라 (목호전).
     # pret: 썬더는 Lv85 THUNDER 전에는 THUNDERSHOCK 뿐 (야생 Lv50 은 이미 잊음), 라프라스는 Lv31 ICE BEAM
     TYPE_TMS = (("THUNDERBOLT", 145, "ELECTR"), ("THUNDER", 145, "ELECTR"),
-                ("ICE BEAM", 131, "ICE"), ("BLIZZARD", 131, "ICE"))
+                ("ICE BEAM", 131, "ICE"), ("BLIZZARD", 131, "ICE"), ("BLIZZARD", 9, "ICE"))
     HM_MOVE_IDS = frozenset({15, 19, 57, 70, 127, 148, 249, 291})  # 게임이 지우지 못하게 하는 HM 기술
 
     def _tm_to_teach(self, st) -> str:
@@ -323,7 +323,7 @@ class MovesMixin:
     # 기술마다 배울 수 있는 종 (여기 없는 TM 은 advisor.plan_tm 이 포켓몬까지 정해 준다)
     TEACH_SPECIES = {"CUT": CUT_SPECIES, "SURF": SURF_SPECIES, "STRENGTH": STRENGTH_SPECIES, "FLY": FLY_SPECIES,
                      "GIGA DRAIN": GIGA_DRAIN_SPECIES, "RETURN": RETURN_SPECIES, "SECRET POWER": RETURN_SPECIES,
-                     "THUNDERBOLT": {145}, "THUNDER": {145}, "ICE BEAM": {131}, "BLIZZARD": {131}}
+                     "THUNDERBOLT": {145}, "THUNDER": {145}, "ICE BEAM": {131}, "BLIZZARD": {131, 9}}
 
     def _teach_plan(self, st, move: str, forget: str) -> tuple:
         """누구에게 무엇을 지우고 가르칠지: (HM/TM 이름, 기술 번호, 파티 칸, 지울 기술 칸 또는 None)"""
@@ -396,6 +396,12 @@ class MovesMixin:
         # 사용자 요청: 자속 공격기는 하나 남기고, 같은 자속 타입의 약한 기술이 있으면 그걸 지운다 (advisor 와 같은 규칙)
         from .advisor import _forget_choice, next_gym
         from .gamedata import MOVES
+        # 파도타기가 있는데 PP 5 인 하이드로펌프도 있으면 그 자리에 (모의, 거북왕 Lv77 + 눈보라: 은혜갚기를 지우면 목호까지
+        # 64%, 하이드로펌프를 지우면 82%)
+        for k, mv in enumerate(mon.moves):
+            if mv.id not in self.HM_MOVE_IDS and mv.power and MOVES.get(mv.id, (0,) * 5)[4] <= 5 and any(
+                    o.id != mv.id and o.type == mv.type and o.power >= 80 for o in mon.moves):
+                return k
         try:
             pick = _forget_choice(mon, move_id, next_gym(st))
         except Exception:

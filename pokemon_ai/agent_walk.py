@@ -594,6 +594,12 @@ class WalkMixin:
             st = self.mem.state()
             if st.map_name == "IndigoPlateau_PokemonCenter_1F" and not guide.league_ready(st):
                 return "Nurse" if guide._hurt(st) else "IndigoPlateau_Exterior"
+        if any(k in target.lower() for k in ("lorelei", "pokemonleague")):
+            from . import guide
+            st = self.mem.state()
+            if st.map_name.startswith("IndigoPlateau_") and guide.ice_trip(st) and not guide._hurt(st):
+                # 눈보라를 먼저 (들어가면 이기거나 질 때까지 못 나온다). 센터에서는 밖으로, 밖에서는 홍련섬으로
+                return "IndigoPlateau_Exterior" if st.map_name.endswith("_1F") else "CinnabarIsland"
         return target
 
     def _planned_tree(self, target: str) -> str:

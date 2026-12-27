@@ -3255,13 +3255,16 @@ STAGE_NOW["league"].setdefault("CinnabarIsland_PokemonCenter_1F", _center("Cinna
 #   1F 계단 (10,13) -> 2F 계단 (9,3) [꺼짐일 때만 닿는다: 켜져 있으면 석상 (2,16)] -> 3F 석상 (12,5) 켜기 -> 구멍 (18,18) ->
 #   1F 계단 (25,27) -> 지하 석상 (24,29) 끄기 -> TM14 -> 석상 (24,29) 켜기 -> 계단 (34,29) -> 1F 옆문 (34,33)
 ICE_BEAM_LEVEL = 31      # pret level_up_learnsets.h: 그보다 낮은 라프라스는 곧 스스로 배운다
-_WHY_ICE = "your LAPRAS has no Ice move, and Ice does 4x damage to Lance's DRAGONITE: TM14 BLIZZARD "
+# 피드백(3회차 game4): 거북왕 Lv73~76 으로 목호까지 네 번 가서 네 번 다 졌다 (파도타기는 드래곤에게 반감). 모의: 풀피로 목호전만
+# 할 때 하이드로펌프 -> 눈보라면 Lv77 65% -> 97%, 물기 -> 눈보라면 Lv68 7% -> 77%. 목호까지 갈 만한 레벨이 되면 가지러 간다
+ICE_TURTLE = 70
+_WHY_ICE = "your strong Water Pokemon has no Ice move, and Ice does 4x damage to Lance's DRAGONITE: TM14 BLIZZARD "
 
 
 def ice_trip(st) -> bool:
     """눈보라를 가지러 가야 하는지 (석영고원에 가 봤고, 홍련섬까지 날아갔다 올 수 있을 때)"""
     return bool(league_ready(st) and _fly_indigo(st) and _s(st, "map_CinnabarIsland") and not _s(st, "tm14")
-                and any(m.species_id == 131 and m.level >= ICE_BEAM_LEVEL
+                and any((m.species_id == 131 and m.level >= ICE_BEAM_LEVEL or m.species_id == 9 and m.level >= ICE_TURTLE)
                         and not any(mv.power and mv.type == "ICE" for mv in m.moves) for m in st.party))
 
 
@@ -3296,10 +3299,10 @@ def _ice_mansion(floor: str):
             if opens(25, 27):
                 return ("go_to PokemonMansion_B1F at x=25, y=27 (stairs down)" +
                         (" and press the switch there: it opens the side door." if leave else
-                         ": TM14 BLIZZARD for LAPRAS is in the basement."))
+                         ": TM14 BLIZZARD is in the basement."))
             if leave:
                 return "go_to CinnabarIsland (the door at the bottom) and leave the mansion."
-            return "go_to PokemonMansion_2F at x=10, y=13 (stairs up), on the way to TM14 BLIZZARD for LAPRAS."
+            return "go_to PokemonMansion_2F at x=10, y=13 (stairs up), on the way to TM14 BLIZZARD."
         if floor == "2F":
             if leave and opens(6, 14):
                 return "go_to PokemonMansion_1F at x=6, y=14 (stairs down) and leave the mansion."
@@ -3320,7 +3323,7 @@ def _ice_mansion(floor: str):
         if not leave and on == stairs:
             return statue(24, 29, "opens the way to TM14 BLIZZARD")
         if not leave:
-            return "go_to Poke Ball at x=23, y=4 and press A: it is TM14 BLIZZARD for LAPRAS."
+            return "go_to Poke Ball at x=23, y=4 and press A: it is TM14 BLIZZARD."
         if not stairs:
             return statue(27, 5, "opens the way to the stairs")
         if not on:                                               # 1F 옆문은 켜져 있을 때만 이어진다
