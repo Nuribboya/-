@@ -420,7 +420,7 @@ class Agent(WalkMixin, CavesMixin, FightMixin, BattleMixin, ItemsMixin, MovesMix
         try:
             from .advisor import BALLS, HEAL_HP, bag_count
             # 피드백: 상처약/볼 개수와 HP 가 안 나와 전멸/막힘 원인을 추측만 했다 -> 가진 것만, HP 와 함께
-            names = ("REVIVE", "MAX REVIVE") + tuple(HEAL_HP)
+            names = ("REVIVE", "MAX REVIVE", "FULL HEAL") + tuple(n for n in HEAL_HP if n != "FULL HEAL")
             have = [f"{n.title()} {c}" for n in names for c in (bag_count(state, (n,)),) if c]
             return ("bag: " + (", ".join(have) or "no healing items") + f", balls {bag_count(state, BALLS)}"
                     + " | HP " + " ".join(f"{m.hp}/{m.max_hp}{getattr(m, 'status', '') or ''}" for m in state.party))

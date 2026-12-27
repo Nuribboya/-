@@ -12692,6 +12692,13 @@ def test_blastoise_fetches_blizzard_for_lance(tmp_path, monkeypatch):
     assert agent._teach_plan(st, "BLIZZARD", "BEST")[1:] == (59, 0, 3)
 
 
+def test_the_report_shows_full_heals():
+    """피드백(3회차 game4): 거북왕이 마비된 채인데 만병통치제가 남았는지 보고서로 알 수 없었다"""
+    from pokemon_ai.agent import Agent
+    st = _overworld([_mon(9, 78, [57])], bag={"Items": [("FULL HEAL", 2), ("REVIVE", 1)]})
+    assert "Revive 1, Full Heal 2" in Agent._league_bag_note(st)
+
+
 def test_new_runs_skip_the_zapdos_trip(tmp_path, monkeypatch, plan):
     from pokemon_ai import guide
     zap = next(s for s in guide.STAGES if s.key == "zapdos")
