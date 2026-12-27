@@ -12803,6 +12803,28 @@ def test_the_loss_log_names_the_move_that_really_ran(tmp_path, monkeypatch):
     assert "STRENGTH" not in agent._gym_turns[-1]
 
 
+def test_blastoise_swaps_earthquake_for_return_before_the_league(tmp_path, monkeypatch):
+    """피드백(3회차 game3): 풀피로 목호 앞에 서고도 PP 가 바닥남. 지진은 비행 포켓몬에게 안 통하고 TM27 은 가방에 남아 있었다"""
+    st = _blizzard_state("PokemonLeague_LoreleisRoom")
+    st.party = [_mon(85, 38, [19, 161], 98, 98), _mon(9, 82, [70, 59, 57, 89], 237, 237)]
+    st.bag["TMs & HMs"], st.bag["Key Items"] = [("TM27", 1)], [("TM CASE", 1)]
+    agent, _ = _scripted_agent(tmp_path, monkeypatch, [st])
+    assert agent._tm_to_teach(st) == "RETURN"
+    assert agent._teach_plan(st, "RETURN", "BEST") == ("TM27", 216, 1, 3)
+    assert agent._league_return(st)
+    agent._tm_banned = {("TM27", 216)}
+    assert agent._league_return(st) is None                          # 두 번 실패하면 그만둔다
+    agent._tm_banned = set()
+    turtle = st.party[1]
+    st.party[1] = _mon(9, 82, [70, 44, 57, 89], 237, 237)
+    assert agent._league_return(st) is None                          # 눈보라가 먼저다
+    st.party[1] = turtle
+    st.bag["TMs & HMs"] = [("TM27", 0)]
+    assert agent._league_return(st) is None
+    st.bag["TMs & HMs"], st.badges = [("TM27", 1)], list(st.badges)[:7]
+    assert agent._league_return(st) is None                          # 체육관이 남았으면 지진을 둔다
+
+
 def test_new_runs_skip_the_zapdos_trip(tmp_path, monkeypatch, plan):
     from pokemon_ai import guide
     zap = next(s for s in guide.STAGES if s.key == "zapdos")

@@ -211,6 +211,21 @@ class MovesMixin:
                 ("ICE BEAM", 131, "ICE"), ("BLIZZARD", 131, "ICE"), ("BLIZZARD", 9, "ICE"))
     HM_MOVE_IDS = frozenset({15, 19, 57, 70, 127, 148, 249, 291})  # 게임이 지우지 못하게 하는 HM 기술
 
+    def _league_return(self, st):
+        """피드백(3회차 game3): 거북왕이 목호전을 HP 235/235 로 시작하고도 PP 가 바닥나 졌다. 지진 (PP 10) 은 목호의 비행 포켓몬에게
+        안 통하는데 가방에 TM27 이 남아 있었다. 사천왕만 남았으면 눈보라를 아는 거북왕의 지진을 은혜갚기 (PP 20) 로 바꾼다.
+        모의 (Lv82, 300판): 목호까지 61% -> 77%, 챔피언까지 0% -> 10%"""
+        from .advisor import next_gym
+        tm, mid = self.TMS["RETURN"]
+        if (tm, mid) in self.__dict__.get("_tm_banned", ()) or not any(n == tm and q > 0 for n, q in st.bag.get("TMs & HMs", [])):
+            return None
+        slot = max(range(len(st.party)), key=lambda i: st.party[i].level)
+        ids = [mv.id for mv in st.party[slot].moves]
+        if st.party[slot].species_id != 9 or not {57, 59, 89} <= set(ids) or mid in ids \
+                or (next_gym(st) or ("league",))[0] != "league":
+            return None
+        return 0, tm, mid, slot, ids.index(89), "RETURN for BLASTOISE (more PP for the Elite Four, replaces EARTHQUAKE)"
+
     def _tm_to_teach(self, st) -> str:
         """가방의 좋은 TM 을 가장 센 포켓몬에게 (지금은 GIGA DRAIN)."""
         tms = [n for n, q in st.bag.get("TMs & HMs", []) if q > 0]
@@ -228,7 +243,7 @@ class MovesMixin:
         banned = self.__dict__.setdefault("_tm_banned", set())
         try:
             # 사용자(2회차): 리자몽/거북왕 포함 모든 포켓몬이 자속 공격기를 갖게 (없으면 먼저), 그다음 팀 전체 최적 배치
-            plan = (stab_tm_plan(st, banned=banned) or plan_tm(st, banned=banned)
+            plan = (self._league_return(st) or stab_tm_plan(st, banned=banned) or plan_tm(st, banned=banned)
                     or spare_tm_plan(st, banned=banned) or plan_tm(st, banned=banned, spend=True))
         except Exception:
             plan = None
