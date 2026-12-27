@@ -365,7 +365,9 @@ class Agent(WalkMixin, CavesMixin, FightMixin, BattleMixin, ItemsMixin, MovesMix
                 return
             me, foe = st.battle_player, st.battle_enemy
             if me and foe:
-                line = (f"{self._doing[0][:24]}: {me.species.title()}{me.level} {me.hp}/{me.max_hp} vs "
+                # 피드백(3회차 game1): 모델이 말한 RETURN 만 적혀, 라프라스 HP 가 왜 안 줄었는지 (수면가루?) 알 수 없었다
+                real = self.__dict__.get("_real_move")
+                line = (f"{f'use {real}' if real else self._doing[0][:24]}: {me.species.title()}{me.level} {me.hp}/{me.max_hp} vs "
                         f"{foe.species.title()}{foe.level} {foe.hp}/{foe.max_hp}")
                 if not log or log[-1] != line:
                     log.append(line)
@@ -717,7 +719,7 @@ class Agent(WalkMixin, CavesMixin, FightMixin, BattleMixin, ItemsMixin, MovesMix
         return out
 
     def execute(self, name: str, args: dict) -> str:
-        self._idle_pick = False
+        self._idle_pick, self._real_move = False, ""
         self.set_doing(self.describe(name, args))
         evo = self._finish_evolution()
         if evo:

@@ -416,8 +416,11 @@ def exchange(me, foe):
     if not me or not foe or not me.moves or not foe.moves:
         return None
     def best(user, target):
-        hits = [expected(user, target, mv) for mv in user.moves if mv.power and mv.pp != 0 and not _self_ko(mv)]
-        return None if not hits or any(h is None for h in hits) else max(hits)
+        # 피드백(3회차 game1): 두 턴짜리 SOLARBEAM 을 한 턴으로 세어, 라프라스와의 싸움을 실제의 두 배로 유리하게 보았다.
+        # 우리 것만 절반으로 센다 (상대 것은 한 번에 맞는 데미지가 중요하다). 기술 점수 (_move_scores) 와 같은 기준
+        hits = [(expected(user, target, mv), user is me and mv.name.upper() in TWO_TURN)
+                for mv in user.moves if mv.power and mv.pp != 0 and not _self_ko(mv)]
+        return None if not hits or any(h is None for h, _ in hits) else max(h / 2 if slow else h for h, slow in hits)
     deal, take = best(me, foe), best(foe, me)
     if deal is None or take is None:
         return None

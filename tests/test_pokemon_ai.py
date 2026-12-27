@@ -12776,6 +12776,33 @@ def test_a_loss_to_the_champion_is_in_the_report(tmp_path, monkeypatch):
     assert "Blastoise82 0/233 vs Rhydon59 211/211" in agent._gym_loss_text(st)
 
 
+def test_two_turn_moves_count_as_two_turns_in_a_matchup():
+    """피드백(3회차 game1): SOLARBEAM 을 한 턴으로 세어 교체와 재우기 판단이 틀렸다. 상대의 기술은 맞는 데미지 그대로 센다"""
+    from pokemon_ai import advisor
+    venu, lapras = _mon(3, 77, [76], 246, 246), _mon(131, 54, [58], 220, 220)
+    venu.stats, lapras.stats = (146, 148, 143, 174, 174), (113, 107, 86, 113, 123)
+    beam = advisor.expected(venu, lapras, venu.moves[0])
+    assert abs(advisor.exchange(venu, lapras)[0] - 220 / (beam / 2)) < 1e-6
+    assert abs(advisor.exchange(lapras, venu)[1] - 220 / beam) < 1e-6
+
+
+def test_the_loss_log_names_the_move_that_really_ran(tmp_path, monkeypatch):
+    """피드백(3회차 game1): 기록에는 모델이 말한 기술만 적혀, 규칙이 바꿔 낸 기술을 알 수 없었다"""
+    turtle = _mon(9, 82, [70, 57], 233, 233)
+    turtle.moves[0].pp, turtle.moves[1].pp, turtle.stats = 15, 6, (180, 200, 170, 180, 210)
+    foe = _mon(65, 57, [94], 40, 200)
+    foe.stats = (60, 70, 150, 160, 110)
+    st = _battle_state([turtle], kind="trainer", enemy=foe, map_name="PokemonLeague_ChampionsRoom")
+    st.foe_trainer = 438
+    agent, _ = _scripted_agent(tmp_path, monkeypatch, [st])
+    agent.execute("fight", {"move": "SURF"})
+    agent._note_gym_turn(st)
+    assert agent._gym_turns[-1].startswith("use STRENGTH: Blastoise82"), agent._gym_turns
+    agent.execute("press_buttons", {"buttons": ["A"]})
+    agent._note_gym_turn(st)
+    assert "STRENGTH" not in agent._gym_turns[-1]
+
+
 def test_new_runs_skip_the_zapdos_trip(tmp_path, monkeypatch, plan):
     from pokemon_ai import guide
     zap = next(s for s in guide.STAGES if s.key == "zapdos")

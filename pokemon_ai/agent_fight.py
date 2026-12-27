@@ -56,8 +56,8 @@ class FightMixin:
             self._fail_streak = 0
         self._fight_sig, self._fight_slot = sig, slot
         self._battle_menu_reset()
+        name = self._real_move = moves[slot].name if slot < len(moves) else f"move {slot + 1}"
         self._press_move(slot, 20)
-        name = moves[slot].name if slot < len(moves) else f"move {slot + 1}"
         st = self._watch_move(st, slot)
         over = st.battle_enemy and st.battle_enemy.hp == 0 or st.party and not any(m.hp > 0 for m in st.party)
         down = self._foe_down(st) if st.in_battle and over else None
