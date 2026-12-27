@@ -12699,6 +12699,34 @@ def test_the_report_shows_full_heals():
     assert "Revive 1, Full Heal 2" in Agent._league_bag_note(st)
 
 
+def test_revives_are_kept_for_the_strongest_in_the_league(tmp_path, monkeypatch):
+    """피드백(3회차 game4, 칸나 방): 거북왕 Lv80 이 싸우는데 한 턴과 기력의조각을 잠만보 Lv38 에게 썼다"""
+    turtle = lambda hp=200: _mon(9, 80, [57], hp, 228)
+    lax = lambda hp: _mon(143, 38, [34], hp, 171)
+    dug = lambda hp: _mon(51, 38, [89], hp, 77)
+    foe = _mon(80, 52, [57], hp=121, max_hp=176)
+    agent, _ = _scripted_agent(tmp_path, monkeypatch, [_overworld([turtle()])])
+    agent._open_bag_item = lambda *a: pytest.fail("used a Revive")
+    party = [turtle(), lax(0), dug(77)]
+    st = _battle_state(party, kind="trainer", map_name="PokemonLeague_LoreleisRoom", active=party[0], enemy=foe,
+                       bag={"Items": [("REVIVE", 3)]})
+    assert agent._league_revive(st) == ""
+    # 방 사이: 센 포켓몬 먼저. 약한 포켓몬은 LEAGUE_KEEP 개보다 많을 때와, 대신 나갈 포켓몬이 하나도 없을 때만
+    used = []
+    agent.do_use_item = lambda item, i, k=None: used.append((item, i)) or "ok"
+    def between(team, *items):
+        used.clear()
+        agent._field_patch_up(_overworld(team, bag={"Items": list(items)}, map_name="PokemonLeague_LoreleisRoom"))
+        return list(used)
+    assert between([lax(0), turtle(0), dug(77)], ("REVIVE", 1)) == [("REVIVE", 1)]
+    assert between([turtle(228), lax(0), dug(77)], ("REVIVE", 3)) == []
+    assert between([turtle(228), lax(0), dug(77)], ("REVIVE", 4)) == [("REVIVE", 1)]
+    assert between([turtle(228), lax(0), dug(0)], ("REVIVE", 3)) == [("REVIVE", 1)]
+    assert between([turtle(100), lax(50)], ("HYPER POTION", 1)) == [("HYPER POTION", 0)]
+    assert between([turtle(228), lax(50)], ("HYPER POTION", 3)) == []
+    assert between([turtle(228), lax(50)], ("HYPER POTION", 4)) == [("HYPER POTION", 1)]
+
+
 def test_new_runs_skip_the_zapdos_trip(tmp_path, monkeypatch, plan):
     from pokemon_ai import guide
     zap = next(s for s in guide.STAGES if s.key == "zapdos")

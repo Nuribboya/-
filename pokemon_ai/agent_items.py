@@ -373,6 +373,13 @@ class ItemsMixin:
     # 지금 싸우는 포켓몬이 HP 절반 이상 (한 턴 버틸 수 있음) 일 때 한 턴을 써서 살린다.
     # pret: 배틀 가방 -> Items -> 도구 -> USE -> 파티 화면 (배틀 순서: 싸우는 포켓몬이 첫 칸) -> 기절한 포켓몬
     LEAGUE_REVIVE_HP = 0.5
+    # 피드백(3회차 game4, 칸나 방): 거북왕 Lv80 이 싸우는데 한 턴과 기력의조각을 잠만보 Lv38 에게 썼다. 이기는 건 제일 센 포켓몬이니
+    # 그보다 LEAGUE_WEAK 넘게 낮은 포켓몬에게는 배틀 중에 안 쓰고, 방 사이에도 LEAGUE_KEEP 개씩은 센 포켓몬 몫으로 남긴다
+    LEAGUE_WEAK, LEAGUE_KEEP = 15, 3
+
+    @classmethod
+    def _league_weak(cls, st, mon) -> bool:
+        return mon.level < max(m.level for m in st.party) - cls.LEAGUE_WEAK
 
     def _league_revive(self, st) -> str:
         if not (getattr(st, "in_battle", False) and str(getattr(st, "map_name", "")).startswith("PokemonLeague_")):
@@ -392,7 +399,8 @@ class ItemsMixin:
         fails, foe = self.__dict__.setdefault("_use_fails", {}), getattr(st.battle_enemy, "species_id", 0)
         key = lambda i: ("battle revive", i, foe)           # 두 번 안 되면 이 상대에게만 그만둔다
         down = [(i, m) for i, m in enumerate(st.party)
-                if i != active and m.hp == 0 and m.level >= top[-1] and fails.get(key(i), 0) < 2]
+                if i != active and m.hp == 0 and m.level >= top[-1] and not self._league_weak(st, m)
+                and fails.get(key(i), 0) < 2]
         if not down:
             return ""
         idx, mon = max(down, key=lambda im: im[1].level)
@@ -548,9 +556,13 @@ class ItemsMixin:
         bag = {n: q for n, q in st.bag.get("Items", []) if q > 0}
         fails = self.__dict__.setdefault("_use_fails", {})
         party = list(enumerate(st.party))
+        revs = bag.get("MAX REVIVE", 0) + bag.get("REVIVE", 0)
+        alone = sum(m.hp > 0 for m in st.party) < 2          # 센 포켓몬이 쓰러졌을 때 대신 나가 줄 한 마리는 있어야 살릴 수 있다
         for rev in ("MAX REVIVE", "REVIVE"):
             if bag.get(rev):
                 for i, m in sorted(party, key=lambda im: -im[1].level):
+                    if m.hp == 0 and self._league_weak(st, m) and revs <= self.LEAGUE_KEEP and not (alone and revs > 1):
+                        continue
                     if m.hp == 0 and fails.get((rev, i), 0) < 2:
                         return (f"Before the next battle: {m.species} has fainted, so {rev} was used: "
                                 + self.do_use_item(rev, i))
@@ -562,8 +574,11 @@ class ItemsMixin:
         pots = sorted((n for n in bag if n in HEAL_HP and n not in ("ORAN BERRY", "BERRY JUICE")), key=HEAL_HP.get)
         # 사용자 요청: 사천왕 방이 끝날 때마다 가능한 한 모두 풀피로 (전엔 절반 아래만). 레벨 높은 포켓몬부터, 깎인 만큼을
         # 채우는 가장 작은 약 (없으면 가장 센 약). 한 번에 하나 쓰고, go_to 마다 다시 불려 다 찰 때까지 반복
+        strong = sum(q for n, q in bag.items() if HEAL_HP.get(n, 0) >= 200)
         for i, m in sorted(party, key=lambda im: -im[1].level):
             if 0 < m.hp < m.max_hp:
+                if self._league_weak(st, m) and strong <= self.LEAGUE_KEEP:
+                    continue
                 miss = m.max_hp - m.hp
                 ok = [n for n in pots if fails.get((n, i), 0) < 2]
                 if not ok:
