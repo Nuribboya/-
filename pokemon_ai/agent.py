@@ -727,7 +727,7 @@ class Agent(WalkMixin, CavesMixin, FightMixin, BattleMixin, ItemsMixin, MovesMix
         if name != "go_to":
             self._nav_in_battle = False
         last = getattr(self, "_last_state", None)
-        scene = (self._refuse_bill(last) or self._island_scene(last)) if last is not None else ""
+        scene = (self._refuse_bill(last) or self._hall_of_fame(last) or self._island_scene(last)) if last is not None else ""
         if scene:
             return scene + "Continue with your plan."
         if last is not None and name not in ("fight", "catch", "run_away", "switch", "heal", "learn"):

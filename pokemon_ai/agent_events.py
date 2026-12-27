@@ -346,6 +346,14 @@ class EventsMixin:
             self.bridge.press(button, hold=6, wait=60)
         return bool(done())
 
+    def _hall_of_fame(self, st) -> str:
+        """피드백(3회차 game3 STUCK): 챔피언을 이기고 전당에 들어왔는데 오박사의 글이 열린 채로 go_to 와 learn 만 40번 -> 클리어가
+        기록되지 않았다. 이 방은 처음부터 끝까지 저절로 흐르는 장면이니 (pret PokemonLeague_HallOfFame) 클리어가 될 때까지 B 로 넘긴다"""
+        if st.map_name != "PokemonLeague_HallOfFame" or st.game_clear:
+            return ""
+        done = self._press_until("B", lambda: self.mem.state().game_clear, 90)
+        return "(Read Professor Oak's text: the Hall of Fame!) " if done else "(Still reading Professor Oak's text.) "
+
     def _island_scene(self, st) -> str:
         """피드백(game3 STUCK): 2의섬 게임코너에서 들어가자마자 시작되는 긴 대화를 A 한 번씩 12턴. 저절로 시작되는 장면은
         끝날 때까지 B 로 넘긴다 (이 장면들에는 YES/NO 가 없다). 장면이 안 끝나면 두 번까지만 하고 모델에게 맡긴다"""

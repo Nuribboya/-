@@ -12825,6 +12825,23 @@ def test_blastoise_swaps_earthquake_for_return_before_the_league(tmp_path, monke
     assert agent._league_return(st) is None                          # 체육관이 남았으면 지진을 둔다
 
 
+def test_the_hall_of_fame_text_is_read_whatever_the_model_picks(tmp_path, monkeypatch):
+    """피드백(3회차 game3 STUCK): 오박사의 글이 열린 채로 go_to/learn 만 40번 -> 클리어가 기록되지 않음"""
+    st = _overworld([_mon(9, 86, [70], 68, 249)], badges=fr.BADGE_NAMES, map_name="PokemonLeague_HallOfFame")
+    agent, bridge = _scripted_agent(tmp_path, monkeypatch, [st])
+    presses = []
+    def press(button, **kw):
+        presses.append(button)
+        st.game_clear = len(presses) >= 12
+    bridge.press = press
+    agent._last_state = st
+    out = agent.execute("learn", {"forget": "SURF"})
+    assert st.game_clear and set(presses) == {"B"} and len(presses) == 12 and "Hall of Fame" in out
+    assert agent._hall_of_fame(st) == "" and len(presses) == 12              # 클리어된 뒤에는 누르지 않는다
+    st.game_clear, st.map_name = False, "PokemonLeague_ChampionsRoom"
+    assert agent._hall_of_fame(st) == ""
+
+
 def test_new_runs_skip_the_zapdos_trip(tmp_path, monkeypatch, plan):
     from pokemon_ai import guide
     zap = next(s for s in guide.STAGES if s.key == "zapdos")
