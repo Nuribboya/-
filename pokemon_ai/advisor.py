@@ -23,6 +23,15 @@ GYMS = [
     ("giovanni", "Giovanni", ("GROUND",), ("GROUND",)),
     ("league", "the Elite Four (Lorelei first)", ("ICE", "WATER"), ("ICE", "WATER")),
 ]
+# 능력을 10% 올려 주는 배지: 공격, 방어, 특공과 특방 (pret pokemon.c: 1번째, 5번째, 7번째. 두 게임이 같다)
+_BADGE_UP = ("Boulder", "Soul", "Volcano")
+if R.name == "emerald":
+    _BADGE_UP = ("Stone", "Balance", "Mind")
+    GYMS = [("roxanne", "Roxanne", ("ROCK",), ("ROCK",)), ("brawly", "Brawly", ("FIGHT",), ("FIGHT",)),
+            ("wattson", "Wattson", ("ELECTR",), ("ELECTR",)), ("flannery", "Flannery", ("FIRE",), ("FIRE",)),
+            ("norman", "Norman", ("NORMAL",), ("NORMAL",)), ("winona", "Winona", ("FLYING",), ("FLYING",)),
+            ("tate", "Tate and Liza", ("PSYCHC",), ("PSYCHC",)), ("juan", "Juan", ("WATER",), ("WATER", "ICE")),
+            ("league", "the Elite Four (Sidney first)", ("DARK",), ("DARK",))]
 
 HEAL_HP = {"POTION": 20, "SUPER POTION": 50, "HYPER POTION": 200, "MAX POTION": 999, "FULL RESTORE": 999,
            "FRESH WATER": 50, "SODA POP": 60, "LEMONADE": 80, "MOOMOO MILK": 100, "BERRY JUICE": 20,
@@ -230,9 +239,9 @@ def _before_roll(user, foe, mv, power) -> int:
     phys = mv.type in PHYSICAL
     a, d = us[0 if phys else 3], fs[1 if phys else 4]
     badge_u, badge_f = getattr(user, "badges", ()), getattr(foe, "badges", ())
-    if ("Boulder" if phys else "Volcano") in badge_u:      # 배지는 우리 포켓몬만 10%
+    if _BADGE_UP[0 if phys else 2] in badge_u:      # 배지는 우리 포켓몬만 10%
         a = a * 110 // 100
-    if ("Soul" if phys else "Volcano") in badge_f:
+    if _BADGE_UP[1 if phys else 2] in badge_f:
         d = d * 110 // 100
     item, kind = getattr(user, "item", 0), user.species_id
     if TYPE_ITEMS.get(item, ("",))[0] == mv.type:

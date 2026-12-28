@@ -187,7 +187,7 @@ def previous_advice(workdir: Path, limit: int = 1200) -> str:
     return path.read_text(encoding="utf-8")[:limit].strip()
 
 
-REFLECT_PROMPT = """The play session is over. Below is the report of what you did in this run of Pokemon FireRed.
+REFLECT_PROMPT = """The play session is over. Below is the report of what you did in this run of Pokemon {game}.
 Write a short retrospective with exactly these two sections and nothing else. Do not call any tools.
 
 ### SUMMARY_KO

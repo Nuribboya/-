@@ -14,6 +14,7 @@ import io
 import json
 import os
 import shlex
+import shutil
 import socket
 import subprocess
 import sys
@@ -21,6 +22,8 @@ import time
 import urllib.request
 import zipfile
 from pathlib import Path
+
+from .rom import R
 
 BASE = Path(__file__).resolve().parent.parent  # pokemon_ai 폴더가 들어 있는 폴더
 CONFIG = BASE / "pokemon_ai_run" / "autostart.json"
@@ -322,6 +325,46 @@ class OneWindow:
             return 0
 
 
+def emerald_setup(root: Path, exe: Path, count: int) -> list[str] | None:
+    """에메랄드 전용 폴더에 에뮬레이터와 롬을 복사해 두고 켤 명령을 만든다. 파이어레드의 게임 목록과 세이브는 건드리지 않는다.
+    세이브와 이어하기도 이 폴더에 쌓인다"""
+    from .emerald_check import SHA1, find_rom
+    place = root / "emulator"
+    place.mkdir(parents=True, exist_ok=True)
+    rom, mine = place / "emerald.gba", place / exe.name
+    good = lambda p: p.is_file() and hashlib.sha1(p.read_bytes()).hexdigest() == SHA1
+    if not good(rom):
+        home = Path.home()
+        print("에메랄드 롬을 찾는 중입니다 (이 폴더, 바탕 화면, 다운로드)...")
+        found = find_rom([BASE, home / "OneDrive" / "Desktop", home / "Desktop", home / "Downloads", Path("C:/GBA")])
+        if not found or not good(found):
+            print("에메랄드 영문판(미국) 롬을 찾지 못했습니다. 바탕 화면이나 다운로드 폴더에 .gba 파일을 두고 다시 실행해 주세요.")
+            return None
+        shutil.copyfile(found, rom)
+    if not mine.is_file() or mine.read_bytes() != exe.read_bytes():
+        shutil.copy2(exe, mine)
+    sound = exe.with_name("gbaemu_sound.txt")
+    if sound.is_file() and not (place / sound.name).exists():
+        shutil.copyfile(sound, place / sound.name)
+    return [str(mine), *[str(rom)] * (count or EMERALD_GAMES)]
+
+
+EMERALD_GAMES = 4
+
+
+def running_game(port: int) -> str:
+    """켜져 있는 에뮬레이터의 게임 코드 ('BPRE' 파이어레드, 'BPEE' 에메랄드). 못 읽으면 ''"""
+    from .bridge import MGBABridge
+    try:
+        b = MGBABridge("127.0.0.1", port, timeout=5)
+        try:
+            return b.game_code()
+        finally:
+            b.close()
+    except Exception:
+        return ""
+
+
 def open_agent_window(cmd: list[str], title: str) -> subprocess.Popen:
     if sys.platform == "win32":
         # 새 콘솔 창: 오류가 나도 창이 남도록 cmd /k
@@ -345,7 +388,14 @@ def run_autostart(mode: str = "free", count: int = 0, base_port: int = 8888, emu
         return 1
 
     # 1) 에뮬레이터
+    if R.name == "emerald":                      # 기록, 세이브, 교훈을 파이어레드와 섞지 않는다
+        home = Path(workdir_root) if Path(workdir_root).is_absolute() else BASE / workdir_root
+        workdir_root = str(home / "emerald")
     if port_open(base_port):
+        code = running_game(base_port)
+        if code and R.code not in code:
+            print(f"지금 켜져 있는 에뮬레이터는 다른 게임입니다 ({code}). 에뮬레이터 창을 Esc 로 끄고 다시 실행해 주세요.")
+            return 1
         print("에뮬레이터가 이미 AI 연결 모드로 켜져 있습니다.")
     else:
         cfg = load_config()
@@ -363,7 +413,13 @@ def run_autostart(mode: str = "free", count: int = 0, base_port: int = 8888, emu
         if "--auto-update" in extra:
             refresh_emulator(path)
         print(f"에뮬레이터 실행: {path}")
-        emu_cmd = [str(path)] + shlex.split(emu_args, posix=sys.platform != "win32")
+        front = [str(path)]
+        if R.name == "emerald":
+            front = emerald_setup(Path(workdir_root), path, count)
+            if not front:
+                return 1
+            path = Path(front[0])
+        emu_cmd = front + shlex.split(emu_args, posix=sys.platform != "win32")
         if one_window:  # 에뮬레이터는 게임 창만 (검은 콘솔 창 없이). 출력은 기록 파일로
             log_dir = BASE / "pokemon_ai_run"
             log_dir.mkdir(parents=True, exist_ok=True)

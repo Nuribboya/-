@@ -13,8 +13,9 @@ from .firered import (DIR_NAMES, G_MAP_HEADER, G_OBJECT_EVENTS, MAP_OFFSET, MB_C
 from .maps import map_name
 from .pathing import (OPPOSITE, STEP, MapGrid, compress, edge_tiles, is_rom, neighbours, read_connections, route_to,
                       warp_kind)
+from .rom import R
 
-GFX_BOULDER = 97              # OBJ_EVENT_GFX_PUSHABLE_BOULDER: 챔피언로드 바위 밀기 (boulders.py)
+GFX_BOULDER = R.GFX_BOULDER              # OBJ_EVENT_GFX_PUSHABLE_BOULDER: 챔피언로드 바위 밀기 (boulders.py)
 SIGN_SEEN = 8                 # 표지판/기계는 이만큼 가까워야 목록에 보인다 (길은 멀어도 남긴다)
 NO_PATH = "; no walkable path from here"
 

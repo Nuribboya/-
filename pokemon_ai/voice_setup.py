@@ -14,6 +14,8 @@ import sys
 import urllib.request
 from pathlib import Path
 
+from .rom import home as shared
+
 BASE = "https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.0/"
 FILES = {   # 저장할 이름: (받을 이름, sha256)
     "kokoro.onnx": ("kokoro-v1.0.int8.onnx", "6e742170d309016e5891a994e1ce1559c702a2ccd0075e67ef7157974f6406cb"),
@@ -27,7 +29,7 @@ VC = "https://aka.ms/vs/17/release/vc_redist.x64.exe"
 
 
 def home(root: Path) -> Path:
-    return Path(root) / "voice"
+    return shared(root) / "voice"
 
 
 def python_of(env: Path) -> Path:

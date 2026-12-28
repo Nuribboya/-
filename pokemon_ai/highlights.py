@@ -21,6 +21,8 @@ from pathlib import Path
 
 from .bridge import BridgeError, EmulatorGone
 
+from .rom import R
+
 ASSETS = Path(__file__).resolve().parent / "highlight_assets"
 CLIP_SECONDS = 110         # 에뮬레이터는 최근 2분을 갖고 있다
 AFTER = 6.0                # 초: 순간이 지난 뒤 이만큼 더 담는다
@@ -31,6 +33,18 @@ LEADERS = {"Boulder": "BROCK", "Cascade": "MISTY", "Thunder": "LT. SURGE", "Rain
            "Marsh": "SABRINA", "Volcano": "BLAINE", "Earth": "GIOVANNI"}
 GYMS = {"PewterCity": "BROCK", "CeruleanCity": "MISTY", "VermilionCity": "LT. SURGE", "CeladonCity": "ERIKA",
         "FuchsiaCity": "KOGA", "SaffronCity": "SABRINA", "CinnabarIsland": "BLAINE", "ViridianCity": "GIOVANNI"}
+
+if R.name == "emerald":
+    LEADERS = {"Stone": "ROXANNE", "Knuckle": "BRAWLY", "Dynamo": "WATTSON", "Heat": "FLANNERY", "Balance": "NORMAN", "Feather": "WINONA",
+               "Mind": "TATE AND LIZA", "Rain": "JUAN"}
+    GYMS = {"RustboroCity": "ROXANNE", "DewfordTown": "BRAWLY", "MauvilleCity": "WATTSON", "LavaridgeTown": "FLANNERY",
+            "PetalburgCity": "NORMAN", "FortreeCity": "WINONA", "MossdeepCity": "TATE AND LIZA", "SootopolisCity": "JUAN"}
+
+
+def gym_town(name: str) -> str:
+    """체육관 맵이면 그 마을 ('LavaridgeTown_Gym_1F' -> 'LavaridgeTown'), 아니면 ''"""
+    m = re.fullmatch(r"(\w+?)_Gym(?:_B?1F)?", str(name))
+    return m.group(1) if m and m.group(1) in GYMS else ""
 
 
 def folder(root: Path) -> Path:
@@ -78,8 +92,8 @@ class Moments:
             return dict(kind="badge", rank=8, leader=LEADERS.get(sorted(new)[0], "THE GYM"), gym=st.map_name,
                         count=len(now["badges"]))
         if now["down"] and not old["down"]:
-            town = str(st.map_name).replace("_Gym", "")
-            gym = str(st.map_name) if str(st.map_name).endswith("_Gym") and town in GYMS else ""
+            town = gym_town(st.map_name)
+            gym = str(st.map_name) if town else ""
             return dict(kind="down", rank=6 if gym else 4, gym=gym, leader=GYMS.get(town, "") if gym else "",
                         foe=now["foe"] or old["foe"])
         if owned == old["owned"] + 1 and len(old["party"]) == len(now["party"]):

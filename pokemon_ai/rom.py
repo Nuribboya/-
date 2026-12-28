@@ -8,6 +8,7 @@
 from __future__ import annotations
 
 import os
+from pathlib import Path
 from types import SimpleNamespace
 
 # 이름: (파이어레드, 에메랄드)
@@ -68,6 +69,8 @@ ADDRESSES = {
     "CB2_EVOLUTION_BEGIN": (0x080CDD18, 0x0813D9B0),
     "CB2_EVOLUTION_LOAD": (0x080CE0E8, 0x0813DD7C),
     "CB2_EVOLUTION": (0x080CE710, 0x0813E3A4),
+    "CB2_STARTER": (None, 0x081341E0),  # CB2_StarterChoose: 가방에서 볼 셋이 나온 화면
+    "TASK_STARTER": (None, 0x0813425C),  # Task_HandleStarterChooseInput: 고르는 중. data[0] = 커서
     "TASK_PC_MENU": (0x0808C39C, 0x080C7268),
     "TASK_MULTICHOICE": (0x0809CC98, 0x080E2058),  # 파이어레드의 이름은 Task_MultichoiceMenu_HandleInput
     # ROM: 배틀 글 (gBattlescriptCurrInstr 가 여기면 그 질문이 떠 있다)
@@ -108,6 +111,8 @@ SAVE = {
                     (("Items", 0x560, 30), ("Key Items", 0x5D8, 30), ("Poke Balls", 0x650, 16),
                      ("TMs & HMs", 0x690, 64), ("Berries", 0x790, 46))),
 }
+# 사람 그림 번호 (pret event_objects.h): 파도타기 중인 주인공, 괴력으로 미는 바위
+PEOPLE = {"SURF_GFX": ((2, 9), (2, 92)), "GFX_BOULDER": (97, 87)}
 # 메뉴 화면의 짜임
 MENUS = {
     # (주머니 번호의 자리와 바이트 수, 커서[], 스크롤[], 주머니 수). pret item_menu.h
@@ -140,8 +145,14 @@ GAMES = {"firered": (0, "BPRE"), "emerald": (1, "BPEE")}
 def table(game: str) -> SimpleNamespace:
     """한 게임의 숫자들. R.PLAYER_PARTY 처럼 읽는다"""
     col, code = GAMES[game]
-    return SimpleNamespace(name=game, code=code, CONTROLLER_SCREENS=SCREENS[col],
-                           **{k: v[col] for k, v in {**ADDRESSES, **SAVE, **MENUS, **TILES}.items()})
+    return SimpleNamespace(name=game, code=code, title={"firered": "FireRed", "emerald": "Emerald"}[game], CONTROLLER_SCREENS=SCREENS[col],
+                           **{k: v[col] for k, v in {**ADDRESSES, **SAVE, **PEOPLE, **MENUS, **TILES}.items()})
+
+
+def home(root) -> Path:
+    """사용자가 한 번 넣어 둔 것 (토큰, 목소리, 후원 기록) 이 있는 폴더. 에메랄드 기록은 pokemon_ai_run/emerald 에 따로 쌓지만 이것들은 같이 쓴다"""
+    root = Path(root)
+    return root.parent if root.name == "emerald" else root
 
 
 R = table(os.environ.get("POKEMON_GAME", "").strip().lower() or "firered")

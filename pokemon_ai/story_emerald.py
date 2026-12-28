@@ -9,6 +9,7 @@ from __future__ import annotations
 from typing import Callable, NamedTuple
 
 from . import entry_plan, world
+from .rom import R
 
 BADGE_NAMES = ["Stone", "Knuckle", "Dynamo", "Heat", "Balance", "Feather", "Mind", "Rain"]
 STORY_FLAGS = {
@@ -23,7 +24,9 @@ STORY_FLAGS = {
         "SlateportCity", "MauvilleCity", "RustboroCity", "FortreeCity", "LilycoveCity", "MossdeepCity", "SootopolisCity", "EverGrandeCity"))},
 }
 # 플래그가 아니라 숫자로 남는 것 (vars.h)
-VARS = {"petalburg_gym": 0x4085, "sootopolis": 0x405E, "elite4": 0x409C}
+VARS = {"petalburg_gym": 0x4085, "sootopolis": 0x405E, "elite4": 0x409C,
+        # 오프닝: 집 (트럭 1~2, 엄마 3, 시계 4~5, 텔레비전 6, 끝 7), 라이벌 (만남 3), 101번도로 (구해 줘 2), 연구소 (볼 고름 2)
+        "intro": 0x4092, "town": 0x4050, "met_rival": 0x408D, "route101": 0x4060, "lab": 0x4084}
 
 # pret include/constants/event_objects.h OBJ_EVENT_GFX_* -> 화면 글과 go_to 에서 부르는 이름
 GFX_NAMES = {
@@ -78,6 +81,7 @@ def read(mem, st, sb1: int) -> None:
     if not st.in_intro:
         for name, var in VARS.items():
             st.story[name] = mem.var(sb1, var)
+        st.story["girl"] = mem.u8(mem.u32(R.SAVE_BLOCK2_PTR) + 8) == 1      # 어느 집이 우리 집인지
 
 
 class Stage(NamedTuple):
@@ -234,6 +238,25 @@ def _shop_line(st) -> str:
     return f"{buy}, then go on." if st.map_name in MART_ITEMS else f"go_to {st.map_name}_Mart first and {buy}."
 
 
+def opening(st) -> str:
+    """스타팅을 받기 전, 집과 옆집에서 할 일 (pret LittlerootTown/scripts.inc 의 상태 설명). 다 했으면 ''"""
+    s, here = st.story, st.map_name
+    ours, theirs, ball = ("Mays", "Brendans", 3) if s.get("girl") else ("Brendans", "Mays", 5)
+    home, next_door, intro = f"LittlerootTown_{ours}House", f"LittlerootTown_{theirs}House_2F", s.get("intro", 0)
+    if here == "InsideOfTruck":
+        return "walk RIGHT 3 steps to get out of the truck."
+    if intro in (1, 2, 3):
+        return "press A to listen to Mom."
+    if intro in (4, 5):
+        return "set the clock on the wall of your room." if here.endswith("2F") else "your clock has to be set: " + way(st, {f"{home}_2F"})
+    if intro == 6:
+        return "press A to watch TV with Mom." if here.endswith("1F") else "Mom is calling: " + way(st, {f"{home}_1F"})
+    if intro >= 7 and s.get("met_rival", 0) < 3 and not s.get("town"):
+        return (f"go_to Poke Ball at x={ball}, y=4 and press A: your rival comes in." if here == next_door
+                else "meet your rival next door: " + way(st, {next_door}))
+    return ""
+
+
 def now_line(stage: Stage, st) -> str:
     from .guide import _hurt
     here = st.map_name
@@ -244,6 +267,8 @@ def now_line(stage: Stage, st) -> str:
         if back := way(st, centers):
             return "your team is hurt, heal first: " + back
     if line := _shop_line(st):
+        return line
+    if stage.key == "starter" and (line := opening(st)):
         return line
     if stage.key == "starter" and here in stage.at:
         from .entry_emerald import STARTER_KEYS

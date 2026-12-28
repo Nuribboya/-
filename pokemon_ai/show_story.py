@@ -16,9 +16,10 @@ from pathlib import Path
 from . import entry_plan, guide
 from .advisor import map_key
 from .gamedata import SPECIES, WILD
-from .highlights import GYMS, Moments
+from .highlights import GYMS, Moments, gym_town
 from .maps import MAP_NAMES
 from .personas import character
+from .rom import R
 
 
 # ---- 보스 --------------------------------------------------------------------------
@@ -37,9 +38,32 @@ BOSSES: dict[int, Boss] = {n: Boss(name, kind) for name, kind, ids in (
     ("BLAINE", "leader", (419,)), ("SABRINA", "leader", (420,)), ("GIOVANNI", "leader", (350,)),
     ("GIOVANNI", "boss", (348, 349)), ("THE CHAMPION", "champion", (438, 439, 440, 739, 740, 741)),
     ("THE RIVAL", "rival", (*range(326, 335), *range(426, 438)))) for n in ids}
+if R.name == "emerald":
+    BOSSES = {n: Boss(name, kind) for name, kind, ids in (
+        ("SIDNEY", "elite", (261,)),
+        ("PHOEBE", "elite", (262,)),
+        ("GLACIA", "elite", (263,)),
+        ("DRAKE", "elite", (264,)),
+        ("ROXANNE", "leader", (265, 770, 771, 772, 773)),
+        ("BRAWLY", "leader", (266, 774, 775, 776, 777)),
+        ("WATTSON", "leader", (267, 778, 779, 780, 781)),
+        ("FLANNERY", "leader", (268, 782, 783, 784, 785)),
+        ("NORMAN", "leader", (269, 786, 787, 788, 789)),
+        ("WINONA", "leader", (270, 790, 791, 792, 793)),
+        ("TATE AND LIZA", "leader", (271, 794, 795, 796, 797)),
+        ("JUAN", "leader", (272, 798, 799, 800, 801)),
+        ("WALLACE", "champion", (335,)),
+        ("MAXIE", "boss", (601, 602, 734)),
+        ("ARCHIE", "boss", (34,)),
+        ("STEVEN", "boss", (804,)),
+        ("WALLY", "rival", (519, 656, 657, 658, 659, 660)),
+        ("THE RIVAL", "rival", (520, 521, 522, 523, 524, 525, 526, 527, 528, 529, 530, 531, 532, 533, 534, 535, 536, 537, 592, 593, 599, 600, 661, 662, 663, 664, 665, 666, 768, 769)),
+        ) for n in ids}
 KINDS = {b.name: b.kind for b in BOSSES.values()}
 LEGENDS = {143: "SNORLAX", 144: "ARTICUNO", 145: "ZAPDOS", 146: "MOLTRES", 150: "MEWTWO"}
-GYM_OF = {leader: f"{town}_Gym" for town, leader in GYMS.items()}
+if R.name == "emerald":
+    LEGENDS = {404: "KYOGRE", 405: "GROUDON", 406: "RAYQUAZA"}
+GYM_OF = {leader: f"{town}_Gym" + {"LavaridgeTown": "_1F", "SootopolisCity": "_1F"}.get(town, "") for town, leader in GYMS.items()}
 
 
 def boss_of(st) -> Boss | None:
@@ -61,6 +85,24 @@ GOALS = {"starter": "Pick a starter", "parcel": "Deliver Oak's parcel", "brock":
          "silph": "Free Silph Co.", "sabrina": "Beat Sabrina", "zapdos": "Catch Zapdos", "blaine": "Beat Blaine",
          "giovanni": "Beat Giovanni", "articuno": "Catch Articuno", "hm02": "Learn Fly", "league": "Become Champion"}
 
+LAST_ROOMS, LAST_ROAD = ("e4_lorelei", "e4_bruno", "e4_agatha", "e4_lance", "e4_champ"), ("Route23", "VictoryRoad", "IndigoPlateau", "PokemonLeague")
+NEW_GAME = entry_plan.NEW_GAME
+if R.name == "emerald":
+    _LEGS = (("starter", "rival103", "pokedex", "dad", "roxanne"), ("cut", "goods", "goods_back", "pokenav", "letter", "brawly"),
+             ("shipyard", "goods_given", "wattson"), ("smash", "meteor", "chimney", "flannery"), ("norman",),
+             ("surf", "strength", "weather", "fly", "scope", "winona"), ("orb", "groudon", "harbor", "submarine", "tate"),
+             ("space", "dive", "kyogre", "origin", "rayquaza", "waterfall", "juan"))
+    GOALS = {"starter": "Pick a starter", "rival103": "Beat the rival", "pokedex": "Get the Pokédex", "dad": "Meet Dad in Petalburg",
+             "cut": "Get Cut", "goods": "Chase Team Aqua", "goods_back": "Return the Devon Goods", "pokenav": "Meet Mr. Stone",
+             "letter": "Find Steven", "shipyard": "Visit the shipyard", "goods_given": "Meet Captain Stern", "smash": "Get Rock Smash",
+             "meteor": "Reach Meteor Falls", "chimney": "Stop Team Magma", "surf": "Get Surf", "strength": "Get Strength",
+             "weather": "Save the Weather Institute", "fly": "Get Fly", "scope": "Get the Devon Scope", "orb": "Climb Mt. Pyre",
+             "groudon": "Raid the Magma Hideout", "harbor": "Meet Captain Stern", "submarine": "Raid the Aqua Hideout",
+             "space": "Defend the Space Center", "dive": "Get Dive", "kyogre": "Stop Archie", "origin": "Find Wallace",
+             "rayquaza": "Wake Rayquaza", "waterfall": "Get Waterfall", "tate": "Beat Tate and Liza", "league": "Become Champion",
+             **{k: f"Beat {k.title()}" for k in ("roxanne", "brawly", "wattson", "flannery", "norman", "winona", "juan")}}
+    LAST_ROOMS, LAST_ROAD = ("e4_sidney", "e4_phoebe", "e4_glacia", "e4_drake"), ("VictoryRoad", "EverGrandeCity")
+
 
 @contextlib.contextmanager
 def _plan_of(plan: tuple):
@@ -79,8 +121,8 @@ def progress(st) -> float:
         return 9.0
     total = sum(sum(bool(_STAGES[k].done(st)) for k in leg) / len(leg) for leg in _LEGS)
     if len(st.badges) == 8:
-        beaten = sum(bool(st.story.get(k)) for k in ("e4_lorelei", "e4_bruno", "e4_agatha", "e4_lance", "e4_champ"))
-        near = str(st.map_name).startswith(("Route23", "VictoryRoad", "IndigoPlateau", "PokemonLeague"))
+        beaten = sum(bool(st.story.get(k)) for k in LAST_ROOMS)
+        near = str(st.map_name).startswith(LAST_ROAD)
         return 8.0 + 0.1 * near + 0.17 * beaten
     return min(total, 7.95)
 
@@ -101,7 +143,8 @@ def goal(st, losses: dict, plan: tuple = ((), {})) -> str:
 # ---- 장소 이름 ----------------------------------------------------------------------
 _NICE = {"SSAnne": "S.S. Anne", "MtMoon": "Mt. Moon", "MtEmber": "Mt. Ember", "DiglettsCave": "Diglett's Cave",
          "SilphCo": "Silph Co.", "DepartmentStore": "Dept. Store", "PokemonCenter": "Pokémon Center",
-         "PlayersHouse": "Home", "RivalsHouse": "Rival's House", "ProfessorOaksLab": "Oak's Lab", "Mart": "Poke Mart",
+         "PlayersHouse": "Home", "RivalsHouse": "Rival's House", "BrendansHouse": "Brendan's House", "MaysHouse": "May's House",
+         "ProfessorBirchsLab": "Birch's Lab", "InsideOfTruck": "Moving Truck", "MtPyre": "Mt. Pyre", "MtChimney": "Mt. Chimney", "ProfessorOaksLab": "Oak's Lab", "Mart": "Poke Mart",
          "LoreleisRoom": "Lorelei's Room", "BrunosRoom": "Bruno's Room", "AgathasRoom": "Agatha's Room",
          "LancesRoom": "Lance's Room", "ChampionsRoom": "Champion's Room", "HallOfFame": "Hall of Fame",
          "MrFujisHouse": "Mr. Fuji's House", "CopycatsHouse": "Copycat's House", "WardensHouse": "Warden's House",
@@ -168,7 +211,7 @@ class Store:
     def meet(self, game: int, st, gyms: dict) -> None:
         """게임을 볼 때마다. 새 게임이면 지난 판에서 센 횟수를 버린다 (AI 의 gym_losses.json 은 교훈이라 그대로 두고 빼고 센다)"""
         g = str(game)
-        if not st.party and not st.badges and str(st.map_name).startswith("PalletTown"):
+        if not st.party and not st.badges and str(st.map_name).startswith(NEW_GAME):
             if self.d["start"].get(g) == -1 and not any(k.startswith(g + ":") for part in ("losses", "wins") for k in self.d[part]):
                 return
             for part in ("losses", "wins"):
@@ -505,7 +548,7 @@ class Camera:
 
 def _gym_open(st) -> bool:
     from .highlights import LEADERS
-    boss = GYMS.get(str(st.map_name).replace("_Gym", ""))
+    boss = GYMS.get(gym_town(st.map_name))
     return boss not in {LEADERS.get(b) for b in st.badges}
 
 
@@ -566,7 +609,7 @@ def examples(k: Track) -> list[str]:
 
 def notes(tracks: list[Track], store: Store, now: float, chat: bool, tips: tuple | None, hero: int = 0) -> list[Note]:
     """오른쪽 아래 칸에 돌아가며 나올 내용. now = 벽시계(초). tips = (이번 달 합계, 마지막 후원, 문구) 또는 None"""
-    out = [Note(f"{len(tracks)} AIs RACE TO BEAT FIRERED" if len(tracks) > 1 else "AN AI PLAYS FIRERED",
+    out = [Note(f"{len(tracks)} AIs RACE TO BEAT {R.title.upper()}" if len(tracks) > 1 else f"AN AI PLAYS {R.title.upper()}",
                 ["No human is playing.", "Who becomes Champion first?" if len(tracks) > 1 else "Can it become Champion?"], ("trophy",))]
     top = leader(tracks)
     if top is not None and len(tracks) > 1:
@@ -619,7 +662,7 @@ def notes(tracks: list[Track], store: Store, now: float, chat: bool, tips: tuple
 def titles(tracks: list[Track], store: Store, chat: bool = False) -> list[str]:
     """지금 이야기로 만든 유튜브 제목 후보 (100자 안). 앞쪽 40자에 사건이 오게. chat = 채팅 투표가 켜져 있는지"""
     out, n = [], len(tracks)
-    tail = f"{n} AIs Race Pokémon FireRed 🔴 LIVE"
+    tail = f"{n} AIs Race Pokémon {R.title} 🔴 LIVE"
     foe = nemesis(tracks, store)
     if foe:
         k, boss, lost = foe
@@ -633,5 +676,5 @@ def titles(tracks: list[Track], store: Store, chat: bool = False) -> list[str]:
             out.insert(0, f"{k.name} Is Close to Champion! ({nxt}) 🏆 {tail}")
     out.append(f"Which AI Becomes Champion First? {tail}")
     if chat:
-        out.append(f"{n} AIs Race Pokémon FireRed 🔴 You Pick the Camera in Chat!")
+        out.append(f"{n} AIs Race Pokémon {R.title} 🔴 You Pick the Camera in Chat!")
     return [x[:100] for x in out]

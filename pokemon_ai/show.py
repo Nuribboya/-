@@ -135,7 +135,7 @@ def snapshots(link: Link, mems: list[Memory]) -> list:
         for k, m in enumerate(fresh):
             m.rom = [(a, got[k * len(Memory.TABLES) + j]) for j, (a, _) in enumerate(Memory.TABLES)]
             head = m.rom[0][1]
-            m.ok = head[12:16] == b"BPRE" and head[0x1C] == 0
+            m.ok = head[12:16] == R.code.encode() and head[0x1C] == 0
     good = [m for m in mems if m.ok]
     first = link.read_many([(m.game, a, n) for m in good for a, n in Memory.FIRST])
     ptrs, second, k = {}, [], len(Memory.FIRST)

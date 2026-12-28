@@ -30,6 +30,8 @@ from datetime import datetime, timezone
 from email.utils import parsedate_to_datetime
 from pathlib import Path
 
+from .rom import home
+
 from .viewer_requests import NAMES, parse_request
 
 API = "https://www.googleapis.com/youtube/v3/"
@@ -53,7 +55,7 @@ def folder(root: Path) -> Path:
 
 
 def key_path(root: Path) -> Path:
-    return Path(root) / "youtube_api_key.txt"
+    return home(root) / "youtube_api_key.txt"
 
 
 def load_key(root: Path) -> str:
@@ -66,7 +68,7 @@ def load_key(root: Path) -> str:
 def load_config(root: Path) -> dict:
     cfg = {"game": 4, "source": ""}
     try:
-        cfg.update(json.loads((folder(root) / "config.json").read_text(encoding="utf-8")))
+        cfg.update(json.loads((folder(home(root)) / "config.json").read_text(encoding="utf-8")))
     except (OSError, ValueError):
         pass
     return cfg

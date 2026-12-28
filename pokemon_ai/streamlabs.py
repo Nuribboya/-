@@ -20,13 +20,14 @@ import time
 from pathlib import Path
 
 from .costs import add_donation
+from .rom import home
 
 URL = "https://sockets.streamlabs.com"
 TRANSPORTS = ["websocket"]  # 테스트에서는 polling 으로 바꿔 씀
 
 
 def token_path(root: Path) -> Path:
-    return Path(root) / "streamlabs_token.txt"
+    return home(root) / "streamlabs_token.txt"
 
 
 def load_token(root: Path) -> str:
@@ -94,7 +95,7 @@ class DonationRecorder:
 
     def __init__(self, root: Path):
         self.root = Path(root)
-        self.seen_path = self.root / "streamlabs_seen.json"
+        self.seen_path = home(root) / "streamlabs_seen.json"
         try:
             self.seen = set(json.loads(self.seen_path.read_text(encoding="utf-8")))
         except (OSError, json.JSONDecodeError):

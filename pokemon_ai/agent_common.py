@@ -19,6 +19,7 @@ from PIL import Image
 from . import entry_plan, journal, sevii
 from .advisor import map_key as plain
 from .bridge import MGBABridge
+from .rom import R
 from .firered import FireRedMemory, GameState, G_MAIN, G_MAIN_IN_BATTLE_BYTE, G_SAVE_BLOCK1_PTR
 from .costs import Ledger, call_cost
 from .learning import Learner
@@ -90,6 +91,12 @@ Learning from experience:
 Before each action, write one or two short sentences IN ENGLISH about what you see and why the action helps.
 That text is shown live to stream viewers under the game screen, so keep it plain, friendly and concise
 (no markdown). Prefer small, verifiable steps."""
+
+if R.name == "emerald":
+    SYSTEM_PROMPT = SYSTEM_PROMPT.replace("FireRed", "Emerald").replace("8 Kanto", "8 Hoenn").replace(
+        "(e.g. against Brock, use Water/Grass types)", "(e.g. against Roxanne, use Water/Grass types)")
+    SYSTEM_PROMPT = re.sub(r"- Story order: .*?Indigo Plateau\.\n", "- Story order: follow the STORY GOAL. It is chosen from the game's own progress.\n",
+                           SYSTEM_PROMPT, flags=re.S)
 
 TOOLS = [
     {

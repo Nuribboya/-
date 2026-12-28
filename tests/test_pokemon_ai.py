@@ -12923,7 +12923,7 @@ def test_rom_numbers_live_in_one_table():
     assert not loose
     for name, (fr, em) in rom.ADDRESSES.items():
         if fr is None:                       # 에메랄드에만 필요한 자리
-            assert name == "SHOP_STOCK" and em >> 24 == 2
+            assert name in ("SHOP_STOCK", "CB2_STARTER", "TASK_STARTER") and em >> 24 in (2, 8)
             continue
         assert fr >> 24 in (2, 3, 8), name
         assert em is None or (em >> 24 == fr >> 24 and em != fr), name
@@ -13162,6 +13162,141 @@ print(gfx_name(58), "|", gfx_name(129), "|", gfx_name(240), "|", gfx_name(130), 
     assert out[5] == "('POKE BALL', 13) ('SUPER POTION', 3) None", out[5]
     assert "go_to PetalburgCity_Mart first and use buy with item POKE BALL" in out[6]
     assert out[7] == "Nurse (heals your Pokemon) | Norman | your rival | Winona | person"
+
+
+def test_emerald_opening_scenes_are_played():
+    """트럭, 시계 (커서가 NO 에서 시작), 스타팅 고르기, 연구소의 별명 질문을 가짜 게임으로 끝까지 넘긴다"""
+    out = _as_emerald("""
+from types import SimpleNamespace as N
+from pokemon_ai import agent, agent_hoenn as h, guide, story_emerald as s
+from pokemon_ai.rom import R
+inv = {v: k for k, v in s.VARS.items()}
+class Game:
+    # 화면: field, clock, ask (시계 확인, cur 1 = NO), ball (고르는 중), sure (볼 YES/NO), battle, name (별명 화면), q1/q2 (연구소 질문)
+    def __init__(self, map, xy, **v):
+        self.map, self.xy, self.v, self.face, self.screen, self.cur, self.log = map, list(xy), v, "UP", "field", 0, []
+    def press(self, b, hold=0, wait=0):
+        self.log.append(b)
+        if self.screen == "clock":
+            if b == "A": self.screen, self.cur = "ask", 1
+        elif self.screen == "ask":
+            if b == "UP": self.cur = 0
+            elif b == "A" and self.cur == 0: self.screen, self.v["intro"] = "field", 6
+            elif b in "AB": self.screen = "clock"
+        elif self.screen == "ball":
+            if b == "LEFT": self.cur = max(0, self.cur - 1)
+            elif b == "RIGHT": self.cur = min(2, self.cur + 1)
+            elif b == "A": self.screen = "sure"
+        elif self.screen == "sure":
+            if b == "A": self.screen = "battle"
+            elif b == "B": self.screen = "ball"
+        elif self.screen == "q1":
+            if b == "A": self.screen = "name"
+            elif b == "B": self.screen = "q2"
+        elif self.screen == "q2":
+            if b == "A": self.screen, self.v["lab"] = "field", 3
+        elif b == "A" and self.map.endswith("2F") and self.xy == [5, 2] and self.face == "UP":
+            self.screen = "clock"
+        elif b == "A" and self.map == "Route101" and self.xy == [8, 14] and self.face == "LEFT":
+            self.screen, self.cur = "ball", 1
+        elif b in ("UP", "DOWN", "LEFT", "RIGHT"):
+            self.face = b
+            if self.map == "InsideOfTruck":
+                self.xy[0] += b == "RIGHT"
+                if self.xy[0] >= 4: self.map, self.v["intro"] = "LittlerootTown", 1
+        elif b == "A" and self.v.get("intro") in (1, 2, 3):
+            self.v["intro"] += 1
+    def wait(self, n): pass
+    def read(self, at, n):
+        raw = bytearray(0x28 * 16)
+        if self.screen in ("ball", "sure"):
+            raw[0x28:0x2C] = ((h.TASK_STARTER if self.screen == "ball" else 0x08100000) | 1).to_bytes(4, "little")
+            raw[0x2C], raw[0x30] = 1, self.cur
+        return bytes(raw)
+def play(g, starter="MUDKIP"):
+    a = object.__new__(agent.Agent)
+    guide.STARTER = starter
+    st = lambda: N(map_name=g.map, in_intro=False, in_battle=g.screen == "battle", story=dict(g.v), party=[])
+    a.bridge, a.mem = g, N(state=st, r=g, reach={(5, 2): ["LEFT"] * 2, (8, 14): ["LEFT"]}, u32=lambda at: 0, u8=lambda at: 0,
+                           var=lambda sb1, n: g.v.get(inv[n], 0))
+    a._begin_plan = lambda st: None
+    a._here = lambda: g.map
+    a._position = lambda: (0, 0, *g.xy)
+    a._cb2 = lambda: h.CB2_STARTER if g.screen in ("ball", "sure") else 0
+    def walk(path):
+        g.xy = [5, 2] if g.map.endswith("2F") else [8, 14]
+    a._walk_path = walk
+    return a._hoenn_scene(st())
+g = Game("InsideOfTruck", (2, 2)); print(play(g), "|", play(g), g.v["intro"])
+g = Game("LittlerootTown_BrendansHouse_2F", (7, 2), intro=5); print(play(g), g.v["intro"], "|", play(g))
+for name in h.BALLS:
+    g = Game("Route101", (10, 15), intro=7, route101=2); print(play(g, name), g.cur, g.screen)
+g = Game("LittlerootTown_ProfessorBirchsLab", (6, 5), lab=2, intro=7); g.screen = "q1"; print(play(g), g.v["lab"])
+def go(here, **v):
+    st = N(map_name=here, story=v, party=[], badges=[], nearby=[], in_battle=False)
+    return s.opening(st)
+print(go("LittlerootTown_BrendansHouse_1F", intro=4)); print(go("LittlerootTown_BrendansHouse_2F", intro=6))
+print(go("LittlerootTown_BrendansHouse_1F", intro=7)); print(go("LittlerootTown_MaysHouse_2F", intro=7, met_rival=2))
+print(go("LittlerootTown_MaysHouse_2F", intro=7, met_rival=3, town=1) == "", go("LittlerootTown_BrendansHouse_2F", intro=7, girl=True, met_rival=2))
+""")
+    assert out[0] == "got off the moving truck | listened to Mom 4"
+    assert out[1] == "set the clock on the wall 6 | "
+    assert out[2:5] == ["chose TREECKO 0 battle", "chose TORCHIC 1 battle", "chose MUDKIP 2 battle"]
+    assert out[5] == "received the first Pokemon from Professor Birch 3"
+    assert "go_to LittlerootTown_BrendansHouse_2F" in out[6] and "go_to LittlerootTown_BrendansHouse_1F" in out[7]
+    assert "go_to LittlerootTown" in out[8] and out[9].startswith("go_to Poke Ball at x=5, y=4")
+    assert out[10].startswith("True go_to Poke Ball at x=3, y=4")
+
+
+def test_emerald_starts_in_its_own_folder(tmp_path):
+    """EMERALD_ALL.bat: 롬과 에뮬레이터를 전용 폴더에 복사해 4게임으로 켜고, 토큰은 원래 폴더의 것을 쓴다"""
+    out = _as_emerald(f"""
+from pathlib import Path
+from pokemon_ai import autostart, emerald_check, feedback, chatplay, streamlabs, voice_setup, costs
+import hashlib
+top = Path({str(tmp_path)!r}); root = top / "pokemon_ai_run" / "emerald"
+(top / "emu").mkdir(); exe = top / "emu" / "gbaemu.exe"; exe.write_bytes(b"one")
+rom = b"x" * 0xAC + b"BPEE" + b"y" * 60
+(top / "desk").mkdir(); (top / "desk" / "My Emerald.gba").write_bytes(rom)
+autostart.BASE = top / "desk"
+print(autostart.emerald_setup(root, exe, 0))
+emerald_check.SHA1 = hashlib.sha1(rom).hexdigest()
+cmd = autostart.emerald_setup(root, exe, 0)
+print(len(cmd), {{Path(c).name for c in cmd[1:]}}, Path(cmd[0]).parent == root / "emulator")
+exe.write_bytes(b"two"); (top / "desk" / "My Emerald.gba").unlink()
+print(len(autostart.emerald_setup(root, exe, 1)), (root / "emulator" / "gbaemu.exe").read_bytes())
+(root.parent / "github_token.txt").write_text("T"); (root.parent / "youtube_api_key.txt").write_text("K")
+print(feedback.load_token(root), chatplay.load_key(root), streamlabs.token_path(root).parent == root.parent, voice_setup.home(root) == root.parent / "voice")
+""")
+    assert out[-4:] == ["5 {'emerald.gba'} True", "2 b'two'", "T K True True"][-3:] or out[-3:] == [
+        "5 {'emerald.gba'} True", "2 b'two'", "T K True True"]
+    assert "None" in out                                 # 미국판 원본이 아니면 켜지 않는다
+    bat = (Path(__file__).resolve().parent.parent / "pokemon_ai" / "windows" / "EMERALD_ALL.bat").read_bytes()
+    assert b"set POKEMON_GAME=emerald\r\n" in bat and bat.isascii()
+
+
+def test_emerald_words_and_broadcast():
+    """설명문, 관장 표, 방송 화면이 에메랄드 것인지"""
+    out = _as_emerald("""
+from types import SimpleNamespace as N
+from pokemon_ai import advisor, hybrid, agent_common, show_story as ss, highlights as hl, show, guide, show_tall, show_voice
+text = hybrid.LOCAL_SYSTEM + agent_common.SYSTEM_PROMPT + hybrid.DEFAULT_PLAN
+print([w for w in ("FireRed", "Kanto", "Oak", "Pallet", "Viridian", "Brock", "Pewter") if w in text])
+keys = [s.key for s in guide.STAGES]
+print([g[0] for g in advisor.GYMS if g[0] not in keys], [k for leg in ss._LEGS for k in leg if k not in keys], [k for k in keys if k not in ss.GOALS])
+print(sorted(k for k in keys if k != "league") == sorted(k for leg in ss._LEGS for k in leg), len(ss._LEGS))
+print([ss.BOSSES[n].name for n in (265, 271, 335, 602, 520, 804)], hl.gym_town("LavaridgeTown_Gym_1F"), repr(hl.gym_town("LavaridgeTown_Gym_B1F")), repr(hl.gym_town("MtChimney")))
+from pokemon_ai import world
+print([m for m in ss.GYM_OF.values() if m not in world.world()])
+st = N(map_name="Route101", in_intro=False, in_battle=False, story={}, party=[], badges=[], game_clear=False)
+print(ss.progress(st), ss.goal(st, {}), "|", ss.place("LittlerootTown_BrendansHouse_2F"))
+st = N(**{**st.__dict__, "badges": list(hl.LEADERS), "map_name": "EverGrandeCity_SidneysRoom", "story": {"e4_sidney": 1}})
+print(round(ss.progress(st), 2), advisor.next_gym(N(**{**st.__dict__, "badges": [], "story": {}}))[1])
+""")
+    assert out[0] == "[]" and out[1] == "[] [] []" and out[2] == "True 8"
+    assert out[3] == "['ROXANNE', 'TATE AND LIZA', 'WALLACE', 'MAXIE', 'THE RIVAL', 'STEVEN'] LavaridgeTown 'LavaridgeTown' ''"
+    assert out[4] == "[]"
+    assert out[5].startswith("0.0 Pick a starter |") and out[6] == "8.27 Roxanne"
 
 
 def test_new_runs_skip_the_zapdos_trip(tmp_path, monkeypatch, plan):

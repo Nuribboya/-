@@ -19,6 +19,7 @@ import urllib.request
 from collections import deque
 
 from .agent import Agent, BUTTONS, DIRECTIONS
+from .rom import R
 from .journal import previous_advice
 
 LOCAL_SYSTEM = """You are playing Pokemon FireRed (English, Game Boy Advance). Each turn you get a screenshot
@@ -77,6 +78,13 @@ DEFAULT_PLAN = """Opening plan for Pokemon FireRed (follow in order, cross off w
 3. In Pallet Town, walk NORTH to the top edge of town toward Route 1. Professor Oak will stop you; press A through his talk.
 4. In Oak's lab, choose the starter Poke Ball your play style names (Bulbasaur x=8, Squirtle x=9, Charmander x=10), then press A through the rival battle.
 5. Go north through Route 1 to Viridian City, visit the Poke Mart, and bring Oak's Parcel back to Oak in Pallet Town."""
+
+if R.name == "emerald":
+    LOCAL_SYSTEM = (LOCAL_SYSTEM.replace("FireRed", "Emerald").replace("PalletTown_ProfessorOaksLab", "LittlerootTown_ProfessorBirchsLab")
+                    .replace("ViridianCity", "OldaleTown").replace("Professor Oak", "Professor Birch"))
+    DEFAULT_PLAN = """Opening plan for Pokemon Emerald: follow the STORY GOAL.
+1. Meet your rival next door, then help Professor Birch on Route 101 and take your first Pokemon.
+2. Beat your rival on Route 103, get the Pokedex in Professor Birch's lab, then go west to Petalburg City."""
 
 COACH_INTRO = """[You are the COACH this time]
 A small local model running on the player's GPU plays most of the game by following your notes.

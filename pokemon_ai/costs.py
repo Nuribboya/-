@@ -16,6 +16,8 @@ import json
 import time
 from pathlib import Path
 
+from .rom import home
+
 # 모델: (입력, 5분 캐시 쓰기, 캐시 읽기, 출력)  USD / 100만 토큰
 PRICES = {
     "claude-opus-5-5": (4.00, 5.00, 0.20, 20.00),
@@ -88,7 +90,7 @@ class Ledger:
         today, month = time.strftime("%Y-%m-%d"), time.strftime("%Y-%m")
         t = m = 0.0
         last = ""
-        path = self.root / "donations.csv"
+        path = home(self.root) / "donations.csv"
         if path.exists():
             with path.open(encoding="utf-8", newline="") as fp:
                 for row in csv.reader(fp):
@@ -110,7 +112,7 @@ class Ledger:
         return t, m, last
 
     def message(self) -> str:
-        f = self.root / "meter_message.txt"
+        f = home(self.root) / "meter_message.txt"
         try:
             text = f.read_text(encoding="utf-8").strip()
         except OSError:
@@ -125,7 +127,7 @@ class Ledger:
 
 
 def add_donation(root: Path, amount: float, name: str = "", currency: str = "USD") -> None:
-    path = Path(root) / "donations.csv"
+    path = home(root) / "donations.csv"
     path.parent.mkdir(parents=True, exist_ok=True)
     with path.open("a", encoding="utf-8", newline="") as fp:
         csv.writer(fp).writerow([time.strftime("%Y-%m-%d %H:%M:%S"), f"{amount:.2f}", name, currency.upper()])

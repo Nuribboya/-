@@ -26,6 +26,7 @@ import uuid
 from pathlib import Path
 
 from .learning import file_lock
+from .rom import R, home
 
 REPO = "Nuribboya/-"
 THREAD = 8               # 피드백을 올릴 PR 번호 (Nuribboya/-#8, 병합하지 않는 피드백 채널)
@@ -43,7 +44,7 @@ def fdir(root: Path) -> Path:
 
 
 def token_path(root: Path) -> Path:
-    return Path(root) / "github_token.txt"
+    return home(root) / "github_token.txt"
 
 
 def load_token(root: Path) -> str:

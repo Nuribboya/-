@@ -19,6 +19,7 @@ from PIL import Image, ImageDraw
 
 from . import show_art as art, show_panels as panels
 from .show_art import BOTS, CARD, LINE, NAVY, PANEL, RED, SOFT, WHITE, YELLOW, font, mix
+from .rom import R
 from .show_canvas import Alerts
 from .show_panels import cut, fit, hp_color, paste, pixel_box, put, slant, text_w, wrap
 from .show_story import KINDS, Track, goal, leader, nice_name, notes
@@ -374,7 +375,7 @@ class Tall:
             self.turn_at = t + (NOTE_SECONDS if self.telling else HERO_SECONDS)
             if self.telling:
                 pages = [n for n in notes(d.tracks, d.store, time.time(), d.chat.alive(time.time()), d.tips if meter else None, self.hero)
-                         if not n.title.endswith("BEAT FIRERED")]       # 이 말은 늘 맨 윗줄에 있다
+                         if not n.title.endswith(f"BEAT {R.title.upper()}")]       # 이 말은 늘 맨 윗줄에 있다
                 self.page_no += 1
                 self.page = pages[self.page_no % len(pages)] if pages else None
         if not self.telling or self.page is None or k.boss or k.shiny:

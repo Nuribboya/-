@@ -157,7 +157,7 @@ if R.name == "emerald":
     from .story_emerald import BADGE_NAMES, STORY_FLAGS  # noqa: F811
 
 SURF_ID = 57                   # MOVE_SURF
-SURF_GFX = (2, 9)
+SURF_GFX = R.SURF_GFX
 
 BATTLE_TYPE_DOUBLE = 1 << 0
 BATTLE_TYPE_TRAINER = 1 << 3
@@ -680,7 +680,7 @@ class FireRedMemory:
         if not in_intro and not in_battle and not light:
             try:
                 # pret field_control_avatar.c / fldeff: 파도타기는 SURF 를 아는 포켓몬 + 핑크배지(Soul) 가 있어야 한다
-                self.can_surf = "Soul" in badges and any(mv.id == SURF_ID for m in party for mv in m.moves)
+                self.can_surf = BADGE_NAMES[4] in badges and any(mv.id == SURF_ID for m in party for mv in m.moves)
                 st.facing, st.nearby = self.surroundings(group, num, x, y)
             except Exception:  # 맵 정보를 못 읽어도 나머지 상태는 쓸 수 있게
                 pass

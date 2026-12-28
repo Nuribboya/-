@@ -16,9 +16,10 @@ from .agent_items import ItemsMixin
 from .agent_moves import MovesMixin
 from .agent_events import EventsMixin
 from .viewer_requests import ViewerMixin
+from .agent_hoenn import HoennMixin
 
 
-class Agent(WalkMixin, CavesMixin, FightMixin, BattleMixin, ItemsMixin, MovesMixin, EventsMixin, ViewerMixin):
+class Agent(WalkMixin, CavesMixin, FightMixin, BattleMixin, ItemsMixin, MovesMixin, EventsMixin, ViewerMixin, HoennMixin):
     def __init__(
         self,
         bridge: MGBABridge,
@@ -964,6 +965,9 @@ class Agent(WalkMixin, CavesMixin, FightMixin, BattleMixin, ItemsMixin, MovesMix
             state = self.mem.state()
             summary += ("\n[system] The game had fallen back to the title/intro screen, so your saved progress "
                         "was reloaded. You are back in the game world.")
+        elif R.name == "emerald" and self._intro_streak >= self.INTRO_CONFIRM and self._new_hoenn_game():
+            state = self.mem.state()
+            summary += "\n[system] A new game was started."
         try:
             notices, events = self.learn.after_action(state, summary, self.actions, self.__dict__.pop("_wiped", None))
         except Exception as e:  # 학습 기록(파일) 문제로 플레이 전체가 멈추면 안 된다
@@ -989,6 +993,13 @@ class Agent(WalkMixin, CavesMixin, FightMixin, BattleMixin, ItemsMixin, MovesMix
         self._highlight(state)
         self.report_status(state)
         state = self._legend_guard(state, notices)
+        for _ in range(4):                       # 장면이 이어진다 (트럭 -> 엄마, 볼 고르기 -> 배틀)
+            if not (scene := self._hoenn_scene(state)):
+                break
+            print(f"  [장면] {scene}")
+            self.log(event="scene", actions=self.actions, what=scene)
+            notices.append(f"[system] The scripted scene was played for you: {scene}.")
+            state = self.mem.state()
         self._last_state = state
         if events["checkpoint"] and not state.in_intro:
             self.bridge.save_state(self.checkpoint_slot)
@@ -1212,7 +1223,7 @@ class Agent(WalkMixin, CavesMixin, FightMixin, BattleMixin, ItemsMixin, MovesMix
         if self.client is not None and not getattr(self, "local_only", False) and self.actions > 0:
             try:
                 draft = journal.render_report(facts, "", [])
-                resp = self.call_claude([{"role": "user", "content": journal.REFLECT_PROMPT + draft}])
+                resp = self.call_claude([{"role": "user", "content": journal.REFLECT_PROMPT.replace("{game}", R.title) + draft}])
                 text = "\n".join(b.text for b in resp.content if b.type == "text")
                 summary_ko, advice = journal.parse_reflection(text)
             except Exception as e:  # 회고 실패해도 기록은 남긴다

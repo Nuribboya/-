@@ -100,7 +100,8 @@ _NAMED = [k for k in _HITS if k.lower() not in TYPES]      # PSYCHIC 은 기술�
 _MONS = {map_key(s[0]): Mon(s[0].rstrip("♀♂"), s[1], ABILITY_LEVITATE if s[0] in FLOATS else 0)
          for s in SPECIES.values() if len(map_key(s[0])) > 1}
 _LEADERS = {map_key(g[1]): Mon(g[1], g[2]) for g in GYMS if g[0] != "league"}
-_LEADERS["SURGE"] = _LEADERS["LTSURGE"]
+if "LTSURGE" in _LEADERS:
+    _LEADERS["SURGE"] = _LEADERS["LTSURGE"]
 
 
 def _one_of(names) -> str:
