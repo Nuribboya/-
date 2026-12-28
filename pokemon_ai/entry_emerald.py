@@ -35,22 +35,26 @@ SPOTS = {
     "Route104": ((F["AZUMARILL"],), ("roxanne",), _row(21, 29, 58), 45),                           # 20%, Lv4~5
     "GraniteCave_1F": ((F["HARIYAMA"],), ("letter", "shipyard"), _row(30, 37, 10), 30),              # 50%, Lv6~10
     "GraniteCave_B1F": ((F["AGGRON"],), ("letter", "shipyard"), CAVE, 35),               # 40%, Lv9~11
-    "Route110": ((F["MANECTRIC"],), ("wattson",), _row(10, 14, 95), 40),                           # 30%, Lv12~13
+    "Route110": ((F["MANECTRIC"],), ("rival110", "wattson"), _row(10, 14, 95), 40),                           # 30%, Lv12~13
     "Route114": ((F["ALTARIA"],), ("meteor",), _row(18, 24, 42), 35),                              # 40%, Lv15~17
     "Route111": ((F["FLYGON"],), ("brawly", "norman"), _row(11, 17, 58), 40),                               # 35%, Lv19~21 (사막: 고고고글)
 }
 # 관장에게 가기 전에 3마리 모두 넘길 레벨 (단계 -> 레벨): 그 관장의 가장 높은 레벨에서 2~3 아래 (여러 마리로 싸우니까)
-FLOORS = {"roxanne": 14, "wattson": 21, "flannery": 26, "brawly": 28, "norman": 28, "winona": 31, "tate": 39, "juan": 43, "league": 56}
+FLOORS = {"roxanne": 14, "rival110": 0, "wattson": 21, "flannery": 26, "brawly": 28, "norman": 28, "winona": 31, "tate": 39, "juan": 43, "league": 56}
 # 상성이 나쁜 관장은 진화해서 (불꽃인 아차모는 원규의 바위에 반감: Lv16 영치코의 두번치기가 2배)
 FLOORS_FOR = {("roxanne", F["BLAZIKEN"]): 16, ("roxanne", F["AZUMARILL"]): 12, ("brawly", F["SCEPTILE"]): 29,      # 나무돌이는 Lv29 의 리프블레이드부터
               # 암페어 모의전 (고급상처약 4개): 나무돌이 팀 Lv20 28%, Lv24 57% / 영치코 Lv24 34%, Lv28 82% / 늪짱이는 Lv22 에 96%
-              ("wattson", F["SCEPTILE"]): 24, ("wattson", F["HARIYAMA"]): 24, ("wattson", F["BLAZIKEN"]): 28}
+              ("wattson", F["SCEPTILE"]): 24, ("wattson", F["HARIYAMA"]): 24, ("wattson", F["BLAZIKEN"]): 28,
+              # 110번도로 라이벌 모의전 (약 없이): 늪짱이 Lv22 + 가보리 Lv18 76%, Lv20 99% / 나무돌이 팀 Lv20 0%, Lv23 + Lv21 둘 80%
+              ("rival110", F["SWAMPERT"]): 22, ("rival110", F["AGGRON"]): 20, ("rival110", F["SCEPTILE"]): 23,
+              ("rival110", F["HARIYAMA"]): 21, ("rival110", F["BLAZIKEN"]): 28}
 # 스타팅이 불리한 관장 앞에서만 함께 키우는 도우미: (스타팅 계열, 배지) -> 계열. 모의전 (원규, 4000판): 영치코 Lv20 혼자 9%,
 # 물대포 (Lv10) 를 배운 마릴 Lv12 를 앞세우면 71%
 SUPPORT = {(F["BLAZIKEN"], "Stone"): F["AZUMARILL"]}
 # 기준에 못 미치면 도는 풀숲: 단계 -> (맵, 걸을 줄, 이만큼만). 그 관장 마을 옆에서 레벨이 가장 맞는 곳 (줄은 map.bin 에서 걸어서 닿는지 확인)
 DRILLS = {
     "roxanne": ("Route116", _row(5, 13, 14), 40),                # Lv6~8, 금탄시티 옆
+    "rival110": ("Route110", _row(10, 14, 95), 80),              # Lv12~13, 라이벌에게 가기 전 잿빛시티 쪽
     "wattson": ("Route117", _row(28, 33, 16), 80),               # Lv13~14, 보라시티 옆
     "flannery": ("Route112", _row(25, 33, 45), 50),              # Lv14~16, 용암마을 옆
     "brawly": ("Route111", _row(11, 17, 58), 50),                # 용암마을을 떠나기 전에 (철구와 종길은 그 뒤에 이어서 만난다)

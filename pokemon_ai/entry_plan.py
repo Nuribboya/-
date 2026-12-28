@@ -80,7 +80,7 @@ def small() -> bool:
 
 def floor_of(m, stage: str) -> int:
     base = FLOORS_FOR.get((stage, line_of(m.species_id)), FLOORS.get(stage, 0))
-    return base + 2 * _losses(stage) if base and line_of(m.species_id) in WANT else base
+    return base + (1 if stage == "rival110" else 2) * _losses(stage) if base and line_of(m.species_id) in WANT else base
 
 
 def _losses(stage: str) -> int:

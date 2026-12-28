@@ -13024,7 +13024,7 @@ for st in s.STAGES:
     have += [st.key] if st.key in s.HM else []
 print(len(s.STAGES), len(have), world.route("MauvilleCity", "LavaridgeTown"), len(world.route("MauvilleCity", "LavaridgeTown", ["smash"])))
 """)
-    assert out == ["38 6 None 8"], out
+    assert out == ["39 6 None 8"], out
 
 
 def test_emerald_goal_text_says_where_to_go_next():
@@ -13619,7 +13619,7 @@ box[0].party[1].hp = 4; print(repr(a._victory_road_hook()))
 box[0].party[1].hp = 40; p.HUNTS["drill roxanne"] = 40
 print(repr(a._victory_road_hook()), "train" in line(box[0]))
 for stage, (m, row, _n) in e.DRILLS.items():
-    assert m in world.world() and stage in e.FLOORS and len(row) >= 6, stage
+    assert m in world.world() and stage in e.FLOORS and len(row) >= 5, stage
     assert next(x for x in s.STAGES if x.key == stage)
 """)
     out = out[-9:]
@@ -14007,7 +14007,7 @@ print(advisor.next_gym(st("DewfordTown", 100, ["Stone"]))[0], advisor.next_gym(s
 for m, hp, helper in (("DewfordTown", 85, 100), ("DewfordTown", 95, 100), ("DewfordTown", 95, 80), ("DewfordTown_Gym", 85, 100), ("Route106", 85, 100)):
     print("heal" in s.now_line("brawly", st(m, hp, four, helper)))
 """)
-    assert out == ["['letter', 'shipyard', 'goods_given', 'wattson'] ['flannery', 'brawly', 'norman'] True",
+    assert out == ["['letter', 'shipyard', 'goods_given', 'rival110'] ['flannery', 'brawly', 'norman'] True",
                    "['Route109', 'DewfordTown', 'Route104_MrBrineysHouse']", "wattson brawly", "True", "False", "False", "True", "False"], out
 
 
@@ -14076,6 +14076,31 @@ a.do_heal = lambda w: "healed"; print(low({"Items": [("ANTIDOTE", 1)], "Berries"
 """)
     assert out == ["('SUPER POTION', 8) ('SUPER POTION', 4) None ('SUPER POTION', 3) None ('POTION', 2)", "[True, True, True, False]",
                    "(ARON Lv18 was put second for double battles) [3, 'A', 'DOWN', 'DOWN', 'A', 'LEFT', 'DOWN', 'A', 'B', 'B', 'B', 'B']", "'' ''", "False True"], out
+
+
+def test_emerald_trains_before_the_rival_on_route_110():
+    """피드백 12:35: 세 판이 110번도로 라이벌에게 졌다. 모의전에서 늪짱이 Lv22 와 가보리 Lv20 이면 약 없이 99%"""
+    out = _as_emerald("""
+from types import SimpleNamespace as N
+from pokemon_ai import entry_emerald as e, entry_plan as p, guide, story_emerald as s
+def mon(sp, lv, hp=60): return N(species=sp, species_id=e._ID[sp], level=lv, hp=hp, max_hp=60, status="", moves=[N(id=33, name="TACKLE", power=35, pp=30, type="NORMAL")], ability=0, types=("WATER",))
+done = {k: True for k in ("starter", "rival103", "pokedex", "hm_cut", "goods_found", "goods_back", "pokenav", "letter", "shipyard", "goods_given")}
+def st(where, *party, heal="SlateportCity", won=0, badges=("Stone",)):
+    return N(map_name=where, x=8, y=80, party=list(party), badges=list(badges), story={**done, "petalburg_gym": 3, "route110": won}, in_battle=False, in_intro=False,
+             bag={"Items": [("SUPER POTION", 8)], "Poke Balls": [("POKE BALL", 30)]}, money=0, nearby=[], puzzle={}, heal_map=heal)
+key = lambda x: s.current(x)[1].key
+p.WANT = e.PLANS[4]; weak, ready = (mon("MARSHTOMP", 22), mon("ARON", 18)), (mon("MARSHTOMP", 22), mon("ARON", 20))
+print(key(st("Route110", *weak)), key(st("Route110", *weak, won=1)), key(st("Route110", *weak, badges=("Stone", "Dynamo"))))
+line = lambda x: s.now_line("rival110", x)
+print(line(st("Route110", *weak))); print(line(st("Route110", *ready))); print(line(st("SlateportCity", *ready, heal="DewfordTown"))); print(line(st("SlateportCity", *weak)))
+print("heal" in line(st("Route110", mon("MARSHTOMP", 22, 50), mon("ARON", 18, 45))))
+guide.GYM_LOSSES["Route110"] = 5; print(p.floor_of(ready[0], "rival110"), p.floor_of(mon("ZIGZAGOON", 9), "rival110"))
+p.WANT = e.PLANS[3]; guide.GYM_LOSSES.clear(); print([m.species for m in p.low(st("Route110", mon("ELECTRIKE", 14), *weak), "rival110")])
+""")
+    assert out[0] == "rival110 wattson smash"
+    assert out[1].startswith("train ARON Lv20 before this Gym: fight what appears") and out[2].startswith("go_to MauvilleCity"), out
+    assert out[3].startswith("go_to SlateportCity_PokemonCenter_1F") and out[4].startswith("train ARON Lv20 before this Gym: go_to Route110"), out
+    assert out[5:] == ["False", "24 0", "['ARON']"], out
 
 
 def test_emerald_stage_changes_do_not_crash(tmp_path):

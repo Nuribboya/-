@@ -28,7 +28,7 @@ STORY_FLAGS = {
         "SlateportCity", "MauvilleCity", "RustboroCity", "FortreeCity", "LilycoveCity", "MossdeepCity", "SootopolisCity", "EverGrandeCity"))},
 }
 # 플래그가 아니라 숫자로 남는 것 (vars.h)
-VARS = {"petalburg_gym": 0x4085, "sootopolis": 0x405E, "elite4": 0x409C, "rustboro": 0x405A,
+VARS = {"petalburg_gym": 0x4085, "sootopolis": 0x405E, "elite4": 0x409C, "rustboro": 0x405A, "route110": 0x4069,
         # 오프닝: 집 (트럭 1~2, 엄마 3, 시계 4~5, 텔레비전 6, 끝 7), 라이벌 (만남 3), 101번도로 (구해 줘 2), 연구소 (볼 고름 2)
         "intro": 0x4092, "town": 0x4050, "met_rival": 0x408D, "route101": 0x4060, "lab": 0x4084}
 
@@ -134,6 +134,9 @@ STAGES: list[Stage] = [
     Stage("shipyard", "Bring the Devon Goods to the shipyard", _f("shipyard"), ("SlateportCity_SternsShipyard_1F",), "go_to person at x=5, y=5 (Dock) and press A."),
     Stage("goods_given", "Give the goods to Captain Stern", _f("goods_given"), ("SlateportCity_OceanicMuseum_2F",),
           "go_to person at x=13, y=6 (Captain Stern) and press A, then beat the two Team Aqua grunts.", 15),
+    # 피드백 12:35: 110번도로 라이벌에게 세 판이 다섯 번쯤 졌다 (보라시티로 가려면 꼭 싸운다) -> 따로 준비하는 단계로
+    Stage("rival110", "Beat your rival on Route 110", lambda st: _v("route110", 1)(st) or "Dynamo" in st.badges, ("Route110",),
+          "go_to MauvilleCity (the NORTH edge of this map). Your rival stops you on the way and battles you.", 20),
     Stage("wattson", "Beat Wattson (Mauville City)", _badge("Dynamo"), ("MauvilleCity_Gym",),
           "go_to Wattson and press A. The path walks over the floor switches that open the electric gates. He uses Electric types: Ground moves are strong.", 24),
     Stage("smash", "Get HM06 Rock Smash", _f("hm_smash"), ("MauvilleCity_House1",), "go_to person at x=4, y=4 and press A to get HM06 ROCK SMASH."),
@@ -300,6 +303,8 @@ def tired(st, stage) -> bool:
 
 def scratched(st, stage) -> bool:
     """관장이 있는 마을에서는 키우는 포켓몬을 가득 채우고 들어간다. 피드백(game3): 57/67 과 32/45 로 철구에게 갔다가 졌다"""
+    if stage.key == "rival110":            # 여기서 훈련하니 조금 다칠 때마다 돌아가지 않는다
+        return False
     town, inside = stage.at[0].split("_")[0], st.map_name == stage.at[0] and stage.key in ("roxanne", "brawly")
     return (stage.key in entry_plan.FLOORS and stage.key != "league" and (inside or st.map_name == town)
             and any(m.hp < m.max_hp * 0.9 for m in st.party if entry_plan.line_of(m.species_id) in entry_plan.WANT))
@@ -346,6 +351,9 @@ def now_line(stage_key: str, st) -> str:
         # 피드백 08:22 (game2/3): 104번도로에서 다치자 아직 없는 배로 무로마을 센터에 가라고 해 빈 브리니 집을 드나들었다
         if back := way(st, centers, rides=False):
             return "your team is hurt, heal first: " + back
+    # 피드백(game4): 잿빛시티 센터에 안 들러서, 라이벌에게 지고 무로마을에서 깨어나 배를 다시 탔다. 들어가기만 하면 깨어나는 곳이 바뀐다
+    if stage.key == "rival110" and here == "SlateportCity" and getattr(st, "heal_map", "") not in ("", here):
+        return "go_to SlateportCity_PokemonCenter_1F: if you lose, you come back to this town."
     if line := _shop_line(st):
         return line
     if line := lessons_emerald.line(st, way):
