@@ -12881,6 +12881,33 @@ def test_the_agent_switches_once_when_the_foe_falls_asleep(tmp_path, monkeypatch
     assert agent._switch_plan(st) is None
 
 
+def test_no_stored_value_hides_a_method_of_the_agent():
+    """보고(3회차 game2 STUCK): 새 함수 이름이 self._sleep_swap (저장하는 값) 과 같아 'tuple' object is not callable 만 되풀이"""
+    import ast
+    import inspect
+    from pathlib import Path
+    import pokemon_ai
+    from pokemon_ai.agent import Agent
+    from pokemon_ai.hybrid import HybridAgent
+    methods = {n for c in (Agent, HybridAgent) for n, v in inspect.getmembers(c) if inspect.isfunction(v) or isinstance(v, property)}
+    files = {Path(inspect.getfile(c)) for a in (Agent, HybridAgent) for c in a.__mro__ if c.__module__.startswith("pokemon_ai")}
+    assert "_foe_asleep_swap" in methods and len(files) > 8, files
+    stored = {(f.name, n.attr) for f in files for n in ast.walk(ast.parse(f.read_text(encoding="utf-8")))
+              if isinstance(n, ast.Attribute) and isinstance(n.ctx, ast.Store) and isinstance(n.value, ast.Name) and n.value.id == "self"}
+    assert not [x for x in stored if x[1] in methods]
+
+
+def test_the_swap_for_a_sleeping_foe_works_after_our_own_sleeper_was_swapped(tmp_path, monkeypatch):
+    flower, king, rhydon = _rhydon_fight()
+    st = _battle_state([flower, king], kind="trainer", enemy=rhydon, map_name="PokemonLeague_LoreleisRoom")
+    agent, _ = _scripted_agent(tmp_path, monkeypatch, [st])
+    monkeypatch.setattr(agent, "do_switch", lambda who: "to " + who)
+    agent._sleep_swap = (1, 2, 3)
+    assert agent._switch_plan(st) is None
+    rhydon.status = "SLP"
+    assert agent._switch_plan(st).endswith("to NIDOKING Lv43")
+
+
 def test_new_runs_skip_the_zapdos_trip(tmp_path, monkeypatch, plan):
     from pokemon_ai import guide
     zap = next(s for s in guide.STAGES if s.key == "zapdos")

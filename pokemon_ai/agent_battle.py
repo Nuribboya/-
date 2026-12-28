@@ -242,7 +242,7 @@ class BattleMixin:
         if not me or not foe or me.hp == 0 or foe.hp == 0 or not st.party or "double" in kind:
             return None
         if "matchup" in kinds and "trainer" in kind:
-            done = self._sleep_swap(st, me, foe)
+            done = self._foe_asleep_swap(st, me, foe)
             if done:
                 return done
         if self._just_switched_in(st):
@@ -280,7 +280,7 @@ class BattleMixin:
                         f"only about {c_m * 100:.0f}%, so it comes in: " + self.do_switch(f"{m.species} Lv{m.level}"))
         return None
 
-    def _sleep_swap(self, st, me, foe) -> str:
+    def _foe_asleep_swap(self, st, me, foe) -> str:
         """상대가 막 잠들었을 때 한 번만 본다 (오래 잤으면 곧 깬다). 들어온 뒤에는 같은 상대 앞에서 다시 바꾸지 않는다"""
         from .advisor import sleep_switch
         key = (foe.species_id, foe.level, foe.max_hp)
