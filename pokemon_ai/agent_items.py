@@ -459,7 +459,7 @@ class ItemsMixin:
             return ""
         st = self.mem.state()
         if st.in_battle or st.map_name.startswith(
-                ("PalletTown_ProfessorOaksLab", "CeladonCity_Condominiums_RoofRoom")) or "poke ball" in target.lower():
+                ("PalletTown_ProfessorOaksLab", "CeladonCity_Condominiums_RoofRoom", "LittlerootTown_")) or "poke ball" in target.lower():
             return ""
         self.mem.state()                                    # surroundings() 가 경로를 채운다
         routes = getattr(self.mem, "routes", {}) or {}

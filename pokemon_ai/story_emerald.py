@@ -95,6 +95,11 @@ class Stage(NamedTuple):
     here: str            # 그 맵에 도착하면 할 일
     level: int = 0       # 이 단계 상대의 최고 레벨
 
+    @property
+    def goal(self) -> str:
+        """guide.Stage 와 같은 이름 (피드백 CRASH game2: 단계가 바뀔 때마다 'Stage' object has no attribute 'goal')"""
+        return self.here
+
 
 def _f(name: str) -> Callable:
     return lambda st: bool(st.story.get(name))
@@ -109,7 +114,8 @@ def _badge(name: str) -> Callable:
 
 
 STAGES: list[Stage] = [
-    Stage("starter", "Get your first Pokemon", lambda st: _f("starter")(st) or bool(st.party), ("Route101",),
+    Stage("starter", "Get your first Pokemon", lambda st: bool(st.party),   # 플래그는 고르기 전에 켜진다 (BirchsBag)
+          ("Route101",),
           "Professor Birch is in trouble: go_to his bag on the ground, press A and choose your first Pokemon, then win the battle."),
     Stage("rival103", "Beat your rival on Route 103", _f("rival103"), ("Route103",), "go_to your rival and press A to battle.", 5),
     Stage("pokedex", "Get the Pokedex", _f("pokedex"), ("LittlerootTown_ProfessorBirchsLab",), "go_to Professor Birch and press A."),

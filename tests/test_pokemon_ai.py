@@ -13231,6 +13231,9 @@ g = Game("InsideOfTruck", (2, 2)); print(play(g), "|", play(g), g.v["intro"])
 g = Game("LittlerootTown_BrendansHouse_2F", (7, 2), intro=5); print(play(g), g.v["intro"], "|", play(g))
 for name in h.BALLS:
     g = Game("Route101", (10, 15), intro=7, route101=2); print(play(g, name), g.cur, g.screen)
+    for screen, cur in (("ball", 1), ("sure", 1)):       # 모델이나 go_to 가 이미 가방을 열었거나 가운데 볼을 눌러 둔 경우
+        g = Game("Route101", (8, 14), intro=7, route101=2); g.screen, g.cur = screen, cur
+        assert play(g, name) == f"chose {name}" and h.BALLS[g.cur] == name and g.screen == "battle", (name, screen, g.log)
 g = Game("LittlerootTown_ProfessorBirchsLab", (6, 5), lab=2, intro=7); g.screen = "q1"; print(play(g), g.v["lab"])
 def go(here, **v):
     st = N(map_name=here, story=v, party=[], badges=[], nearby=[], in_battle=False)
@@ -13388,6 +13391,25 @@ def test_start_all_opens_emerald(tmp_path):
         assert out.stdout.split()[-1] == want, out.stderr
     bat = (top / "pokemon_ai" / "windows" / "FIRERED_ALL.bat").read_bytes()
     assert b"set POKEMON_GAME=firered\r\n" in bat and b"POKEMON_GAME=emerald" not in bat
+
+
+def test_emerald_stage_changes_do_not_crash(tmp_path):
+    """피드백 CRASH game2: 'Stage' object has no attribute 'goal'. 모든 단계로 넘어가 본다"""
+    out = _as_emerald(f"""
+from pathlib import Path
+from types import SimpleNamespace as N
+from pokemon_ai import agent, guide
+a = object.__new__(agent.Agent)
+a.workdir = Path({str(tmp_path)!r}) / "game1"; a.workdir.mkdir(); a.actions = 1
+a.learn = N(runlog=N(milestone=lambda *x: None)); a.log = lambda **k: None; a.caption = lambda *x: None
+seen = []
+for i, s in enumerate(guide.STAGES):
+    guide.current = lambda st, i=i, s=s: (i, s)
+    a.check_stage(N(in_intro=False), seen)
+print(len(seen) == len(guide.STAGES) - 1, seen[0])
+print(guide.STAGES[0].done(N(party=[], story={{"starter": True}})))
+""")
+    assert out[-2].startswith("True NEW STORY GOAL (step 2): Beat your rival on Route 103. go_to your rival") and out[-1] == "False"
 
 
 def test_new_runs_skip_the_zapdos_trip(tmp_path, monkeypatch, plan):

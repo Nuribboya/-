@@ -119,17 +119,28 @@ class HoennMixin:
         from . import guide
         self._begin_plan(self.mem.state())
         want = guide.STARTER if guide.STARTER in BALLS else "MUDKIP"
-        face = next((f for spot, f in BAG_SPOTS if self._walk_reach(spot)), "")
-        if not face:
-            return ""
-        self.bridge.press(face, hold=6, wait=20)
-        if not self._press_while_not(lambda: self._cb2() == CB2_STARTER, ("A",), 12, 60):
-            return ""
-        for _ in range(60):
-            if self._cb2() != CB2_STARTER:
+        opened = lambda: self._cb2() == CB2_STARTER
+        if not opened() and not self.mem.u8(R.FIELD_LOCKED):      # 피드백(game1): go_to 가 이미 가방에 A 를 눌러 화면이 열리는 중이었다
+            face = next((f for spot, f in BAG_SPOTS if self._walk_reach(spot)), "")
+            if not face:
+                return ""
+            self.bridge.press(face, hold=6, wait=20)
+            self.bridge.press("A", hold=6, wait=60)
+        for _ in range(20):
+            if opened():
                 break
-            at, goal = self._starter_cursor(), BALLS.index(want)
-            self.bridge.press("A" if at is None or at == goal else "RIGHT" if at < goal else "LEFT", hold=6, wait=40)
+            self.bridge.wait(30)
+        else:
+            return ""
+        goal, picked = BALLS.index(want), False
+        for _ in range(80):
+            if not opened():
+                break
+            if (at := self._starter_cursor()) is None:            # 열리는 중이거나 '이걸로 할래?' (YES). 우리가 고른 게 아니면 NO
+                self.bridge.press("A" if picked else "B", hold=6, wait=40)
+                continue
+            picked = at == goal
+            self.bridge.press("A" if picked else "RIGHT" if at < goal else "LEFT", hold=6, wait=40)
         else:
             return ""
         self.bridge.wait(120)
