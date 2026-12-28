@@ -182,6 +182,18 @@ class CavesMixin:
             if path is None:
                 return ""                     # 물 건너 남쪽: 공략대로 go_to (파도타기) 하면 입구 쪽 땅에 닿는다
             why = self._walk_path(path)
+            # 피드백 15:03 (game4): 117번도로에서 같은 줄을 뛰어다니는 트레이너와 부딪혀 멈출 때마다 AI 를 다시 불렀다
+            # -> 비켜날 틈을 주고, 지금 자리에서 다시 찾은 길로 두 번까지 이어 걷는다
+            for _ in range(2):
+                if "blocked" not in why:
+                    break
+                self.bridge.wait(40)
+                now = self.mem.state()
+                reach = getattr(self.mem, "reach", None) or {}
+                path = [] if (now.x, now.y) in grass else next((reach[g] for g in grass if g in reach), None)
+                if now.in_battle or path is None:
+                    break
+                why = self._walk_path(path)
             if why:
                 return f"Training on {label}: walking to the tall grass stopped ({why})."
             log.append("walked to the tall grass")

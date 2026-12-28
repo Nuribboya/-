@@ -299,7 +299,7 @@ class Agent(WalkMixin, CavesMixin, FightMixin, BattleMixin, ItemsMixin, MovesMix
                               # 피드백 진단: 박스에 간 전설 포켓몬을 왜 못 꺼냈는지 (game1 의 썬더)
                               + (f" | pc: {self._pc_note[:200]}" if getattr(self, "_pc_note", "") else "")
                               + (f" | lead: {self._lead_note}" if getattr(self, "_lead_note", "") else "")
-                              + self._evolution_note(state) + entry_plan.note(state) + self._money_note(state)
+                              + self._evolution_note(state) + entry_plan.note(state) + self._money_note(state) + self.__dict__.get("_wipe_note", "")
                               + (f" | catch log: {'; '.join(self._catch_log)}" if getattr(self, "_catch_log", None) else "")
                               # 사용자 요청 (사천왕 도전): 돈을 기력의조각/회복약에 나눠 샀는지 피드백에서 확인
                               + f" | ${getattr(state, 'money', 0)} " + self._league_bag_note(state)
@@ -362,7 +362,7 @@ class Agent(WalkMixin, CavesMixin, FightMixin, BattleMixin, ItemsMixin, MovesMix
         """피드백(game2): 이슬에게 5번 졌는데 어떻게 졌는지 기록이 없음 -> 체육관 배틀의 턴마다 한 줄, 지면 파일로 남긴다"""
         try:
             log = self.__dict__.setdefault("_gym_turns", [])
-            if not (st.in_battle and boss_battle(st)):
+            if not st.in_battle:
                 log.clear()
                 return
             me, foe = st.battle_player, st.battle_enemy

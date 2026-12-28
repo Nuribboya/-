@@ -13969,6 +13969,43 @@ for at, tiles in (((4, 21), [(x, 13) for x in range(5, 23)]), ((25, 13), [(x, 12
     assert out == ["13 8 " + str({("RIGHT", 9), ("LEFT", 9)}), "12 8 " + str({("RIGHT", 5), ("LEFT", 5)})] or [o[:4] for o in out] == ["13 8", "12 8"], out
 
 
+def test_training_walk_goes_on_when_somebody_steps_aside():
+    """피드백 15:03 (game4): 117번도로의 훈련 줄에 뛰어다니는 트레이너가 있어 'stopped (blocked' 가 되풀이됐다"""
+    out = _as_emerald("""
+from types import SimpleNamespace as N
+from pokemon_ai import agent, entry_emerald as e
+grass = e.DRILLS["wattson"][1]
+for jams in (1, 9):
+    here, tries = [41, 16], []
+    a = object.__new__(agent.Agent); a.workdir = "."; a.bridge = N(wait=lambda n: None)
+    a.mem = N(reach={g: ["LEFT"] for g in grass}, state=lambda: N(x=here[0], y=here[1], in_battle=False, map_name="Route117", party=[]))
+    def path(p):
+        tries.append(1)
+        if len(tries) <= jams: return "blocked (wall/NPC/ledge, or a dialog is open)"
+        here[:] = grass[-1]; return ""
+    def walk(d, n): here[0] += n if d == "RIGHT" else -n
+    a._walk_path, a.do_walk = path, walk
+    out = a._grass_train(a.mem.state(), grass, "Route117", lambda s: False, lambda s: "", trainee=False)
+    print(len(tries), "stopped" in out)
+""")
+    assert out == ["2 False", "3 True"], out
+
+
+def test_a_wipe_on_the_road_is_in_the_report(tmp_path, monkeypatch):
+    """피드백 15:03 (game3): 길에서 전멸했는데 누구에게 졌는지 보고서에 없었다. 관장전 기록은 건드리지 않는다"""
+    from pokemon_ai import guide
+    monkeypatch.setattr(guide, "GYM_LOSSES", {})
+    agent, game = _text_battle(tmp_path, monkeypatch, [_fighter(hp=12)], [_weak(149, 60, 900)])
+    agent.after_action("look")
+    for _ in range(9):
+        if game.lost:
+            break
+        agent.execute("fight", {"move": "SURF"})
+        agent.after_action("fight")
+    assert "last wipe outside a boss battle" in agent._wipe_note and "0/12 vs Dragonite60" in agent._wipe_note, agent._wipe_note
+    assert guide.GYM_LOSSES == {} and not (tmp_path / "gym_last_loss.txt").exists()
+
+
 def test_emerald_small_wounds_do_not_end_a_cave_trip():
     """피드백(game4): 가보리 28/41 (늪짱이는 63/63) 때문에 성호에게 가다 두 번 돌아 나갔다. 밟아야 시작되는 장면은 코드가 걸어간다"""
     out = _as_emerald("""

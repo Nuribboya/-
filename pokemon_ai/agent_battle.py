@@ -747,9 +747,15 @@ class BattleMixin:
         (전멸 대사 동안 이 함수가 여러 번 불려도 한 번만 센다). 라이벌과 비주기에게 진 것도 맵 이름으로 남긴다"""
         import time
         from . import guide
-        if not boss_battle(st) or time.time() - self.__dict__.get("_loss_at", 0) < 120:
+        if time.time() - self.__dict__.get("_loss_at", 0) < 120:
             return
         self._loss_at = time.time()
+        if not boss_battle(st):
+            # 피드백 15:03 (에메랄드 game3): 유성폭포로 가다가 전멸했는데 어디서 누구에게 졌는지 보고서에 없었다
+            kind = getattr(st, "battle_kind", "") or "battle"
+            self._wipe_note = (f" | last wipe outside a boss battle: {st.map_name} at {getattr(st, 'play_time', '')} ({kind}): "
+                               + " > ".join((self.__dict__.get("_gym_turns") or [])[-16:]))
+            return
         guide.GYM_LOSSES[st.map_name] = guide.GYM_LOSSES.get(st.map_name, 0) + 1
         try:
             turns = self.__dict__.get("_gym_turns") or []
