@@ -18,6 +18,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import signal
 import time
 import traceback
 import urllib.error
@@ -123,6 +124,49 @@ def write_beat(root: Path, game: str, **data) -> None:
         pass
 
 
+HUNG_AFTER, HUNG_SEEN, HUNG_AGAIN = 600.0, 120.0, 1800.0      # 초
+
+
+class Medic:
+    """피드백 15:44 (에메랄드 game1): 프로세스는 살아 있는데 행동 하나에서 16분 넘게 멈췄다. 스스로는 업데이트도 못 받는다
+    -> 피드백 프로그램이 끝내면 START_ALL 창 (autostart.OneWindow) 이 60초 뒤 새 코드로 다시 켠다"""
+
+    def __init__(self, root: Path, kill=None) -> None:
+        self.root, self.seen, self.done = Path(root), {}, {}
+        self.kill = kill or (lambda pid: os.kill(pid, signal.SIGTERM))
+
+    def look(self, now: float | None = None) -> list[str]:
+        now, helped = now or time.time(), []
+        for p in sorted(fdir(self.root).glob("beat_game*.json")):
+            game = p.stem[len("beat_"):]
+            try:
+                b = json.loads(p.read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                continue
+            since, doing = b.get("since", now), str(b.get("doing", ""))
+            # 박동이 끊긴 프로세스 (pid 가 남의 것이 됐을 수 있다), 에뮬레이터를 기다리는 중, 로컬 모델을 기다리는 중은 건드리지 않는다
+            if (now - b.get("t", 0) > 90 or b.get("trouble") or b.get("cleared") or not b.get("pid")
+                    or now - since < HUNG_AFTER or "local model" in doing or "viewers" in doing):
+                self.seen.pop(game, None)
+                continue
+            old = self.seen.get(game)
+            if not old or old[0] != since or now - old[2] > 60:      # PC 가 잠들었다 깬 직후일 수 있으니 2분은 더 지켜본다
+                self.seen[game] = (since, now, now)
+                continue
+            self.seen[game] = (since, old[1], now)
+            if now - old[1] < HUNG_SEEN or now - self.done.get(game, 0) < HUNG_AGAIN:
+                continue
+            self.done[game] = now
+            try:
+                self.kill(b["pid"])
+                did = "restarted"
+            except OSError as e:
+                did = f"could not be stopped: {type(e).__name__}"
+            record(self.root, "hang", game, minutes=round((now - since) / 60), doing=doing[:80], where=scrub(b.get("where", "")), did=did)
+            helped.append(game)
+        return helped
+
+
 def _stale_note(root: Path, game: str) -> str:
     """상태가 10분 넘게 안 바뀐 판: 프로세스가 살아서 무엇에 걸려 있는지, 꺼졌는지"""
     try:
@@ -135,7 +179,8 @@ def _stale_note(root: Path, game: str) -> str:
         return f" **(no update for 10+ min; AI process stopped at {_fmt_time(b.get('t', 0))}: closed or crashed)**"
     mins = (time.time() - b.get("since", time.time())) / 60
     extra = f"; {b['trouble']}" if b.get("trouble") else ""
-    return f" **(stuck for {mins:.0f} min while: {scrub(str(b.get('doing', '?')))[:80]}{scrub(extra)[:120]})**"
+    at = f"; at {scrub(b['where'])[:300]}" if b.get("where") else ""
+    return f" **(stuck for {mins:.0f} min while: {scrub(str(b.get('doing', '?')))[:80]}{scrub(extra)[:120]}{at})**"
 
 
 def _screen_note(root: Path) -> str:
@@ -378,7 +423,7 @@ def run_poster(root: Path, stop_after: float | None = None, watcher=None) -> int
     if not load_token(root) or not thread_number(root):
         print("피드백 설정이 없습니다. FEEDBACK_SETUP.bat 을 먼저 실행하세요.")
         return 1
-    poster = Poster(root)
+    poster, medic = Poster(root), Medic(root)
     print(f"피드백 창: 막힘/오류를 모아서 GitHub {REPO} #{thread_number(root)} 에 올립니다 (평소 10분마다, 오류는 바로).")
     start = time.time()
     while stop_after is None or time.time() - start < stop_after:
@@ -395,6 +440,9 @@ def run_poster(root: Path, stop_after: float | None = None, watcher=None) -> int
             elif "403" in str(e) or "404" in str(e):
                 hint = " -> 토큰 권한 부족: Issues / Pull requests 를 Read and write 로, 저장소 Nuribboya/- 선택"
             print(f"  [피드백] 올리기 실패, 다음에 다시: {scrub(str(e))}{hint}")
+        if not poster.paused:
+            for game in medic.look():
+                print(f"  [피드백] {game} 이 오래 멈춰 있어서 다시 켭니다.")
         if watcher is not None and watcher.due() and watcher.newer():
             print("  [업데이트] 새 버전이 있어 피드백 창도 새 코드로 다시 시작합니다...")
             return RESTART

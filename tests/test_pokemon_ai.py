@@ -1575,6 +1575,41 @@ def test_parcel_goal_depends_on_the_bag():
     assert "talk to the clerk" not in text and "do NOT have" not in text  # 받으러 가라는 말이 섞이면 상점에서 맴돈다
 
 
+def test_a_frozen_game_is_restarted_but_a_waiting_one_is_not(tmp_path):
+    """피드백 15:44 (에메랄드 game1): 행동 하나에서 16분 넘게 멈춘 채 업데이트도 못 받았다"""
+    from pokemon_ai import feedback as fb
+    killed, now = [], time.time()
+    fb.write_beat(tmp_path, "game1", doing="use METAL CLAW", since=now - 900, where="agent_fight.py:1 do_fight")
+    fb.write_beat(tmp_path, "game2", doing="go to NORTH", since=now - 900, trouble="reconnecting to the emulator")
+    fb.write_beat(tmp_path, "game3", doing="waiting for the local model (try 1)", since=now - 900)
+    fb.write_beat(tmp_path, "game4", doing="use CUT", since=now - 60)
+    medic = fb.Medic(tmp_path, kill=killed.append)
+    def look(t):
+        for p in fb.fdir(tmp_path).glob("beat_*.json"):              # 박동은 30초마다 새로 적힌다
+            d = json.loads(p.read_text(encoding="utf-8")); d["t"] = t; p.write_text(json.dumps(d), encoding="utf-8")
+        return medic.look(t)
+    assert [look(now + s) for s in range(0, 120, 15)] == [[]] * 8          # 잠들었다 깬 PC 일 수 있어 2분은 지켜본다
+    assert look(now + 120) == ["game1"] and killed == [os.getpid()]
+    assert look(now + 135) == [] and len(killed) == 1
+    assert "do_fight" in (fb.fdir(tmp_path) / "queue.jsonl").read_text(encoding="utf-8")
+    old = fb.Medic(tmp_path, kill=killed.append)                    # 박동이 끊긴 프로세스는 건드리지 않는다 (pid 가 남의 것일 수 있다)
+    assert [old.look(now + 1000 + s) for s in range(0, 200, 15)] == [[]] * 14 and len(killed) == 1
+
+
+def test_heartbeat_tells_where_the_main_work_stopped(tmp_path, monkeypatch):
+    from pokemon_ai import feedback
+    agent, _ = _scripted_agent(tmp_path, monkeypatch, [_before_blaine("Route22")])
+    beats = []
+    monkeypatch.setattr(feedback, "write_beat", lambda root, game, **d: beats.append(d))
+    agent._doing, agent._beat = ("use METAL CLAW", time.time() - 300), None
+    agent._start_heartbeat()
+    end = time.time() + 5
+    while not beats and time.time() < end:
+        time.sleep(0.01)
+    type(agent)._beat_owner.clear()
+    assert "test_heartbeat_tells_where" in beats[0]["where"], beats
+
+
 def test_stale_status_says_what_the_ai_is_stuck_on(tmp_path):
     """피드백: game2 가 '10분 넘게 업데이트 없음' 만 떠서 원인을 알 수 없었음 -> 무엇을 하다 멈췄는지 보여 준다."""
     from pokemon_ai import feedback as fb

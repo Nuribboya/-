@@ -210,6 +210,7 @@ class Agent(WalkMixin, CavesMixin, FightMixin, BattleMixin, ItemsMixin, MovesMix
 
     def _start_heartbeat(self) -> None:
         """본 작업이 멈춰도 30초마다 '지금 무엇을 하는 중인지' 를 따로 기록한다."""
+        import sys
         import threading
         from . import feedback
         root, game = self.workdir.parent, self.workdir.name
@@ -218,11 +219,26 @@ class Agent(WalkMixin, CavesMixin, FightMixin, BattleMixin, ItemsMixin, MovesMix
         # 하나 더 생기고, 예전 Agent 의 스레드가 옛날 '하는 일' 로 같은 파일을 계속 덮어씀 -> 게임마다 최신 Agent 하나만
         Agent._beat_owner[game] = self
 
+        main = threading.get_ident()
+
+        def where(since) -> str:
+            """3분 넘게 같은 일이면 본 작업이 지금 서 있는 줄 (피드백 15:44 game1: 16분째 멈췄는데 어디인지 알 수 없었다)"""
+            try:
+                frame = sys._current_frames().get(main) if time.time() - since > 180 else None
+            except Exception:
+                frame = None                  # 자리를 못 읽어도 박동은 이어진다
+            lines = []
+            while frame is not None and len(lines) < 12:
+                lines.append(f"{Path(frame.f_code.co_filename).name}:{frame.f_lineno} {frame.f_code.co_name}")
+                frame = frame.f_back
+            return " < ".join(lines)
+
         def beat():
             while Agent._beat_owner.get(game) is self:
                 what, since = self._doing
                 note = getattr(self.bridge, "trouble", "") or ""
-                feedback.write_beat(root, game, doing=what, since=since, actions=self.actions, trouble=note)
+                feedback.write_beat(root, game, doing=what, since=since, actions=self.actions, trouble=note,
+                                    where=where(since))
                 time.sleep(30)
         self._beat = threading.Thread(target=beat, name="heartbeat", daemon=True)
         self._beat.start()

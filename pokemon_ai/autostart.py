@@ -291,8 +291,11 @@ class OneWindow:
         tag = f"[{entry[0]}]"
         for raw in iter(p.stdout.readline, b""):
             line = raw.decode("utf-8", errors="replace").rstrip()
-            with self.lock:
-                print(f"{tag} {line}", flush=True)
+            try:                         # 창에 못 써도 계속 읽는다: 읽기를 그만두면 파이프가 차서 그 AI 가 print 에서 영영 멈춘다
+                with self.lock:
+                    print(f"{tag} {line}", flush=True)
+            except Exception:
+                pass
 
     def wait_forever(self) -> int:
         """하위 프로그램을 지켜보다가 오류로 끝나면 잠시 뒤 다시 띄운다. Ctrl+C 면 모두 정리."""
