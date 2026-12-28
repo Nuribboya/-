@@ -388,6 +388,7 @@ def run_autostart(mode: str = "free", count: int = 0, base_port: int = 8888, emu
     if mode in ("free", "hybrid") and not ensure_ollama(ollama_url):
         return 1
 
+    print(f"=== 포켓몬 {'에메랄드' if R.name == 'emerald' else '파이어레드'}를 시작합니다 ===")
     # 1) 에뮬레이터
     if R.name == "emerald":                      # 기록, 세이브, 교훈을 파이어레드와 섞지 않는다
         home = Path(workdir_root) if Path(workdir_root).is_absolute() else BASE / workdir_root

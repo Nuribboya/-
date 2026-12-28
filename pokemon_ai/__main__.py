@@ -10,8 +10,14 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import sys
 from pathlib import Path
+
+# START_ALL.bat 은 에메랄드를 켠다 (3회차까지는 파이어레드). 파이어레드는 FIRERED_ALL.bat 이 POKEMON_GAME=firered 로 켠다.
+# rom.py 가 불러와지는 순간 게임이 정해지므로 그 전에 적는다. 이어서 띄우는 AI 창들이 이 값을 물려받는다
+if __name__ == "__main__" and "autostart" in sys.argv[1:3]:
+    os.environ.setdefault("POKEMON_GAME", "emerald")
 
 from .bridge import MGBABridge
 from .firered import FireRedMemory

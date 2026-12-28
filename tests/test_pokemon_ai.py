@@ -13365,9 +13365,29 @@ print([c[c.index("--port") + 1] for c in log if isinstance(c, list) and "--port"
 a.port_open = lambda port: port == 8888
 log.clear(); print(a.run_autostart(emu=str(exe), workdir_root="run"), log)
 """)
+    out = [line for line in out if not line.startswith("===")]
     assert out[-4].endswith("0 ['emu.exe', 'a', 'b', '--stream', '--ai', '--ai-port', '9088'] 9088")
     assert out[-3] == "['9088', '9089'] ['9087'] 9088"
     assert "Esc" in out[-2] and out[-1] == "1 []"
+
+
+def test_start_all_opens_emerald(tmp_path):
+    """피드백(사용자): '왜 파이어레드 켜지지' -> START_ALL.bat 도 에메랄드. 파이어레드는 FIRERED_ALL.bat 으로만"""
+    import os
+    import subprocess
+    import sys
+    code = (
+        "import sys, runpy\nsys.argv = ['pokemon_ai', *sys.argv[1:]]\n"
+        "import pokemon_ai\n"
+        "try: runpy.run_module('pokemon_ai', run_name='__main__')\nexcept SystemExit: pass\n"
+        "from pokemon_ai.rom import R\nprint(R.name)")
+    top = Path(__file__).resolve().parent.parent
+    for env, cmd, want in ((None, "autostart", "emerald"), ("firered", "autostart", "firered"), (None, "stats", "firered")):
+        e = {k: v for k, v in os.environ.items() if k != "POKEMON_GAME"} | ({"POKEMON_GAME": env} if env else {})
+        out = subprocess.run([sys.executable, "-c", code, cmd, "--help"], cwd=top, env=e, capture_output=True, text=True)
+        assert out.stdout.split()[-1] == want, out.stderr
+    bat = (top / "pokemon_ai" / "windows" / "FIRERED_ALL.bat").read_bytes()
+    assert b"set POKEMON_GAME=firered\r\n" in bat and b"POKEMON_GAME=emerald" not in bat
 
 
 def test_new_runs_skip_the_zapdos_trip(tmp_path, monkeypatch, plan):
