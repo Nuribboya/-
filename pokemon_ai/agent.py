@@ -752,7 +752,7 @@ class Agent(WalkMixin, CavesMixin, FightMixin, BattleMixin, ItemsMixin, MovesMix
                     self.bridge.press("A", hold=6, wait=60)
                 out += " Answered YES to CUT the tree (pressed A x3)."
         if "pressed A" in out:
-            out += self._gift_mon_text(target) + self._island_talk(target)
+            out += self._gift_mon_text(target) + self._island_talk(target) + self._hear_scene()
         if "sign or machine" in target.lower() and "pressed A" in out:
             out += self._mansion_switch_yes() + self._cinnabar_quiz(target)
         if "person" in target.lower() and "pressed A" in out:

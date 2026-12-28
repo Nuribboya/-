@@ -50,6 +50,23 @@ class TutorMixin:
         self._press_while_not(lambda: not self.mem.u8(R.FIELD_LOCKED) or in_battle(), ("A",), 200)
         return "walked up and watched what happened" if there or in_battle() else "met someone on the way"
 
+    ASKS = ("origin",)          # 고를 답이 정해져 있는 장면은 (윤진: SKY PILLAR) A 만 눌러 넘기지 않는다
+
+    def _hear_scene(self) -> str:
+        """이야기가 지금 벌어지는 맵에서 말을 걸었으면 배틀이 시작되거나 다시 걸을 수 있을 때까지 글을 넘긴다.
+        피드백(game1, 해양박물관): 'go_to Captain Stern' 한 번에 글 한 장씩, 장면 하나에 30분"""
+        if R.name != "emerald" or not self.mem.u8(R.FIELD_LOCKED):
+            return ""
+        from .story_emerald import current
+        st = self.mem.state()
+        stage = current(st)[1]
+        if st.in_battle or not stage or st.map_name not in stage.at or stage.key in self.ASKS:
+            return ""
+        in_battle = lambda: self.mem.state().in_battle
+        self._press_while_not(lambda: not self.mem.u8(R.FIELD_LOCKED) or in_battle(), ("A",), 200)
+        return " Pressed A through the scene: " + ("the BATTLE started, use fight." if in_battle() else
+                                                     "it still goes on." if self.mem.u8(R.FIELD_LOCKED) else "it is over.")
+
     def _tutor_fail(self, what) -> None:
         fails = self.__dict__.setdefault("_tutor_fails", {})
         fails[what] = fails.get(what, 0) + 1

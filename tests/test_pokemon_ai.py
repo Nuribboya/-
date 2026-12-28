@@ -14026,6 +14026,28 @@ p.WANT = e.PLANS[3]; print(p.floor_of(mon("MARSHTOMP", 24, 1, 1), "wattson"))
     assert out == ["True False False True", "28", "[24, 24, 21]", "21"], out
 
 
+def test_emerald_story_scenes_are_read_to_the_end():
+    """피드백(game1, 해양박물관): 'go_to Captain Stern' 한 번에 글 한 장씩 넘겨 장면 하나에 30분"""
+    out = _as_emerald("""
+from types import SimpleNamespace as N
+from pokemon_ai import agent, story_emerald as s
+from pokemon_ai.rom import R
+def run(where, key, pages, battle_at=0, locked=1):
+    a = object.__new__(agent.Agent); left, pressed = [pages * locked], []
+    s.current = lambda st: (0, next(x for x in s.STAGES if x.key == key))
+    fight = lambda: bool(battle_at) and len(pressed) >= battle_at
+    a.mem = N(u8=lambda at: int(left[0] > 0), state=lambda: N(map_name=where, in_battle=fight()))
+    def press(b, hold=6, wait=0): pressed.append(b); left[0] -= 1
+    a.bridge = N(press=press, wait=lambda n: None)
+    print(a._hear_scene().strip(), len(pressed), set(pressed))
+m = "SlateportCity_OceanicMuseum_2F"
+run(m, "goods_given", 12, 7); run(m, "goods_given", 30); run(m, "goods_given", 30, locked=0)
+run("SlateportCity_Mart", "goods_given", 30); run("CaveOfOrigin_B1F", "origin", 30); run(m, "goods_given", 999)
+""")
+    assert out == ["Pressed A through the scene: the BATTLE started, use fight. 7 {'A'}", "Pressed A through the scene: it is over. 30 {'A'}",
+                   " 0 set()", " 0 set()", " 0 set()", "Pressed A through the scene: it still goes on. 200 {'A'}"], out
+
+
 def test_emerald_stage_changes_do_not_crash(tmp_path):
     """피드백 CRASH game2: 'Stage' object has no attribute 'goal'. 모든 단계로 넘어가 본다"""
     out = _as_emerald(f"""
