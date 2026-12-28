@@ -693,6 +693,7 @@ class FireRedMemory:
                 self.can_surf = BADGE_NAMES[4] in badges and any(mv.id == SURF_ID for m in party for mv in m.moves)
                 if R.name == "emerald":
                     self.can_clear = story_emerald.clearable(st)
+                    self.caps = story_emerald.caps(st)
                 st.facing, st.nearby = self.surroundings(group, num, x, y)
                 if R.name == "emerald":
                     st.puzzle["edges"] = set(getattr(self, "edge_spots", ()))

@@ -14151,6 +14151,29 @@ print(s.current(a)[1].key); a.story["wally"] = 1; print(s.current(a)[1].key, s.G
                    "('exit', ['DOWN', 'DOWN', 'RIGHT']) [(19, 6), (19, 10)]", "wally", "wattson Wally"], out
 
 
+def test_emerald_goes_around_the_desert_and_picks_the_right_border():
+    """피드백 14:16 (game2): 111번도로 서쪽 끝에는 113번도로와 112번도로가 같이 붙어 있어 엉뚱한 쪽으로 나갔고, 고고고글 없이 사막을 지나려 했다"""
+    out = _as_emerald("""
+from types import SimpleNamespace as N
+from pokemon_ai import nearby, story_emerald as s, world
+road = lambda *have: [e.to for e in world.route("MauvilleCity", ["MeteorFalls_1F_1R"], ["cut", "smash", *have])]
+print(road()[:3], road("goggles")[:2], len([e for e in world.forked("Route111") if e.how == "edge LEFT"]), s.caps(N(party=[], badges=[], story={"goggles": 1})))
+def st(m, near, spots): return N(map_name=m, x=1, y=1, party=[], badges=["Stone"], story={}, nearby=near, puzzle={"edges": spots}, money=0, bag={})
+print(s.way(st("Route112", ["MAP EDGE EAST -> Route111; walk: RIGHT 1", "EXIT (door/stairs/mat) at x=11, y=36 -> FieryPath (1 UP; walk: UP 1)"], {(39, 49)}), {"MeteorFalls_1F_1R"}))
+class M: pass
+n = object.__new__(nearby.Nearby); n.mem = M(); n.mem.routes, n.mem.edge_spots, n.mem.r = {}, set(), None
+names = {(0, 0): "Route111", (0, 1): "Route113", (0, 2): "Route112"}
+nearby.map_name = lambda g, k: names[g, k]; nearby.read_connections = lambda *a: [("WEST", 0, 1), ("WEST", 0, 2)]; nearby.edge_tiles = lambda g, d: ([(0, 71)], "LEFT")
+n.group = n.num = 0; n.reach = {(0, 71): [], (0, 69): ["UP", "UP"]}; n.grid = None
+print(n._map_edges(), "route113" in n.mem.routes, n.mem.routes["route112"])
+where = lambda m, heal, key: s.now_line(key, N(map_name=m, x=1, y=1, party=[], badges=["Stone"], story={"wally": 1}, nearby=[], puzzle={}, money=0, bag={}, heal_map=heal))
+print(where("MauvilleCity", "SlateportCity", "wattson")[:41], "|", where("MauvilleCity", "MauvilleCity", "wattson")[:30])
+""")
+    assert out[0] == "['Route111', 'Route112', 'FieryPath'] ['Route111', 'Route113'] 3 ['goggles']" and out[1].startswith("go_to FieryPath at x=11, y=36"), out
+    assert out[2] == "['MAP EDGE WEST -> Route113: no walkable path from here', 'MAP EDGE WEST -> Route112; walk: UP 2, LEFT 1'] False ('exit', ['UP', 'UP', 'LEFT'])", out
+    assert out[3] == "go_to MauvilleCity_PokemonCenter_1F: if y | go_to MauvilleCity_Gym at x=8,", out
+
+
 def test_walking_between_two_maps_is_reported_as_stuck():
     from types import SimpleNamespace as N
     from pokemon_ai.learning import ProgressTracker

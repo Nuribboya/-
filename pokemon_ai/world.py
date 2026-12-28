@@ -14,7 +14,10 @@ from typing import NamedTuple
 
 from .rom import R
 
-CAPS = ("cut", "smash", "strength", "surf", "waterfall", "dive")
+CAPS = ("cut", "smash", "strength", "surf", "waterfall", "dive", "goggles")
+# 스크립트가 되돌려 보내는 칸. 111번도로 사막은 고고고글이 없으면 모래바람 때문에 못 들어간다 (pret Route111 ViciousSandstormTrigger)
+GATES = {"emerald": {"Route111": ("goggles", frozenset({(11, 61), (12, 61), (13, 61), (14, 61), (12, 44), (13, 43), (14, 42), (16, 40),
+                                                        (17, 39), (18, 38)}))}}
 ALL = (1 << len(CAPS)) - 1
 WARP_COST = 6          # 문을 지날 때 화면이 바뀌는 시간
 
@@ -84,14 +87,15 @@ def route(here: str, dest, caps=(), open_exits=None, avoid=(), game: str = "", s
 
 @lru_cache(maxsize=None)
 def forked(here: str, game: str = "") -> frozenset:
-    """같은 이웃 맵으로 나가는 가장자리가 여러 곳이고, 어디로 나가는지에 따라 갈 수 있는 곳이 달라지는 출구들.
+    """어느 칸으로 나가는지가 중요한 가장자리: 한쪽 끝에 맵이 둘 이상 붙어 있거나 (피드백 14:16 game2: 111번도로 서쪽 끝에서
+    113번도로로 간다며 가까운 112번도로로 나갔다), 같은 맵으로 나가도 갈 수 있는 곳이 달라지는 출구들.
     피드백(game2): 초록마을 동쪽 끝 위쪽 (19,6) 으로 나가면 117번도로의 막힌 풀밭이라 되돌아오기만 했다 (아래쪽 (19,10) 이 길)"""
     w, sides = world(game), {}
     for e in w.get(here, ([], {}))[0]:
         if e.how.startswith("edge"):
-            sides.setdefault((e.to, e.how), []).append(e)
+            sides.setdefault(e.how, {}).setdefault(e.to, []).append(e)
     seen = lambda e, have: frozenset(i for i, _ in _ways(w[e.to][1], (e.land_x, e.land_y), have))
-    return frozenset(e for es in sides.values() if any(len({seen(e, have) for e in es if e.to in w}) > 1 for have in (0, ALL)) for e in es)
+    return frozenset(e for tos in sides.values() for es in tos.values() if len(tos) > 1 or any(len({seen(e, have) for e in es if e.to in w}) > 1 for have in (0, ALL)) for e in es)
 
 
 def line(e: Exit, here: str = "") -> str:

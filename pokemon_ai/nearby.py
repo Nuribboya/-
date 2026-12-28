@@ -110,6 +110,10 @@ class Nearby:
         # B1F 로 떨어짐 -> 다시 올라와 또 떨어지는 순환. 밟으면 이동하는 칸(사다리/구멍)은 목적지일 때만 밟는다
         blocked |= mem._step_warp_tiles(grid) - {here}
         name = map_name(self.group, self.num) if R.name == "emerald" else ""
+        from .world import GATES
+        need, shut = GATES.get(R.name, {}).get(name, ("", frozenset()))
+        if need and need not in getattr(mem, "caps", ()):
+            blocked |= shut
         gates = puzzles_emerald.read_gates(mem, name)
         self.reach = puzzles_emerald.routes(name, grid, *here, blocked, start_z=self.player_z, gates=gates)
         if avoid:
@@ -295,8 +299,12 @@ class Nearby:
             conns = []
         edges = []
         for direction, cg, cn in conns:
-            path = route_to(self.reach, *edge_tiles(self.grid, direction))
             dest = map_name(cg, cn)
+            tiles, step = edge_tiles(self.grid, direction)
+            if R.name == "emerald" and sum(d == direction for d, _, _ in conns) > 1:      # 한쪽 끝에 맵이 둘: 이 맵으로 나가는 칸만
+                from .world import forked
+                tiles = [(e.x, e.y) for e in forked(map_name(self.group, self.num)) if e.to == dest and e.how == f"edge {step}"] or tiles
+            path = route_to(self.reach, tiles, step)
             edges.append(f"MAP EDGE {direction} -> {dest}" + (": no walkable path from here" if path is None
                                                              else f"; walk: {compress(path)}"))
             self._remember("exit", path, direction, f"MAP EDGE {direction}", dest)

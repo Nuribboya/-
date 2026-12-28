@@ -190,7 +190,7 @@ HM = {"cut": (15, "Stone"), "smash": (249, "Dynamo"), "strength": (70, "Heat"), 
 
 def caps(st) -> list[str]:
     known = {mv.id for m in st.party for mv in m.moves}
-    return [c for c, (move, badge) in HM.items() if move in known and badge in st.badges]
+    return [c for c, (move, badge) in HM.items() if move in known and badge in st.badges] + ["goggles"] * bool((getattr(st, "story", None) or {}).get("goggles"))
 
 
 def clearable(st) -> tuple:
@@ -310,7 +310,7 @@ def scratched(st, stage) -> bool:
     """관장이 있는 마을에서는 키우는 포켓몬을 가득 채우고 들어간다. 피드백(game3): 57/67 과 32/45 로 철구에게 갔다가 졌다"""
     if stage.key == "rival110":            # 여기서 훈련하니 조금 다칠 때마다 돌아가지 않는다
         return False
-    town, inside = stage.at[0].split("_")[0], st.map_name == stage.at[0] and stage.key in ("roxanne", "brawly")
+    town, inside = stage.at[0].split("_")[0], st.map_name == stage.at[0] and stage.key in ("roxanne", "brawly", "wattson")
     return (stage.key in entry_plan.FLOORS and stage.key != "league" and (inside or st.map_name in (town, f"{town}_PokemonCenter_1F"))      # 센터 안도: 피드백(game2) 들어가면 안 다친 것이 돼 드나들기만 했다
             and any(m.hp < m.max_hp * 0.9 for m in st.party if entry_plan.line_of(m.species_id) in entry_plan.WANT))
 
@@ -357,8 +357,10 @@ def now_line(stage_key: str, st) -> str:
         if back := way(st, centers, rides=False):
             return "your team is hurt, heal first: " + back
     # 피드백(game4): 잿빛시티 센터에 안 들러서, 라이벌에게 지고 무로마을에서 깨어나 배를 다시 탔다. 들어가기만 하면 깨어나는 곳이 바뀐다
-    if stage.key == "rival110" and here == "SlateportCity" and getattr(st, "heal_map", "") not in ("", here):
-        return "go_to SlateportCity_PokemonCenter_1F: if you lose, you come back to this town."
+    # 피드백 14:16 (game4): 보라시티 센터도 안 들러서, 암페어에게 지고 잿빛시티에서 깨어났다 -> 관장이 있는 마을마다
+    town = "SlateportCity" if stage.key == "rival110" else stage.at[0].split("_")[0] if stage.key == "wally" or stage.key in entry_plan.FLOORS else ""
+    if here == town and getattr(st, "heal_map", "") not in ("", here) and f"{town}_PokemonCenter_1F" in world.world():
+        return f"go_to {town}_PokemonCenter_1F: if you lose, you come back to this town."
     if line := _shop_line(st):
         return line
     if line := lessons_emerald.line(st, way):

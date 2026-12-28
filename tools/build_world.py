@@ -15,8 +15,9 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from pokemon_ai.pathing import STEPS, WATER, MapGrid, warp_kind          # noqa: E402
 from pokemon_ai.rom import R                                             # noqa: E402
+from pokemon_ai.world import CAPS, GATES                                 # noqa: E402
 
-CAPS = ("cut", "smash", "strength", "surf", "waterfall", "dive")
+GATED = GATES.get(R.name, {})
 BIT = {c: 1 << i for i, c in enumerate(CAPS)}
 OBJECTS = {"OBJ_EVENT_GFX_CUTTABLE_TREE": "cut", "OBJ_EVENT_GFX_BREAKABLE_ROCK": "smash", "OBJ_EVENT_GFX_PUSHABLE_BOULDER": "strength"}
 MB_WATERFALL, MB_NO_SURFACING, DIVEABLE = 0x13, {0x19, 0x2A}, {0x11, 0x12, 0x14}     # pret metatile_behavior.c
@@ -164,6 +165,8 @@ class World:
         blocked |= {tuple(e["at"]) for e in exits if e["how"] in ("step", "hole")}
         blocked |= {(x, y) for y in range(g.h) for x in range(g.w) if (b := g.behavior(x, y)) in BIKE_ONLY
                     or b == MB_WATERFALL and not caps & BIT["waterfall"]}
+        if name in GATED and not caps & BIT[GATED[name][0]]:
+            blocked |= GATED[name][1]
         x, y = start
         if not g.inside(x, y):
             return {}
@@ -205,6 +208,7 @@ def useful(w: World, name: str) -> list[str]:
     g, gfx = w.grid(name), {o.get("graphics_id") for o in w.maps[name].get("object_events") or []}
     has = [need for k, need in OBJECTS.items() if k in gfx]
     beh = {g.behavior(x, y) for y in range(g.h) for x in range(g.w)}
+    has += [GATED[name][0]] if name in GATED else []
     has += ["surf"] if beh & WATER else []
     has += ["waterfall"] if MB_WATERFALL in beh else []
     has += ["dive"] if any(c["direction"] in ("dive", "emerge") for c in w.maps[name].get("connections") or []) \
