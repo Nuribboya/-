@@ -1,0 +1,41 @@
+"""에메랄드 엔트리: 게임마다 3마리 집중 (사용자: '3마리 집중으로 짜기'). entry_plan 이 읽는다.
+
+고른 방법: 이 버전에서 교환 없이 구할 수 있는 14종으로 짠 273 팀을 사천왕 + 윤진의 실제 팀 (pret trainer_parties.h) 과 모의전.
+평균 진출 방 수 (스타팅 Lv56 나머지 Lv53 / Lv62 와 Lv59, 팀마다 200판):
+  게임1 3.44 / 4.02   게임2 2.98 / 4.63 (윤진까지 이김 74%)   게임3 3.23 / 3.85   게임4 2.56 / 4.01
+가디안이 든 팀도 비슷했지만 랄토스는 4% 라 뺐다. 출현율은 wild_encounters.json, 풀숲 줄은 map.bin 에서 걸어서 닿는 가까운 줄.
+"""
+
+from .gamedata import SPECIES
+
+_ID = {name: i for i, (name, *_rest) in SPECIES.items() if i > 251 or name in ("MARILL", "AZUMARILL")}
+_LINE = {"SCEPTILE": "TREECKO GROVYLE", "BLAZIKEN": "TORCHIC COMBUSKEN", "SWAMPERT": "MUDKIP MARSHTOMP", "HARIYAMA": "MAKUHITA",
+         "AGGRON": "ARON LAIRON", "MANECTRIC": "ELECTRIKE", "FLYGON": "TRAPINCH VIBRAVA", "ALTARIA": "SWABLU",
+         "AZUMARILL": "MARILL", "LINOONE": "ZIGZAGOON"}
+F = {last: _ID[(before + " " + last).split()[0]] for last, before in _LINE.items()}          # 최종 진화 이름 -> 계열의 첫 번호
+LINES = {F[last]: tuple(_ID[n] for n in (before + " " + last).split()) for last, before in _LINE.items()}
+NAMES = {fam: last for last, fam in F.items()}
+
+PLANS = {i + 1: tuple(F[n] for n in team.split()) for i, team in enumerate((
+    "SCEPTILE HARIYAMA AGGRON", "BLAZIKEN MANECTRIC FLYGON", "SWAMPERT MANECTRIC AGGRON", "SWAMPERT AGGRON ALTARIA"))}
+# 비전머신 도우미: 경험치를 주지 않고 길만 연다. 싸우는 3마리의 기술 칸을 비전머신에 쓰지 않게 (비전기술은 못 지운다).
+# pret tmhm_learnsets.h: 마릴은 풀베기/공중날기 말고 다 배우고, 지그제구리는 풀베기와 바위깨기를 배운다
+HELPERS = {F["LINOONE"]: ("CUT", "ROCK SMASH"), F["AZUMARILL"]: ("SURF", "STRENGTH", "DIVE", "WATERFALL")}
+
+# 맵 -> (계열들, 단계들, 걸을 줄, 이만큼 돌아도 없으면 그만둠). 모두 이야기가 지나가는 길 위에 있다
+_row = lambda x0, x1, y: [(x, y) for x in range(x0, x1 + 1)]
+SPOTS = {
+    "Route102": ((F["LINOONE"],), ("dad", "roxanne"), _row(19, 26, 17), 50),                       # 15%, Lv3~4
+    "Route104": ((F["AZUMARILL"],), ("roxanne",), _row(21, 29, 58), 45),                           # 20%, Lv4~5
+    "GraniteCave_1F": ((F["HARIYAMA"],), ("letter", "brawly"), _row(30, 37, 10), 30),              # 50%, Lv6~10
+    "GraniteCave_B1F": ((F["AGGRON"],), ("letter", "brawly"), _row(24, 29, 12), 35),               # 40%, Lv9~11
+    "Route110": ((F["MANECTRIC"],), ("wattson",), _row(10, 14, 95), 40),                           # 30%, Lv12~13
+    "Route114": ((F["ALTARIA"],), ("meteor",), _row(18, 24, 42), 35),                              # 40%, Lv15~17
+    "Route111": ((F["FLYGON"],), ("norman",), _row(11, 17, 58), 40),                               # 35%, Lv19~21 (사막: 고고고글)
+}
+# 관장에게 가기 전에 3마리 모두 넘길 레벨 (단계 -> 레벨): 그 관장의 가장 높은 레벨에서 2~3 아래 (여러 마리로 싸우니까)
+FLOORS = {"brawly": 16, "wattson": 21, "flannery": 26, "norman": 28, "winona": 31, "tate": 39, "juan": 43, "league": 56}
+NEW_GAME = ("InsideOfTruck", "LittlerootTown")
+
+# 스타팅 고르는 화면: 커서는 가운데 (아차모) 에서 시작한다 (pret starter_choose.c tStarterSelection = 1)
+STARTER_KEYS = {"TREECKO": "press LEFT once, then A", "TORCHIC": "press A (it is in the middle)", "MUDKIP": "press RIGHT once, then A"}

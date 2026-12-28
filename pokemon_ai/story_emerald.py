@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from typing import Callable, NamedTuple
 
-from . import world
+from . import entry_plan, world
 
 BADGE_NAMES = ["Stone", "Knuckle", "Dynamo", "Heat", "Balance", "Feather", "Mind", "Rain"]
 STORY_FLAGS = {
@@ -165,6 +165,14 @@ def now_line(stage: Stage, st) -> str:
         centers = {m for m in world.world() if m.endswith("_PokemonCenter_1F")}
         if back := way(st, centers):
             return "your team is hurt, heal first: " + back
+    if stage.key == "starter" and here in stage.at:
+        from .entry_emerald import STARTER_KEYS
+        from .guide import STARTER
+        if keys := STARTER_KEYS.get(STARTER):
+            return f"go_to Professor Birch's bag on the ground and press A. Take {STARTER}: {keys}, then YES. Then win the battle."
+    if entry_plan.hunting(st) and stage.key in entry_plan.SPOTS[here][1]:
+        # 실제로 줄을 걷는 것은 agent_caves._hunt_job: go_to 를 부르면 먼저 풀숲을 돈다
+        return f"{entry_plan.hunt_note(st)}. Use go_to {way(st, set(stage.at)).partition('go_to ')[2] or 'the next exit'}"
     if here in stage.at:
         return stage.here
     return way(st, set(stage.at))
@@ -181,6 +189,6 @@ def goal_text(st) -> str:
     lines = [f"Step {i + 1}/{len(STAGES)}: {stage.title}", *([now] if now else []), f"At {stage.at[-1]}: {stage.here}"]
     if stage.level and st.party:
         best = max(m.level for m in st.party)
-        lines.append(f"Your strongest Pokemon is Lv{best}, but this needs about Lv{stage.level + 1}. Train first in tall grass near a Pokemon "
+        lines.append(f"Train before this fight: {entry_plan.low_text(st, stage.key)}." if entry_plan.low(st, stage.key) else f"Your strongest Pokemon is Lv{best}, but this needs about Lv{stage.level + 1}. Train first in tall grass near a Pokemon "
                      "Center." if best < stage.level - 2 else f"Level check: your strongest is Lv{best}, the strongest enemy here is about Lv{stage.level}.")
     return "\n".join(lines)

@@ -11,6 +11,8 @@ import json
 import re
 from pathlib import Path
 
+from .rom import R
+
 NIDORAN, SNORLAX, LAPRAS, PARAS, DODUO, PIKACHU = 32, 143, 131, 46, 84, 25
 MANKEY, DIGLETT, DROWZEE, GROWLITHE, FLAREON, JOLTEON = 56, 50, 96, 58, 136, 135
 # 계열 -> 같은 계열로 치는 번호들. 이브이는 판마다 다르게 진화시켜서 진화한 쪽 번호로 부른다
@@ -56,6 +58,12 @@ STORE = "CeladonCity_DepartmentStore_"
 MANSION = "CeladonCity_Condominiums_"
 STONE_PRICE = 2100
 
+HELPERS: dict = {}         # 계열 -> 맡을 비전기술. 잡기만 하고 키우지 않는다 (에메랄드)
+NEW_GAME = ("PalletTown",)
+if R.name == "emerald":
+    from .entry_emerald import FLOORS, HELPERS, LINES, NAMES, NEW_GAME, PLANS, SPOTS  # noqa: F811
+    SMALL, DRILL = PLANS, ""
+
 WANT: tuple = ()           # 이 판이 모을 계열 (비어 있으면 꺼짐)
 BOXED: set = set()         # PC 박스에 있는 포켓몬 번호 (agent 가 채운다)
 HUNTS: dict = {}          # 맵 -> 풀숲을 돈 횟수
@@ -67,7 +75,7 @@ def small() -> bool:
 
 def low(st, stage: str) -> list:
     """3마리 팀에서 이 관장의 기준 레벨에 못 미친 포켓몬"""
-    return [m for m in getattr(st, "party", None) or [] if small() and line_of(m.species_id) and m.level < FLOORS[stage]]
+    return [m for m in getattr(st, "party", None) or [] if small() and line_of(m.species_id) and m.level < FLOORS.get(stage, 0)]
 
 
 def low_text(st, stage: str) -> str:
@@ -101,7 +109,7 @@ def begin(workdir: Path, st=None) -> bool:
         _save_hunts(workdir)
     if fresh and (_team(workdir) or WANT) and not small():
         # 진행 중이던 판을 새 판으로 잘못 보지 않게 (전원을 껐다 켠 직후에는 플래그가 잠깐 0): 새 판은 태초마을에서 시작한다
-        fresh = str(st.map_name).startswith("PalletTown")
+        fresh = str(st.map_name).startswith(NEW_GAME)
     if not game or WANT and (small() or not fresh):
         return False
     if fresh:
@@ -156,15 +164,27 @@ def missing(st) -> list:
     return [f for f in WANT if not have & set(LINES[f])]
 
 
+def helpers_missing(st) -> list:
+    """아직 없는 비전머신 도우미 계열"""
+    have = {m.species_id for m in st.party} | BOXED
+    return [f for f in HELPERS if WANT and not have & set(LINES[f])]
+
+
+def wanted_name(species_id: int) -> str:
+    return next((NAMES[f] for f in (*WANT, *HELPERS) if species_id in LINES[f]), "")
+
+
 def wants(st, species_id: int) -> bool:
-    """추천 엔트리인데 아직 파티에도 박스에도 없다"""
-    return line_of(species_id) in missing(st) if WANT and line_of(species_id) else False
+    """추천 엔트리 (또는 비전머신 도우미) 인데 아직 파티에도 박스에도 없다"""
+    return any(species_id in LINES[f] for f in (*missing(st), *helpers_missing(st)))
 
 
 def text() -> str:
     team = ", ".join(NAMES[f] for f in WANT)
     return (f"Team plan: {len(WANT)} STRONG Pokemon: {team}. Catch these when the Advice says so and train only them, "
-            "with their levels close together. Do not catch any other Pokemon." if WANT else "")
+            "with their levels close together. "
+            + (f"Also catch {' and '.join(NAMES[f] for f in HELPERS)} only to carry HM moves: never train them. " if HELPERS else "")
+            + "Do not catch any other Pokemon." if WANT else "")
 
 
 def note(st) -> str:
@@ -194,7 +214,7 @@ def _left(st, spot: str) -> list:
     """이 풀숲에서 아직 못 잡은 계열 (너무 오래 돌았으면 빈 목록)"""
     if spot not in SPOTS or HUNTS.get(spot, 0) >= SPOTS[spot][3]:
         return []
-    return [f for f in missing(st) if f in SPOTS[spot][0]]
+    return [f for f in (*missing(st), *helpers_missing(st)) if f in SPOTS[spot][0]]
 
 
 def _wild(fams) -> str:

@@ -611,7 +611,7 @@ def catch_value(state, sid: int) -> tuple[int, str]:
         return 0, "already in your team"
     from . import entry_plan
     if entry_plan.wants(state, sid):
-        return 2, f"it is on your wanted team ({entry_plan.NAMES[entry_plan.line_of(sid)]})"
+        return 2, f"it is on your wanted team ({entry_plan.wanted_name(sid)})"
     if entry_plan.WANT:
         return 0, "not on your wanted team"
     if bst < WEAK_BST:  # MAGIKARP, CATERPIE 처럼 처음엔 싸우지 못하는 포켓몬

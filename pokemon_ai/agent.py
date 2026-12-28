@@ -161,7 +161,7 @@ class Agent(WalkMixin, CavesMixin, FightMixin, BattleMixin, ItemsMixin, MovesMix
         from .personas import TEAM_TEXT
         team = entry_plan.text() or TEAM_TEXT.get(getattr(self, "team", ""), "")
         if getattr(self, "starter", ""):
-            team += f"\nStarter: take {self.starter} in Oak's lab (not the others)."
+            team += (f"\nStarter: take {self.starter}" + (" in Oak's lab" if R.name == "firered" else "") + " (not the others).")
         if not self.persona:
             return f"{team}\n\n" if team else ""
         voice = (f"\nStream viewers know you as {self.persona.name}. Say each thought in that character's voice "

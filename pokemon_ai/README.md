@@ -269,6 +269,7 @@ Claude 를 쓸 수 있으면 판 끝에 Claude 가 보고서를 읽고 한국어
 | `emerald_check.py` | 에메랄드 롬 확인 (EMERALD_CHECK.bat): 롬의 지문과 새 게임 시작 직후의 값 |
 | `world.py`, `world_emerald.json` | 세계 지도 길 안내: 어느 출구로 나가야 목표 맵에 가는지 계산 (tools/build_world.py 가 만든 자료) |
 | `story_emerald.py` | 에메랄드의 이야기 38단계: 끝났는지 보는 플래그와 가야 할 맵 |
+| `entry_emerald.py` | 에메랄드 엔트리: 게임마다 3마리, 잡는 풀숲, 비전머신 도우미 |
 | `firered.py` | 파이어레드 RAM 해석 (파티 데이터 복호화, 배틀 정보, 배지, 소지금) |
 | `maps.py` | 맵 번호 → 맵 이름 표 |
 | `agent.py` | Claude 도구 호출 루프 |

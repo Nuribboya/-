@@ -13048,6 +13048,52 @@ print("BATTLE" in now(st("Route102", story=early, battle=True)))
     assert out[6] == "True"
 
 
+def test_emerald_teams_are_three_and_caught_along_the_story(tmp_path):
+    """3마리 집중: 게임마다 다른 팀, 스타팅 말고는 전부 이야기가 지나가는 길의 풀숲에서 잡는다"""
+    out = _as_emerald(f"""
+from pathlib import Path
+from types import SimpleNamespace as N
+from pokemon_ai import advisor, entry_plan as e, guide, story_emerald as s, world
+legs, have, here = {{}}, [], "LittlerootTown"
+for st in s.STAGES:
+    legs[st.key] = [x.to for x in world.route(here, st.at, have)]
+    here = st.at[0]
+    have += [st.key] if st.key in s.HM else []
+print(len(set(e.PLANS.values())), {{len(p) for p in e.PLANS.values()}}, len({{p[0] for p in e.PLANS.values()}}))
+wild = {{f for p in e.PLANS.values() for f in p[1:]}} | set(e.HELPERS)
+print(wild == {{f for v in e.SPOTS.values() for f in v[0]}})
+print([m for m, v in e.SPOTS.items() if not any(m in legs[k] for k in v[1])])
+mon = lambda sp, lv=8: N(species_id=sp, species=str(sp), level=lv, hp=30, max_hp=30, moves=[N(id=1, power=40, type="NORMAL", pp=9)], status="")
+def st(m, party=(), story=None, balls=0, badges=()):
+    return N(map_name=m, x=1, y=1, party=list(party), badges=list(badges), story=story or {{"map_OldaleTown": 0, "starter": bool(party)}}, nearby=[],
+             in_battle=False, in_intro=False, money=0, bag={{"Poke Balls": [("POKE BALL", balls)]}}, game_clear=False, stats=())
+home = Path({str(tmp_path)!r}) / "game2"
+home.mkdir()
+print(e.begin(home, st("LittlerootTown")), [e.NAMES[f] for f in e.WANT], e.small())
+early = dict(starter=1, rival103=1, pokedex=1, petalburg_gym=2)
+s0 = st("Route104", [mon(280)], early, 5)
+print(e.wants(s0, 183), e.wants(s0, 288), e.wants(s0, 337), e.wants(s0, 290), e.line_of(183))
+print(e.hunting(s0), guide.goal_text(s0).splitlines()[1])
+print(advisor.catch_value(s0, 183))
+s1 = st("Route104", [mon(280), mon(183)], early, 5)
+print(e.hunting(s1), "looking for" in guide.goal_text(s1))
+guide.STARTER = "MUDKIP"
+print(guide.goal_text(st("Route101")).splitlines()[1])
+print([m.level for m in e.low(st("Route104", [mon(280, 20), mon(337, 12), mon(183, 5)]), "wattson")])
+print(e.text())
+""")
+    assert out[0] == "4 {3} 3"
+    assert out[1:3] == ["True", "[]"], out[1:3]
+    assert out[3] == "True ['BLAZIKEN', 'MANECTRIC', 'FLYGON'] True"
+    assert out[4] == "True True True False None"
+    assert out[5].startswith("True RIGHT NOW (Route104): looking for MARILL") and "Route104" in out[5] and "go_to" in out[5]
+    assert "wanted team (AZUMARILL)" in out[6]
+    assert out[7] == "False False"
+    assert "Take MUDKIP: press RIGHT once" in out[8]
+    assert out[9] == "[20, 12]"                    # 도우미 (마릴 Lv5) 는 키울 대상이 아니다
+    assert "LINOONE and AZUMARILL only to carry HM moves" in out[10]
+
+
 def test_new_runs_skip_the_zapdos_trip(tmp_path, monkeypatch, plan):
     from pokemon_ai import guide
     zap = next(s for s in guide.STAGES if s.key == "zapdos")
