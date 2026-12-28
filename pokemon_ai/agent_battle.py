@@ -444,7 +444,7 @@ class BattleMixin:
         planned = slot
         slot = self._viewer_lead(st, slot, strongest)
         if not slot:      # None 이거나 이미 맨 앞(0)
-            return ""
+            return self._second_seat(st)
         if self.actions < getattr(self, "_lead_retry_at", 0):
             return ""
         mon = st.party[slot]
@@ -896,7 +896,7 @@ class BattleMixin:
             mine = [d for d in (damage(me, foe, mv) for mv in me.moves if mv.power and mv.pp > 0) if d]
             if not has_status(me, "SLP", "FRZ") and any(d[0] >= foe.hp and d[2] >= 0.9 for d in mine):
                 return False
-            pots = [v for n, v in HEAL_HP.items() if bag_count(st, (n,))]
+            pots = [HEAL_HP[n] for n, q in st.bag.get("Items", []) if n in HEAL_HP and q]
             return bool(pots) and min(me.max_hp, me.hp + max(pots)) > worst
         except Exception:
             return False
@@ -920,7 +920,7 @@ class BattleMixin:
         # 피드백(game3, 실프 라이벌): BLASTOISE 가 쓰러진 뒤 GLOOM/GOLBAT 이 '가장 센 포켓몬' 이 아니라서 고급상처약 3개를
         # 남기고, 상대 마지막 GROWLITHE 39/87 앞에서 짐 -> 살아 있는 포켓몬 중에서 가장 세면 쓴다
         if me.level < max((m.level for m in st.party if m.hp > 0), default=0) or not (
-                sick or bag_count(st, tuple(HEAL_HP))):
+                sick or any(n in HEAL_HP and q for n, q in st.bag.get("Items", []))):      # 열매 주머니의 ORAN BERRY 는 못 꺼낸다
             return ""
         if self.__dict__.pop("_skip_battle_heal", False):
             return ""

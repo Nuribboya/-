@@ -250,8 +250,10 @@ def shop(st) -> tuple[str, int] | None:
     want = []
     if entry_plan.WANT and left and (n := bag_count(st, BALLS)) < 2 * left:
         want.append((next((b for b in ("POKE BALL", "GREAT BALL") if b in stock), ""), 4 * left - n))
-    if (n := bag_count(st, HEALS)) < 3:
-        want.append((next((h for h in HEALS if h in stock and PRICES[h] * 2 <= money), ""), (10 if "PokemonLeague" in mart else 5) - n))
+    # 피드백(game4, 110번도로 라이벌): 고급상처약 3개를 다 쓰고 지면서 $7242 의 절반을 잃었다 -> 돈이 있으면 약으로 바꿔 둔다
+    goal = 10 if "PokemonLeague" in mart else 5 if st.money < 4000 else 8
+    if (n := bag_count(st, HEALS)) < goal * 0.6:
+        want.append((next((h for h in HEALS if h in stock and PRICES[h] * 2 <= money), ""), goal - n))
     for item, n in want:
         if item and (n := min(n, money // PRICES[item])) > 0:
             return item, n

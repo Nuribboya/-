@@ -742,6 +742,8 @@ class WalkMixin:
             # 피드백(3회차 game4): 디그다 Lv24 가 맨 앞이라 교체하는 턴에 거북왕이 31 을 공짜로 맞고, 이상해꽃 33/163 을 남기고 짐
             return True
         stage = current(st)[1]
+        if R.name == "emerald":      # pret Route110 coord_events: (33~35,56) 을 밟으면 라이벌
+            return st.map_name == "Route110" and 56 < st.y < 72 and stage is not None and stage.key == "wattson"
         return st.map_name == "SilphCo_7F" and stage is not None and stage.key == "silph"
 
     def _go_to_by_air(self, target: str, hm: str) -> str:

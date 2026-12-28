@@ -231,6 +231,7 @@ class ItemsMixin:
             if asked:
                 item = "BEST"
             if not healers or asked and not fixes and me.hp > me.max_hp * 0.5:
+                self._skip_battle_heal = True      # 피드백(에메랄드 game4): fight 가 다시 heal 을 불러 여덟 번 되돌았다
                 return f"{asked or 'A healing item'} would do nothing now, so you fight this turn: " + self.do_fight("BEST")
         foe_key = (foe.species_id, foe.max_hp) if foe else None
         if foe_key in self.__dict__.get("_bag_failed", set()):

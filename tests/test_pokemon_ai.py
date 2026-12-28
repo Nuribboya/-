@@ -14048,6 +14048,33 @@ run("SlateportCity_Mart", "goods_given", 30); run("CaveOfOrigin_B1F", "origin", 
                    " 0 set()", " 0 set()", " 0 set()", "Pressed A through the scene: it still goes on. 200 {'A'}"], out
 
 
+def test_emerald_is_ready_for_the_rival_on_route_110():
+    """피드백(game4): 약 3개를 다 쓰고 $7242 를 남긴 채 졌다. 2:2 의 둘째 칸은 길 여는 지그제구리 Lv8 이었다"""
+    out = _as_emerald("""
+from types import SimpleNamespace as N
+from pokemon_ai import agent, agent_common as c, entry_emerald as e, entry_plan as p, story_emerald as s
+p.WANT = e.PLANS[4]
+def mon(sp, lv, hp=60): return N(species=sp, species_id=e._ID[sp], level=lv, hp=hp, max_hp=60, status="", moves=[N(id=15, name="CUT", power=50, pp=9, type="NORMAL")], ability=0, types=("WATER",))
+ball = {"Poke Balls": [("POKE BALL", 30)]}
+shop = lambda money, n: s.shop(N(map_name="SlateportCity", money=money, story={"pokedex": True}, party=[mon("MARSHTOMP", 21)], badges=[], bag={**ball, "Items": [("SUPER POTION", n)]}))
+print(shop(7242, 0), shop(7242, 4), shop(7242, 5), shop(3600, 2), shop(3600, 3), shop(900, 0))
+print([c.boss_battle(N(map_name="Route110", foe_trainer=t)) for t in (530, 521, 656, 330)])
+team = [mon("MARSHTOMP", 21), mon("ZIGZAGOON", 10), mon("MARILL", 4), mon("ARON", 18)]
+a = object.__new__(agent.Agent); keys = []
+a.mem = N(state=lambda: N(party=team)); a._open_party_slot = lambda st, i: keys.append(i); a._menu_shown = lambda: "party screen"
+def tap(k, w=0):
+    keys.append(k)
+    if keys[1:].count("A") == 3 and k == "A": team[1], team[3] = team[3], team[1]
+a._tap = tap; st = N(party=list(team))
+print(a._second_seat(st).strip(), keys); print(repr(a._second_seat(N(party=list(team)))), repr(a._second_seat(N(party=team[:1] + [mon("ZIGZAGOON", 10), mon("ARON", 18, 0)]))))
+me = mon("MARSHTOMP", 21, 16); foe = N(species="GROVYLE", species_id=1, level=20, hp=52, max_hp=52, status="", moves=[])
+low = lambda bag: bool(a._battle_heal(N(map_name="Route110", battle_player=me, battle_enemy=foe, party=[me], battle_kind="trainer", bag=bag, foe_trainer=530)))
+a.do_heal = lambda w: "healed"; print(low({"Items": [("ANTIDOTE", 1)], "Berries": [("ORAN BERRY", 2)]}), low({"Items": [("SUPER POTION", 1)]}))
+""")
+    assert out == ["('SUPER POTION', 8) ('SUPER POTION', 4) None ('SUPER POTION', 3) None ('POTION', 2)", "[True, True, True, False]",
+                   "(ARON Lv18 was put second for double battles) [3, 'A', 'DOWN', 'DOWN', 'A', 'LEFT', 'DOWN', 'A', 'B', 'B', 'B', 'B']", "'' ''", "False True"], out
+
+
 def test_emerald_stage_changes_do_not_crash(tmp_path):
     """피드백 CRASH game2: 'Stage' object has no attribute 'goal'. 모든 단계로 넘어가 본다"""
     out = _as_emerald(f"""

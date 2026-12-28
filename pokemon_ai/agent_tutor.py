@@ -50,6 +50,31 @@ class TutorMixin:
         self._press_while_not(lambda: not self.mem.u8(R.FIELD_LOCKED) or in_battle(), ("A",), 200)
         return "walked up and watched what happened" if there or in_battle() else "met someone on the way"
 
+    def _second_seat(self, st) -> str:
+        """2:2 에는 앞의 두 마리가 나간다. 피드백(110번도로, 네 판 모두): 길 여는 지그제구리 Lv8 이 둘째 칸이라 거의 혼자 싸웠다 ->
+        둘째 칸도 키우는 포켓몬으로 (START -> POKeMON -> 그 포켓몬 -> SWITCH -> 둘째 칸)"""
+        from . import entry_plan as p
+        ours = lambda m: p.line_of(m.species_id) in p.WANT and m.hp > 0
+        if R.name != "emerald" or not p.small() or len(st.party) < 3 or not ours(st.party[0]) or ours(st.party[1]) \
+                or self.__dict__.get("_seat_fails", 0) >= 3:
+            return ""
+        slot, mon = max(((i, m) for i, m in enumerate(st.party) if i > 1 and ours(m)), key=lambda im: im[1].level, default=(0, None))
+        if not slot:
+            return ""
+        self._open_party_slot(st, slot)
+        if self._menu_shown() != "the map":
+            self._tap("A", 40)
+            for _ in range(1 + sum(1 for mv in mon.moves if mv.id in self.FIELD_MOVE_IDS)):
+                self._tap("DOWN", 8)
+            for key, wait in (("A", 40), ("LEFT", 12), ("DOWN", 12), ("A", 120)):
+                self._tap(key, wait)
+        for _ in range(4):
+            self._tap("B", 40)
+        after = self.mem.state().party
+        ok = len(after) > 1 and (after[1].species_id, after[1].level) == (mon.species_id, mon.level)
+        self._seat_fails = 0 if ok else self.__dict__.get("_seat_fails", 0) + 1
+        return f"({mon.species} Lv{mon.level} was put second for double battles) " if ok else ""
+
     ASKS = ("origin",)          # 고를 답이 정해져 있는 장면은 (윤진: SKY PILLAR) A 만 눌러 넘기지 않는다
 
     def _hear_scene(self) -> str:
