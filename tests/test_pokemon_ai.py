@@ -14163,6 +14163,23 @@ def test_walking_between_two_maps_is_reported_as_stuck():
     assert run(["A", "B", "C", "D"] * 10) == 0 and run(["A", "A", "B", "B"] * 10) == 1
 
 
+def test_emerald_buy_at_the_wrong_time_goes_on_with_the_plan():
+    """피드백 14:06: 민진을 이긴 장면에서 상점 밖 buy 만 6번 / 필요 없는 몬스터볼에 남은 돈을 다 썼다"""
+    out = _as_emerald("""
+from types import SimpleNamespace as N
+from pokemon_ai import agent
+a = object.__new__(agent.Agent); where, plan, scene = ["MauvilleCity"], [None], [" it is over."]
+a.mem = N(state=lambda: N(map_name=where[0], in_battle=False, money=834, bag={}))
+a._hear_scene = lambda: scene[0]; a._guided_now = lambda: "MauvilleCity_Mart"; a.go_and_act = lambda g: "went to " + g
+a._planned_buy = lambda st: plan[0]; a.do_go_to = lambda c: "bought from " + c
+print(a._do_buy(5)); scene[0] = ""; print(a._do_buy(5)); where[0] = "MauvilleCity_Mart"; print(a._do_buy(5, "POKE BALL"))
+plan[0] = ("SUPER POTION", 1); print(a._do_buy(5, "POKE BALL"))
+""")
+    assert out == ["(a scene was still going on) it is over.", "(buy works inside a Poke Mart, so went on with the plan) went to MauvilleCity_Mart",
+                   "(nothing you need is sold here, so you keep the money and go on) went to MauvilleCity_Mart",
+                   "buy: could not reach the shop clerk: bought from shop clerk"], out
+
+
 def test_emerald_stage_changes_do_not_crash(tmp_path):
     """피드백 CRASH game2: 'Stage' object has no attribute 'goal'. 모든 단계로 넘어가 본다"""
     out = _as_emerald(f"""

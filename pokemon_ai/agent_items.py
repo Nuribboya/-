@@ -783,9 +783,29 @@ class ItemsMixin:
                 self._shop_log = f"{quantity} {item} -> {out}"[:160]
         return out
 
+    def _not_now(self, st) -> str:
+        """에메랄드: 살 때가 아닌데 'buy' 만 고르면 할 일을 대신 한다. 피드백 14:06: 민진을 이긴 장면의 글이 열린 채로 상점 밖에서
+        buy 만 6번 (game3), 살 것이 없는데 몬스터볼을 더 사서 $834 -> $34 (game4)"""
+        from .story_emerald import MART_ITEMS
+        shop = st.map_name in MART_ITEMS
+        if shop and self._planned_buy(st):
+            return ""
+        if not shop and (heard := self._hear_scene()):
+            return "(a scene was still going on)" + heard
+        guided = self._guided_now()
+        if not guided:
+            return ""
+        return ("(nothing you need is sold here, so you keep the money and go on) " if shop else
+                "(buy works inside a Poke Mart, so went on with the plan) ") + self.go_and_act(guided)
+
     def _do_buy(self, quantity: int, item: str = "") -> str:
         from .advisor import BALLS, MART_CLERK, MART_ITEMS, MART_SECOND, PRICES, bag_count
         st = self.mem.state()
+        if R.name == "emerald" and not st.in_battle:
+            if on := self._not_now(st):
+                return on
+            if plan := self._planned_buy(st):
+                item, quantity = plan[0], plan[1]
         if st.in_battle or not (st.map_name.endswith("_Mart") or st.map_name in MART_ITEMS):
             raise ValueError("buy works inside a Poke Mart (a map ending in _Mart). go_to the town's Mart first.")
         if st.map_name == "IndigoPlateau_PokemonCenter_1F":
