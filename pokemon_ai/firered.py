@@ -149,6 +149,8 @@ STORY_FLAGS = {
     "e4_lorelei": 0x4B8, "e4_bruno": 0x4B9, "e4_agatha": 0x4BA, "e4_lance": 0x4BB, "e4_champ": 0x4BC,
 }
 BADGE_NAMES = ["Boulder", "Cascade", "Thunder", "Rainbow", "Soul", "Marsh", "Volcano", "Earth"]
+if R.name == "emerald":
+    from .story_emerald import BADGE_NAMES, STORY_FLAGS  # noqa: F811
 
 SURF_ID = 57                   # MOVE_SURF
 SURF_GFX = (2, 9)
@@ -665,8 +667,12 @@ class FireRedMemory:
         )
         if not in_intro:
             self._read_records(st, sb1, sb2)
-        from . import map_puzzles
-        map_puzzles.read(self, st, sb1, all_flags)
+        if R.name == "emerald":
+            from . import story_emerald
+            story_emerald.read(self, st, sb1)
+        else:
+            from . import map_puzzles
+            map_puzzles.read(self, st, sb1, all_flags)
         if not in_intro and not in_battle and not light:
             try:
                 # pret field_control_avatar.c / fldeff: 파도타기는 SURF 를 아는 포켓몬 + 핑크배지(Soul) 가 있어야 한다

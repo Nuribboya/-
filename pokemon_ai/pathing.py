@@ -205,7 +205,9 @@ class MapGrid:
             return {}
         z = self.elevation(sx, sy)
         if z in (0, 15):
-            z = start_z if start_z not in (None, 0, 15) else 3
+            # pret IsElevationMismatchAt: 높이 0 이면 어느 높이로도 나갈 수 있다. 동굴 입구 (높이 0) 로 막 나왔을 때가 그렇다
+            # (에메랄드 그랜드시티 챔피언로드 출구 (18,27) 은 둘레가 모두 높이 7)
+            z = 0 if start_z == 0 and z == 0 else start_z if start_z not in (None, 0, 15) else 3
         start = (sx, sy, z)
         prev: dict[tuple, tuple | None] = {start: None}
         q = deque([start])

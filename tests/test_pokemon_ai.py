@@ -12996,6 +12996,58 @@ def test_emerald_check_finds_the_right_file(tmp_path, monkeypatch):
     assert ec.check_file(rom(b"BPEE"))[0] and not ec.check_file(rom(b"BPEE", b"hack"))[0]
 
 
+def _as_emerald(code):
+    import subprocess
+    import sys
+    out = subprocess.run([sys.executable, "-c", code], env={**os.environ, "POKEMON_GAME": "emerald"}, capture_output=True, text=True,
+                         timeout=60, cwd=Path(__file__).resolve().parent.parent)
+    assert out.returncode == 0, out.stderr[-900:]
+    return out.stdout.splitlines()
+
+
+def test_every_step_of_the_emerald_story_can_be_reached():
+    """앞 단계가 끝난 곳에서, 그때까지 얻은 비전머신만으로 다음 단계의 맵까지 길이 있다"""
+    out = _as_emerald("""
+from pokemon_ai import story_emerald as s, world
+have, here = [], "LittlerootTown"
+for st in s.STAGES:
+    r = world.route(here, st.at, have)
+    if r is None:
+        print("no way", st.key, here)
+    here = st.at[0]
+    have += [st.key] if st.key in s.HM else []
+print(len(s.STAGES), len(have), world.route("MauvilleCity", "LavaridgeTown"), len(world.route("MauvilleCity", "LavaridgeTown", ["smash"])))
+""")
+    assert out == ["38 6 None 8"], out
+
+
+def test_emerald_goal_text_says_where_to_go_next():
+    out = _as_emerald("""
+from types import SimpleNamespace as N
+from pokemon_ai import guide
+def st(m, hp=30, badges=(), story=None, moves=(), near=(), battle=False):
+    mon = N(species_id=277, level=10, hp=hp, max_hp=30, moves=[N(id=i, power=40, type="GRASS", pp=9) for i in moves], status="")
+    return N(map_name=m, x=1, y=1, party=[mon], badges=list(badges), story=story or {}, nearby=list(near), in_battle=battle, in_intro=False, money=0, bag={}, game_clear=False)
+early = dict(starter=1, rival103=1, pokedex=1, petalburg_gym=2)
+now = lambda s: guide.goal_text(s).splitlines()[1]
+print(now(st("LittlerootTown", story=dict(starter=1))))
+print(now(st("PetalburgCity", story=early)))
+print(now(st("RustboroCity_Gym", story=early)))
+print(now(st("PetalburgCity", story=early, hp=3)))
+late = dict(early, **{k: 1 for k in ("hm_cut", "goods_found", "goods_back", "pokenav", "letter", "shipyard", "goods_given", "hm_smash")})
+print(now(st("MauvilleCity", badges=["Stone", "Knuckle", "Dynamo"], story=late)))
+print(now(st("MauvilleCity", badges=["Stone", "Knuckle", "Dynamo"], story=late, moves=(249,))))
+print("BATTLE" in now(st("Route102", story=early, battle=True)))
+""")
+    assert out[0] == "RIGHT NOW (LittlerootTown): go_to Route101 (the NORTH edge of this map). (on the way to Route103)"
+    assert "go_to Route104" in out[1] and "WEST" in out[1] and "RustboroCity_Gym" in out[1]
+    assert "Roxanne" in out[2]
+    assert "heal first: go_to PetalburgCity_PokemonCenter_1F" in out[3]
+    assert "needs SMASH" in out[4]
+    assert "go_to Route111" in out[5]
+    assert out[6] == "True"
+
+
 def test_new_runs_skip_the_zapdos_trip(tmp_path, monkeypatch, plan):
     from pokemon_ai import guide
     zap = next(s for s in guide.STAGES if s.key == "zapdos")

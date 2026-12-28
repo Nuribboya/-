@@ -15,6 +15,7 @@ from typing import Callable
 
 from . import entry_plan, sevii
 from .firered import GameState
+from .rom import R
 
 
 @dataclass(frozen=True)
@@ -3343,3 +3344,8 @@ STAGE_NOW["league"].update({
         _back_to_plateau(STAGE_NOW["league"]["CinnabarIsland"])),
     **{f"PokemonMansion_{_f}": _ice_mansion(_f) for _f in ("1F", "2F", "3F", "B1F")},
 })
+
+
+# ---- 다른 게임: 단계와 '지금 할 일' 을 그 게임의 이야기 파일이 정한다 --------------------------------------------------------
+if R.name == "emerald":
+    from .story_emerald import STAGES, current, goal_text, now_line  # noqa: F811
