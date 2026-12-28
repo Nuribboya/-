@@ -58,10 +58,12 @@ STORE = "CeladonCity_DepartmentStore_"
 MANSION = "CeladonCity_Condominiums_"
 STONE_PRICE = 2100
 
+FLOORS_FOR: dict = {}      # (단계, 계열) -> 그 포켓몬만 다른 기준
+DRILLS: dict = {}          # 단계 -> (맵, 걸을 줄, 횟수)
 HELPERS: dict = {}         # 계열 -> 맡을 비전기술. 잡기만 하고 키우지 않는다 (에메랄드)
 NEW_GAME = ("PalletTown",)
 if R.name == "emerald":
-    from .entry_emerald import FLOORS, HELPERS, LINES, NAMES, NEW_GAME, PLANS, SPOTS  # noqa: F811
+    from .entry_emerald import DRILLS, FLOORS, FLOORS_FOR, HELPERS, LINES, NAMES, NEW_GAME, PLANS, SPOTS  # noqa: F811
     SMALL, DRILL = PLANS, ""
 
 WANT: tuple = ()           # 이 판이 모을 계열 (비어 있으면 꺼짐)
@@ -73,18 +75,29 @@ def small() -> bool:
     return WANT in SMALL.values()
 
 
+def floor_of(m, stage: str) -> int:
+    return FLOORS_FOR.get((stage, line_of(m.species_id)), FLOORS.get(stage, 0))
+
+
 def low(st, stage: str) -> list:
     """3마리 팀에서 이 관장의 기준 레벨에 못 미친 포켓몬"""
-    return [m for m in getattr(st, "party", None) or [] if small() and line_of(m.species_id) and m.level < FLOORS.get(stage, 0)]
+    return [m for m in getattr(st, "party", None) or [] if small() and line_of(m.species_id) and m.level < floor_of(m, stage)]
 
 
 def low_text(st, stage: str) -> str:
-    return f"{' and '.join(m.species for m in low(st, stage))} Lv{FLOORS[stage]}"
+    return f"{' and '.join(m.species for m in low(st, stage))} Lv{max((floor_of(m, stage) for m in low(st, stage)), default=0)}"
 
 
 def drilling(st) -> bool:
     """민화에게 가기 전에 7번도로 풀숲에서 뒤처진 포켓몬을 키울지"""
     return bool(any(m.hp >= m.max_hp * 0.3 for m in low(st, "erika")) and HUNTS.get("drill", 0) < DRILL_MAX and _fit(st))
+
+
+def drill(st, stage: str) -> tuple:
+    """이 관장에게 가기 전에 뒤처진 포켓몬을 키울 (맵, 걸을 줄). 다 컸거나 충분히 돌았으면 ()"""
+    if stage not in DRILLS or not low(st, stage) or HUNTS.get(f"drill {stage}", 0) >= DRILLS[stage][2]:
+        return ()
+    return DRILLS[stage][:2]
 
 
 def _team(workdir) -> tuple:

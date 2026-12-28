@@ -13548,6 +13548,42 @@ print(s.way(at("Route112_CableCarStation"), {"MtChimney"})); print(s.way(at("Rou
     assert "CABLE" not in out[8] and "ride the CABLE CAR" in out[9]
 
 
+def test_emerald_trains_before_each_gym(tmp_path):
+    """피드백 08:52 (game2): 진화 전인 아차모 Lv13 이 훈련 없이 원규에게 걸어가고 있었다"""
+    out = _as_emerald(f"""
+from pathlib import Path
+from types import SimpleNamespace as N
+from pokemon_ai import agent, entry_plan as p, entry_emerald as e, guide, story_emerald as s, world
+root = Path({str(tmp_path)!r}) / "game2"; root.mkdir()
+p.WANT = e.PLANS[2]
+def mon(name, lv, hp=40): return N(species=name, species_id=e._ID[name], level=lv, hp=hp, max_hp=40, status="", moves=[N(id=33, power=40, pp=30, max_pp=35, type="NORMAL", name="TACKLE")])
+def at(here, *party, xy=(5, 14)):
+    return N(map_name=here, x=xy[0], y=xy[1], in_battle=False, in_intro=False, badges=[], money=0, bag={{}}, nearby=[], party=list(party), battle_enemy=None,
+             story=dict(pokedex=True, starter=True, rival103=True, petalburg_gym=2), puzzle={{}})
+def line(st): return guide.now_line("roxanne", st)
+helper = mon("MARILL", 5)
+print(line(at("RustboroCity", mon("TORCHIC", 13), helper))); print(line(at("RustboroCity", mon("COMBUSKEN", 16), helper)))
+print(line(at("Route116", mon("TORCHIC", 13), helper))); print(line(at("RustboroCity", mon("TORCHIC", 13, 5), helper)))
+p.WANT = e.PLANS[3]; print("train" in line(at("RustboroCity", mon("MUDKIP", 14))), "train MUDKIP Lv14" in line(at("RustboroCity", mon("MUDKIP", 13))))
+p.WANT = e.PLANS[2]
+a = object.__new__(agent.Agent); a.workdir = root; box = [at("Route116", helper, mon("TORCHIC", 13))]; walked = []
+a.mem = N(state=lambda: box[0], reach={{}}); a._ensure_trainee_lead = lambda **k: ""; a._core = lambda st: None
+a.do_walk = lambda d, n: walked.append((d, n)) or setattr(box[0], "x", box[0].x + (n if d == "RIGHT" else -n))
+print(a._trainee_slot(box[0]), a._victory_road_hook()[:75], walked[:2], p.HUNTS)
+box[0].party[1].hp = 4; print(repr(a._victory_road_hook()))
+box[0].party[1].hp = 40; p.HUNTS["drill roxanne"] = 40
+print(repr(a._victory_road_hook()), "train" in line(box[0]))
+for stage, (m, row, _n) in e.DRILLS.items():
+    assert m in world.world() and stage in e.FLOORS and len(row) >= 6, stage
+    assert next(x for x in s.STAGES if x.key == stage)
+""")
+    out = out[-9:]
+    assert out[0].startswith("train TORCHIC Lv16 before this Gym: go_to Route116") and "RustboroCity_Gym" in out[1] and "train" not in out[1]
+    assert "fight what appears. Use go_to RustboroCity" in out[2] and "heal first" in out[3] and out[4] == "False True"
+    assert out[5].startswith("1 Training on Route116 (until TORCHIC Lv16): RIGHT 8, LEFT 8") and "'drill roxanne': 1" in out[5], out[5]
+    assert out[6] == "''" and out[7] == "'' False", out[6:]
+
+
 def test_emerald_stage_changes_do_not_crash(tmp_path):
     """피드백 CRASH game2: 'Stage' object has no attribute 'goal'. 모든 단계로 넘어가 본다"""
     out = _as_emerald(f"""

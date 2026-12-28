@@ -22,6 +22,8 @@ class CavesMixin:
                 out = self._hunt_job(st)
                 if out:                       # 찾을 것이 없는 단계면 아래의 원래 할 일 (11번도로의 이슬전 훈련) 로
                     return out
+            if out := self._drill_job(st):
+                return out
             if here in self.MAP_JOBS:
                 return getattr(self, self.MAP_JOBS[here])(st)
             return self._cave_job(st) if here.startswith("VictoryRoad_") else ""
@@ -60,6 +62,18 @@ class CavesMixin:
                                      lambda s: "looking for an ODDISH or MEOWTH to learn CUT: use catch on one, "
                                                "fight anything else", trainee=False)
         return ""
+
+    def _drill_job(self, st) -> str:
+        """관장 전 훈련 (entry_plan.DRILLS). 피드백(에메랄드 game2): 아차모 Lv13 으로 바로 원규에게 가고 있었다"""
+        from .guide import _hurt
+        stage = self._stage_key(st)
+        spot = entry_plan.drill(st, stage)
+        if not spot or st.map_name != spot[0] or _hurt(st):
+            return ""
+        out = self._grass_train(st, spot[1], spot[0], lambda s: not entry_plan.drill(s, stage),
+                                lambda s: f"until {entry_plan.low_text(s, stage)}" if entry_plan.low(s, stage) else "done")
+        entry_plan.hunted(self.workdir, f"drill {stage}")       # 풀숲에 못 닿아도 센다: 끝없이 돌아오지 않게
+        return out
 
     def _hunt_job(self, st) -> str:
         """추천 엔트리의 포켓몬이 나오는 풀숲 (entry_plan.SPOTS)"""

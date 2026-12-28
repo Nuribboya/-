@@ -37,7 +37,17 @@ SPOTS = {
     "Route111": ((F["FLYGON"],), ("norman",), _row(11, 17, 58), 40),                               # 35%, Lv19~21 (사막: 고고고글)
 }
 # 관장에게 가기 전에 3마리 모두 넘길 레벨 (단계 -> 레벨): 그 관장의 가장 높은 레벨에서 2~3 아래 (여러 마리로 싸우니까)
-FLOORS = {"brawly": 16, "wattson": 21, "flannery": 26, "norman": 28, "winona": 31, "tate": 39, "juan": 43, "league": 56}
+FLOORS = {"roxanne": 14, "brawly": 16, "wattson": 21, "flannery": 26, "norman": 28, "winona": 31, "tate": 39, "juan": 43, "league": 56}
+# 상성이 나쁜 관장은 진화해서 (불꽃인 아차모는 원규의 바위에 반감: Lv16 영치코의 두번치기가 2배)
+FLOORS_FOR = {("roxanne", F["BLAZIKEN"]): 16}
+# 기준에 못 미치면 도는 풀숲: 단계 -> (맵, 걸을 줄, 이만큼만). 그 관장 마을 옆에서 레벨이 가장 맞는 곳 (줄은 map.bin 에서 걸어서 닿는지 확인)
+DRILLS = {
+    "roxanne": ("Route116", _row(5, 13, 14), 40),                # Lv6~8, 금탄시티 옆
+    "brawly": ("GraniteCave_B1F", _row(24, 29, 12), 50),         # Lv9~11
+    "wattson": ("Route117", _row(28, 33, 16), 50),               # Lv13~14, 보라시티 옆
+    "flannery": ("Route112", _row(25, 33, 45), 50),              # Lv14~16, 용암마을 옆
+    "norman": ("Route111", _row(11, 17, 58), 50),                # Lv19~21, 플라이곤을 찾는 사막
+}
 NEW_GAME = ("InsideOfTruck", "LittlerootTown")
 
 # 스타팅 고르는 화면: 커서는 가운데 (아차모) 에서 시작한다 (pret starter_choose.c tStarterSelection = 1)

@@ -301,6 +301,12 @@ def now_line(stage_key: str, st) -> str:
     if entry_plan.hunting(st) and stage.key in entry_plan.SPOTS[here][1]:
         # 실제로 줄을 걷는 것은 agent_caves._hunt_job: go_to 를 부르면 먼저 풀숲을 돈다
         return f"{entry_plan.hunt_note(st)}. Use go_to {way(st, set(stage.at)).partition('go_to ')[2] or 'the next exit'}"
+    if spot := entry_plan.drill(st, stage.key):
+        need = f"train {entry_plan.low_text(st, stage.key)} before this Gym"
+        if here == spot[0]:                       # 줄을 걷는 것은 agent_caves._drill_job
+            return f"{need}: fight what appears. Use go_to {way(st, set(stage.at)).partition('go_to ')[2] or 'the next exit'}"
+        if road := way(st, {spot[0]}):
+            return f"{need}: {road}"
     if here in stage.at:
         return stage.here
     return way(st, set(stage.at))

@@ -147,6 +147,9 @@ class BattleMixin:
         if core is not None:
             cands = [(i, m) for i, m in cands if (m.species_id, m.level) in core]
         cands = [(i, m) for i, m in cands if entry_plan.line_of(m.species_id)] or cands
+        if entry_plan.DRILLS and entry_plan.drill(st, stage := self._stage_key(st)):       # 관장 전 훈련: 기준에 못 미친 가장 낮은 포켓몬
+            low = entry_plan.low(st, stage)
+            return min(((i, m) for i, m in enumerate(party) if m in low and m.hp > 0), key=lambda im: im[1].level, default=(None,))[0]
         try:
             from .guide import LEAGUE_LEVEL, current, league_ready
             league = current(st)[1] is not None and current(st)[1].key == "league" and not league_ready(st)
