@@ -27,11 +27,14 @@ HM_JOBS["FLY"] = frozenset((*LINES[F["FLYGON"]][2:], *LINES[F["ALTARIA"]]))
 
 # 맵 -> (계열들, 단계들, 걸을 줄, 이만큼 돌아도 없으면 그만둠). 모두 이야기가 지나가는 길 위에 있다
 _row = lambda x0, x1, y: [(x, y) for x in range(x0, x1 + 1)]
+# 바위동굴 지하 1층은 둘로 나뉜다. 피드백(game3): 입구에서 가까운 사다리 (17,11) 는 서쪽 (4,21) 으로 내려가는데 줄이 동쪽에만 있어
+# 1층과 지하 1층을 오르내리기만 했다 -> 양쪽에 하나씩, 닿는 쪽을 걷는다
+CAVE = _row(8, 17, 13) + _row(24, 29, 12)
 SPOTS = {
     "Route102": ((F["LINOONE"],), ("dad", "roxanne"), _row(19, 26, 17), 50),                       # 15%, Lv3~4
     "Route104": ((F["AZUMARILL"],), ("roxanne",), _row(21, 29, 58), 45),                           # 20%, Lv4~5
     "GraniteCave_1F": ((F["HARIYAMA"],), ("letter", "brawly"), _row(30, 37, 10), 30),              # 50%, Lv6~10
-    "GraniteCave_B1F": ((F["AGGRON"],), ("letter", "brawly"), _row(24, 29, 12), 35),               # 40%, Lv9~11
+    "GraniteCave_B1F": ((F["AGGRON"],), ("letter", "brawly"), CAVE, 35),               # 40%, Lv9~11
     "Route110": ((F["MANECTRIC"],), ("wattson",), _row(10, 14, 95), 40),                           # 30%, Lv12~13
     "Route114": ((F["ALTARIA"],), ("meteor",), _row(18, 24, 42), 35),                              # 40%, Lv15~17
     "Route111": ((F["FLYGON"],), ("norman",), _row(11, 17, 58), 40),                               # 35%, Lv19~21 (사막: 고고고글)
@@ -46,7 +49,7 @@ SUPPORT = {(F["BLAZIKEN"], "Stone"): F["AZUMARILL"]}
 # 기준에 못 미치면 도는 풀숲: 단계 -> (맵, 걸을 줄, 이만큼만). 그 관장 마을 옆에서 레벨이 가장 맞는 곳 (줄은 map.bin 에서 걸어서 닿는지 확인)
 DRILLS = {
     "roxanne": ("Route116", _row(5, 13, 14), 40),                # Lv6~8, 금탄시티 옆
-    "brawly": ("GraniteCave_B1F", _row(24, 29, 12), 50),         # Lv9~11
+    "brawly": ("GraniteCave_B1F", CAVE, 50),         # Lv9~11
     "wattson": ("Route117", _row(28, 33, 16), 50),               # Lv13~14, 보라시티 옆
     "flannery": ("Route112", _row(25, 33, 45), 50),              # Lv14~16, 용암마을 옆
     "norman": ("Route111", _row(11, 17, 58), 50),                # Lv19~21, 플라이곤을 찾는 사막

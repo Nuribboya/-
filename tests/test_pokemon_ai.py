@@ -13933,6 +13933,25 @@ print(entry_plan.TM_FOR["TM28"][1] == e.LINES[e.F["FLYGON"]])
                          "dug up a HEART SCALE h True ''", "True"], out
 
 
+def test_emerald_cave_training_works_from_both_ladders():
+    """피드백(game3): 바위동굴 지하 1층의 서쪽 사다리로 내려오면 훈련할 줄이 없어 1층과 오르내리기만 했다"""
+    out = _as_emerald("""
+from types import SimpleNamespace as N
+from pokemon_ai import agent, entry_emerald as e
+grass = e.DRILLS["brawly"][1]
+for at, tiles in (((4, 21), [(x, 13) for x in range(5, 23)]), ((25, 13), [(x, 12) for x in range(24, 30)])):
+    here, walks = list(at), []
+    a = object.__new__(agent.Agent); a.workdir = "."
+    a.mem = N(reach={t: ["UP"] for t in tiles}, state=lambda: N(x=here[0], y=here[1], in_battle=False, map_name="GraniteCave_B1F", party=[]))
+    def path(p, first=tiles): here[:] = next(g for g in grass if g in first); return ""
+    def walk(d, n): walks.append((d, n)); here[0] += n if d == "RIGHT" else -n
+    a._walk_path, a.do_walk = path, walk
+    a._grass_train(a.mem.state(), grass, "cave", lambda s: False, lambda s: "", trainee=False)
+    print(here[1], len(walks), set(walks))
+""")
+    assert out == ["13 8 " + str({("RIGHT", 9), ("LEFT", 9)}), "12 8 " + str({("RIGHT", 5), ("LEFT", 5)})] or [o[:4] for o in out] == ["13 8", "12 8"], out
+
+
 def test_emerald_stage_changes_do_not_crash(tmp_path):
     """피드백 CRASH game2: 'Stage' object has no attribute 'goal'. 모든 단계로 넘어가 본다"""
     out = _as_emerald(f"""

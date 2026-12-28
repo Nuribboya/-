@@ -167,6 +167,9 @@ class CavesMixin:
         # 피드백(game3 STUCK, 6번도로): 포획하러 왔는데 키울 포켓몬 (주뱃) 이 기절해 있어 아무것도 안 함 -> 벽에 RIGHT 만 38번
         if done(st) or (trainee and self._trainee_down(st)):
             return ""
+        reach = getattr(self.mem, "reach", None) or {}
+        row = st.y if (st.x, st.y) in grass else next((g[1] for g in grass if g in reach), None)
+        grass = [g for g in grass if g[1] == row] or grass         # 줄이 여럿이면 지금 닿는 한 줄만
         xs = [x for x, _ in grass]
         try:
             lead = self._ensure_trainee_lead() if trainee else ""
