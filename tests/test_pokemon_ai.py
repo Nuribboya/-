@@ -14035,6 +14035,8 @@ def test_a_wipe_on_the_road_is_in_the_report(tmp_path, monkeypatch):
         agent.execute("fight", {"move": "SURF"})
         agent.after_action("fight")
     assert "last wipe outside a boss battle" in agent._wipe_note and "0/12 vs Dragonite60" in agent._wipe_note, agent._wipe_note
+    said = agent.__dict__.pop("_wipe_note")                 # 업데이트로 다시 켜져도 남는다
+    assert agent._wipe_text() == said
     assert guide.GYM_LOSSES == {} and not (tmp_path / "gym_last_loss.txt").exists()
 
 

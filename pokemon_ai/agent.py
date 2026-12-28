@@ -299,7 +299,7 @@ class Agent(WalkMixin, CavesMixin, FightMixin, BattleMixin, ItemsMixin, MovesMix
                               # 피드백 진단: 박스에 간 전설 포켓몬을 왜 못 꺼냈는지 (game1 의 썬더)
                               + (f" | pc: {self._pc_note[:200]}" if getattr(self, "_pc_note", "") else "")
                               + (f" | lead: {self._lead_note}" if getattr(self, "_lead_note", "") else "")
-                              + self._evolution_note(state) + entry_plan.note(state) + self._money_note(state) + self.__dict__.get("_wipe_note", "")
+                              + self._evolution_note(state) + entry_plan.note(state) + self._money_note(state) + self._wipe_text()
                               + (f" | catch log: {'; '.join(self._catch_log)}" if getattr(self, "_catch_log", None) else "")
                               # 사용자 요청 (사천왕 도전): 돈을 기력의조각/회복약에 나눠 샀는지 피드백에서 확인
                               + f" | ${getattr(state, 'money', 0)} " + self._league_bag_note(state)
@@ -582,6 +582,15 @@ class Agent(WalkMixin, CavesMixin, FightMixin, BattleMixin, ItemsMixin, MovesMix
 
     # pret pokefirered (v1.0) symbols: 진화 화면의 gMain.callback2
     EVOLUTION_CB2 = frozenset([R.CB2_EVOLUTION_BEGIN, R.CB2_EVOLUTION_LOAD, R.CB2_EVOLUTION])   # Begin / LoadGraphics / Update
+
+    def _wipe_text(self) -> str:
+        """관장전이 아닌 곳에서 마지막으로 전멸한 과정. 피드백 15:34 (game4): 업데이트로 다시 켜지자 지워져 보고서에 안 나왔다 -> 파일로"""
+        if "_wipe_note" not in self.__dict__:
+            try:
+                self._wipe_note = (self.workdir / "last_wipe.txt").read_text(encoding="utf-8")
+            except Exception:
+                self._wipe_note = ""
+        return self._wipe_note
 
     def _money_note(self, st) -> str:
         """피드백(3회차 game1): 14분 사이 돈이 $2588 -> $0 이 됐는데 왜인지 보고서에 없었다. 줄어든 때와 그때 하던 일을 남긴다"""

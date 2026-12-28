@@ -755,6 +755,10 @@ class BattleMixin:
             kind = getattr(st, "battle_kind", "") or "battle"
             self._wipe_note = (f" | last wipe outside a boss battle: {st.map_name} at {getattr(st, 'play_time', '')} ({kind}): "
                                + " > ".join((self.__dict__.get("_gym_turns") or [])[-16:]))
+            try:
+                (self.workdir / "last_wipe.txt").write_text(self._wipe_note, encoding="utf-8")
+            except Exception:
+                pass
             return
         guide.GYM_LOSSES[st.map_name] = guide.GYM_LOSSES.get(st.map_name, 0) + 1
         try:
