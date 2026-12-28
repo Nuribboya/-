@@ -61,6 +61,11 @@ def build_parser() -> argparse.ArgumentParser:
     hl = sub.add_parser("highlights", help="저장된 하이라이트 장면을 세로 영상(mp4)으로 만들기 (켜 두기)")
     hl.add_argument("--root", default="pokemon_ai_run")
     hl.add_argument("--once", action="store_true", help="지금 있는 것만 만들고 끝내기")
+    ec = sub.add_parser("emerald-check", help="에메랄드 롬 확인 (EMERALD_CHECK.bat)")
+    ec.add_argument("rom", nargs="?", default="")
+    ec.add_argument("--emu", default="")
+    ec.add_argument("--root", default="pokemon_ai_run")
+
     mt = sub.add_parser("meter", help="오늘/이번 달 AI 비용과 후원 합계 보기")
     mt.add_argument("--root", default="pokemon_ai_run")
     jn = sub.add_parser("journal", help="누적 플레이 일지(JOURNAL.md) 보기")
@@ -228,6 +233,11 @@ def cmd_donate(args, argv) -> int:
     add_donation(Path(args.root), args.amount, args.name)
     print(f"후원 기록: ${args.amount:.2f} {args.name} (AI 가 다음 행동 때 화면에 반영합니다)")
     return cmd_meter(args, argv)
+
+
+def cmd_emerald_check(args, argv) -> int:
+    from .emerald_check import run
+    return run(args.rom, args.emu, Path(args.root))
 
 
 def cmd_meter(args, argv) -> int:
@@ -433,7 +443,7 @@ def _wait_after_crash(crash_times: list[float]) -> bool:
 
 COMMANDS = {"feedback": cmd_feedback, "show": cmd_show, "voice": cmd_voice, "update": cmd_update, "stats": cmd_stats,
             "chat": cmd_chat, "highlights": cmd_highlights, "streamlabs": cmd_streamlabs, "donate": cmd_donate,
-            "meter": cmd_meter, "journal": cmd_journal, "lessons": cmd_lessons, "autostart": cmd_autostart,
+            "meter": cmd_meter, "emerald-check": cmd_emerald_check, "journal": cmd_journal, "lessons": cmd_lessons, "autostart": cmd_autostart,
             "multi": cmd_multi, "check": cmd_check, "press": cmd_press, "play": cmd_play}
 
 

@@ -12950,6 +12950,52 @@ def test_the_package_loads_as_emerald():
     assert out.stdout.split() == ["LittlerootTown", "2", "0x20244ec"], out.stderr[-600:]
 
 
+_EMERALD_LIVE = """
+import struct, sys
+from pokemon_ai import emerald_check as ec
+from pokemon_ai.rom import R
+class B:                     # pret 의 새 게임: A 를 40 번 누르면 트럭 안. 돈은 열쇠로 가려져 있다
+    def __init__(s, money): s.n, s.f, s.money = 0, 0, money
+    def wait(s, n): s.f += n
+    def press(s, k, hold=6, wait=20): assert k == "A"; s.n += 1; s.f += hold + wait
+    def u32(s, a): return struct.unpack("<I", s.read(a, 4))[0]
+    def read(s, a, n):
+        sb1, sb2 = 0x02025000, 0x02024000
+        mem = {R.VBLANK_COUNTER: struct.pack("<I", s.f), R.SAVE_BLOCK1_PTR: struct.pack("<II", sb1, sb2), R.SAVE_BLOCK2_PTR: struct.pack("<I", sb2),
+               sb1 + 4: bytes([25, 40] if s.n >= 40 else [0, 0]), sb1 + 0x490: struct.pack("<I", s.money ^ 0x1234ABCD),
+               sb2 + 0xAC: struct.pack("<I", 0x1234ABCD), sb2: bytes([0xBB] * 7 + [0xFF])}
+        return mem.get(a, b"").ljust(n, bytes(1))[:n]
+t = iter(range(100000))
+for money, sec in ((3000, 1000), (77, 1000), (3000, 5)):
+    ok, lines = ec.play_intro(B(money), sec, clock=lambda: next(t))
+    print(ok, "AAAAAAA" in " ".join(lines), "InsideOfTruck" in " ".join(lines))
+"""
+
+
+def test_emerald_check_reads_a_new_game():
+    import subprocess
+    import sys
+    out = subprocess.run([sys.executable, "-c", _EMERALD_LIVE], env={**os.environ, "POKEMON_GAME": "emerald"}, capture_output=True,
+                         text=True, timeout=60, cwd=Path(__file__).resolve().parent.parent)
+    assert out.stdout.splitlines() == ["True True True", "False True True", "False False False"], out.stderr[-800:]
+
+
+def test_emerald_check_finds_the_right_file(tmp_path, monkeypatch):
+    """롬 찾기는 게임 코드로 하고, 다른 게임이나 원본과 다른 롬을 맞다고 하지 않는다"""
+    import hashlib
+    from pokemon_ai import emerald_check as ec
+    def rom(code, extra=b""):
+        return b"\0" * 0xAC + code + b"\0" * 0x20 + extra
+    (tmp_path / "sub").mkdir()
+    (tmp_path / "a_fire.gba").write_bytes(rom(b"BPRE"))
+    (tmp_path / "b_hack.gba").write_bytes(rom(b"BPEE", b"hack"))
+    assert ec.find_rom([tmp_path / "none", tmp_path]).name == "b_hack.gba"
+    (tmp_path / "sub" / "real.GBA").write_bytes(rom(b"BPEE"))
+    monkeypatch.setattr(ec, "SHA1", hashlib.sha1(rom(b"BPEE")).hexdigest())
+    assert ec.find_rom([tmp_path]).name == "real.GBA"
+    assert ec.check_file(rom(b"BPEE"))[0] and not ec.check_file(rom(b"BPEE", b"hack"))[0]
+
+
 def test_new_runs_skip_the_zapdos_trip(tmp_path, monkeypatch, plan):
     from pokemon_ai import guide
     zap = next(s for s in guide.STAGES if s.key == "zapdos")
