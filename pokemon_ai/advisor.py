@@ -123,10 +123,7 @@ def next_gym(state):
     from .guide import STAGES, current
     i, _ = current(state)
     keys = [s.key for s in STAGES[i:]]
-    for g in GYMS:
-        if g[0] in keys:
-            return g
-    return None
+    return next((g for k in keys for g in GYMS if g[0] == k), None)      # 이야기에 나오는 순서대로
 
 
 def out_of_attacks(mon) -> bool:

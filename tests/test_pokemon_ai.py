@@ -13938,7 +13938,7 @@ def test_emerald_cave_training_works_from_both_ladders():
     out = _as_emerald("""
 from types import SimpleNamespace as N
 from pokemon_ai import agent, entry_emerald as e
-grass = e.DRILLS["brawly"][1]
+grass = e.CAVE
 for at, tiles in (((4, 21), [(x, 13) for x in range(5, 23)]), ((25, 13), [(x, 12) for x in range(24, 30)])):
     here, walks = list(at), []
     a = object.__new__(agent.Agent); a.workdir = "."
@@ -13980,6 +13980,32 @@ a._walk_reach = nothing; a._step_tries = {}; print([a._step_on(m) for _ in range
 """)
     assert out == ["[False, False, True, True, True, True, False]", "meteor walked up and watched what happened (14, 18) 0",
                    "True {'MeteorFalls_1F_1R': 5}"], out
+
+
+def test_emerald_brawly_waits_until_the_way_to_norman():
+    """피드백(game3): 늪짱이 Lv21 (57/67) 로 철구에게 졌다. 네 번째 배지 뒤에 지나가는 길에서, 가득 채우고 만난다"""
+    out = _as_emerald("""
+from types import SimpleNamespace as N
+from pokemon_ai import advisor, entry_emerald as e, entry_plan, story_emerald as s, world
+from pokemon_ai.show_story import _LEGS
+entry_plan.WANT = e.PLANS[3]
+keys = [x.key for x in s.STAGES]
+print(keys[9:13], keys[keys.index("flannery"):][:3], [k for leg in _LEGS for k in leg] == keys[:-1])
+print([x.to for x in world.route("LavaridgeTown_Gym_1F", "PetalburgCity_Gym", ["cut", "smash"])][-6:-3])
+mv = [N(id=55, name="WATER GUN", type="WATER", power=40, pp=25, max_pp=25)]
+def mon(sp, lv, hp): return N(species=sp, species_id=e._ID[sp], level=lv, hp=hp, max_hp=100, moves=mv, status="", ability=0)
+done = {k: True for k in ("starter", "rival103", "pokedex", "hm_cut", "goods_found", "goods_back", "pokenav", "letter", "shipyard", "goods_given", "hm_smash",
+                          "meteor", "chimney")}
+def st(where, hp, badges, helper=100):
+    return N(map_name=where, x=8, y=18, party=[mon("MARSHTOMP", 30, hp), mon("ZIGZAGOON", 8, helper)], badges=badges, story={**done, "petalburg_gym": 5},
+             in_battle=False, in_intro=False, bag={}, money=0, nearby=[], puzzle={})
+four = ["Stone", "Dynamo", "Heat"]
+print(advisor.next_gym(st("DewfordTown", 100, ["Stone"]))[0], advisor.next_gym(st("DewfordTown", 100, four))[0])
+for m, hp, helper in (("DewfordTown", 85, 100), ("DewfordTown", 95, 100), ("DewfordTown", 95, 80), ("DewfordTown_Gym", 85, 100), ("Route106", 85, 100)):
+    print("heal" in s.now_line("brawly", st(m, hp, four, helper)))
+""")
+    assert out == ["['letter', 'shipyard', 'goods_given', 'wattson'] ['flannery', 'brawly', 'norman'] True",
+                   "['Route109', 'DewfordTown', 'Route104_MrBrineysHouse']", "wattson brawly", "True", "False", "False", "True", "False"], out
 
 
 def test_emerald_stage_changes_do_not_crash(tmp_path):

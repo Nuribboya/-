@@ -88,8 +88,8 @@ GOALS = {"starter": "Pick a starter", "parcel": "Deliver Oak's parcel", "brock":
 LAST_ROOMS, LAST_ROAD = ("e4_lorelei", "e4_bruno", "e4_agatha", "e4_lance", "e4_champ"), ("Route23", "VictoryRoad", "IndigoPlateau", "PokemonLeague")
 NEW_GAME = entry_plan.NEW_GAME
 if R.name == "emerald":
-    _LEGS = (("starter", "rival103", "pokedex", "dad", "roxanne"), ("cut", "goods", "goods_back", "pokenav", "letter", "brawly"),
-             ("shipyard", "goods_given", "wattson"), ("smash", "meteor", "chimney", "flannery"), ("norman",),
+    _LEGS = (("starter", "rival103", "pokedex", "dad", "roxanne"), ("cut", "goods", "goods_back", "pokenav", "letter", "shipyard", "goods_given", "wattson"),
+             ("smash", "meteor", "chimney", "flannery"), ("brawly",), ("norman",),
              ("surf", "strength", "weather", "fly", "scope", "winona"), ("orb", "groudon", "harbor", "submarine", "tate"),
              ("space", "dive", "kyogre", "origin", "rayquaza", "waterfall", "juan"))
     GOALS = {"starter": "Pick a starter", "rival103": "Beat the rival", "pokedex": "Get the Pokédex", "dad": "Meet Dad in Petalburg",

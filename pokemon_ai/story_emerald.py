@@ -131,8 +131,6 @@ STAGES: list[Stage] = [
     Stage("goods_back", "Return the Devon Goods", _f("goods_back"), ("RustboroCity",), "go_to the Devon employee near the DEVON building and press A."),
     Stage("pokenav", "Meet the president of Devon", _f("pokenav"), ("RustboroCity_DevonCorp_3F",), "go_to person at x=17, y=5 (Mr. Stone, the president) and press A."),
     Stage("letter", "Bring the letter to Steven", _f("letter"), ("GraniteCave_StevensRoom",), "go_to Steven and press A."),
-    Stage("brawly", "Beat Brawly (Dewford Town)", _badge("Knuckle"), ("DewfordTown_Gym",),
-          "go_to Brawly and press A. He uses Fighting types: Flying and Psychic moves are strong.", 19),
     Stage("shipyard", "Bring the Devon Goods to the shipyard", _f("shipyard"), ("SlateportCity_SternsShipyard_1F",), "go_to person at x=5, y=5 (Dock) and press A."),
     Stage("goods_given", "Give the goods to Captain Stern", _f("goods_given"), ("SlateportCity_OceanicMuseum_2F",),
           "go_to person at x=13, y=6 (Captain Stern) and press A, then beat the two Team Aqua grunts.", 15),
@@ -143,6 +141,10 @@ STAGES: list[Stage] = [
     Stage("chimney", "Stop Team Magma on Mt. Chimney", _f("chimney"), ("MtChimney",), "go_to Maxie and press A to battle.", 25),
     Stage("flannery", "Beat Flannery (Lavaridge Town)", _badge("Heat"), ("LavaridgeTown_Gym_1F",),
           "go_to Flannery and press A. She uses Fire types: Water, Ground and Rock moves are strong.", 29),
+    # 철구는 네 번째 배지 뒤에: 두 번째 배지로 열리는 길은 없고 (pret FLAG_BADGE02_GET 는 그 체육관에서만 쓴다), 용암마을에서 등화도시로
+    # 가는 가장 짧은 길이 무로마을을 지난다. 모의전 (늪짱이 혼자): Lv21 2%, Lv26 90%, Lv28 100%. 피드백(game3): Lv21 로 가서 졌다
+    Stage("brawly", "Beat Brawly (Dewford Town)", _badge("Knuckle"), ("DewfordTown_Gym",),
+          "go_to Brawly and press A. He uses Fighting types: Flying and Psychic moves are strong.", 19),
     Stage("norman", "Beat your father Norman (Petalburg City)", _badge("Balance"), ("PetalburgCity_Gym",),
           "go_to Norman and press A. He uses Normal types: Fighting moves are strong.", 31),
     Stage("surf", "Get HM03 Surf", _f("hm_surf"), ("PetalburgCity_WallysHouse",), "go_to person at x=3, y=4 (Wally's father) and press A to get HM03 SURF."),
@@ -294,6 +296,13 @@ def tired(st, stage) -> bool:
     return best is not None and best.pp * 3 < MOVES[best.id][4]
 
 
+def scratched(st, stage) -> bool:
+    """관장이 있는 마을에서는 키우는 포켓몬을 가득 채우고 들어간다. 피드백(game3): 57/67 과 32/45 로 철구에게 갔다가 졌다"""
+    town, inside = stage.at[0].split("_")[0], st.map_name == stage.at[0] and stage.key in ("roxanne", "brawly")
+    return (stage.key in entry_plan.FLOORS and stage.key != "league" and (inside or st.map_name == town)
+            and any(m.hp < m.max_hp * 0.9 for m in st.party if entry_plan.line_of(m.species_id) in entry_plan.WANT))
+
+
 @lru_cache(maxsize=256)
 def _center_steps(here: str, have: tuple) -> int:
     """포켓몬센터까지 지나갈 출구 수 (배와 케이블카는 빼고). 길이 없으면 99"""
@@ -325,7 +334,7 @@ def now_line(stage_key: str, st) -> str:
     from .guide import _hurt
     stage = next(s for s in STAGES if s.key == stage_key)
     here = st.map_name
-    hurt = bool(_hurt(st)) or tired(st, stage)
+    hurt = bool(_hurt(st)) or tired(st, stage) or scratched(st, stage)
     if stage.key in ("norman", "flannery", "winona") and (line := puzzles_emerald.line(st, stage.key, hurt)):
         return line
     if hurt:
