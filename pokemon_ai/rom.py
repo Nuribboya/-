@@ -69,6 +69,7 @@ ADDRESSES = {
     "CB2_EVOLUTION_BEGIN": (0x080CDD18, 0x0813D9B0),
     "CB2_EVOLUTION_LOAD": (0x080CE0E8, 0x0813DD7C),
     "CB2_EVOLUTION": (0x080CE710, 0x0813E3A4),
+    "TASK_EVOLUTION": (0x080CE8DC, 0x0813E570),  # Task_EvolutionScene. data[0] 단계, [6][7] 기술 배우기, [10] 파티 칸
     "CB2_STARTER": (None, 0x081341E0),  # CB2_StarterChoose: 가방에서 볼 셋이 나온 화면
     "TASK_STARTER": (None, 0x0813425C),  # Task_HandleStarterChooseInput: 고르는 중. data[0] = 커서
     "TASK_PC_MENU": (0x0808C39C, 0x080C7268),

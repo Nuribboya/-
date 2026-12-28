@@ -614,7 +614,7 @@ class Agent(WalkMixin, CavesMixin, FightMixin, BattleMixin, ItemsMixin, MovesMix
         def press(keys, hold=6, wait=20, _orig=orig):
             # 사용자 요청: 진화할 땐 아무것도 누르지 않게. pret evolution_scene.c 에서 진화를 멈추는 건 B 뿐이고
             # A 는 진화 뒤 기술 배우기 질문에 필요해서 A 만 남긴다
-            if keys != "A" and self._evolving():
+            if keys != "A" and not self.__dict__.get("_evo_asked") and self._evolving():
                 self._evo_seen["b_held"] = self._evo_seen.get("b_held", 0) + 1
                 bridge.wait(hold + wait)
                 return None
@@ -647,17 +647,66 @@ class Agent(WalkMixin, CavesMixin, FightMixin, BattleMixin, ItemsMixin, MovesMix
                 + (f", overdue {', '.join(late)}" if late else ""))
 
     def _finish_evolution(self) -> str:
-        """진화 화면이면 끝날 때까지 A 로 글을 넘긴다 (A 는 진화를 멈추지 않는다)"""
+        """진화 화면이면 끝날 때까지 기다리고, 진화하며 배우는 기술을 묻으면 조언대로 답한다"""
         if not self._evolving():
             return ""
         self._evo_seen["scenes"] = self._evo_seen.get("scenes", 0) + 1
-        for i in range(40):
+        learned = []
+        for i in range(60):
             self.bridge.wait(60)
             if not self._evolving():
                 break
-            if i >= 12:                 # 진화 애니메이션 (약 10초) 동안은 아무것도 누르지 않는다
+            task = self._evolution_task()
+            if task and task[0] == self.EVO_REPLACE_MOVE:
+                learned.append(self._answer_evolution(task))
+            elif i >= 12 and task is None:      # 단계를 못 읽을 때만: 애니메이션 (약 10초) 뒤에 A
                 self.bridge.press("A", hold=6, wait=30)
-        return "A Pokemon was evolving: waited without pressing anything until it finished (B would cancel it). "
+        return ("A Pokemon was evolving: waited without pressing anything until it finished (B would cancel it). "
+                + "".join(f"{x} " for x in learned if x))
+
+    # pret evolution_scene.c (두 게임이 같다): tState 22 = 기술 바꾸기, 그 안의 4 = 예/아니오가 떠 있음. 예를 고르면 갈 곳이
+    # 5 (기술 고르기) 면 '지울까?', 아니면 '그만 배울까?'
+    EVO_REPLACE_MOVE, EVO_YES_NO, EVO_PICK_MOVE = 22, 4, 5
+
+    def _evolution_task(self) -> list | None:
+        """Task_EvolutionScene 의 data[0..15]. 못 찾으면 None"""
+        try:
+            raw = self.mem.r.read(R.TASKS, 0x28 * 16)
+            for k in range(0, 0x28 * 16, 0x28):
+                if raw[k + 4] and int.from_bytes(raw[k:k + 4], "little") & ~1 == R.TASK_EVOLUTION:
+                    return [int.from_bytes(raw[k + 8 + 2 * i:k + 10 + 2 * i], "little") for i in range(16)]
+        except Exception:
+            pass
+        return None
+
+    def _answer_evolution(self, task: list) -> str:
+        """피드백(에메랄드 game2/3/4): 진화 뒤의 'Delete a move?' 에 A 만 눌러 기술 고르는 화면이 열렸고, 그 화면은 진화 화면이
+        아니라서 다음 코드가 B 로 닫았다 -> 영치코는 두번치기, 늪짱이는 머드숏을 못 배웠다"""
+        from .advisor import _forget_choice, next_gym
+        from .gamedata import MOVES
+        if task[6] != self.EVO_YES_NO:
+            return ""                                   # 글이 나오는 중 (저절로 넘어간다)
+        st, mid = self.mem.state(), self.mem.u32(R.MOVE_TO_LEARN) & 0xFFFF
+        mon = st.party[task[10]]
+        choice = _forget_choice(mon, mid, next_gym(st))
+        self._evo_asked = True
+        try:
+            if task[7] != self.EVO_PICK_MOVE:           # 'Stop learning?': 안 배울 거면 예, 배울 거면 아니오 (처음 질문으로)
+                self.bridge.press("B" if choice else "A", hold=6, wait=40)
+                return "" if choice else f"{mon.species} did not learn {MOVES[mid][0]} (its current moves are better)."
+            if choice is None:
+                self.bridge.press("B", hold=6, wait=40)
+                return ""
+            self._teach_forget(choice[1], self.mem.u32(G_MAIN_CB2))
+            for _ in range(20):                         # 기술 화면이 닫히고 진화 화면으로 돌아올 때까지
+                if self._evolving():
+                    break
+                self.bridge.wait(20)
+        finally:
+            self._evo_asked = False
+        if any(mv.id == mid for mv in self.mem.state().party[task[10]].moves):
+            return f"{mon.species} forgot {choice[0]} and learned {MOVES[mid][0]}."
+        return ""
 
     def _gym_training_redirect(self, target: str) -> str:
         """피드백(game2/4): 이슬에게 진 뒤 24번도로 <-> 꽃님시티 경계에서 'go_to CeruleanCity' / 'go_to Route24' 만
@@ -713,7 +762,7 @@ class Agent(WalkMixin, CavesMixin, FightMixin, BattleMixin, ItemsMixin, MovesMix
         if any(b in target.lower() for b in self.BOSSES) and "pressed A" in out:
             # 피드백(game1/2/4): 독수에게 말을 건 뒤 대사가 여러 장이라 'go_to Koga' (A 한 번) 를 6번 되풀이 -> 막힘 신고.
             # 배틀이 시작될 때까지 A 로 대사를 넘긴다
-            for i in range(12):
+            for i in range(20):
                 if self.mem.state().in_battle:
                     out += f" Pressed A through the leader's text ({i}x): the BATTLE started, use fight."
                     break

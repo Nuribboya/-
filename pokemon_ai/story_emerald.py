@@ -280,12 +280,24 @@ def opening(st) -> str:
     return ""
 
 
+def tired(st, stage) -> bool:
+    """관장 앞인데 가장 센 포켓몬의 주력기 PP 가 1/3 아래. 피드백 09:18 (game2): 불꽃세례 0 으로 노우즈패스를 쪼기 (1씩) 로만 때렸다"""
+    from .advisor import types_of
+    from .gamedata import MOVES
+    if stage.key not in entry_plan.FLOORS or stage.key == "league" or st.map_name.split("_")[0] != stage.at[0].split("_")[0]:
+        return False
+    top = max((m for m in st.party if m.hp > 0), key=lambda m: m.level, default=None)
+    hits = [mv for mv in (top.moves if top else []) if mv.power and mv.id in MOVES]
+    best = max(hits, key=lambda mv: mv.power * (1.5 if mv.type in types_of(top) else 1), default=None)
+    return best is not None and best.pp * 3 < MOVES[best.id][4]
+
+
 def now_line(stage_key: str, st) -> str:
     """guide.now_line 과 같은 입력 (피드백 07:51, 네 판 모두: buy 가 'str' object has no attribute 'key' 로 실패)"""
     from .guide import _hurt
     stage = next(s for s in STAGES if s.key == stage_key)
     here = st.map_name
-    hurt = bool(_hurt(st))
+    hurt = bool(_hurt(st)) or tired(st, stage)
     if stage.key in ("norman", "flannery") and (line := puzzles_emerald.line(st, stage.key, hurt)):
         return line
     if hurt:

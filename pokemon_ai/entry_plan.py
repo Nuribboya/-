@@ -76,7 +76,17 @@ def small() -> bool:
 
 
 def floor_of(m, stage: str) -> int:
-    return FLOORS_FOR.get((stage, line_of(m.species_id)), FLOORS.get(stage, 0))
+    base = FLOORS_FOR.get((stage, line_of(m.species_id)), FLOORS.get(stage, 0))
+    return base + 2 * _losses(stage) if base else 0
+
+
+def _losses(stage: str) -> int:
+    """에메랄드: 이 관장에게 진 횟수 (둘까지). 질 때마다 2레벨 더 키우고 다시 간다"""
+    if stage not in DRILLS:
+        return 0
+    from .guide import GYM_LOSSES
+    from .story_emerald import STAGES
+    return min(GYM_LOSSES.get(next(s.at[0] for s in STAGES if s.key == stage), 0), 2)
 
 
 def low(st, stage: str) -> list:
@@ -95,7 +105,7 @@ def drilling(st) -> bool:
 
 def drill(st, stage: str) -> tuple:
     """이 관장에게 가기 전에 뒤처진 포켓몬을 키울 (맵, 걸을 줄). 다 컸거나 충분히 돌았으면 ()"""
-    if stage not in DRILLS or not low(st, stage) or HUNTS.get(f"drill {stage}", 0) >= DRILLS[stage][2]:
+    if stage not in DRILLS or not low(st, stage) or HUNTS.get(f"drill {stage}", 0) >= DRILLS[stage][2] * (1 + _losses(stage)):
         return ()
     return DRILLS[stage][:2]
 

@@ -13623,6 +13623,71 @@ print(repr(a._walk_path(["RIGHT", "CLEAR_RIGHT", "RIGHT", "UP"])), seen)
     assert out[6] == "'' ['RIGHT 1', 'clear RIGHT', 'RIGHT 2', 'UP 1']"
 
 
+def test_moves_offered_by_an_evolution_are_learned(tmp_path, monkeypatch):
+    """피드백 09:18 (에메랄드 game2): 영치코가 진화하며 두번치기를 못 배웠다. 'Delete a move?' 의 A 뒤에 열린 기술 화면을 B 로 닫았다"""
+    from pokemon_ai.rom import R
+    # 꼬부기 -> 어니부기 자리에 파도타기 (배울 것) / 울음소리 (안 배울 것) 를 물어본다
+    for mid, moves, learns in ((57, [33, 39, 145, 110], True), (45, [57, 44, 58, 89], False)):
+        st = _overworld([_mon(8, 30, list(moves))])
+        agent, bridge = _scripted_agent(tmp_path, monkeypatch, [st])
+        g = {"cb": R.CB2_EVOLUTION, "state": 14, "mv": 0, "yes": 5, "cur": 0, "t": 0, "log": []}
+
+        def wait(n, g=g):
+            g["t"] += 1
+            if g["cb"] == R.CB2_EVOLUTION and g["t"] > 3 and g["state"] == 14:
+                g["state"], g["mv"] = 22, 4
+            elif g["state"] == 20:
+                g["cb"] = 0x08000000                 # 끝: 배틀 뒤 화면으로
+
+        def press(keys, hold=6, wait=20, g=g, st=st, mid=mid):
+            g["log"].append(keys)
+            if g["cb"] == R.CB2_SUMMARY:
+                if keys == "DOWN":
+                    g["cur"] += 1
+                elif keys == "A":
+                    st.party[0].moves[g["cur"]] = _mon(8, 30, [mid]).moves[0]
+                    g["cb"], g["state"] = R.CB2_EVOLUTION, 20
+                elif keys == "B":
+                    g["cb"], g["yes"] = R.CB2_EVOLUTION, 11
+            elif g["state"] == 22:
+                if keys == "A" and g["yes"] == 5:
+                    g["cb"] = R.CB2_SUMMARY
+                elif keys == "A":
+                    g["state"] = 20
+                else:
+                    g["yes"] = 16 - g["yes"]
+        task = lambda g=g: ((R.TASK_EVOLUTION | 1).to_bytes(4, "little") + b"\1\0\0\0"
+                            + b"".join(v.to_bytes(2, "little") for v in (g["state"], 0, 0, 0, 0, 0, g["mv"], g["yes"], 0, 0, 0)))
+        bridge.wait, bridge.press = wait, press
+        agent._guard_evolution(bridge)
+        agent.mem.r.read = lambda a, n, g=g: task().ljust(n, b"\0") if a == R.TASKS else (g["cb"] | 1).to_bytes(4, "little")
+        agent.mem.u32 = lambda a, g=g, mid=mid: mid if a == R.MOVE_TO_LEARN else g["cb"] | 1
+        agent.mem.u8 = lambda a, g=g: g["cur"]
+        out = agent._finish_evolution()
+        assert (mid in [m.id for m in st.party[0].moves]) == learns, (out, g["log"])
+        assert ("learned SURF" in out if learns else "did not learn" in out), (out, g["log"])
+        assert not agent._evolving() and g["log"][0] == ("A" if learns else "B"), g["log"]
+
+
+def test_emerald_trains_more_after_a_loss_and_rests_before_the_gym(tmp_path):
+    """피드백 09:18 (game2): 원규에게 한 번 지고, 불꽃세례 PP 0 으로 다시 도전 중이었다"""
+    out = _as_emerald("""
+from types import SimpleNamespace as N
+from pokemon_ai import entry_plan as p, entry_emerald as e, guide
+p.WANT = e.PLANS[2]
+mv = lambda i, pp, t: N(id=i, power=40, pp=pp, type=t, name="X")
+mon = lambda lv, ember: N(species="COMBUSKEN", species_id=e._ID["COMBUSKEN"], level=lv, hp=48, max_hp=48, status="", moves=[mv(10, 35, "NORMAL"), mv(52, ember, "FIRE")])
+def line(m, here="RustboroCity_Gym"):
+    return guide.now_line("roxanne", N(map_name=here, x=5, y=10, in_battle=False, in_intro=False, badges=[], money=0, bag={}, nearby=[], party=[m], battle_enemy=None,
+             story=dict(pokedex=True), puzzle={}))
+print(line(mon(16, 25))[:30]); print(line(mon(16, 8))[:40]); print("Nurse" in line(mon(16, 8), "Route116"), "Nurse" in line(mon(16, 8), "RustboroCity_PokemonCenter_1F"))
+guide.GYM_LOSSES["RustboroCity_Gym"] = 1; print(line(mon(16, 25))[:25]); print("train" in line(mon(18, 25)))
+guide.GYM_LOSSES["RustboroCity_Gym"] = 9; print(p.floor_of(mon(16, 25), "roxanne"), p.floor_of(mon(16, 25), "nothing"))
+""")[-6:]
+    assert "Roxanne" in out[0] and "heal first" in out[1] and out[2] == "False True", out
+    assert "train COMBUSKEN Lv18" in out[3] and out[4] == "False" and out[5] == "20 0", out
+
+
 def test_emerald_stage_changes_do_not_crash(tmp_path):
     """피드백 CRASH game2: 'Stage' object has no attribute 'goal'. 모든 단계로 넘어가 본다"""
     out = _as_emerald(f"""

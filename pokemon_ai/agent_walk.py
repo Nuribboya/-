@@ -429,7 +429,7 @@ class WalkMixin:
 
     BOSSES = ("brock", "misty", "surge", "erika", "koga", "sabrina", "blaine", "giovanni", "lorelei", "bruno",
               "agatha", "lance", "rival", "champion", "roxanne", "brawly", "wattson", "flannery", "norman", "winona", "tate", "liza",
-              "juan", "sidney", "phoebe", "glacia", "drake", "wallace", "archie", "maxie")
+              "juan", "sidney", "phoebe", "glacia", "drake", "wallace", "archie", "maxie", "team aqua", "team magma")
 
     OFF_PLAN_ALLOW = 6  # 공략과 다른 출구를 이만큼 연달아 고집하면 보내 준다 (공략이 틀렸을 수도 있으니)
 
