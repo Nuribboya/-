@@ -333,7 +333,7 @@ def _center_steps(here: str, have: tuple) -> int:
 def far_from_center(st) -> bool:
     """피드백(game4): 성호에게 가다가 바위동굴 깊은 곳에서 가보리가 28/41 이라고 밖으로 나가기를 두 번 했다 (늪짱이는 63/63).
     센터가 출구 셋 이상 떨어져 있으면 조금 다친 것으로는 돌아가지 않고, 상처약을 쓰며 간다"""
-    return _center_steps(st.map_name, tuple(caps(st))) > 2
+    return puzzles_emerald.in_springs(st) or _center_steps(st.map_name, tuple(caps(st))) > 2
 
 
 def worn(st) -> bool:

@@ -550,12 +550,15 @@ class ItemsMixin:
             cure = next((c for c in CURES.get((m.status or "")[:3], ()) if bag.get(c) and fails.get((c, i), 0) < 2), "")
             if m.hp and cure:
                 return f"{m.species} has a status problem ({m.status}), so {cure} was used: " + self.do_use_item(cure, i)
+        # 민지 체육관 안쪽: 다시 나와 회복하면 미로를 또 지나야 하니, 약으로 넉넉히 채우고 간다
+        from .puzzles_emerald import in_springs
+        heal_at = 0.75 if in_springs(st) else self.DUNGEON_HEAL_AT
         for k, (i, m) in enumerate(best):
             if m.hp == 0 and k == 0:                        # 기력의조각은 제일 센 포켓몬에게만
                 item = next((n for n in ("REVIVE", "MAX REVIVE") if bag.get(n) and fails.get((n, i), 0) < 2), None)
                 if item:
                     return f"No Pokemon Center near here: {m.species} has fainted, so {item} was used: " + self.do_use_item(item, i)
-            elif 0 < m.hp < m.max_hp * self.DUNGEON_HEAL_AT:
+            elif 0 < m.hp < m.max_hp * heal_at:
                 ok = [n for n in pots if fails.get((n, i), 0) < 2]
                 if ok:
                     item = next((n for n in ok if HEAL_HP[n] >= m.max_hp - m.hp), ok[-1])

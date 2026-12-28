@@ -14065,6 +14065,27 @@ print(line("LavaridgeTown", 10, 8)); print(line("Route112_CableCarStation", 6, 4
     assert "fight what appears" in out[3] and "go_to Route112" in out[4] and "Lavaridge" in out[4], out
 
 
+def test_emerald_hurt_team_does_not_loop_in_the_hot_springs():
+    """피드백 17:20 (game3/4 STUCK): 늪짱이 61/102 로 민지 체육관의 (0,17) 과 (1,14) 구멍만 오갔다"""
+    out = _as_emerald("""
+from types import SimpleNamespace as N
+from pokemon_ai import story_emerald as s, entry_plan as p, entry_emerald as e
+p.WANT = e.PLANS[3]
+def line(where, x, y, hp, *exits, flannery=False):
+    st = N(map_name=where, x=x, y=y, party=[N(species="MARSHTOMP", species_id=e._ID["MARSHTOMP"], level=33, hp=hp, max_hp=102, status="", ability=0, types=("WATER",), moves=[N(id=55, name="WATER GUN", power=40, pp=22, type="WATER")])],
+           badges=["Stone", "Dynamo"], story={**{k: 0 for k in s.STORY_FLAGS}, "pokedex": 1, "starter": 1, "chimney": 1, "petalburg_gym": 2}, in_battle=False, in_intro=False, bag={"Items": [("SUPER POTION", 8)]}, money=900, puzzle={}, heal_map="LavaridgeTown",
+           nearby=[f"EXIT (door/stairs/mat) at x={a}, y={b} -> LavaridgeTown_Gym (walk: UP 1)" for a, b in exits] + ["Flannery at x=13, y=9 (walk: UP 1)"] * flannery)
+    return s.now_line("flannery", st)[:75]
+up, down = "LavaridgeTown_Gym_1F", "LavaridgeTown_Gym_B1F"
+print(line(up, 2, 14, 61, (0, 17), (1, 14), (0, 10))); print(line(down, 0, 17, 61, (1, 14), (8, 9)))
+print(line(up, 2, 14, 20, (0, 17), (1, 14), (0, 10))); print(line(down, 0, 17, 20, (1, 14), (8, 9), (0, 17)))
+print(line(up, 13, 10, 61, (13, 18), flannery=True)); print(line(up, 13, 17, 20, (13, 18), (8, 9)))
+""")
+    assert "x=0, y=10: the right" in out[0] and "x=1, y=14: the right" in out[1], out
+    assert "leave the Gym" in out[2] and "leave the Gym" in out[3] and "x=8, y=9" in out[3], out
+    assert out[4].startswith("go_to Flannery") and "go_to LavaridgeTown at" in out[5], out
+
+
 def test_emerald_goes_to_flannery_when_the_team_can_win():
     """피드백 16:54: game3 는 늪짱이로 이미 이기는데 썬더라이를 훈련하고 있었고, game1 은 마릴리가 있어야 이긴다"""
     out = _as_emerald("""

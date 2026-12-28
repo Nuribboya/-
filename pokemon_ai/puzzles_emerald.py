@@ -155,12 +155,30 @@ HOLES = {
     "LavaridgeTown_Gym_B1F": ((12, 12), (7, 2), (0, 6), (3, 6), (0, 17), (1, 14), (4, 16), (4, 18), (5, 14), (0, 10), (2, 3), (10, 18),
                               (13, 17), (12, 3)),
 }
+# 다쳐서 나갈 때: 어느 구멍이든 지하로, 지하에서는 입구 방으로 올라가는 네 구멍부터 (지도 계산: 어디서든 네 번 안에 나간다)
+WAY_OUT = {
+    "LavaridgeTown_Gym_1F": ((0, 6), (0, 10), (0, 17), (1, 14), (2, 15), (3, 10), (3, 14), (5, 6), (5, 9), (5, 14), (10, 6), (12, 12),
+                             (14, 6), (2, 3), (5, 2), (7, 2), (12, 3)),
+    "LavaridgeTown_Gym_B1F": ((8, 9), (10, 18), (12, 12), (13, 17), (0, 6), (0, 10), (0, 17), (1, 14), (2, 3), (3, 6), (4, 16), (4, 18),
+                              (5, 14), (7, 2), (12, 3)),
+}
 _OTHER = {"LavaridgeTown_Gym_1F": "LavaridgeTown_Gym_B1F", "LavaridgeTown_Gym_B1F": "LavaridgeTown_Gym_1F"}
 
 
-def _lavaridge(st) -> str:
-    """민지까지 걸어갈 수 있으면 '' (단계 설명이 민지에게 가라고 한다)"""
+def in_springs(st) -> bool:
+    """민지 체육관의 온천 미로 안쪽 (문까지 걸어갈 수 없거나 이미 민지 앞)"""
     from .guide import _exit_open
+    return st.map_name in HOLES and (not _exit_open(st, 13, 18) or any(n.startswith("Flannery") and "walk:" in n for n in st.nearby or []))
+
+
+def _lavaridge(st, hurt: bool = False) -> str:
+    """민지까지 걸어갈 수 있으면 '' (단계 설명이 민지에게 가라고 한다). hurt: 나가는 길, 문이 보이면 ''"""
+    from .guide import _exit_open
+    if hurt:
+        # 피드백 17:20 (game3/4 STUCK): 1층에서는 센터로 가라며 아무 구멍이나, 지하에서는 민지 쪽 구멍을 알려 줘서 두 곳만 오갔다
+        hole = next((xy for xy in WAY_OUT[st.map_name] if (st.x, st.y) != xy and _exit_open(st, *xy)), None)
+        return "" if _exit_open(st, 13, 18) or not hole else (
+            f"your team is hurt, leave the Gym: go_to {_OTHER[st.map_name]} at x={hole[0]}, y={hole[1]}, the hot spring on the way out.")
     if any(n.startswith("Flannery") and "walk:" in n for n in st.nearby or []):
         return ""
     hole = next((xy for xy in HOLES[st.map_name] if (st.x, st.y) != xy and _exit_open(st, *xy)), None)
@@ -202,4 +220,4 @@ def line(st, key: str, hurt: bool = False) -> str:
     if here == "FortreeCity_Gym" and key == "winona" and not hurt and (st.puzzle or {}).get("gates_shut"):
         # 어떻게 밀어도 나가는 길은 남는다 (갈 수 있는 상태 47,745 개를 모두 확인). 다시 들어오면 문이 처음대로 돌아온다
         return "the gates are turned the wrong way: go_to FortreeCity, then come back in and they are reset."
-    return _lavaridge(st) if here in HOLES and key == "flannery" and not hurt else ""
+    return _lavaridge(st, hurt) if here in HOLES and key == "flannery" else ""
