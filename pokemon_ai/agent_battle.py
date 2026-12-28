@@ -241,6 +241,10 @@ class BattleMixin:
         kind = getattr(st, "battle_kind", "") or ""
         if not me or not foe or me.hp == 0 or foe.hp == 0 or not st.party or "double" in kind:
             return None
+        if "matchup" in kinds and "trainer" in kind:
+            done = self._sleep_swap(st, me, foe)
+            if done:
+                return done
         if self._just_switched_in(st):
             return None
         key = (foe.species_id, foe.level, foe.max_hp)
@@ -275,6 +279,25 @@ class BattleMixin:
                         + (" (it would faint first)" if c_me >= 1 else "") + f" against {foe.species}; {m.species} "
                         f"only about {c_m * 100:.0f}%, so it comes in: " + self.do_switch(f"{m.species} Lv{m.level}"))
         return None
+
+    def _sleep_swap(self, st, me, foe) -> str:
+        """상대가 막 잠들었을 때 한 번만 본다 (오래 잤으면 곧 깬다). 들어온 뒤에는 같은 상대 앞에서 다시 바꾸지 않는다"""
+        from .advisor import sleep_switch
+        key = (foe.species_id, foe.level, foe.max_hp)
+        if not has_status(foe, "SLP"):
+            self._sleep_seen = None
+            return ""
+        if self.__dict__.get("_sleep_seen") == key or has_status(me, "SLP", "FRZ"):
+            return ""
+        self._sleep_seen = key
+        better = sleep_switch(st, self._learned_factor(st), self._viewer_benched)
+        if not better:
+            return ""
+        m = better[0]
+        self.__dict__.setdefault("_matchup_swaps", set()).add(key)
+        self._count_switch("asleep", f"{me.species.title()}{me.level} -> {m.species.title()}{m.level} vs {foe.species.title()}{foe.level}")
+        return (f"{foe.species} is asleep, so switching costs nothing, and {m.species} hits it much harder than {me.species}: "
+                + self.do_switch(f"{m.species} Lv{m.level}"))
 
     ALONE = 0.5              # 상대를 쓰러뜨릴 때까지 잃을 HP 가 이만큼 아래면 약한 포켓몬이 직접 싸워 경험치를 다 가진다
     EASY_WIN = 0.4           # 체육관 (3마리 팀): 다시 들어올 센 포켓몬이 이만큼도 잃지 않을 상대에게만 경험치를 나눈다

@@ -972,6 +972,7 @@ class Agent(WalkMixin, CavesMixin, FightMixin, BattleMixin, ItemsMixin, MovesMix
                                    "first_visit": False, "badge": False}
         self._witness(state)
         if not state.in_battle:
+            self._sleep_seen = None
             self._matchup_swaps = set()       # 상대마다 한 번 교체는 배틀마다 새로 (다음 도전의 같은 상대도 다시 본다)
             self._switch_lock = None          # 방금 바꿔 넣은 포켓몬 기억: 남아 있으면 다음 도전의 같은 대면에서 교체를 막는다
             self._boss_sleep_tries = {}       # 재우기도: 안 지우면 한 번 진 상대에게는 다시 쓰지 않았다

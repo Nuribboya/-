@@ -498,6 +498,35 @@ def better_switch(state, factor=None):
     return best
 
 
+SLEEP_TURNS = 2         # 막 잠든 상대가 쉬는 턴 (pret: 1~4 턴 중 하나, 두 턴 이상일 확률 75%)
+
+
+def sleep_switch(state, factor=None, skip=None):
+    """막 잠든 상대 앞에서는 교체에 턴이 들지 않는 셈이다 -> 상성이 좋은 포켓몬: (포켓몬, 지금 손실, 그 포켓몬 손실) 또는 None.
+    보고(3회차 game1, 그린의 코뿌리): RETURN 과 SOLARBEAM PP 가 0 인 이상해꽃이 재워 놓고 TACKLE (178 중 16) 만 썼다. 니드킹의
+    SURF 는 4배로 150 쯤. 모의 (Lv96, 회복약 4개, 650번): 목호까지 이긴 비율 63% -> 73%"""
+    me, foe = getattr(state, "battle_player", None), getattr(state, "battle_enemy", None)
+    if not me or not foe or me.hp == 0 or foe.hp == 0:
+        return None
+    f = factor or (lambda m: 1.0)
+
+    def cost(m, entering):
+        ex = exchange(m, foe)
+        if ex is None:
+            return None
+        return 9.0 if ex[0] > LONG_FIGHT else max(0, ex[0] + entering - SLEEP_TURNS) / max(ex[1], 0.01) / max(f(m), 0.01)
+    cost_me, best = cost(me, 0), None
+    if cost_me is None or cost_me < 0.35:
+        return None
+    for m in getattr(state, "party", []) or []:
+        if m.hp == 0 or _is_active(m, me, state.party) or (skip and skip(m)):
+            continue
+        c = cost(m, 1)
+        if c is not None and c < 0.9 and c + 0.3 < cost_me and (best is None or c < best[2]):
+            best = (m, cost_me, c)
+    return best
+
+
 def battle_tips(state) -> list[str]:
     me, foe = state.battle_player, state.battle_enemy
     if not me or not foe:

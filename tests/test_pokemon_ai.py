@@ -12834,6 +12834,53 @@ def test_the_hall_of_fame_text_is_read_whatever_the_model_picks(tmp_path, monkey
     assert agent._hall_of_fame(st) == ""
 
 
+def _rhydon_fight():
+    """보고(3회차 game1): 그린의 코뿌리 앞, 이상해꽃은 TACKLE 만 남음"""
+    flower, king = _fighter(3, 96, (33, 79), 304), _fighter(34, 43, (57,), 130)
+    flower.hp, king.hp = 67, 70
+    flower.stats, king.stats = (174, 178, 177, 211, 211), (88, 77, 86, 85, 76)
+    rhydon = _fighter(112, 59, (89, 36), 211)
+    rhydon.hp, rhydon.stats = 178, (177, 164, 70, 75, 75)
+    return flower, king, rhydon
+
+
+def test_a_sleeping_foe_is_the_moment_to_send_the_right_pokemon():
+    from types import SimpleNamespace as NS
+    from pokemon_ai.advisor import better_switch, sleep_switch
+    flower, king, rhydon = _rhydon_fight()
+    st = NS(party=[flower, king], battle_player=flower, battle_enemy=rhydon)
+    assert better_switch(st) is None and sleep_switch(st)[0] is king
+    assert sleep_switch(st, skip=lambda m: m is king) is None                        # 시청자가 빼 달라고 한 포켓몬
+    st.battle_player = king
+    assert sleep_switch(st) is None                                                  # 이미 나와 있다
+    st.battle_player, king.moves[0].pp = flower, 0
+    assert sleep_switch(st) is None                                                  # 때릴 기술이 없는 포켓몬
+    king.moves[0].pp, flower.moves = 15, king.moves
+    assert sleep_switch(st) is None                                                  # 지금 포켓몬도 넉넉히 이긴다
+
+
+def test_the_agent_switches_once_when_the_foe_falls_asleep(tmp_path, monkeypatch):
+    flower, king, rhydon = _rhydon_fight()
+    st = _battle_state([flower, king], kind="trainer", enemy=rhydon, map_name="PokemonLeague_ChampionsRoom")
+    agent, _ = _scripted_agent(tmp_path, monkeypatch, [st])
+    monkeypatch.setattr(agent, "do_switch", lambda who: "to " + who)
+    assert agent._switch_plan(st) is None                                            # 깨어 있으면 맞으면서 들어가야 한다
+    agent._switch_lock = (3, 96, 112, 211)                                           # 공짜 교체로 막 나온 이상해꽃이라도
+    rhydon.status = "SLP"
+    assert agent._switch_plan(st, ("trainee",)) is None
+    out = agent._switch_plan(st)
+    assert out.endswith("to NIDOKING Lv43") and "asleep" in out and "asleep 1" in agent._switch_note()
+    assert agent._switch_plan(st) is None                                            # 한 번만
+    agent._switch_lock, st.battle_player = (34, 43, 112, 211), king
+    assert agent._switch_plan(st) is None                                            # 다시 바꾸지 않는다
+    rhydon.status, st.battle_player = "", flower
+    assert agent._switch_plan(st) is None
+    rhydon.status = "SLP"
+    assert agent._switch_plan(st)                                                    # 깼다가 다시 잠들면 또 볼 수 있다
+    st.battle_kind, agent._sleep_seen = "wild", None
+    assert agent._switch_plan(st) is None
+
+
 def test_new_runs_skip_the_zapdos_trip(tmp_path, monkeypatch, plan):
     from pokemon_ai import guide
     zap = next(s for s in guide.STAGES if s.key == "zapdos")
