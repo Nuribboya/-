@@ -13584,6 +13584,45 @@ for stage, (m, row, _n) in e.DRILLS.items():
     assert out[6] == "''" and out[7] == "'' False", out[6:]
 
 
+def test_emerald_clears_trees_and_rocks_on_the_way(tmp_path):
+    """111번도로 (18,101)(19,100) 의 금 간 바위를 깨야 용암마을 쪽으로 갈 수 있다 (배지 3개 뒤 첫 막힘)"""
+    out = _as_emerald("""
+from types import SimpleNamespace as N
+from pokemon_ai import agent, story_emerald as s
+from pokemon_ai.agent_walk import Trip
+from pokemon_ai.pathing import MapGrid
+mv = lambda i: N(id=i, power=20, pp=10)
+st = N(badges=["Stone"], party=[N(moves=[mv(15), mv(249)])])
+print(s.clearable(st)); st.badges = ["Stone", "Knuckle", "Dynamo"]; print(s.clearable(st))
+g = MapGrid(5, 1, [3 << 12] * 5, {0: 0}); g.walls = {(2, 0)}
+print(g.routes(0, 0, set())[(4, 0)], g.routes(0, 0, {(2, 0)}).get((4, 0)))
+def run(stubborn=False, battle=False):
+    a = object.__new__(agent.Agent); w = N(x=0, face="", walls={(2, 0)}, a=0, fight=False, bad=set())
+    def press(k, hold=0, wait=0):
+        w.a += k == "A"
+        if k == "A" and w.a == 3 and not stubborn: w.walls = set(); w.fight = battle
+    def state():
+        g.walls = set(w.walls) - w.bad; a.mem.walls = g.walls
+        a.mem.routes = {"east": ("exit", p)} if (p := g.routes(w.x, 0, set(w.bad)).get((4, 0))) else {}
+        return N(in_battle=w.fight)
+    a.bridge = N(press=press, wait=lambda n: None); a.mem = N(state=state, walls=set(), routes={}, surfing=False)
+    a._position = lambda: (0, 0, w.x, 0); a._in_battle = lambda: w.fight; a._avoid_tile = lambda st, d: w.bad.add((2, 0)); a._step_in = lambda s: None
+    def walk(d, n): w.x += n; return f"moved {n}/{n}"
+    a.do_walk = walk; state(); trip = Trip("east", "exit", a.mem.routes["east"][1]); a._walk_trip(trip)
+    return w.x, w.a, trip.log
+print(run()); print(run(stubborn=True)); print(run(battle=True))
+a = object.__new__(agent.Agent); seen = []; a._clear_tile = lambda d: seen.append("clear " + d) or True
+a.do_walk = lambda d, n: seen.append(f"{d} {n}") or f"moved {n}/{n}"
+print(repr(a._walk_path(["RIGHT", "CLEAR_RIGHT", "RIGHT", "UP"])), seen)
+""")[-7:]
+    assert out[0] == "('small tree (needs CUT)',)" and "cracked rock" in out[1]
+    assert out[2] == "['RIGHT', 'CLEAR_RIGHT', 'RIGHT', 'RIGHT'] None"
+    assert out[3] == "(4, 3, ['RIGHT 1', 'cleared the way RIGHT', 'RIGHT 3'])"
+    assert out[4].startswith("(1, 8, ") and "could not clear" in out[4]          # 끝없이 되풀이하지 않는다
+    assert out[5].startswith("(1, 3, ") and "battle started" in out[5]
+    assert out[6] == "'' ['RIGHT 1', 'clear RIGHT', 'RIGHT 2', 'UP 1']"
+
+
 def test_emerald_stage_changes_do_not_crash(tmp_path):
     """피드백 CRASH game2: 'Stage' object has no attribute 'goal'. 모든 단계로 넘어가 본다"""
     out = _as_emerald(f"""

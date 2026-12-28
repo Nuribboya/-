@@ -100,7 +100,11 @@ class Nearby:
         now = time.time()
         avoid = {t for t, until in getattr(mem, "bad_tiles", {}).get((self.group, self.num), {}).items() if until > now}
         people = {(o[0], o[1]) for o in self.people + self.far_people}
-        blocked = people | avoid
+        # 에메랄드: 풀베기/바위깨기를 쓸 수 있으면 나무와 금 간 바위는 막힌 칸이 아니다 (go_to 가 치우고 지나간다)
+        clear = getattr(mem, "can_clear", ())
+        grid.walls = {(o[0], o[1]) for o in self.people + self.far_people if o[3] in clear}
+        mem.walls = grid.walls
+        blocked = (people - grid.walls) | avoid
         # 피드백(game2): 1F 에서 (5,6) 사다리로 가는 경로가 중간의 다른 사다리 (19,14) 를 밟고 지나가
         # B1F 로 떨어짐 -> 다시 올라와 또 떨어지는 순환. 밟으면 이동하는 칸(사다리/구멍)은 목적지일 때만 밟는다
         blocked |= mem._step_warp_tiles(grid) - {here}

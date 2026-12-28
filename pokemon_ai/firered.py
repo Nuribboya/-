@@ -688,6 +688,8 @@ class FireRedMemory:
             try:
                 # pret field_control_avatar.c / fldeff: 파도타기는 SURF 를 아는 포켓몬 + 핑크배지(Soul) 가 있어야 한다
                 self.can_surf = BADGE_NAMES[4] in badges and any(mv.id == SURF_ID for m in party for mv in m.moves)
+                if R.name == "emerald":
+                    self.can_clear = story_emerald.clearable(st)
                 st.facing, st.nearby = self.surroundings(group, num, x, y)
             except Exception:  # 맵 정보를 못 읽어도 나머지 상태는 쓸 수 있게
                 pass

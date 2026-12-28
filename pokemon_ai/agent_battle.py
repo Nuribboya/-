@@ -709,6 +709,23 @@ class BattleMixin:
         self.mem.state()
         return f"SURF {face}: " + ("started" if getattr(self.mem, "surfing", False) else "did not start")
 
+    def _clear_tile(self, face: str) -> bool:
+        """바라본 나무/바위를 풀베기/바위깨기로 치운다. pret field_move_scripts.inc: A -> 'Would you like to...?' YES (기본 커서)
+        -> '... used ...!' -> 사라짐. 바위에서는 야생 포켓몬이 나올 수 있다"""
+        from .pathing import STEP
+        (_g, _n, x, y), (dx, dy) = self._position(), STEP[face]
+        self.bridge.press(face, hold=6, wait=12)
+        for _ in range(8):
+            self.bridge.press("A", hold=6, wait=70)
+            if self._in_battle():
+                return False
+            self.mem.state()
+            if (x + dx, y + dy) not in getattr(self.mem, "walls", ()):
+                self.bridge.wait(30)
+                return True
+        self.bridge.press("B", hold=6, wait=40)
+        return False
+
     def _is_double(self) -> bool:
         try:
             from .firered import BATTLE_TYPE_DOUBLE, G_BATTLE_TYPE_FLAGS

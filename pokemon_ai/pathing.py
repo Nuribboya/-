@@ -86,6 +86,8 @@ def is_rom(p: int) -> bool:
 
 
 class MapGrid:
+    walls: frozenset | set = frozenset()    # 비전기술로 치울 수 있는 나무와 바위 (에메랄드): 그 칸으로 가는 걸음은 'CLEAR_<방향>'
+
     def __init__(self, width: int, height: int, blocks: list[int], behavior: dict[int, int]):
         self.w, self.h = width, height
         self.blocks = blocks
@@ -218,7 +220,7 @@ class MapGrid:
                 if nxt and nxt not in prev:
                     # 땅 -> 물 한 걸음은 'SURF_<방향>': go_to 가 물을 보고 A, YES 로 파도타기를 시작한다
                     surf = (self.behavior(nxt[0], nxt[1]) in WATER and self.behavior(cur[0], cur[1]) not in WATER)
-                    prev[nxt] = (cur, "SURF_" + name if surf else name)
+                    prev[nxt] = (cur, "SURF_" + name if surf else "CLEAR_" + name if nxt[:2] in self.walls else name)
                     q.append(nxt)
         out: dict[tuple[int, int], list[str]] = {}
         for node in prev:

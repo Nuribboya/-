@@ -183,6 +183,12 @@ def caps(st) -> list[str]:
     return [c for c, (move, badge) in HM.items() if move in known and badge in st.badges]
 
 
+def clearable(st) -> tuple:
+    """지금 치울 수 있는 것의 이름 (GFX_NAMES)"""
+    have = caps(st)
+    return tuple(GFX_NAMES[g] for cap, g in (("cut", 82), ("smash", 86)) if cap in have)
+
+
 def current(st) -> tuple[int, Stage | None]:
     """아직 안 끝난 첫 단계. 다 끝났으면 (len, None)"""
     return next(((i, s) for i, s in enumerate(STAGES) if not s.done(st)), (len(STAGES), None))

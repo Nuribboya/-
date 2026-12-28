@@ -879,6 +879,15 @@ class WalkMixin:
             # 땅 -> 물: 물을 바라보고 A -> 'Would you like to SURF?' YES (pret EventScript_UseSurf). 올라타면 한 칸 이동
             trip.log.append(self._start_surf(d[5:]))
             return bool(getattr(self.mem, "surfing", False)) and self._replan(trip)
+        if d.startswith("CLEAR_"):
+            d = d[6:]
+            if self._clear_tile(d):
+                trip.log.append(f"cleared the way {d}")
+            elif not self._battle_stops(trip):
+                self._avoid_tile(self.mem.state(), d)       # 못 치웠다: 잠깐 피하고 다른 길로
+                trip.log.append(f"could not clear the way {d}")
+                trip.replans += 1
+            return not self._battle_stops(trip) and trip.replans <= 3 and self._replan(trip)
         n = min(n, 15)
         before = self._position()
         out, moved = self._trip_walk(trip, d, n)

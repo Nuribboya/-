@@ -267,6 +267,12 @@ class CavesMixin:
             n = 1
             while i + n < len(path) and path[i + n] == path[i]:
                 n += 1
+            if path[i].startswith("CLEAR_"):
+                if not self._clear_tile(path[i][6:]):
+                    return "blocked"
+                path = [path[i][6:], *path[i + 1:]]         # 치운 칸으로는 보통 걸음
+                i = 0
+                continue
             out = self.do_walk(path[i], n)
             if f"moved {n}/" not in out:
                 return out.split("stopped: ")[-1].split(".")[0] if "stopped: " in out else "blocked"
