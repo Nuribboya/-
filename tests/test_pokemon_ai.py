@@ -13376,7 +13376,7 @@ print(p.mauville_routes(g, 4, 19, set()) == g.routes(4, 19, set()))
 base = dict(in_battle=False, in_intro=False, party=[], badges=["Stone", "Knuckle", "Dynamo"], money=0, bag={}, x=13, y=17)
 hot = N(**base, map_name="LavaridgeTown_Gym_1F", story={}, nearby=["EXIT LavaridgeTown_Gym_B1F at x=10, y=18 (walk: DOWN 1)", "EXIT LavaridgeTown_Gym_B1F at x=8, y=9 (walk: UP 8)"])
 print(p.line(hot, "flannery"))
-hot.nearby.append("Flannery at x=13, y=9 (walk: UP 7)"); print(repr(p.line(hot, "flannery")), len(p.HOLES[hot.map_name]) == len(set(p.HOLES[hot.map_name])))
+hot.nearby.append("Flannery at x=13, y=9 (7 UP; to talk: UP 7, then face UP and press A)"); print(repr(p.line(hot, "flannery")), len(p.HOLES[hot.map_name]) == len(set(p.HOLES[hot.map_name])))
 pet = N(**{**base, "y": 82, "x": 4}, map_name="PetalburgCity_Gym", story={"pokedex": True, "petalburg_gym": 6}, nearby=[])
 print(p.line(pet, "norman")); pet.story["gym_randall"] = True; print(p.line(pet, "norman")); print(p.line(pet, "norman", hurt=True))
 pet.y = 3; print(repr(p.line(pet, "norman"))); pet.y = 82
@@ -14074,7 +14074,7 @@ p.WANT = e.PLANS[3]
 def line(where, x, y, hp, *exits, flannery=False):
     st = N(map_name=where, x=x, y=y, party=[N(species="MARSHTOMP", species_id=e._ID["MARSHTOMP"], level=33, hp=hp, max_hp=102, status="", ability=0, types=("WATER",), moves=[N(id=55, name="WATER GUN", power=40, pp=22, type="WATER")])],
            badges=["Stone", "Dynamo"], story={**{k: 0 for k in s.STORY_FLAGS}, "pokedex": 1, "starter": 1, "chimney": 1, "petalburg_gym": 2}, in_battle=False, in_intro=False, bag={"Items": [("SUPER POTION", 8)]}, money=900, puzzle={}, heal_map="LavaridgeTown",
-           nearby=[f"EXIT (door/stairs/mat) at x={a}, y={b} -> LavaridgeTown_Gym (walk: UP 1)" for a, b in exits] + ["Flannery at x=13, y=9 (walk: UP 1)"] * flannery)
+           nearby=[f"EXIT (door/stairs/mat) at x={a}, y={b} -> LavaridgeTown_Gym (walk: UP 1)" for a, b in exits] + ["Flannery at x=13, y=9 (1 UP; to talk: then face UP and press A)"] * flannery)
     return s.now_line("flannery", st)[:75]
 up, down = "LavaridgeTown_Gym_1F", "LavaridgeTown_Gym_B1F"
 print(line(up, 2, 14, 61, (0, 17), (1, 14), (0, 10))); print(line(down, 0, 17, 61, (1, 14), (8, 9)))

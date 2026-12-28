@@ -996,7 +996,7 @@ def _celadon_gym(st):
     # 입구에서 바로 닿는 것은 (6,8): (6,9) 에서 위를 보고 자른다
     if _hurt(st):
         return "your Pokemon are hurt: leave (go_to CeladonCity) and heal at the Pokemon Center first."
-    if any(n.startswith("Erika at") and "walk:" in n for n in getattr(st, "nearby", []) or []):
+    if any(n.startswith("Erika at") and ("walk:" in n or "to talk:" in n) for n in getattr(st, "nearby", []) or []):
         return "go_to Erika and battle (use fight with the BEST MOVE). Beat the trainers in the way."
     return ("Erika is behind small trees: go_to small tree (needs CUT) at x=6, y=8, press A and answer YES to cut "
             "it, then go_to Erika.")

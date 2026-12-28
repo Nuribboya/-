@@ -165,10 +165,15 @@ WAY_OUT = {
 _OTHER = {"LavaridgeTown_Gym_1F": "LavaridgeTown_Gym_B1F", "LavaridgeTown_Gym_B1F": "LavaridgeTown_Gym_1F"}
 
 
+def _by_flannery(st) -> bool:
+    """피드백 17:41 (game2/4): 민지 앞까지 와서 다시 구멍으로 들어갔다. 사람은 'walk:' 이 아니라 'to talk: UP 2, then ...' 으로 적힌다"""
+    return any(n.startswith("Flannery") and "to talk:" in n for n in st.nearby or [])
+
+
 def in_springs(st) -> bool:
     """민지 체육관의 온천 미로 안쪽 (문까지 걸어갈 수 없거나 이미 민지 앞)"""
     from .guide import _exit_open
-    return st.map_name in HOLES and (not _exit_open(st, 13, 18) or any(n.startswith("Flannery") and "walk:" in n for n in st.nearby or []))
+    return st.map_name in HOLES and (not _exit_open(st, 13, 18) or _by_flannery(st))
 
 
 def _lavaridge(st, hurt: bool = False) -> str:
@@ -179,7 +184,7 @@ def _lavaridge(st, hurt: bool = False) -> str:
         hole = next((xy for xy in WAY_OUT[st.map_name] if (st.x, st.y) != xy and _exit_open(st, *xy)), None)
         return "" if _exit_open(st, 13, 18) or not hole else (
             f"your team is hurt, leave the Gym: go_to {_OTHER[st.map_name]} at x={hole[0]}, y={hole[1]}, the hot spring on the way out.")
-    if any(n.startswith("Flannery") and "walk:" in n for n in st.nearby or []):
+    if _by_flannery(st):
         return ""
     hole = next((xy for xy in HOLES[st.map_name] if (st.x, st.y) != xy and _exit_open(st, *xy)), None)
     return f"go_to {_OTHER[st.map_name]} at x={hole[0]}, y={hole[1]}: the right hot spring on the way to Flannery." if hole else ""
