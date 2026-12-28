@@ -1,0 +1,125 @@
+"""기술을 더 얻으러 들르는 길 (에메랄드): 해변의 하트비늘 줍기, 놓친 기술 되찾기, 집에서 주는 기술머신 받기.
+
+피드백(game2/3/4): 진화 때 놓친 두번치기와 머드숏. 기술 가르치기 화면은 pret move_relearner.c 의 상태 번호와 목록을 그대로 읽는다.
+"""
+
+from __future__ import annotations
+
+from . import lessons_emerald as L
+from .agent_common import *  # noqa: F401,F403
+from .rom import R
+
+LIST_READY = (4, 6)              # MENU_STATE_IDLE_BATTLE_MODE / IDLE_CONTEST_MODE: 기술 목록에서 고르는 중
+
+
+class TutorMixin:
+    def _tutor_stop(self, st) -> str:
+        """지금 맵에서 할 것이 있으면 하고, 한 일을 돌려준다 (없으면 '')"""
+        from . import guide
+        if st.map_name not in ("Route109", L.TUTOR, *(g[0] for g in L.GIFTS.values())) or guide._hurt(st):
+            return ""
+        if st.map_name == "Route109":
+            return self._dig_scale(st)
+        if st.map_name == L.TUTOR and L.TUTOR not in L.GAVE_UP and L.scales(st) and (todo := L.lessons(st)):
+            return self._relearn(st, *todo[0][1:])
+        for house, spot, flag, what in L.GIFTS.values():
+            if st.map_name == house and house not in L.GAVE_UP and not st.story.get(flag):
+                self._talk_through(spot)
+                if self.mem.state().story.get(flag):
+                    return f"received {what}"
+                self._tutor_fail(house)
+        return ""
+
+    def _tutor_fail(self, what) -> None:
+        fails = self.__dict__.setdefault("_tutor_fails", {})
+        fails[what] = fails.get(what, 0) + 1
+        if fails[what] >= 3:
+            L.GAVE_UP.add(what)
+
+    def _talk_through(self, spot: tuple) -> bool:
+        """이 자리의 사람에게 말을 걸고 대사가 끝날 때까지 넘긴다"""
+        locked = lambda: bool(self.mem.u8(R.FIELD_LOCKED))
+        self.do_go_to(f"person at x={spot[0]}, y={spot[1]}")
+        self.bridge.wait(20)
+        if not locked():
+            self.bridge.press("A", hold=6, wait=30)
+        return self._press_while_not(lambda: not locked(), ("A",), 60)
+
+    def _dig_scale(self, st) -> str:
+        """해변의 하트비늘: 되찾을 기술 수만큼만, 옆 칸에서 그쪽을 보고 A (숨은 도구는 밟는 것이 아니라 바라보는 것)"""
+        if L.scales(st) >= len(L.lessons(st)):
+            return ""
+        sb1, reach = self.mem.u32(R.SAVE_BLOCK1_PTR), getattr(self.mem, "reach", None) or {}
+        ways = [(len(reach[near]), near, face, spot) for spot, flag in L.SCALES.items()
+                if spot not in L.GAVE_UP and not self.mem.flag(sb1, flag)
+                for face, (dx, dy) in STEP.items() if reach.get(near := (spot[0] - dx, spot[1] - dy)) is not None]
+        if not ways:
+            return ""
+        _n, near, face, spot = min(ways)
+        if self._walk_reach(near):
+            for _ in range(3):
+                if self._facing() == face:
+                    break
+                self.bridge.press(face, hold=4, wait=12)       # 짧게: 빈 칸 쪽이라 길게 누르면 걸어가 버린다
+            self.bridge.press("A", hold=6, wait=40)
+            self._press_while_not(lambda: not self.mem.u8(R.FIELD_LOCKED), ("A",), 30)
+            if self.mem.flag(sb1, L.SCALES[spot]):
+                return "dug up a HEART SCALE hidden in the sand (a move tutor wants it)"
+        if not self.mem.state().in_battle:                     # 트레이너에게 걸린 것은 실패로 치지 않는다
+            self._tutor_fail(spot)
+        return ""
+
+    def _relearn(self, st, slot: int, mid: int, drop: int) -> str:
+        """기술 가르치기: 대사 -> 파티에서 slot -> 목록에서 mid -> 지울 칸 drop. 화면마다 지금 상태를 읽고 누른다"""
+        from .gamedata import MOVES
+        mon, old = st.party[slot], st.party[slot].moves[drop].name
+        locked = lambda: bool(self.mem.u8(R.FIELD_LOCKED))
+        tap = lambda key, wait=30: self.bridge.press(key, hold=6, wait=wait)
+        self.do_go_to(f"person at x={L.TUTOR_AT[0]}, y={L.TUTOR_AT[1]}")
+        self.bridge.wait(20)
+        chose = asked = talked = False                         # 파티에서 골랐는지, 목록에서 골랐는지, 말이 걸렸는지
+        for i in range(220):
+            talked = talked or locked()
+            cb = self._cb2()
+            if cb in self.CB2_PARTY:
+                if not self._party_open():
+                    continue
+                self.bridge.wait(30)                           # 밝아지는 동안 누른 것은 사라진다
+                if chose:
+                    tap("B", 60)                               # 두 번째로 묻는다 = 안 됐다. 아무도 안 고르고 나간다
+                    continue
+                self._party_cursor_fix(slot, force=True)
+                if self.mem.u8(self.G_PARTY_MENU + 9) == slot:
+                    tap("A", 60)
+                    chose = self._cb2() not in self.CB2_PARTY
+            elif cb == R.CB2_RELEARN:
+                chose = True
+                self._relearn_key(mid, asked, tap)
+                asked = asked or self._relearn_state() in (8, 9)
+            elif cb == self.CB2_SUMMARY:
+                self._teach_forget(drop, 0)
+            elif not locked() and (talked or i > 5):
+                break
+            else:
+                tap("A")
+        if any(mv.id == mid for mv in self.mem.state().party[slot].moves):
+            return f"{mon.species} remembered {MOVES[mid][0]} and forgot {old} (move tutor, one HEART SCALE)"
+        self._tutor_fail(L.TUTOR)
+        return ""
+
+    def _relearn_state(self) -> int:
+        at = self.mem.u32(R.RELEARN)
+        return self.mem.u8(at) if 0x02000000 <= at < 0x02040000 else -1
+
+    def _relearn_key(self, mid: int, asked: bool, tap) -> None:
+        """목록 화면에서 지금 누를 것. 목록 = sMoveRelearnerStruct 의 menuItems (+0x48, 8바이트씩, +4 가 기술 번호), 개수 +0x110"""
+        if self._relearn_state() not in LIST_READY:
+            tap("A")                                           # 물음은 모두 YES 에서 시작한다
+            return
+        at = self.mem.u32(R.RELEARN)
+        ids = [self.mem.u32(at + 0x48 + 8 * k + 4) for k in range(min(25, self.mem.u8(at + 0x110)))]
+        if asked or mid not in ids:
+            tap("B")                                           # 한 번 골랐는데 다시 목록이면 그만둔다
+            return
+        cur = self.mem.u16(R.RELEARN_MENU) + self.mem.u16(R.RELEARN_MENU + 2)
+        tap("A" if cur == ids.index(mid) else "DOWN" if cur < ids.index(mid) else "UP", 12)

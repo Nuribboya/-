@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from typing import Callable, NamedTuple
 
-from . import entry_plan, puzzles_emerald, world
+from . import entry_plan, lessons_emerald, puzzles_emerald, world
 from .rom import R
 
 BADGE_NAMES = ["Stone", "Knuckle", "Dynamo", "Heat", "Balance", "Feather", "Mind", "Rain"]
@@ -20,7 +20,7 @@ STORY_FLAGS = {
     "shipyard": 0x094, "goods_given": 0x095, "hm_cut": 0x089, "hm_smash": 0x06B, "hm_strength": 0x06A, "hm_surf": 0x07A, "hm_fly": 0x06E,
     "hm_dive": 0x07B, "hm_waterfall": 0x138, "meteor": 0x0CF, "chimney": 0x08B, "goggles": 0x0DD, "castform": 0x097, "scope": 0x11D,
     "orb": 0x0D4, "groudon": 0x06F, "harbor": 0x061, "submarine": 0x070, "space": 0x075, "kyogre": 0x081,
-    "e4_sidney": 0x4FB, "e4_phoebe": 0x4FC, "e4_glacia": 0x4FD, "e4_drake": 0x4FE,
+    **lessons_emerald.STORY_FLAGS, "e4_sidney": 0x4FB, "e4_phoebe": 0x4FC, "e4_glacia": 0x4FD, "e4_drake": 0x4FE,
     # SYSTEM_FLAGS 0x860 + 0xF~: 가 본 마을 = 공중날기로 갈 수 있는 곳
     **{f"map_{town}": 0x86F + i for i, town in enumerate((
         "LittlerootTown", "OldaleTown", "DewfordTown", "LavaridgeTown", "FallarborTown", "VerdanturfTown", "PacifidlogTown", "PetalburgCity",
@@ -309,6 +309,8 @@ def now_line(stage_key: str, st) -> str:
         if back := way(st, centers, rides=False):
             return "your team is hurt, heal first: " + back
     if line := _shop_line(st):
+        return line
+    if line := lessons_emerald.line(st, way):
         return line
     if stage.key == "starter" and (line := opening(st)):
         return line

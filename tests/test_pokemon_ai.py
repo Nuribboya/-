@@ -12925,7 +12925,8 @@ def test_rom_numbers_live_in_one_table():
     assert not loose
     for name, (fr, em) in rom.ADDRESSES.items():
         if fr is None:                       # 에메랄드에만 필요한 자리
-            assert name in ("SHOP_STOCK", "CB2_STARTER", "TASK_STARTER", "CB2_POKENAV", "POKENAV") and em >> 24 in (2, 8)
+            assert name in ("SHOP_STOCK", "CB2_STARTER", "TASK_STARTER", "CB2_POKENAV", "POKENAV", "CB2_RELEARN", "RELEARN",
+                            "RELEARN_MENU") and em >> 24 in (2, 8)
             continue
         assert fr >> 24 in (2, 3, 8), name
         assert em is None or (em >> 24 == fr >> 24 and em != fr), name
@@ -13512,7 +13513,7 @@ def ride(start, to, menu, slow, trip=5, line=None, talk=True):
     a._position = lambda: (0, 0, 5, 4)
     e = next(e for e in world.world()[start][0] if e.to == to)
     guide.current, guide.now_line = lambda st: (0, N(key="x")), lambda k, st: line or world.line(e) + " (on the way to X)"
-    st = N(map_name=start, in_intro=False, in_battle=False, story=dict(pokedex=True, petalburg_gym=2, letter=menu is not None), party=[1])
+    st = N(map_name=start, in_intro=False, in_battle=False, story=dict(pokedex=True, petalburg_gym=2, letter=menu is not None), party=[])
     return a._hoenn_scene(st), g.here, g.talks, getattr(a, "_ride_fails", 0)
 HOUSE, DEW, SLATE = "Route104_MrBrineysHouse", "DewfordTown", "Route109"
 for slow in range(9):
@@ -13845,6 +13846,91 @@ def test_moves_that_cannot_attack_freely_do_not_keep_a_slot():
     assert a._forget_choice(mon(259, "TACKLE", "BIDE", "MUD SHOT", "WATER GUN"), ids["TAKE DOWN"], None)[0] == "BIDE"
     assert a._forget_choice(mon(304, "TACKLE", "HEADBUTT", "MUD SLAP", "METAL CLAW"), ids["TAKE DOWN"], None)[0] == "TACKLE"
     assert a.move_value(ids["BIDE"], ()) < a.move_value(ids["MUD SLAP"], ())
+
+
+def test_emerald_move_tutor_gives_back_a_missed_move():
+    """진화 때 놓친 두번치기/머드숏을 폭풍마을에서 되찾는다. 화면 흐름은 pret move_relearner.c 와 그 집의 scripts.inc 를 흉내 낸 것"""
+    out = _as_emerald("""
+from types import SimpleNamespace as N
+from pokemon_ai import agent, entry_emerald as e, entry_plan, firered, guide, lessons_emerald as L, story_emerald as s
+from pokemon_ai.gamedata import MOVES
+from pokemon_ai.rom import R
+ids = {m[0]: i for i, m in MOVES.items()}
+mv = lambda n: N(id=ids[n], name=n, type=MOVES[ids[n]][1], power=MOVES[ids[n]][2], pp=9, max_pp=20)
+def mon(sp, lv, *n): return N(species=sp, species_id=e._ID[sp], level=lv, hp=50, max_hp=50, status="", ability=0, moves=[mv(x) for x in n])
+def fresh(**kw):
+    party = [mon("ZIGZAGOON", 8, "TACKLE", "GROWL", "TAIL WHIP", "CUT"), mon("COMBUSKEN", 24, "SCRATCH", "PECK", "FOCUS ENERGY", "EMBER")]
+    return N(**{**dict(map_name=L.TUTOR, x=4, y=5, in_battle=False, in_intro=False, party=party, badges=["Stone", "Knuckle", "Dynamo"], money=100, nearby=[],
+             bag={"Items": [("HEART SCALE", 1)]}, story={"pokedex": True, "petalburg_gym": 2, "hm_smash": True}, puzzle={}), **kw})
+entry_plan.WANT = e.PLANS[2]
+st = fresh(); todo = L.lessons(st)
+print([(slot, MOVES[m][0], d) for _g, slot, m, d in todo], L.lessons(fresh(party=[mon("COMBUSKEN", 24, "SCRATCH", "PECK", "DOUBLE KICK", "EMBER")])))
+STRUCT, REACH = 0x02010000, [ids["SCRATCH"], ids["GROWL"], ids["DOUBLE KICK"]]
+def visit(slow, broken=False):
+    st, g = fresh(), N(at="field", n=0, cur=0, row=0, sm=0, age=0, log=[])
+    def to(at): g.at, g.age = at, 0
+    after = {"hello": "ask", "ask": "whose", "which": "list", "teach?": "trying", "trying": "delete?", "delete?": "forget", "forget": "summary",
+             "poof": "bye", "stop?": "list", "give up?": "whose", "bye": "field"}
+    def press(b, hold=6, wait=0):
+        g.n += 1; g.age += 1
+        if g.age <= slow: return                       # 화면이 바뀌는 동안 누른 것은 사라진다
+        c = g.at
+        if c == "field": to("hello") if b == "A" else None
+        elif c == "whose": to("party")
+        elif c == "party":
+            if b == "A": g.log.append(g.cur); to("which" if g.cur == 1 else "whose")
+            elif b == "B": to("bye")
+            else: g.cur = max(0, min(1, g.cur + (1 if b in ("DOWN", "RIGHT") else -1)))
+        elif c == "list":
+            if b == "A": to("teach?")
+            elif b == "B": to("give up?")
+            else: g.row = max(0, min(3, g.row + (1 if b == "DOWN" else -1)))
+        elif c == "summary":
+            if b == "A":
+                if broken: to("stop?"); return
+                st.party[1].moves[g.sm] = mv(MOVES[REACH[g.row]][0]); st.bag = {}; to("poof")
+            elif b in ("DOWN", "UP"): g.sm = max(0, min(4, g.sm + (1 if b == "DOWN" else -1)))
+        elif c == "ask" and b == "B": to("bye")
+        elif c in after: to(after[c])
+    on_list = {"list": 4, "teach?": 9, "trying": 17, "delete?": 18, "forget": 19, "poof": 31, "stop?": 26, "give up?": 13}
+    a = object.__new__(agent.Agent); a.bridge = N(press=press, wait=lambda n: None)
+    a._cb2 = lambda: R.CB2_RELEARN if g.at in on_list else R.CB2_PARTY if g.at == "party" else R.CB2_SUMMARY if g.at == "summary" else 0
+    a.do_go_to = lambda t: press("A") or t
+    m = object.__new__(firered.FireRedMemory); a.mem = m; m.state = lambda: st
+    def read(at, n):
+        if at == agent.G_MAIN_CB2: return a._cb2().to_bytes(n, "little")
+        if STRUCT + 0x48 <= at < STRUCT + 0x110:
+            k = (at - STRUCT - 0x4C) // 8
+            return (REACH + [0xFFFFFFFE])[k].to_bytes(n, "little")
+        if R.VIA.get("SUMMARY_MOVE_CURSOR") and at == R.SUMMARY_MOVE_CURSOR: return (0x02020000).to_bytes(n, "little")
+        if at in (R.SUMMARY_MOVE_CURSOR, 0x02020000 + R.VIA.get("SUMMARY_MOVE_CURSOR", 0)): return g.sm.to_bytes(n, "little")
+        return {R.FIELD_LOCKED: int(g.at != "field"), R.RELEARN: STRUCT, STRUCT: on_list.get(g.at, 0), STRUCT + 0x110: 4, R.RELEARN_MENU: 0,
+                R.RELEARN_MENU + 2: g.row, R.PARTY_MENU + 9: g.cur, R.PARTY_MENU + 4: 0}[at].to_bytes(n, "little")
+    m.r = N(read=read)
+    return a._tutor_stop(st), g.at, [x.name for x in st.party[1].moves], g.log
+good = ("COMBUSKEN remembered DOUBLE KICK and forgot FOCUS ENERGY (move tutor, one HEART SCALE)", "field", ["SCRATCH", "PECK", "DOUBLE KICK", "EMBER"])
+print([visit(k)[:3] == good for k in (0, 1, 2)], visit(0)[3])
+bad = visit(0, broken=True); print(bad[0] == "", bad[1], bad[2][2])
+print(s.now_line("meteor", fresh())[:28]); print(s.now_line("meteor", fresh(map_name="FallarborTown", x=8, y=10))[:75])
+print(s.now_line("meteor", fresh(map_name="FallarborTown", x=8, y=10, bag={}))[:14])
+print(s.now_line("meteor", fresh(map_name="Route114"))[:70]); print(s.now_line("meteor", fresh(map_name="Route114", story={**st.story, "tm_dig": True}))[:23])
+# 해변의 하트비늘: 옆 칸에서 그쪽을 보고 A
+beach = N(at=(21, 23), face="DOWN", got=set())
+bs = fresh(map_name="Route109", bag={}); b = object.__new__(agent.Agent)
+b.mem = N(u32=lambda x: 0, u8=lambda x: 0, state=lambda: bs, reach={(14, 16): ["LEFT"], (32, 5): ["UP"] * 9}, flag=lambda sb, f: f in beach.got)
+def walk(spot): beach.at = spot; return True
+def tap(k, hold=6, wait=0):
+    if k == "A":
+        d = agent.STEP[beach.face]; hit = (beach.at[0] + d[0], beach.at[1] + d[1])
+        if hit in L.SCALES: beach.got.add(L.SCALES[hit]); bs.bag = {"Items": [("HEART SCALE", 1)]}
+    else: beach.face = k
+b._walk_reach, b._facing, b.bridge = walk, lambda: beach.face, N(press=tap, wait=lambda n: None)
+print(b._tutor_stop(bs)[:22], beach.got == {L.SCALES[(13, 16)]}, repr(b._tutor_stop(bs)))
+print(entry_plan.TM_FOR["TM28"][1] == e.LINES[e.F["FLYGON"]])
+""")
+    assert out == ["[(1, 'DOUBLE KICK', 2)] []", "[True, True, True] [1]", "True field FOCUS ENERGY", "go_to person at x=4, y=4 and",
+                         "the move tutor lives here: go_to FallarborTown_MoveRelearnersHouse at x=1, ", "go_to Route114", "TM28 DIG is given in a house here: go_to Route114_FossilManiacsHouse a", "go_to MeteorFalls_1F_1R",
+                         "dug up a HEART SCALE h True ''", "True"], out
 
 
 def test_emerald_stage_changes_do_not_crash(tmp_path):

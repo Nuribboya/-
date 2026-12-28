@@ -10,6 +10,7 @@ from __future__ import annotations
 from types import SimpleNamespace
 
 from .agent_common import *  # noqa: F401,F403
+from .agent_tutor import TutorMixin
 from .rom import R
 
 CB2_STARTER, TASK_STARTER = R.CB2_STARTER, R.TASK_STARTER
@@ -18,7 +19,7 @@ BAG_SPOTS = (((8, 14), "LEFT"), ((7, 15), "UP"))      # 가방 (7,14) 옆. 위 (
 TRUCK = "InsideOfTruck"
 
 
-class HoennMixin:
+class HoennMixin(TutorMixin):
     def _story_var(self, name: str) -> int:
         from .story_emerald import VARS
         return self.mem.var(self.mem.u32(R.SAVE_BLOCK1_PTR), VARS[name])
@@ -71,7 +72,7 @@ class HoennMixin:
             ok = self._press_while_not(lambda: not self.mem.u8(R.FIELD_LOCKED), ("A",), 150)
             return "listened to Mr. Stone" if ok else ""
         if st.story.get("pokedex"):
-            return self._petalburg_door(st) or self._ride(st)
+            return self._petalburg_door(st) or self._tutor_stop(st) or self._ride(st)
         here, s = st.map_name, st.story
         intro = s.get("intro", 0)
         if here == TRUCK:

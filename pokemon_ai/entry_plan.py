@@ -66,6 +66,7 @@ HELPERS: dict = {}         # 계열 -> 맡을 비전기술. 잡기만 하고 키
 NEW_GAME = ("PalletTown",)
 if R.name == "emerald":
     from .entry_emerald import DRILLS, FLOORS, FLOORS_FOR, HELPERS, LINES, NAMES, NEW_GAME, PLANS, SPOTS, SUPPORT  # noqa: F811
+    from .entry_emerald import TM_FOR as _TM_HOENN
     SMALL, DRILL = PLANS, ""
 
 WANT: tuple = ()           # 이 판이 모을 계열 (비어 있으면 꺼짐)
@@ -332,6 +333,8 @@ def stone_for(mon) -> str:
 # 한 번 쓰면 없어지는 TM 중 특정 포켓몬 몫: 쥬피썬더는 Lv25 에 진화해 THUNDER SHOCK (Lv16) 을 놓치고 전기 기술이 Lv52 까지 없다
 # -> 마티스의 SHOCK WAVE. 니드킹은 스스로 배우는 땅 기술이 없다 -> DIG. 값 = (계열, 쓸 종, 기술 번호, 잡는 곳)
 TM_FOR = {"TM34": (JOLTEON, (135,), 351, ""), "TM28": (NIDORAN, (32, 33, 34), 91, "Route3")}
+if R.name == "emerald":
+    TM_FOR = _TM_HOENN
 
 
 def may_teach(st, mon, tm: str) -> bool:

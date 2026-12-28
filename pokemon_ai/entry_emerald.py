@@ -51,6 +51,9 @@ DRILLS = {
     "flannery": ("Route112", _row(25, 33, 45), 50),              # Lv14~16, 용암마을 옆
     "norman": ("Route111", _row(11, 17, 58), 50),                # Lv19~21, 플라이곤을 찾는 사막
 }
+# 한 번 쓰면 없어지는 기술머신의 임자: 썬더볼트는 Lv45 까지 스파크뿐이고 (암페어의 SHOCK WAVE), 플라이곤은 모래지옥 말고 땅 기술을
+# 스스로 못 배운다 (114번도로의 DIG). 값 = (계열, 쓸 종, 기술 번호, 잡는 곳)
+TM_FOR = {"TM34": (F["MANECTRIC"], LINES[F["MANECTRIC"]], 351, "Route110"), "TM28": (F["FLYGON"], LINES[F["FLYGON"]], 91, "Route111")}
 NEW_GAME = ("InsideOfTruck", "LittlerootTown")
 
 # 스타팅 고르는 화면: 커서는 가운데 (아차모) 에서 시작한다 (pret starter_choose.c tStarterSelection = 1)

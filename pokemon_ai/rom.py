@@ -74,6 +74,9 @@ ADDRESSES = {
     "TASK_STARTER": (None, 0x0813425C),  # Task_HandleStarterChooseInput: 고르는 중. data[0] = 커서
     "CB2_POKENAV": (None, 0x081C7400),
     "POKENAV": (None, 0x0203CF40),  # gPokenavResources (포인터): +4 화면 번호, +8 mode, +0x10 substructPtrs
+    "CB2_RELEARN": (None, 0x0816082C),  # CB2_MoveRelearnerMain: 기술 가르치기의 목록 화면
+    "RELEARN": (None, 0x0203BC34),  # sMoveRelearnerStruct (포인터): +0 상태 번호
+    "RELEARN_MENU": (None, 0x0203BC38),  # sMoveRelearnerMenuState: 스크롤, 줄 (u16 둘)
     "TASK_PC_MENU": (0x0808C39C, 0x080C7268),
     "TASK_MULTICHOICE": (0x0809CC98, 0x080E2058),  # 파이어레드의 이름은 Task_MultichoiceMenu_HandleInput
     # ROM: 배틀 글 (gBattlescriptCurrInstr 가 여기면 그 질문이 떠 있다)
