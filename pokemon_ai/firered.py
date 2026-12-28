@@ -112,6 +112,15 @@ SB2_DEX_OWNED = 0x028     # pret global.h: SaveBlock2 0x018 struct Pokedex, +0x1
 FLAG_BADGE01_GET = R.FLAG_BADGE01_GET
 FLAG_SYS_GAME_CLEAR = R.FLAG_SYS_GAME_CLEAR
 FLAGS_BYTES = R.FLAGS_BYTES
+BADGE_BYTE = min(FLAG_BADGE01_GET, FLAG_SYS_GAME_CLEAR) // 8
+
+
+def badge_flags(raw: bytes) -> tuple[list, bool]:
+    """BADGE_BYTE 부터 3바이트 -> (배지 이름들, 챔피언이 됐는지). 화면(에메랄드 네 판): 배지가 없는데 2개로 나왔다.
+    파이어레드는 배지 8개가 한 바이트에 딱 맞지만 에메랄드는 바이트 끝(0x867)에서 시작해, 포켓몬과 도감을 받은 표시가 배지로 읽혔다"""
+    bits = int.from_bytes(raw, "little")
+    on = lambda flag: bool(bits >> (flag - 8 * BADGE_BYTE) & 1)
+    return [BADGE_NAMES[i] for i in range(8) if on(FLAG_BADGE01_GET + i)], on(FLAG_SYS_GAME_CLEAR)
 
 # 줄거리 진행 플래그 (pret/pokefirered include/constants/flags.h, 맵 스크립트에서 확인)
 STORY_FLAGS = {
@@ -643,9 +652,7 @@ class FireRedMemory:
             all_flags = self.r.read(sb1 + SB1_FLAGS, FLAGS_BYTES)
         except Exception:
             all_flags = b""
-        flag_bytes = self.r.read(sb1 + SB1_FLAGS + FLAG_BADGE01_GET // 8, 2)
-        badges = [BADGE_NAMES[i] for i in range(8) if flag_bytes[0] >> i & 1]
-        game_clear = bool(flag_bytes[(FLAG_SYS_GAME_CLEAR - FLAG_BADGE01_GET) // 8] >> (FLAG_SYS_GAME_CLEAR % 8) & 1)
+        badges, game_clear = badge_flags(self.r.read(sb1 + SB1_FLAGS + BADGE_BYTE, 3))
 
         count = min(self.u8(G_PLAYER_PARTY_COUNT), 6)
         party_raw = self.r.read(G_PLAYER_PARTY, POKEMON_SIZE * max(count, 1))

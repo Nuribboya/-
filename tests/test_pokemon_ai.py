@@ -13464,6 +13464,24 @@ for stage in s.STAGES: assert isinstance(guide.now_line(stage.key, state()), str
     assert out[-3:] == ["('POKE BALL', 11)", "Bought 11 Poke Balls ($3300 -> $1100). Now leave the Mart. 16", "True None"], out[-3:]
 
 
+def test_badges_are_read_from_their_own_flags():
+    """화면: 에메랄드에서 스타팅과 도감만 받았는데 배지 2개로 나왔다 (그대로면 원규와 철구를 이긴 줄 알고 지나친다)"""
+    code = """
+from pokemon_ai import firered as f
+def read(*flags):
+    raw = bytearray(0x130)
+    for x in flags: raw[x // 8] |= 1 << x % 8
+    return f.badge_flags(bytes(raw[f.BADGE_BYTE:f.BADGE_BYTE + 3]))
+B, C = f.FLAG_BADGE01_GET, f.FLAG_SYS_GAME_CLEAR
+others = [x for x in range(8 * f.BADGE_BYTE, 8 * f.BADGE_BYTE + 24) if x != C and not B <= x < B + 8]
+assert read(*others) == ([], False) and read(C) == ([], True)
+for i in range(8): assert read(B + i, *others) == ([f.BADGE_NAMES[i]], False), i
+print(read(*range(B, B + 8), C) == (f.BADGE_NAMES, True), hex(B), hex(C))
+"""
+    assert _as_emerald(code)[-1] == "True 0x867 0x864"
+    exec(code, {})
+
+
 def test_emerald_stage_changes_do_not_crash(tmp_path):
     """피드백 CRASH game2: 'Stage' object has no attribute 'goal'. 모든 단계로 넘어가 본다"""
     out = _as_emerald(f"""
