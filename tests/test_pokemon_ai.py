@@ -13419,6 +13419,51 @@ print(scene(GYM, 1, petalburg_gym=0, pokedex=True)); print(scene("Route102", 40,
     assert out[-7:] == [f"{talk} | 14", f"{talk} | 8", " | 0", f"{ralts} | 80", f"{ralts} | 40", " | 0", " | 0"]
 
 
+def test_emerald_buys_what_the_guide_says():
+    """피드백 07:51: 네 판 모두 잔디마을 상점에서 buy 가 'str' object has no attribute 'key' 로 실패해 묶였다"""
+    out = _as_emerald("""
+import types
+from types import SimpleNamespace as N
+from pokemon_ai import agent, guide, rom, story_emerald as s
+from pokemon_ai.gamedata import ITEM_NAMES
+a = object.__new__(agent.Agent)
+from pokemon_ai import entry_plan, entry_emerald
+entry_plan.WANT = entry_emerald.PLANS[1]
+bag = {"POKE BALL": 5}
+g = N(money=3300, row=0, n=0, open=False)
+def state():
+    return N(map_name="OldaleTown_Mart", in_battle=False, in_intro=False, money=g.money, badges=[], x=1, y=5, nearby=[], text="",
+             story={"pokedex": True, "starter": True, "rival103": True, "intro": 7}, party=[N(level=7, hp=23, max_hp=23, species="TREECKO", species_id=277, moves=[], status="")],
+             bag={"Poke Balls": list(bag.items()), "Items": []})
+IDS = {n: i for i, n in ITEM_NAMES.items()}
+LIST, SHOP = 0x08200000, 0x02010000
+def read(at, n):
+    if at == rom.R.SHOP_STOCK: return LIST.to_bytes(4, "little") + (5).to_bytes(2, "little")
+    if at == LIST: return b"".join(IDS[x].to_bytes(2, "little") for x in s.MART_ITEMS["OldaleTown_Mart"])
+    return g.row.to_bytes(4, "little")
+keys = []
+def press(b, hold=0, wait=0):
+    keys.append(b)
+    if b == "UP": g.n += 1
+    if b == "A" and len(keys) >= 13 and not g.open:                 # 'OK?' 에 YES
+        g.open = True; bag["POKE BALL"] += g.n + 1; g.money -= 200 * (g.n + 1)
+a.bridge = N(press=press, wait=lambda n: None)
+a.mem = N(state=state, r=N(read=read), u32=lambda at: SHOP)
+a.do_go_to = lambda t: f"{t}: arrived (pressed A)"
+a._back_out = lambda: None
+print(a._planned_buy(state()))
+print(a.do_buy(5), bag["POKE BALL"])
+def boom(*x): raise AttributeError("bug")
+a._do_buy = boom
+for _ in range(3):
+    try: a.do_buy(5)
+    except AttributeError: pass
+print("OldaleTown_Mart" in guide.MART_GAVE_UP, s.shop(state()))
+for stage in s.STAGES: assert isinstance(guide.now_line(stage.key, state()), str)
+""")
+    assert out[-3:] == ["('POKE BALL', 11)", "Bought 11 Poke Balls ($3300 -> $1100). Now leave the Mart. 16", "True None"], out[-3:]
+
+
 def test_emerald_stage_changes_do_not_crash(tmp_path):
     """피드백 CRASH game2: 'Stage' object has no attribute 'goal'. 모든 단계로 넘어가 본다"""
     out = _as_emerald(f"""

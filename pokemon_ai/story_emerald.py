@@ -266,8 +266,10 @@ def opening(st) -> str:
     return ""
 
 
-def now_line(stage: Stage, st) -> str:
+def now_line(stage_key: str, st) -> str:
+    """guide.now_line 과 같은 입력 (피드백 07:51, 네 판 모두: buy 가 'str' object has no attribute 'key' 로 실패)"""
     from .guide import _hurt
+    stage = next(s for s in STAGES if s.key == stage_key)
     here = st.map_name
     hurt = bool(_hurt(st))
     if stage.key in ("norman", "flannery") and (line := puzzles_emerald.line(st, stage.key, hurt)):
@@ -302,7 +304,7 @@ def goal_text(st) -> str:
     if stage is None:
         return "The game is finished (you are the Champion)."
     from .guide import BATTLE_NOW
-    now = BATTLE_NOW if st.in_battle else f"RIGHT NOW ({st.map_name}): {n}" if (n := now_line(stage, st)) else ""
+    now = BATTLE_NOW if st.in_battle else f"RIGHT NOW ({st.map_name}): {n}" if (n := now_line(stage.key, st)) else ""
     lines = [f"Step {i + 1}/{len(STAGES)}: {stage.title}", *([now] if now else []), f"At {stage.at[-1]}: {stage.here}"]
     if stage.level and st.party:
         best = max(m.level for m in st.party)

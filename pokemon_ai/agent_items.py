@@ -769,6 +769,8 @@ class ItemsMixin:
             out = self._do_buy(quantity, item)
         except Exception as e:
             out = f"failed: {e}"
+            if not isinstance(e, ValueError):       # 우리 코드의 오류 (07:51 네 판이 상점에 묶임): 세 번이면 안 사고 지나간다
+                self._buy_failed(str(getattr(self.mem.state(), "map_name", "")), give_up_at=3)
             raise
         finally:
             if str(getattr(self.mem.state(), "map_name", "")) in ("IndigoPlateau_PokemonCenter_1F", "SaffronCity_Mart"):
