@@ -1,5 +1,7 @@
 """(mapGroup, mapNum) -> 맵 이름. pret/pokefirered data/maps/map_groups.json 에서 생성."""
 
+from .rom import R
+
 MAP_NAMES = {
     (0, 0): "BattleColosseum_2P",
     (0, 1): "TradeCenter",
@@ -427,6 +429,9 @@ MAP_NAMES = {
     (41, 1): "SixIsland_WaterPath_House2",
     (42, 0): "SevenIsland_SevaultCanyon_House",
 }
+
+if R.name == "emerald":
+    from .maps_emerald import MAP_NAMES  # noqa: F401
 
 
 def map_name(group: int, num: int) -> str:

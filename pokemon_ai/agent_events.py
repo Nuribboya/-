@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from .agent_common import *  # noqa: F401,F403
+from .rom import R
 from .agent_common import _where, _version  # noqa: F401
 
 
@@ -380,22 +381,22 @@ class EventsMixin:
 
     def _storage_row(self) -> int | None:
         """포켓몬 보관 메뉴 (꺼내기/맡기기/...) 의 커서 줄. 아직 뜨는 중이면 -1, 메뉴가 없으면 None.
-        pret pokemon_storage_system_menu.c Task_PCMainMenu 0x0808C39C: data[0] 상태 (2 = 입력을 받음), data[1] 고른 줄"""
-        tasks = self.bridge.read(0x03005090, 0x280)
+        pret pokemon_storage_system_menu.c Task_PCMainMenu: data[0] 상태 (2 = 입력을 받음), data[1] 고른 줄"""
+        tasks = self.bridge.read(R.TASKS, 0x280)
         for i in range(0, 0x280, 0x28):
-            if tasks[i + 4] and struct.unpack_from("<I", tasks, i)[0] & ~1 == 0x0808C39C:
+            if tasks[i + 4] and struct.unpack_from("<I", tasks, i)[0] & ~1 == R.TASK_PC_MENU:
                 state, row = struct.unpack_from("<hh", tasks, i + 8)
                 return row if state == 2 else -1
         return None
 
     def _menu_row(self) -> int | None:
         """스크립트의 고르기 메뉴 (multichoice) 가 열려 있으면 커서 줄, 아니면 None.
-        pret: gTasks 0x03005090 (0x28 바이트 x 16: func +0, isActive +4) 에 Task_MultichoiceMenu_HandleInput 0x0809CC98,
-        menu.c sMenu 0x0203ADE4 (cursorPos +2)"""
-        tasks = self.bridge.read(0x03005090, 0x280)
-        if not any(tasks[i + 4] and struct.unpack_from("<I", tasks, i)[0] & ~1 == 0x0809CC98 for i in range(0, 0x280, 0x28)):
+        pret: gTasks (0x28 바이트 x 16: func +0, isActive +4) 에 Task_MultichoiceMenu_HandleInput,
+        menu.c sMenu (cursorPos +2)"""
+        tasks = self.bridge.read(R.TASKS, 0x280)
+        if not any(tasks[i + 4] and struct.unpack_from("<I", tasks, i)[0] & ~1 == R.TASK_MULTICHOICE for i in range(0, 0x280, 0x28)):
             return None
-        return self.bridge.read(0x0203ADE4 + 2, 1)[0]
+        return self.bridge.read(R.MENU + 2, 1)[0]
 
     def _fight_bikers(self, target: str) -> str:
         """3의섬 폭주족: (9,27) 을 밟으면 말다툼, (9,26) 을 밟으면 'WANNA MAKE SOMETHING OF IT?' YES/NO -> 4연전.

@@ -15,14 +15,15 @@ from pathlib import Path
 
 from .bridge import MGBABridge
 from .firered import FireRedMemory
+from .rom import R
 
 
 def check_rom(bridge: MGBABridge) -> bool:
     code = bridge.game_code()
     version = bridge.u8(0x080000BC)  # GBA 롬 헤더의 software version
     print(f"게임 코드: {code}, 롬 버전: 1.{version}")
-    if "BPRE" not in code:
-        print("경고: 파이어레드 영문판(BPRE)이 아닙니다. 메모리 주소가 맞지 않습니다.")
+    if R.code not in code:
+        print(f"경고: {R.name} 영문판({R.code})이 아닙니다. 메모리 주소가 맞지 않습니다.")
         return False
     if version != 0:
         print("경고: v1.0 롬이 아닙니다. 이 프로그램의 RAM/ROM 주소는 v1.0 기준이라 값이 틀릴 수 있습니다.")

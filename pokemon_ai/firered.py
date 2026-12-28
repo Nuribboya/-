@@ -18,33 +18,34 @@ from . import sevii
 from .gamedata import ABILITIES
 from .maps import map_name
 from .pathing import is_rom, warp_kind
+from .rom import R
 
-# ---- 전역 변수 주소 (pokefirered.sym) ------------------------------------
-G_SAVE_BLOCK1_PTR = 0x03005008
-G_SAVE_BLOCK2_PTR = 0x0300500C
+# ---- 전역 변수 주소 (rom.py) ------------------------------------
+G_SAVE_BLOCK1_PTR = R.SAVE_BLOCK1_PTR
+G_SAVE_BLOCK2_PTR = R.SAVE_BLOCK2_PTR
 # pret load_save.c COMMON_DATA: gSaveBlock1Ptr, gSaveBlock2Ptr, gPokemonStoragePtr 순서 (4바이트씩).
 # pokemon_storage_system.h struct PokemonStorage: currentBox (u8), boxes[14][30] BoxPokemon(80) - boxNames 가 0x8344
 # 이므로 boxes 는 정렬 때문에 +4 에서 시작 (4 + 14*30*80 = 0x8344)
-G_POKEMON_STORAGE_PTR = 0x03005010
+G_POKEMON_STORAGE_PTR = R.POKEMON_STORAGE_PTR
 BOXES, IN_BOX, BOX_MON_SIZE = 14, 30, 80
-G_MAIN = 0x030030F0
+G_MAIN = R.MAIN
 G_MAIN_IN_BATTLE_BYTE = G_MAIN + 0x439  # bit1 = inBattle
-G_PLAYER_PARTY_COUNT = 0x02024029
-G_PLAYER_PARTY = 0x02024284
-G_ENEMY_PARTY = 0x0202402C
-G_BATTLE_TYPE_FLAGS = 0x02022B4C
-G_BATTLE_MONS = 0x02023BE4
-G_BATTLE_WEATHER = 0x02023F1C     # u16 (pokefirered.sym)
-G_SIDE_STATUSES = 0x02023DDE      # u16 두 개: 우리, 상대
-G_TRAINER_OPPONENT = 0x020386AE   # gTrainerBattleOpponent_A (u16): opponents.h 트레이너 번호
-G_SPECIES_NAMES = 0x08245EE0  # 11바이트씩
-G_MOVE_NAMES = 0x08247094     # 13바이트씩
-G_TYPE_NAMES = 0x0824F1A0     # 7바이트씩
-G_BATTLE_MOVES = 0x08250C04   # 12바이트씩 (effect, power, type, accuracy, pp, ...)
+G_PLAYER_PARTY_COUNT = R.PLAYER_PARTY_COUNT
+G_PLAYER_PARTY = R.PLAYER_PARTY
+G_ENEMY_PARTY = R.ENEMY_PARTY
+G_BATTLE_TYPE_FLAGS = R.BATTLE_TYPE_FLAGS
+G_BATTLE_MONS = R.BATTLE_MONS
+G_BATTLE_WEATHER = R.BATTLE_WEATHER
+G_SIDE_STATUSES = R.SIDE_STATUSES
+G_TRAINER_OPPONENT = R.TRAINER_OPPONENT
+G_SPECIES_NAMES = R.SPECIES_NAMES
+G_MOVE_NAMES = R.MOVE_NAMES
+G_TYPE_NAMES = R.TYPE_NAMES
+G_BATTLE_MOVES = R.BATTLE_MOVES
 
 # 맵 위 사람/물건과 출구 (pokefirered.sym, include/global.fieldmap.h)
-G_MAP_HEADER = 0x02036DFC      # struct MapHeader: +0x04 = const struct MapEvents *events
-G_OBJECT_EVENTS = 0x02036E38   # struct ObjectEvent[16], 0x24 바이트씩
+G_MAP_HEADER = R.MAP_HEADER
+G_OBJECT_EVENTS = R.OBJECT_EVENTS
 OBJECT_EVENT_SIZE = 0x24
 OBJECT_EVENT_COUNT = 16
 MB_COUNTER = 0x80              # pret metatile_behaviors.h: 계산대 너머로 말 걸기
@@ -92,22 +93,21 @@ BATTLE_MON_SIZE = 0x58
 # SaveBlock1 오프셋
 SB1_POS = 0x0000
 SB1_LOCATION = 0x0004
-SB1_MONEY = 0x0290
-SB1_OBJ_TEMPLATES = 0x08E0   # pret include/global.h SaveBlock1 /*0x08E0*/ struct ObjectEventTemplate [64]
-SB1_FLAGS = 0x0EE0
+SB1_MONEY = R.SB1_MONEY
+SB1_OBJ_TEMPLATES = R.SB1_OBJ_TEMPLATES
+SB1_FLAGS = R.SB1_FLAGS
 SB1_LAST_HEAL = 0x1C
-SB1_VARS = 0x1000   # pret include/global.h SaveBlock1 /*0x1000*/ u16 vars[] (VAR_0x4000 부터)
-BAG_POCKETS = (("Items", 0x310, 42), ("Key Items", 0x3B8, 30), ("Poke Balls", 0x430, 13),
-               ("TMs & HMs", 0x464, 58), ("Berries", 0x54C, 43))
+SB1_VARS = R.SB1_VARS
+BAG_POCKETS = R.BAG_POCKETS
 # SaveBlock2 오프셋
 SB2_NAME = 0x000
-SB2_ENCRYPTION_KEY = 0xF20
+SB2_ENCRYPTION_KEY = R.SB2_ENCRYPTION_KEY
 SB2_PLAY_TIME = 0x00E     # pret global.h SaveBlock2: u16 playTimeHours, u8 Minutes, u8 Seconds (play_time.c, 999:59:59 에서 멈춤)
 SB2_DEX_OWNED = 0x028     # pret global.h: SaveBlock2 0x018 struct Pokedex, +0x10 owned[52] (전국도감 번호 - 1 비트)
 
-FLAG_BADGE01_GET = 0x820
-FLAG_SYS_GAME_CLEAR = 0x82C
-FLAGS_BYTES = 0x120  # 플래그 0x000~0x8FF
+FLAG_BADGE01_GET = R.FLAG_BADGE01_GET
+FLAG_SYS_GAME_CLEAR = R.FLAG_SYS_GAME_CLEAR
+FLAGS_BYTES = R.FLAGS_BYTES
 
 # 줄거리 진행 플래그 (pret/pokefirered include/constants/flags.h, 맵 스크립트에서 확인)
 STORY_FLAGS = {

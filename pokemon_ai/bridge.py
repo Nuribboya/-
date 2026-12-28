@@ -8,6 +8,8 @@ import struct
 import time
 import unicodedata
 
+from .rom import R
+
 VALID_KEYS = ("A", "B", "SELECT", "START", "RIGHT", "LEFT", "UP", "DOWN", "R", "L")
 
 
@@ -105,7 +107,7 @@ class MGBABridge:
     # 콜백) PRESS/WAIT 는 frame 콜백에서만 끝나서 30분 넘게 '통신 실패: timed out'. 사용자가 집에 없어 직접 못 풂.
     # 게임 화면이 정말 멈췄는지 (pret gMain.vblankCounter2, 매 프레임 +1) 확인하고, 멈췄으면 그 포트의 mGBA 창에
     # 일시정지 단축키 (Ctrl+P) 를 보낸다. 풀리지 않으면 한 번 더 눌러 원래대로 돌려 놓고 10분간 다시 안 한다
-    VBLANK_COUNTER = 0x03003114
+    VBLANK_COUNTER = R.VBLANK_COUNTER
     UNPAUSE_EVERY = 600.0
 
     def _frames_moving(self) -> bool | None:

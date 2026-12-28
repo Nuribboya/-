@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 
 from .agent_common import *  # noqa: F401,F403
+from .rom import R
 from .agent_common import _where, _version  # noqa: F401
 
 
@@ -327,7 +328,7 @@ class BattleMixin:
                 + f", last: {self._switch_last}") if n else ""
 
     # pret battle_scripts_1.s BattleScript_FaintedMonTryChoose 의 yesnobox: 'Will you change POKeMON?'
-    ASK_CHANGE = 0x081D874F
+    ASK_CHANGE = R.ASK_CHANGE
 
     def _next_foe(self):
         """곧 나올 상대 (pret gBattleStruct->monToSwitchIntoId[1], +0x5D: 질문이 뜨기 전에 이미 정해져 있다). 못 읽으면 None"""
@@ -474,7 +475,7 @@ class BattleMixin:
         why = "as a viewer asked" if slot != planned else "for the leader battle" if strongest else "to share battle EXP"
         return f"({mon.species} Lv{mon.level} was put first in the party {why}) "
 
-    CB2_BATTLE = 0x08011100              # pret BattleMainCB2
+    CB2_BATTLE = R.CB2_BATTLE
 
     def _menu_shown(self) -> str:
         """포켓몬 목록을 연 뒤 실제로 떠 있는 화면 (피드백에 남긴다). START 가 안 먹었으면 'the map'."""

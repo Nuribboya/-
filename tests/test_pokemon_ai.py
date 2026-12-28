@@ -12908,6 +12908,48 @@ def test_the_swap_for_a_sleeping_foe_works_after_our_own_sleeper_was_swapped(tmp
     assert agent._switch_plan(st).endswith("to NIDOKING Lv43")
 
 
+def test_rom_numbers_live_in_one_table():
+    """리팩토링: 게임마다 다른 주소는 rom.py 한 곳에만 있다 (에메랄드로 넘어갈 때 빠뜨리는 숫자가 없게)"""
+    import re
+
+    import pokemon_ai
+    from pokemon_ai import rom
+    root, loose = Path(pokemon_ai.__file__).parent, []
+    edges = {0x02000000, 0x02040000, 0x03000000, 0x08000000, 0x0A000000, 0x080000A0, 0x080000BC}   # 메모리 구역의 경계, 롬 머리말
+    for f in sorted(root.glob("*.py")):
+        if f.name != "rom.py":
+            for n, line in enumerate(f.read_text(encoding="utf-8").splitlines(), 1):
+                loose += [f"{f.name}:{n}" for x in re.findall(r"\b0x0[2389][0-9A-Fa-f]{6}\b", line.split("#")[0]) if int(x, 16) not in edges]
+    assert not loose
+    for name, (fr, em) in rom.ADDRESSES.items():
+        assert fr >> 24 in (2, 3, 8), name
+        assert em is None or (em >> 24 == fr >> 24 and em != fr), name
+
+
+def test_each_game_has_its_own_numbers():
+    from pokemon_ai import rom
+    fr, em = rom.table("firered"), rom.table("emerald")
+    assert (fr.code, fr.PLAYER_PARTY, fr.SB1_FLAGS) == ("BPRE", 0x02024284, 0x0EE0)
+    assert (em.code, em.PLAYER_PARTY, em.SB1_FLAGS) == ("BPEE", 0x020244EC, 0x1270)
+    assert vars(fr).keys() == vars(em).keys()
+    # pret global.h: 주머니는 빈틈없이 이어져 있다 (칸마다 4바이트)
+    for t in (fr, em):
+        for (_, at, slots), (_, nxt, _) in zip(t.BAG_POCKETS, t.BAG_POCKETS[1:]):
+            assert at + 4 * slots == nxt
+
+
+def test_the_package_loads_as_emerald():
+    """아직 놀 수는 없지만, 에메랄드 숫자로도 모든 파일이 불러와지고 맵 이름과 타일 읽기가 바뀐다"""
+    import subprocess
+    import sys
+    code = ("import pokemon_ai.agent, pokemon_ai.show; from pokemon_ai import maps, pathing, firered;"
+            "print(maps.map_name(0, 9), pathing.ATTR_SIZE, hex(firered.G_PLAYER_PARTY))")
+    env = {**os.environ, "POKEMON_GAME": "emerald"}
+    out = subprocess.run([sys.executable, "-c", code], env=env, capture_output=True, text=True, timeout=60,
+                         cwd=Path(__file__).resolve().parent.parent)
+    assert out.stdout.split() == ["LittlerootTown", "2", "0x20244ec"], out.stderr[-600:]
+
+
 def test_new_runs_skip_the_zapdos_trip(tmp_path, monkeypatch, plan):
     from pokemon_ai import guide
     zap = next(s for s in guide.STAGES if s.key == "zapdos")

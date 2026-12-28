@@ -3,13 +3,14 @@
 from __future__ import annotations
 
 from .agent_common import *  # noqa: F401,F403
+from .rom import R
 from .agent_common import _where, _version  # noqa: F401
 
 
 class ItemsMixin:
 
     # pret item_menu.c (심볼표): 가방 화면의 callback2 와 gBagMenuState (pocket +6, itemsAbove[3] +8, cursorPos[3] +14)
-    CB2_BAG, BAG_STATE = 0x08107EE0, 0x0203ACFC
+    CB2_BAG, BAG_STATE = R.CB2_BAG, R.BAG_STATE
 
     def _bag_open(self) -> bool | None:
         """가방 화면이 떠 있는지 (못 읽으면 None)"""
@@ -466,12 +467,12 @@ class ItemsMixin:
                 + self.do_go_to(target))
 
     # 피드백(game3/4): TM 이 엉뚱한 포켓몬에게 감 (EARTHQUAKE 가 데구리 대신 이상해꽃에게, SOLAR BEAM 이 지워짐).
-    # 파티 화면이 열리는 페이드 중에 누른 DOWN 이 사라짐 -> pret gPartyMenu.slotId (0x0203B0A0 + 9) 로 커서를 확인하고 맞춘다.
+    # 파티 화면이 열리는 페이드 중에 누른 DOWN 이 사라짐 -> pret gPartyMenu.slotId (+9) 로 커서를 확인하고 맞춘다.
     # 피드백(game4): AERIAL ACE 가 맨 앞 ZUBAT 대신 CHARMELEON 에게 감 (cursor 3/0). 가방에서 연 파티 화면은 커서를 지난번
     # 자리에 남긴다 (keepCursorPos). gPartyMenu.task (+4) 는 멀티 배틀 고르기에서만 채워져서 (pret party_menu.c) 이 보정이
     # 평소에 한 번도 돌지 않았다 -> 파티 화면이 떠 있는지는 gMain.callback2 로 본다
-    G_PARTY_MENU = 0x0203B0A0
-    CB2_PARTY = (0x0811EBA0, 0x0811EBD0)                    # CB2_UpdatePartyMenu, CB2_InitPartyMenu (여는 중)
+    G_PARTY_MENU = R.PARTY_MENU
+    CB2_PARTY = (R.CB2_PARTY, R.CB2_PARTY_INIT)             # CB2_UpdatePartyMenu, CB2_InitPartyMenu (여는 중)
 
     def _party_open(self, wait: bool = False) -> bool:
         """파티 화면이 떠 있는지. 여는 중이면 다 열릴 때까지 기다린다. wait = 앞 화면이 아직 닫히는 중일 때도 기다린다"""
@@ -672,8 +673,8 @@ class ItemsMixin:
         what = me.moves[k].name if k is not None else "all its moves"
         return f"League battle: {me.species} ran out of PP, so {item} restored {what}. Press A to read the text."
 
-    # pret shop.c sShopData (fr.sym 0x02039934): +0x0C selectedRow, +0x0E scrollOffset (u16)
-    SHOP_ROW = 0x02039940
+    # pret shop.c sShopData: +0x0C selectedRow, +0x0E scrollOffset (u16)
+    SHOP_ROW = R.SHOP_ROW
 
     def _shop_row(self):
         try:

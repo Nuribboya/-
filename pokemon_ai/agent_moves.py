@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from .agent_common import *  # noqa: F401,F403
+from .rom import R
 from .agent_common import _where, _version  # noqa: F401
 
 
@@ -14,7 +15,7 @@ class MovesMixin:
                              153, 154, 155, 156, 157, 158, 159, 160, 161, 162, 182, 190, 191, 192, 196, 197, 207, 208,
                              212, 214, 215, 216, 217, 227, 243, 244, 245, 248, 251])
     CUT_ID = 15
-    START_MENU_CURSOR = 0x020370F4   # sStartMenuCursorPos (FireRed US 1.0 심볼표, gBattleMons/gPlayerParty 와 같은 판)
+    START_MENU_CURSOR = R.START_MENU_CURSOR
 
     def _cut_to_teach(self, st) -> bool:
         tms = [n for n, q in st.bag.get("TMs & HMs", []) if q > 0]
@@ -265,8 +266,8 @@ class MovesMixin:
     def do_teach_cut(self, forget: str = "BEST") -> str:
         return self.do_teach_hm("CUT", forget)
 
-    CB2_SUMMARY = 0x08137EE8            # pret CB2_RunPokemonSummaryScreen
-    SUMMARY_MOVE_CURSOR = 0x0203B16D    # pret sMoveSelectionCursorPos
+    CB2_SUMMARY = R.CB2_SUMMARY            # pret CB2_RunPokemonSummaryScreen
+    SUMMARY_MOVE_CURSOR = R.SUMMARY_MOVE_CURSOR    # pret sMoveSelectionCursorPos
 
     def do_teach_hm(self, move: str = "CUT", forget: str = "BEST") -> str:
         """HM01 CUT / HM03 SURF / HM04 STRENGTH 를 가방(TM CASE)에서 가르친다. 메뉴 순서는 pret pokefirered 기준:
@@ -548,8 +549,8 @@ class MovesMixin:
 
     # pret data/battle_scripts_1.s BattleScript_AskToLearnMove (US 1.0 주소): 글 두 장 (A) -> 'Delete a move?' YES/NO ->
     # NO 면 'Stop learning?' YES/NO -> NO 면 처음으로. 글을 찍는 동안 포인터는 벌써 다음 명령에 가 있다
-    G_SCRIPT, G_MOVE_TO_LEARN, G_BATTLE_STRUCT = 0x02023D74, 0x02024022, 0x02023FE8
-    ASK_LEARN, ASK_TEXT, ASK_DELETE, ASK_STOP, ASK_END = 0x081D8A1B, 0x081D8A22, 0x081D8A2C, 0x081D8A3B, 0x081D8A48
+    G_SCRIPT, G_MOVE_TO_LEARN, G_BATTLE_STRUCT = R.BATTLE_SCRIPT, R.MOVE_TO_LEARN, R.BATTLE_STRUCT
+    ASK_LEARN, ASK_TEXT, ASK_DELETE, ASK_STOP, ASK_END = R.ASK_LEARN, R.ASK_TEXT, R.ASK_DELETE, R.ASK_STOP, R.ASK_END
 
     def _script_at(self) -> int:
         """배틀 스크립트가 지금 있는 자리 (못 읽으면 0)"""

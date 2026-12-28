@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from .agent_common import *  # noqa: F401,F403
+from .rom import R
 
 
 class FightMixin:
@@ -425,13 +426,7 @@ class FightMixin:
         return (f"Double battle: one of your Pokemon fainted, so {mon.species} Lv{mon.level} was sent out{diag}. "
                 "Press A to read the text.")
 
-    G_CTRL_FUNCS = 0x03004FE0
-    CTRL_SCREENS = {0x0802E438: "action", 0x08032BD4: "action", 0x08032B94: "action",
-                    0x0802EA10: "move", 0x08032C4C: "move", 0x0802EF58: "move",
-                    0x0802E674: "target", 0x08030628: "party", 0x08030684: "party",
-                    0x08030700: "bag", 0x0803073C: "bag", 0x0802E3B4: "busy",
-                    0x080DD5A4: "action",                           # 사파리존 (battle_controller_safari.c)
-                    0x080E763C: "action", 0x080E7988: "move"}       # 연구소 첫 배틀 (battle_controller_oak_old_man.c)
+    G_CTRL_FUNCS, CTRL_SCREENS = R.CONTROLLER_FUNCS, R.CONTROLLER_SCREENS
 
     def _ctrl_screen(self, battler: int):
         """pret: gBattlerControllerFuncs[battler] (플레이어 컨트롤러 함수) -> 화면 이름. 못 읽으면 None"""

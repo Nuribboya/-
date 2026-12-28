@@ -17,6 +17,7 @@ from pathlib import Path
 
 from . import entry_plan, firered as fr, show_art as art, show_panels as panels
 from .chatplay import put_json
+from .rom import R
 from .show_canvas import Alerts, Canvas
 from .show_music import Music
 from .show_story import Camera, Event, Note, Store, Track, leader, notes, place, pretty, titles
@@ -94,7 +95,7 @@ class Memory:
     ROM = 0x08000000
     TABLES = ((0x080000A0, 0x20), (fr.G_SPECIES_NAMES, 11 * 412), (fr.G_MOVE_NAMES, 13 * 355), (fr.G_BATTLE_MOVES, 12 * 355),
               (fr.G_TYPE_NAMES, 7 * 18))
-    PARTIES = 0x02024028     # 여기부터 마리 수, 상대 파티(600), 우리 파티(600)가 붙어 있다
+    PARTIES = R.PARTIES     # 여기부터 마리 수, 상대 파티(600), 우리 파티(600)가 붙어 있다
     FIRST = ((fr.G_SAVE_BLOCK1_PTR, 12), (PARTIES, 4 + 1200), (fr.G_MAIN_IN_BATTLE_BYTE, 1), (fr.G_BATTLE_TYPE_FLAGS, 4),
              (fr.G_BATTLE_MONS, 4 * fr.BATTLE_MON_SIZE), (fr.G_TRAINER_OPPONENT, 2))
 

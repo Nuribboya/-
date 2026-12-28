@@ -6,6 +6,7 @@
 from __future__ import annotations
 
 from .agent_common import *  # noqa: F401,F403
+from .rom import R
 from .agent_common import _where, _version  # noqa: F401
 from .agent_walk import WalkMixin
 from .agent_caves import CavesMixin
@@ -578,7 +579,7 @@ class Agent(WalkMixin, CavesMixin, FightMixin, BattleMixin, ItemsMixin, MovesMix
         return "Notes saved."
 
     # pret pokefirered (v1.0) symbols: 진화 화면의 gMain.callback2
-    EVOLUTION_CB2 = frozenset([0x080CDD18, 0x080CE0E8, 0x080CE710])   # Begin / LoadGraphics / Update
+    EVOLUTION_CB2 = frozenset([R.CB2_EVOLUTION_BEGIN, R.CB2_EVOLUTION_LOAD, R.CB2_EVOLUTION])   # Begin / LoadGraphics / Update
 
     def _money_note(self, st) -> str:
         """피드백(3회차 game1): 14분 사이 돈이 $2588 -> $0 이 됐는데 왜인지 보고서에 없었다. 줄어든 때와 그때 하던 일을 남긴다"""
@@ -622,7 +623,7 @@ class Agent(WalkMixin, CavesMixin, FightMixin, BattleMixin, ItemsMixin, MovesMix
         except Exception:
             pass
 
-    G_EVOLUTION_TABLE = 0x08259754      # pret pokefirered (v1.0) gEvolutionTable: 종마다 5칸 x 8바이트
+    G_EVOLUTION_TABLE = R.EVOLUTION_TABLE
     EVO_LEVEL = 4
 
     def _evolution_note(self, state) -> str:

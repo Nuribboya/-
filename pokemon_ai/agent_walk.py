@@ -5,6 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 
 from .agent_common import *  # noqa: F401,F403
+from .rom import R
 from .agent_common import _where, _version  # noqa: F401
 
 
@@ -832,7 +833,7 @@ class WalkMixin:
         return f"go_to: no route{seen} to '{target}' from here.{hint} Known targets: {names or 'none'}"
 
     # ---- go_to: 걷기 ----
-    FIELD_LOCKED = 0x03000F9C        # pret script.c sLockFieldControls: 문, 계단, 배틀 시작 연출, 대사 중이면 1
+    FIELD_LOCKED = R.FIELD_LOCKED        # pret script.c sLockFieldControls: 문, 계단, 배틀 시작 연출, 대사 중이면 1
 
     def _step_in(self, start: tuple) -> None:
         """걸음을 마친 칸에서 시작된 일 (문 열고 들어가기, 계단, 풀숲의 배틀) 이 다음 화면으로 넘어갈 때까지 기다린다.

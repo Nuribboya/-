@@ -13,6 +13,8 @@ from pathlib import Path
 
 from PIL import Image, ImageDraw, ImageFont
 
+from .rom import R
+
 HERE = Path(__file__).resolve().parent
 FONTS = {"head": HERE / "highlight_assets" / "BowlbyOne-Regular.ttf",       # 이름, 큰 제목
          "bold": HERE / "show_assets" / "BarlowCondensed-Bold.ttf",         # 숫자, 짧은 표시
@@ -148,11 +150,11 @@ def badge(i: int, size: int, on: bool = True) -> Image.Image:
 
 
 # ---- 사용자의 ROM 에서 읽는 그림 --------------------------------------------------
-# 주소: pret pokefirered.sym (v1.0). 구조: include/graphics.h CompressedSpriteSheet {data, size, tag} 8바이트,
+# 주소: rom.py. 구조: include/graphics.h CompressedSpriteSheet {data, size, tag} 8바이트,
 # include/battle.h struct Trainer 40바이트 (+0x03 trainerPic), 아이콘은 압축 없는 4bpp 32x32 두 장
-ICON_TABLE, ICON_PAL_INDEX, ICON_PALS = 0x083D37A0, 0x083D3E80, 0x083D3740
-FRONT_PICS, FRONT_PALS = 0x082350AC, 0x0823730C
-TRAINER_PICS, TRAINER_PALS, TRAINERS = 0x0823957C, 0x08239A1C, 0x0823EAC8
+ICON_TABLE, ICON_PAL_INDEX, ICON_PALS = R.ICON_TABLE, R.ICON_PAL_INDEX, R.ICON_PALS
+FRONT_PICS, FRONT_PALS = R.FRONT_PICS, R.FRONT_PALS
+TRAINER_PICS, TRAINER_PALS, TRAINERS = R.TRAINER_PICS, R.TRAINER_PALS, R.TRAINERS
 
 
 def lz77(data: bytes) -> bytes:

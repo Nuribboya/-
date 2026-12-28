@@ -6,7 +6,7 @@ AI 가 "출구가 4칸 위"만 보고 울타리에 대고 계속 위로 걷는 �
 구조체는 pret/pokefirered include/global.fieldmap.h 기준:
   MapHeader  +0x00 mapLayout*, +0x0C connections*
   MapLayout  +0x00 width s32, +0x04 height s32, +0x0C map u16*, +0x10 primaryTileset*, +0x14 secondaryTileset*
-  Tileset    +0x14 metatileAttributes u32*
+  Tileset    +0x14 metatileAttributes u32* (에메랄드는 +0x10 u16*, rom.py TILE_ATTRS)
   map 블록 u16: 비트 0-9 메타타일 ID, 10-11 충돌, 12-15 높이
   behavior = attributes & 0x1FF, 메타타일 640 개 미만은 primary, 나머지는 secondary
   MapConnections: s32 count, MapConnection* (12 바이트: u8 direction, u32 offset @4, u8 group @8, u8 num @9)
@@ -14,31 +14,30 @@ AI 가 "출구가 4칸 위"만 보고 울타리에 대고 계속 위로 걷는 �
 from __future__ import annotations
 
 import struct
+
+from .rom import R
 from collections import deque
 
-NUM_METATILES_IN_PRIMARY = 640
+NUM_METATILES_IN_PRIMARY = R.METATILES_IN_PRIMARY
 NUM_METATILES_TOTAL = 1024
+ATTR_PTR, ATTR_TYPE, ATTR_BEHAVIOR = R.TILE_ATTRS
+ATTR_SIZE = struct.calcsize(ATTR_TYPE)
 
 MB_JUMP = {0x38: (1, 0), 0x39: (-1, 0), 0x3A: (0, -1), 0x3B: (0, 1)}  # 동, 서, 북, 남 턱
-WATER = {0x10, 0x11, 0x12, 0x13, 0x15, 0x1A, 0x1B, 0x50, 0x51, 0x52, 0x53}  # 파도타기가 필요한 물
+WATER = R.TILE_WATER  # 파도타기가 필요한 물
 CONNECTION_DIRS = {1: "SOUTH", 2: "NORTH", 3: "WEST", 4: "EAST"}
 # pret metatile_behaviors.h MB_SPIN_RIGHT..DOWN (0x54-0x57), MB_STOP_SPINNING (0x58). field_player_avatar.c
 # TryUpdatePlayerSpinDirection / DoForcedMovement: 화살표 칸을 밟으면 그 방향으로 계속 미끄러지고, 다른 화살표 칸에서
 # 방향이 바뀌며, 멈춤 칸(0x58)에 닿거나 앞이 막히면 선다 (로켓단 아지트 B2F/B3F, 상록 체육관)
-MB_SPIN = {0x54: (1, 0), 0x55: (-1, 0), 0x56: (0, -1), 0x57: (0, 1)}
+MB_SPIN = R.TILE_SPIN
 MB_STOP_SPINNING = 0x58
 
-ARROW_WARPS = {0x62: "RIGHT", 0x63: "LEFT", 0x64: "UP", 0x65: "DOWN",
-               # 피드백(game3): 지하통로 입구 (7,4) 계단(0x6F)에서 'DOWN 1, UP 1' 만 135번. pret field_control_avatar.c
-               # IsDirectionalStairWarpMetatileBehavior: 옆으로 된 계단은 그 칸에 선 채 왼쪽/오른쪽으로 걸어야 작동
-               0x6C: "RIGHT", 0x6D: "LEFT", 0x6E: "RIGHT", 0x6F: "LEFT"}
-# 밟으면 이동하는 출구: 동굴 입구, 사다리, 일반 워프, 문, 에스컬레이터, 계단, 구멍 등 (metatile_behaviors.h)
+ARROW_WARPS, STEP_WARPS = R.TILE_ARROW_WARPS, R.TILE_STEP_WARPS
 # pret metatile_behaviors.h MB_IMPASSABLE_* -> 그 칸의 막힌 면 (event_object_movement.c IsMetatileDirectionallyImpassable:
 # 지금 칸의 나가는 면, 또는 들어갈 칸의 들어오는 면이 막혀 있으면 못 감). 피드백: 달맞이산 B2F 14번째 줄은 전부
 # IMPASSABLE_NORTH 라 위에서 못 내려가는데, 이걸 몰라 'DOWN' 경로를 안내 -> 동쪽 구간을 몇 시간 맴돎
 BLOCKED_SIDES = {0x30: {(1, 0)}, 0x31: {(-1, 0)}, 0x32: {(0, -1)}, 0x33: {(0, 1)},
                  0x34: {(0, -1), (1, 0)}, 0x35: {(0, -1), (-1, 0)}, 0x36: {(0, 1), (1, 0)}, 0x37: {(0, 1), (-1, 0)}}
-STEP_WARPS = set(range(0x60, 0x70)) - set(ARROW_WARPS) | {0x71, 0x9C}
 
 
 def warp_kind(behavior: int) -> str | None:
@@ -56,7 +55,7 @@ OPPOSITE = {"UP": "DOWN", "DOWN": "UP", "LEFT": "RIGHT", "RIGHT": "LEFT"}
 MAX_TILES = 200 * 200
 
 
-VMAP = 0x03005040     # pret fieldmap.c COMMON_DATA struct BackupMapLayout VMap {s32 Xsize, Ysize; u16 *map} (BPRE)
+VMAP = R.BACKUP_MAP     # pret fieldmap.c COMMON_DATA struct BackupMapLayout VMap {s32 Xsize, Ysize; u16 *map} (BPRE)
 VMAP_PAD = 7          # MAP_OFFSET: VMap 은 맵 둘레에 7칸씩 (Xsize = w + 15, Ysize = h + 14)
 
 
@@ -114,7 +113,7 @@ class MapGrid:
             behavior, attrs_of = {}, []
             for ts, base, count in ((prim, 0, NUM_METATILES_IN_PRIMARY),
                                     (sec, NUM_METATILES_IN_PRIMARY, NUM_METATILES_TOTAL - NUM_METATILES_IN_PRIMARY)):
-                if is_rom(ts) and is_rom(attrs := u32(ts + 0x14)):
+                if is_rom(ts) and is_rom(attrs := u32(ts + ATTR_PTR)):
                     attrs_of.append((attrs, base, count))
             if cache is not None:
                 cache[layout] = (w, h, rom_blocks, behavior, attrs_of)
@@ -125,9 +124,9 @@ class MapGrid:
             if not ids:
                 continue
             lo, hi = ids[0] - base, ids[-1] - base + 1
-            data = r.read(attrs + 4 * lo, 4 * (hi - lo))
+            data = r.read(attrs + ATTR_SIZE * lo, ATTR_SIZE * (hi - lo))
             for mid in ids:
-                behavior[mid] = struct.unpack_from("<I", data, 4 * (mid - base - lo))[0] & 0x1FF
+                behavior[mid] = struct.unpack_from("<" + ATTR_TYPE, data, ATTR_SIZE * (mid - base - lo))[0] & ATTR_BEHAVIOR
         grid = cls(w, h, blocks, behavior)
         grid.beyond = ring
         return grid
