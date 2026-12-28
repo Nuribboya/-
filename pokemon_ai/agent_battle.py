@@ -809,7 +809,7 @@ class BattleMixin:
         # 상대가 쓰러지면 지난 fight 기억을 지운다
         self._fight_sig = self._fight_slot = self._fight_ban = None
         down, before, said = st.battle_enemy.species, list(st.party), []
-        seen, still, end, asked_change, swap = None, 0, "", False, None
+        seen, still, end, asked_change, swap, evolved = None, 0, "", False, None, 0
         for _ in range(self.READ_LOOKS):
             me, foes = st.battle_player, [f for f in (st.battle_enemy, getattr(st, "battle_enemy2", None)) if f and f.hp > 0]
             asked = self._asked_to_learn() if len(said) < 6 else None
@@ -818,8 +818,11 @@ class BattleMixin:
                 st = self._glimpse()
                 continue
             if self._finish_evolution():
-                st = self._glimpse()
-                continue
+                st, evolved = self._glimpse(), evolved + 1
+                if evolved < 6:                 # 여섯 마리가 다 진화해도 이만큼. 끝나지 않으면 돌아가서 막힘으로 알린다
+                    continue
+                end = "An evolution is still on the screen."
+                break
             if not st.in_battle:
                 end = "The battle is over."
             elif foes:

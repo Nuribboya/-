@@ -226,9 +226,11 @@ def _open_exits(st) -> dict | None:
 RIDE_NEEDS = {"DEWFORD": "pokenav", "PETALBURG": "pokenav", "SLATEPORT": "letter", "CABLE CAR": "meteor"}
 
 
-def way(st, goals, rides: bool = True) -> str:
+def way(st, goals, rides: bool = True, skip=lambda e: False) -> str:
     """목표 맵으로 가는 다음 한 걸음. 기술이 없어서 못 가면 무엇이 필요한지. rides=False: 배는 타지 않는다"""
     def shut(e) -> bool:
+        if skip(e):
+            return True
         # 피드백 15:24 (game2 STUCK): 굴뚝산에서 다치자 울퉁불퉁 산길로 내려가라고 했는데, 마그마단이 떠날 때까지는 아쿠아단과 마그마단이
         # (19~22,39) 한 줄을 막고 서 있다 (pret map.json) -> 그동안은 케이블카로만 오르내린다
         if (e.to, e.land_y) in (("JaggedPass", 5), ("MtChimney", 41)):
@@ -384,7 +386,8 @@ def now_line(stage_key: str, st) -> str:
         need = f"train {entry_plan.low_text(st, stage.key)} before this Gym"
         if here == spot[0]:                       # 줄을 걷는 것은 agent_caves._drill_job
             return f"{need}: fight what appears. Use go_to {way(st, set(stage.at)).partition('go_to ')[2] or 'the next exit'}"
-        if road := way(st, {spot[0]}):
+        # 산길의 풀숲은 턱 위라 아래쪽 (용암마을 쪽) 입구로 들어가면 못 닿는다: 케이블카로 올라가 위에서 내려온다
+        if road := way(st, {spot[0]}, skip=lambda e: e.to == "JaggedPass" and e.land_y == 40):
             return f"{need}: {road}"
     if here in stage.at:
         return stage.here

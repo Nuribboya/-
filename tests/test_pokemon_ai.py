@@ -13717,6 +13717,32 @@ print(repr(a._walk_path(["RIGHT", "CLEAR_RIGHT", "RIGHT", "UP"])), seen)
     assert out[6] == "'' ['RIGHT 1', 'clear RIGHT', 'RIGHT 2', 'UP 1']"
 
 
+def test_evolution_texts_are_closed_with_a(tmp_path, monkeypatch):
+    """피드백 16:09 (에메랄드 game1/2): 'Congratulations!' 글이 버튼을 기다리는데 보고만 있어 33분 멈췄다 (pret 의 단계와 \\p 그대로)"""
+    from pokemon_ai.rom import R
+    st = _overworld([_mon(8, 30, [33, 39, 145, 110])])
+    agent, bridge = _scripted_agent(tmp_path, monkeypatch, [st])
+    # (tState, 기술 단계): 다음으로 넘어가는 것. 'time' 은 저절로, 'A' 는 버튼. 예/아니오 (22, 4) 에서는 B = 안 배움 -> 그만 배울까? A
+    road = [((8, 0), "time"), ((14, 0), "time"), ((15, 0), "A"), ((22, 0), "A"), ((22, 1), "A"), ((22, 2), "A"), ((22, 3), "time"),
+            ((22, 4), "B"), ((22, 3), "time"), ((22, 4), "A"), ((15, 0), "A"), ((16, 0), "time")]
+    g, log = {"i": 0}, []
+    def step(how):
+        if g["i"] < len(road) and road[g["i"]][1] == how:
+            g["i"] += 1
+    def task():
+        (state, mv), yes = road[min(g["i"], len(road) - 1)][0], 5 if g["i"] < 8 else 11
+        return ((R.TASK_EVOLUTION | 1).to_bytes(4, "little") + b"\1\0\0\0"
+                + b"".join(v.to_bytes(2, "little") for v in (state, 0, 0, 0, 0, 0, mv, yes, 0, 0, 0)))
+    bridge.wait, bridge.press = lambda n: step("time"), lambda k, hold=6, wait=20: (log.append((road[g["i"]][0], k)), step(k))
+    agent._guard_evolution(bridge)
+    agent.mem.r.read = lambda a, n: task().ljust(n, b"\0") if a == R.TASKS else ((R.CB2_EVOLUTION if g["i"] < len(road) else 0x08000000) | 1).to_bytes(4, "little")
+    agent.mem.u32 = lambda a: 45                                   # 울음소리: 배우지 않는다
+    st.party[0] = _mon(8, 30, [57, 44, 58, 89])
+    agent._finish_evolution()
+    assert g["i"] == len(road) and not agent._evolving(), (g, log)
+    assert ((22, 3), "A") not in log and ((8, 0), "A") not in log, log
+
+
 def test_moves_offered_by_an_evolution_are_learned(tmp_path, monkeypatch):
     """피드백 09:18 (에메랄드 game2): 영치코가 진화하며 두번치기를 못 배웠다. 'Delete a move?' 의 A 뒤에 열린 기술 화면을 B 로 닫았다"""
     from pokemon_ai.rom import R
@@ -14017,6 +14043,24 @@ for done in (0, 1):
 """)
     assert "go_to MtChimney_CableCarStation" in out[0] and "ride the CABLE CAR" in out[1] and "go_to Route112 " in out[2], out
     assert "JaggedPass" in out[3], out
+
+
+def test_emerald_trains_for_flannery_above_lavaridge():
+    """피드백 16:09 (game3): 훈련하다 다칠 때마다 보라시티까지 갔다. 산길의 풀숲은 위에서만 닿으니 용암마을에서는 케이블카로"""
+    out = _as_emerald("""
+from types import SimpleNamespace as N
+from pokemon_ai import story_emerald as s, entry_plan as p, entry_emerald as e
+p.WANT = e.PLANS[3]
+def mon(sp, lv, hp=60): return N(species=sp, species_id=e._ID[sp], level=lv, hp=hp, max_hp=60, status="", ability=0, types=("WATER",), moves=[N(id=33, name="TACKLE", power=35, pp=33, type="NORMAL")])
+def line(where, x, y, hp=60, heal="LavaridgeTown", near=()):
+    story = {**{k: 0 for k in s.STORY_FLAGS}, **{k: 1 for k in ("pokedex", "starter", "rival103", "pokenav", "letter", "meteor", "chimney", "hm_cut", "hm_smash")}, "petalburg_gym": 2, "route110": 1}
+    st = N(map_name=where, x=x, y=y, party=[mon("MARSHTOMP", 31), mon("ARON", 24, hp), mon("ELECTRIKE", 22)], badges=["Stone", "Dynamo"], story=story, in_battle=False, in_intro=False,
+           bag={"Items": [("SUPER POTION", 8)], "Poke Balls": [("POKE BALL", 18)]}, money=900, nearby=list(near), puzzle={}, heal_map=heal)
+    return s.now_line("flannery", st)
+print(line("LavaridgeTown", 10, 8)); print(line("Route112_CableCarStation", 6, 4)); print(line("MtChimney", 18, 38)); print(line("JaggedPass", 18, 32)); print(line("JaggedPass", 18, 32, hp=10))
+""")
+    assert "go_to Route112" in out[0] and "CABLE CAR" in out[1] and "go_to JaggedPass at x=2" in out[2], out
+    assert "fight what appears" in out[3] and "go_to Route112" in out[4] and "Lavaridge" in out[4], out
 
 
 def test_did_not_learn_text_is_closed_with_a_button():

@@ -685,6 +685,8 @@ class Agent(WalkMixin, CavesMixin, FightMixin, BattleMixin, ItemsMixin, MovesMix
             task = self._evolution_task()
             if task and task[0] == self.EVO_REPLACE_MOVE:
                 learned.append(self._answer_evolution(task))
+            elif task and task[0] in self.EVO_TEXTS:
+                self.bridge.press("A", hold=6, wait=30)
             elif i >= 12 and task is None:      # 단계를 못 읽을 때만: 애니메이션 (약 10초) 뒤에 A
                 self.bridge.press("A", hold=6, wait=30)
         return ("A Pokemon was evolving: waited without pressing anything until it finished (B would cancel it). "
@@ -693,6 +695,10 @@ class Agent(WalkMixin, CavesMixin, FightMixin, BattleMixin, ItemsMixin, MovesMix
     # pret evolution_scene.c (두 게임이 같다): tState 22 = 기술 바꾸기, 그 안의 4 = 예/아니오가 떠 있음. 예를 고르면 갈 곳이
     # 5 (기술 고르기) 면 '지울까?', 아니면 '그만 배울까?'
     EVO_REPLACE_MOVE, EVO_YES_NO, EVO_PICK_MOVE = 22, 4, 5
+    # 앞 글이 버튼을 기다리는 단계 (글이 모두 \\p 로 끝난다): 'Congratulations!' (15), 'X learned Y!' (20, 21), 기술 바꾸기 안에서는
+    # 'is trying to learn' 부터 두 글 (0~2) 과 'Poof! ... And' (7~9, 12). 예/아니오 앞의 글 (3) 에서는 누르지 않는다.
+    # 피드백 16:09 (에메랄드 game1/2 가 33분, 12분 멈춤): 저절로 넘어가는 줄 알고 기다리기만 했다. B 와 달리 A 는 진화를 멈추지 않는다
+    EVO_TEXTS, EVO_MOVE_TEXTS = (15, 20, 21), (0, 1, 2, 7, 8, 9, 12)
 
     def _evolution_task(self) -> list | None:
         """Task_EvolutionScene 의 data[0..15]. 못 찾으면 None"""
@@ -710,8 +716,10 @@ class Agent(WalkMixin, CavesMixin, FightMixin, BattleMixin, ItemsMixin, MovesMix
         아니라서 다음 코드가 B 로 닫았다 -> 영치코는 두번치기, 늪짱이는 머드숏을 못 배웠다"""
         from .advisor import _forget_choice, next_gym
         from .gamedata import MOVES
+        if task[6] in self.EVO_MOVE_TEXTS:
+            self.bridge.press("A", hold=6, wait=30)
         if task[6] != self.EVO_YES_NO:
-            return ""                                   # 글이 나오는 중 (저절로 넘어간다)
+            return ""
         st, mid = self.mem.state(), self.mem.u32(R.MOVE_TO_LEARN) & 0xFFFF
         mon = st.party[task[10]]
         choice = _forget_choice(mon, mid, next_gym(st))
