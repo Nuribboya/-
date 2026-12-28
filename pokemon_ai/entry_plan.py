@@ -60,10 +60,12 @@ STONE_PRICE = 2100
 
 FLOORS_FOR: dict = {}      # (단계, 계열) -> 그 포켓몬만 다른 기준
 DRILLS: dict = {}          # 단계 -> (맵, 걸을 줄, 횟수)
+SUPPORT: dict = {}         # (스타팅 계열, 배지) -> 그 배지를 딸 때까지만 함께 키울 도우미 계열
+SUPPORT_NOW: tuple = ()    # 지금 함께 키우는 도우미 (supporting 이 채운다)
 HELPERS: dict = {}         # 계열 -> 맡을 비전기술. 잡기만 하고 키우지 않는다 (에메랄드)
 NEW_GAME = ("PalletTown",)
 if R.name == "emerald":
-    from .entry_emerald import DRILLS, FLOORS, FLOORS_FOR, HELPERS, LINES, NAMES, NEW_GAME, PLANS, SPOTS  # noqa: F811
+    from .entry_emerald import DRILLS, FLOORS, FLOORS_FOR, HELPERS, LINES, NAMES, NEW_GAME, PLANS, SPOTS, SUPPORT  # noqa: F811
     SMALL, DRILL = PLANS, ""
 
 WANT: tuple = ()           # 이 판이 모을 계열 (비어 있으면 꺼짐)
@@ -77,7 +79,7 @@ def small() -> bool:
 
 def floor_of(m, stage: str) -> int:
     base = FLOORS_FOR.get((stage, line_of(m.species_id)), FLOORS.get(stage, 0))
-    return base + 2 * _losses(stage) if base else 0
+    return base + 2 * _losses(stage) if base and line_of(m.species_id) in WANT else base
 
 
 def _losses(stage: str) -> int:
@@ -174,7 +176,12 @@ def hunted(workdir, spot: str) -> None:
 
 def line_of(species_id: int) -> int | None:
     """이 판이 모으는 계열이면 그 첫 번호"""
-    return next((f for f in WANT if species_id in LINES[f]), None)
+    return next((f for f in (*WANT, *SUPPORT_NOW) if species_id in LINES[f]), None)
+
+
+def supporting(badges) -> None:
+    global SUPPORT_NOW
+    SUPPORT_NOW = tuple(f for (start, badge), f in SUPPORT.items() if WANT[:1] == (start,) and badge not in badges)
 
 
 def names() -> set:

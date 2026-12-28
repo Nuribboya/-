@@ -13683,7 +13683,27 @@ def line(m, here="RustboroCity_Gym"):
 print(line(mon(16, 25))[:30]); print(line(mon(16, 8))[:40]); print("Nurse" in line(mon(16, 8), "Route116"), "Nurse" in line(mon(16, 8), "RustboroCity_PokemonCenter_1F"))
 guide.GYM_LOSSES["RustboroCity_Gym"] = 1; print(line(mon(16, 25))[:25]); print("train" in line(mon(18, 25)))
 guide.GYM_LOSSES["RustboroCity_Gym"] = 9; print(p.floor_of(mon(16, 25), "roxanne"), p.floor_of(mon(16, 25), "nothing"))
-""")[-6:]
+# 세 번 지면: 영치코 혼자로는 안 되니 마릴을 물대포까지 키워 앞세운다
+from pokemon_ai import agent, story_emerald as s
+def marill(lv, *mvs): return N(species="MARILL", nickname="MARILL", species_id=e._ID["MARILL"], level=lv, hp=30, max_hp=30, status="", moves=list(mvs))
+tackle, gun = mv(33, 35, "NORMAL"), mv(55, 25, "WATER")
+def state(*party, badges=()):
+    st = N(map_name="Route116", x=5, y=14, in_battle=False, in_intro=True, badges=list(badges), money=0, bag={}, nearby=[], party=list(party), battle_enemy=None, story=dict(pokedex=True, starter=True, rival103=True, petalburg_gym=2), puzzle={})
+    s.read(None, st, 0); st.in_intro = False; return st
+a = object.__new__(agent.Agent); a.team = "core"; a.actions = 0; a._viewer_lead = lambda st, slot, strongest: slot
+picked = []; a._open_party_slot = lambda st, slot: picked.append(slot); a._menu_shown = lambda: "the map"; a._tap = lambda *k: None
+import types; a.bridge = N(press=lambda *k, **w: None, wait=lambda n: None)
+one = state(mon(20, 25), marill(6, tackle)); print(guide.now_line("roxanne", one)[:22], a._trainee_slot(one))
+two = state(mon(20, 25), marill(12, tackle, gun)); print("train" in guide.now_line("roxanne", two))
+a.mem = N(state=lambda: two); a._vr_strong_lead = lambda st: False
+try: a._ensure_trainee_lead(strongest=True, toward="Roxanne")
+except Exception as x: print(type(x).__name__)
+print(picked)
+state(mon(20, 25), marill(12, gun), badges=["Stone"]); print(p.SUPPORT_NOW, p.line_of(e._ID["MARILL"]))
+p.WANT = e.PLANS[3]; state(mon(20, 25)); print(p.SUPPORT_NOW)
+""")
+    more, out = [x for x in out[-5:] if "Error" not in x], out[:-5][-6:]
+    assert more == ["train MARILL Lv12 befo 1", "False", "[1]", "() None", "()"], more
     assert "Roxanne" in out[0] and "heal first" in out[1] and out[2] == "False True", out
     assert "train COMBUSKEN Lv18" in out[3] and out[4] == "False" and out[5] == "20 0", out
 

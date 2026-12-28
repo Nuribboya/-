@@ -433,7 +433,8 @@ class BattleMixin:
                 return bool(gtypes) and any(mv.power and mv.pp > 0 and mv.type and mult(mv.type, gtypes) >= 2
                                             for mv in m.moves)
             strong = [(i, m) for i, m in alive if m.level > top - self.STRONG_GAP
-                      or (room and m.level > top - self.LEAGUE_GAP and super_eff(m))]
+                      or (room and m.level > top - self.LEAGUE_GAP and super_eff(m))
+                      or (entry_plan.line_of(m.species_id) in entry_plan.SUPPORT_NOW and super_eff(m))]
             # 사용자: 상성만 보고 피가 적은 포켓몬을 앞에 세우지 않게 -> 남은 HP 비율이 낮으면 감점 (반 피면 -1)
             hpf = lambda m: 2 * (m.hp / max(m.max_hp, 1)) - 2
             slot = max(strong, key=lambda im: (self._matchup(im[1], gtypes) + learned(im[1]) + hpf(im[1]),
