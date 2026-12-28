@@ -773,6 +773,9 @@ GOOD_STATUS = {"SLEEP": 45, "PARALYZE": 35, "TOXIC": 35, "LEECH_SEED": 30, "ATTA
                "DRAGON_DANCE": 35, "CALM_MIND": 30, "BULK_UP": 30, "CONFUSE": 20, "POISON": 15, "REST": 20,
                "RESTORE_HP": 25, "SOFTBOILED": 25, "MORNING_SUN": 25, "SYNTHESIS": 25, "MOONLIGHT": 25}
 FIXED_DAMAGE = {"LEVEL_DAMAGE": 55, "DRAGON_RAGE": 40, "SONICBOOM": 20, "SUPER_FANG": 40, "PSYWAVE": 40}
+# 표에 위력 1 로 적힌 기술 중 마음대로 때릴 수 없는 것: 두 턴을 맞고 돌려주기, 맞아야 되갚기, 일격기, HP 가 바닥이어야 센 것.
+# 피드백(에메랄드): 참기를 위력 50 으로 쳐서 늪짱이가 네 칸 중 하나를 내내 참기로 채웠다
+NOT_ATTACKS = {"BIDE", "COUNTER", "MIRROR COAT", "GUILLOTINE", "HORN DRILL", "FISSURE", "SHEER COLD", "FLAIL", "REVERSAL", "ENDEAVOR", "PRESENT"}
 HM_MOVES = {15, 19, 57, 70, 148, 249, 127, 291}  # CUT FLY SURF STRENGTH FLASH ROCK SMASH WATERFALL DIVE
 
 
@@ -787,6 +790,8 @@ def move_value(mid: int, user_types, gym=None, known: int = 0) -> float:
         return FIXED_DAMAGE[effect]
     if power == 0:
         return GOOD_STATUS.get(effect, 5)
+    if name in NOT_ATTACKS:
+        return 12
     if power == 1:  # 위력이 상황에 따라 다른 기술
         power = known if known > 1 else 50
     acc = acc or 100
@@ -844,7 +849,9 @@ def _forget_choice(mon, new_mid: int, gym):
     same = {}
     for v, i, mv in cur:
         same.setdefault(mv.type, []).append((v, i, mv))
-    worst = min(allowed, key=lambda t: t[0] - (8 if len(same.get(t[2].type, [])) > 1 else 0))
+    # 같은 타입의 훨씬 센 기술이 이미 있으면 쓸 일이 없다: 가보리가 박치기와 돌진이 있는데 진흙뿌리기를 지우고 몸통박치기를 남겼다
+    idle = lambda t: t[2].power and any(v >= 1.5 * t[0] for v, i, mv in same[t[2].type] if i != t[1] and mv.power)
+    worst = min(allowed, key=lambda t: t[0] * (0.4 if idle(t) else 1) - (8 if len(same.get(t[2].type, [])) > 1 else 0))
     if new_stab and not any(stab(mv) for mv in mon.moves):
         return worst[2].name, worst[1]           # 자속 공격기가 하나도 없으면 가치와 상관없이 배운다
     # 피드백(3회차 game4): 거북왕이 파도타기 (HM 이라 위의 비교에서 빠진다) 가 있는데 지진을 지우고 하이드로펌프 (PP 5, 명중 80) 를
@@ -992,6 +999,8 @@ def plan_foes(state) -> tuple[str, list[tuple]]:
 def _real_power(mid: int, mon) -> int:
     """기술 표의 위력. 표에 1 로만 적힌 기술 (RETURN: 친밀도, MAGNITUDE ...) 은 이 포켓몬이 알고 있으면 읽어 둔 실제 위력, 모르면 60"""
     name, _type, power = (MOVES.get(mid) or ("", "", 0))[:3]
+    if name in NOT_ATTACKS:
+        return 12
     if power != 1:
         return (power or 0) * MULTI_HIT.get(name, 1)       # 피드백(3회차 game4): 두두가 FURY ATTACK (15 x 3번) 을 RAGE (20) 로 바꿈
     known = next((mv.power or 0 for mv in getattr(mon, "moves", None) or [] if mv.id == mid), 0)

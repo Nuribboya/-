@@ -2,8 +2,9 @@
 
 - 보라시티 (암페어): 바닥 스위치를 새로 밟을 때마다 전기문이 모두 뒤바뀐다 -> 스위치까지 넣어 길을 찾는다
 - 용암마을 (민지): 온천 구멍이 1층과 지하를 오간다 -> 민지까지 남은 구멍 수를 거꾸로 계산해 둔 표에서 가까운 것을 고른다
+- 검방울시티 (은송): 팔이 달린 회전문을 밀면 돈다. 벽에 걸리면 안 돈다 -> 문 여덟 개의 방향까지 넣어 길을 찾는다
 - 등화도시 (종길): 방의 트레이너를 이기면 다음 문이 열린다 -> 왼쪽 길 (세 명) 로 간다
-출처: pret/pokeemerald data/maps/*_Gym*/{map.json,scripts.inc}, src/field_specials.c MauvilleGym*
+출처: pret/pokeemerald data/maps/*_Gym*/{map.json,scripts.inc}, src/field_specials.c MauvilleGym*, src/rotating_gate.c
 """
 
 from __future__ import annotations
@@ -11,6 +12,7 @@ from __future__ import annotations
 from collections import deque
 
 from .pathing import MapGrid, STEPS
+from .rom import R
 
 SWITCH_UP = 0x205                                   # METATILE_MauvilleGym_RaisedSwitch
 SWITCHES = {(0, 15): 1, (4, 12): 2, (3, 9): 3, (8, 9): 4}
@@ -55,7 +57,93 @@ def mauville_routes(grid: MapGrid, sx: int, sy: int, blocked: set, start_z: int 
     return out
 
 
-def routes(name: str, grid: MapGrid, sx: int, sy: int, blocked: set, start_z: int | None = None) -> dict:
+# rotating_gate.c: (x, y, 방향 0 일 때 북/동/남/서 팔의 길이). 방향은 게임의 VAR_TEMP_0 부터 문마다 1바이트 (0~3, 시계 방향으로 90도씩)
+_T1, _T2, _L4 = (1, 1, 1, 0), (2, 1, 1, 0), (2, 2, 0, 0)
+GATES = ((6, 7, _T2), (9, 15, _T2), (3, 19, _T2), (2, 6, _T1), (9, 12, _T1), (6, 23, _T1), (12, 22, _T1), (6, 3, _L4))
+VAR_TEMP_0 = 0x4000
+# 문은 칸 네 개가 만나는 점에 있다. (걷는 방향, 들어설 칸 - 문) -> (밀리는 팔, 안쪽 0 / 끝 1, 시계 방향이면 1 아니면 -1)
+PUSH = {("UP", -2, -1): (3, 1, 1), ("UP", -1, -1): (3, 0, 1), ("UP", 0, -1): (1, 0, -1), ("UP", 1, -1): (1, 1, -1),
+        ("DOWN", -2, 0): (3, 1, -1), ("DOWN", -1, 0): (3, 0, -1), ("DOWN", 0, 0): (1, 0, 1), ("DOWN", 1, 0): (1, 1, 1),
+        ("LEFT", -1, -2): (0, 1, -1), ("LEFT", -1, -1): (0, 0, -1), ("LEFT", -1, 0): (2, 0, 1), ("LEFT", -1, 1): (2, 1, 1),
+        ("RIGHT", 0, -2): (0, 1, 1), ("RIGHT", 0, -1): (0, 0, 1), ("RIGHT", 0, 0): (2, 0, -1), ("RIGHT", 0, 1): (2, 1, -1)}
+# 팔이 돌면서 쓸고 지나가는 칸 (북 안/끝, 동, 남, 서). 하나라도 벽이면 문이 안 돈다
+SWEEP = {1: ((0, -1), (1, -2), (0, 0), (1, 0), (-1, 0), (-1, 1), (-1, -1), (-2, -1)),
+         -1: ((-1, -1), (-1, -2), (0, -1), (1, -1), (0, 0), (0, 1), (-1, 0), (-2, 0))}
+
+
+def _spins(grid: MapGrid) -> dict:
+    """(문, 방향, 도는 쪽) -> 벽에 걸리지 않고 도는지"""
+    solid = lambda x, y: not grid.inside(x, y) or grid.solid(x, y)
+    return {(g, o, turn): not any(solid(x + dx, y + dy) for i, n in enumerate(arms) for dx, dy in SWEEP[turn][2 * ((o + i) % 4):][:n])
+            for g, (x, y, arms) in enumerate(GATES) for o in range(4) for turn in (1, -1)}
+
+
+def push(gates: tuple, name: str, x: int, y: int, spins: dict) -> tuple | None:
+    """name 쪽으로 걸어 (x,y) 에 들어선 뒤의 문 방향들. 문이 안 돌아 못 들어가면 None"""
+    for g, (gx, gy, arms) in enumerate(GATES):
+        hit = PUSH.get((name, x - gx, y - gy))
+        if hit and arms[(hit[0] - gates[g]) % 4] > hit[1]:
+            return (*gates[:g], (gates[g] + hit[2]) % 4, *gates[g + 1:]) if spins[g, gates[g], hit[2]] else None
+    return gates
+
+
+_gate_memo: dict = {}
+
+
+def fortree_routes(grid: MapGrid, sx: int, sy: int, blocked: set, start_z: int | None = None, gates: tuple | None = None) -> dict:
+    """MapGrid.routes 와 같은 답. 지나가며 돌린 회전문까지 따라간다"""
+    if not gates or len(gates) != len(GATES) or max(gates) > 3:
+        return grid.routes(sx, sy, blocked, start_z=start_z)
+    key = (sx, sy, start_z, gates, frozenset(blocked), len(grid.blocks))
+    if key in _gate_memo:
+        return dict(_gate_memo[key])
+    z = grid.elevation(sx, sy)
+    z = z if z not in (0, 15) else start_z if start_z not in (None, 0, 15) else 3
+    spins, goal = _spins(grid), len(grid.routes(sx, sy, blocked, start_z=start_z))
+    start = (sx, sy, z, gates)
+    prev: dict = {start: None}
+    first = {(sx, sy): start}
+    q = deque([start])
+    while q and len(first) < goal and len(prev) < GATE_LIMIT:
+        cur = q.popleft()
+        for name, dx, dy in STEPS:
+            if (to := grid.step(*cur[:3], dx, dy, blocked)) is None:
+                continue
+            hop = abs(to[0] - cur[0]) + abs(to[1] - cur[1]) > 1          # 턱을 뛰어넘을 때는 문을 보지 않는다
+            if (turned := cur[3] if hop else push(cur[3], name, *to[:2], spins)) is None:
+                continue
+            node = (*to, turned)
+            if node not in prev:
+                prev[node] = (cur, name)
+                first.setdefault(to[:2], node)
+                q.append(node)
+    out = {}
+    for xy, node in first.items():
+        path = []
+        while prev[node] is not None:
+            node, name = prev[node]
+            path.append(name)
+        out[xy] = path[::-1]
+    if len(_gate_memo) > 60:
+        _gate_memo.clear()
+    _gate_memo[key] = out
+    return dict(out)
+
+
+GATE_LIMIT = 60000
+
+
+def read_gates(mem, name: str) -> tuple | None:
+    if name != "FortreeCity_Gym":
+        return None
+    sb1 = mem.u32(R.SAVE_BLOCK1_PTR)
+    two = [mem.var(sb1, VAR_TEMP_0 + k) for k in range(len(GATES) // 2)]
+    return tuple(b for v in two for b in (v & 0xFF, v >> 8))
+
+
+def routes(name: str, grid: MapGrid, sx: int, sy: int, blocked: set, start_z: int | None = None, gates: tuple | None = None) -> dict:
+    if name == "FortreeCity_Gym":
+        return fortree_routes(grid, sx, sy, blocked, start_z, gates)
     walk = mauville_routes if name == "MauvilleCity_Gym" else MapGrid.routes
     return walk(grid, sx, sy, blocked, start_z=start_z)
 
@@ -111,4 +199,7 @@ def line(st, key: str, hurt: bool = False) -> str:
         if hurt:
             return f"your team is hurt: leave with go_to PetalburgCity_Gym at x={back[0]}, y={back[1]}." if back else ""
         return _petalburg(st)
+    if here == "FortreeCity_Gym" and key == "winona" and not hurt and (st.puzzle or {}).get("gates_shut"):
+        # 어떻게 밀어도 나가는 길은 남는다 (갈 수 있는 상태 47,745 개를 모두 확인). 다시 들어오면 문이 처음대로 돌아온다
+        return "the gates are turned the wrong way: go_to FortreeCity, then come back in and they are reset."
     return _lavaridge(st) if here in HOLES and key == "flannery" and not hurt else ""

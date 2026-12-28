@@ -154,7 +154,7 @@ STAGES: list[Stage] = [
     Stage("scope", "Get the Devon Scope from Steven (Route 120)", _f("scope"), ("Route120",),
           "go_to Steven on the bridge and press A, then battle the hidden Kecleon.", 30),
     Stage("winona", "Beat Winona (Fortree City)", _badge("Feather"), ("FortreeCity_Gym",),
-          "turn the gates to reach Winona. She uses Flying types: Electric, Ice and Rock moves are strong.", 33),
+          "go_to Winona and press A (go_to turns the gates in the right order). She uses Flying types: Electric, Ice and Rock moves are strong.", 33),
     Stage("orb", "Climb Mt. Pyre", _f("orb"), ("MtPyre_Summit",), "beat the Team Aqua members, then go_to person at x=23, y=5 (the old lady).", 32),
     Stage("groudon", "Stop Maxie in the Magma Hideout", _f("groudon"), ("MagmaHideout_4F",), "go_to Maxie and beat him.", 39),
     Stage("harbor", "Meet Captain Stern in Slateport Harbor", _f("harbor"), ("SlateportCity_Harbor",),
@@ -299,7 +299,7 @@ def now_line(stage_key: str, st) -> str:
     stage = next(s for s in STAGES if s.key == stage_key)
     here = st.map_name
     hurt = bool(_hurt(st)) or tired(st, stage)
-    if stage.key in ("norman", "flannery") and (line := puzzles_emerald.line(st, stage.key, hurt)):
+    if stage.key in ("norman", "flannery", "winona") and (line := puzzles_emerald.line(st, stage.key, hurt)):
         return line
     if hurt:
         if here.endswith("_PokemonCenter_1F"):

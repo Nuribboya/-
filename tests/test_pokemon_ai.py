@@ -13805,6 +13805,48 @@ print("ok", lesson("talk", 0)[2], s.VARS["rustboro"] == 0x405A)
     assert out[-1].startswith("ok ") and out[-1].endswith("True"), out[-1]
 
 
+def test_emerald_fortree_gates():
+    """은송 체육관의 회전문 (pret rotating_gate.c). 규칙은 원본 표와 6만 번 견주어 확인했다. 여기서는 그 지도로 은송까지 실제로 걸어 본다"""
+    out = _as_emerald("""
+from types import SimpleNamespace as N
+from pokemon_ai import puzzles_emerald as p, story_emerald as s
+from pokemon_ai.pathing import MapGrid, STEP
+rows = '#################### ####03############## ##3303########000### ##3#03####333#000### ##3#33033333333333## ##3#33#######03333## #33##0############## #33##303#####33333## #3303333#0###33333## #3###033000##33333## #3####33333##33333## #########0###33333## #######333########## #######3#0###33333## ####3##303###33333## ####3##33####33333## ####30333####33333## ##3333#0############ ##3#0303#####33333## ##303########33333## ##333########30330## ##333##333#333#03### ###030333303330030## ####0333#####03333## ###############00###'.split()
+jump = {(13, 6): 59, (14, 6): 59, (15, 6): 59, (16, 6): 59, (17, 6): 59, (13, 12): 59, (14, 12): 59, (15, 12): 59, (16, 12): 59, (17, 12): 59, (13, 17): 59, (14, 17): 59, (15, 17): 59, (16, 17): 59, (17, 17): 59}
+b = [0x400 | 100 + jump[(x, y)] if (x, y) in jump else 0x400 | 2 if c == "#" else int(c, 16) << 12 | 1 for y, r in enumerate(rows) for x, c in enumerate(r)]
+g = MapGrid(20, 25, b, {100 + v: v for v in jump.values()})
+people = {(15, 2), (4, 14), (10, 10), (5, 17), (9, 8), (15, 21), (4, 23), (1, 10)}
+start = (1, 2, 1, 1, 0, 0, 0, 2)
+r = p.routes("FortreeCity_Gym", g, 15, 24, people, 3, start)
+x, y, z, o, turned, sp = 15, 24, 3, start, 0, p._spins(g)
+for d in r[(15, 3)]:
+    nx, ny, z = g.step(x, y, z, *STEP[d], people)
+    new = o if abs(nx - x) + abs(ny - y) > 1 else p.push(o, d, nx, ny, sp)
+    assert new, (x, y, d)
+    turned += new != o; x, y, o = nx, ny, new
+print((x, y), turned > 4, len(r[(15, 3)]) > len(g.routes(15, 24, people)[(15, 3)]))
+print((15, 3) in p.routes("FortreeCity_Gym", g, 13, 7, people, 3, (2, 3, 2, 1, 0, 3, 1, 3)), (15, 24) in p.routes("FortreeCity_Gym", g, 13, 7, people, 3, (2, 3, 2, 1, 0, 3, 1, 3)))
+mem = N(u32=lambda a: 0, var=lambda sb, v: {0x4000: 0x0201, 0x4001: 0x0101, 0x4002: 0, 0x4003: 0x0200}[v])
+print(p.read_gates(mem, "FortreeCity_Gym") == start, p.read_gates(mem, "Route101"))
+st = N(map_name="FortreeCity_Gym", x=13, y=7, in_battle=False, in_intro=False, party=[], badges=[], money=0, bag={}, story={"pokedex": True}, nearby=[], puzzle={"gates_shut": True})
+print(s.now_line("winona", st)[:32]); st.puzzle = {}; print(s.now_line("winona", st)[:14])
+""")
+    assert out[-5:] == ["(15, 3) True True", "False True", "True None", "the gates are turned the wrong w", "go_to Winona a"], out[-5:]
+
+
+def test_moves_that_cannot_attack_freely_do_not_keep_a_slot():
+    """늪짱이가 참기를, 가보리가 노말 기술 셋을 남기고 다른 타입을 지웠다 (에메랄드 레벨업 모의)"""
+    from types import SimpleNamespace as N
+    from pokemon_ai import advisor as a
+    from pokemon_ai.gamedata import MOVES
+    ids = {m[0]: i for i, m in MOVES.items()}
+    def mon(sid, *names):
+        return N(species_id=sid, level=30, moves=[N(id=ids[n], name=n, type=MOVES[ids[n]][1], power=MOVES[ids[n]][2], pp=9) for n in names])
+    assert a._forget_choice(mon(259, "TACKLE", "BIDE", "MUD SHOT", "WATER GUN"), ids["TAKE DOWN"], None)[0] == "BIDE"
+    assert a._forget_choice(mon(304, "TACKLE", "HEADBUTT", "MUD SLAP", "METAL CLAW"), ids["TAKE DOWN"], None)[0] == "TACKLE"
+    assert a.move_value(ids["BIDE"], ()) < a.move_value(ids["MUD SLAP"], ())
+
+
 def test_emerald_stage_changes_do_not_crash(tmp_path):
     """피드백 CRASH game2: 'Stage' object has no attribute 'goal'. 모든 단계로 넘어가 본다"""
     out = _as_emerald(f"""
