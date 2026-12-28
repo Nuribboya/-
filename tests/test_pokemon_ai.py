@@ -13343,6 +13343,33 @@ pet.y, pet.x = 46, 7; print(repr(a._hoenn_scene(pet)))
     assert out[8] == "went through the next door of the gym [7, 46] ['UP', 'A', 'A']" and out[9] == "''"
 
 
+def test_emerald_uses_its_own_ports(tmp_path):
+    """피드백: 에뮬레이터를 끈 뒤에도 파이어레드 AI 창이 8888 에 다시 붙으려 했다 -> 에메랄드는 9088 부터. 두 게임을 같이 켜지 않는다"""
+    out = _as_emerald(f"""
+from pathlib import Path
+from pokemon_ai import autostart as a, winkeys
+import sys
+log = []
+class Box:
+    def start(self, name, cmd): log.append(cmd)
+    def wait_forever(self): return 0
+a.OneWindow, a.ensure_ollama, a.warn_if_cpu, a.save_config, a.time.sleep = Box, lambda u: True, lambda *x: None, lambda c: None, lambda n: None
+a.emerald_setup = lambda root, path, count: ["emu.exe", "a", "b"]
+a.wait_port, a.count_games = lambda port, t: log.append(port) or True, lambda port: 2
+a.subprocess.Popen = lambda cmd, **k: log.append(cmd)
+a.BASE = Path({str(tmp_path)!r})
+exe = a.BASE / "gbaemu.exe"; exe.write_bytes(b"x")
+a.port_open = lambda port: False
+print(a.run_autostart(emu=str(exe), emu_args="--stream --ai", workdir_root="run"), log[0], log[1])
+print([c[c.index("--port") + 1] for c in log if isinstance(c, list) and "--port" in c], [c[c.index("--screen-port") + 1] for c in log if isinstance(c, list) and "--screen-port" in c], winkeys.BASE_PORT)
+a.port_open = lambda port: port == 8888
+log.clear(); print(a.run_autostart(emu=str(exe), workdir_root="run"), log)
+""")
+    assert out[-4].endswith("0 ['emu.exe', 'a', 'b', '--stream', '--ai', '--ai-port', '9088'] 9088")
+    assert out[-3] == "['9088', '9089'] ['9087'] 9088"
+    assert "Esc" in out[-2] and out[-1] == "1 []"
+
+
 def test_new_runs_skip_the_zapdos_trip(tmp_path, monkeypatch, plan):
     from pokemon_ai import guide
     zap = next(s for s in guide.STAGES if s.key == "zapdos")

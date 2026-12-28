@@ -350,6 +350,7 @@ def emerald_setup(root: Path, exe: Path, count: int) -> list[str] | None:
 
 
 EMERALD_GAMES = 4
+FIRERED_PORT, EMERALD_PORT = 8888, 9088
 
 
 def running_game(port: int) -> str:
@@ -391,6 +392,13 @@ def run_autostart(mode: str = "free", count: int = 0, base_port: int = 8888, emu
     if R.name == "emerald":                      # 기록, 세이브, 교훈을 파이어레드와 섞지 않는다
         home = Path(workdir_root) if Path(workdir_root).is_absolute() else BASE / workdir_root
         workdir_root = str(home / "emerald")
+        if base_port == FIRERED_PORT:            # 닫지 않은 파이어레드 AI 창이 에메랄드에 다시 붙어 키를 누르지 않게 번호를 다르게 쓴다
+            base_port = EMERALD_PORT
+            emu_args = f"{emu_args} --ai-port {base_port}"
+    other = FIRERED_PORT if base_port == EMERALD_PORT else EMERALD_PORT
+    if base_port in (FIRERED_PORT, EMERALD_PORT) and port_open(other):
+        print("먼저 켠 에뮬레이터가 아직 켜져 있습니다. 그 창을 Esc 로 끄고 다시 실행해 주세요.")
+        return 1
     if port_open(base_port):
         code = running_game(base_port)
         if code and R.code not in code:

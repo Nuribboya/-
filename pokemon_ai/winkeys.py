@@ -15,8 +15,10 @@ import tempfile
 import time
 from contextlib import contextmanager
 
+from .rom import R
+
 GBAEMU_TITLE = "나만의 GBA"
-BASE_PORT = 8888          # autostart: 판 i 는 포트 8888 + i - 1
+BASE_PORT = 9088 if R.name == "emerald" else 8888          # autostart: 판 i 는 포트 BASE_PORT + i - 1
 VK_F3, VK_P = 0x72, 0x50
 
 
