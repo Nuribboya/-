@@ -14065,6 +14065,22 @@ print(line("LavaridgeTown", 10, 8)); print(line("Route112_CableCarStation", 6, 4
     assert "fight what appears" in out[3] and "go_to Route112" in out[4] and "Lavaridge" in out[4], out
 
 
+def test_emerald_goes_to_flannery_when_the_team_can_win():
+    """피드백 16:54: game3 는 늪짱이로 이미 이기는데 썬더라이를 훈련하고 있었고, game1 은 마릴리가 있어야 이긴다"""
+    out = _as_emerald("""
+from types import SimpleNamespace as N
+from pokemon_ai import entry_plan as p, entry_emerald as e
+def low(game, chimney, *party):
+    p.WANT = e.PLANS[game]; p.supporting(["Stone", "Dynamo"], {"pokedex": 1, "chimney": chimney})
+    return [m.species for m in p.low(N(party=[N(species=s, species_id=e._ID[s], level=l) for s, l in party]), "flannery")]
+print(low(3, 1, ("MARSHTOMP", 32), ("ARON", 24), ("ELECTRIKE", 24), ("MARILL", 5)), low(4, 1, ("MARSHTOMP", 31), ("ARON", 27), ("SWABLU", 18), ("MARILL", 8)))
+print(low(2, 1, ("COMBUSKEN", 35), ("ELECTRIKE", 25), ("AZUMARILL", 21)), low(2, 1, ("COMBUSKEN", 35), ("ELECTRIKE", 25), ("MARILL", 9)))
+team = (("GROVYLE", 25), ("HARIYAMA", 27), ("ARON", 24), ("MARILL", 5))
+print(low(1, 0, *team), low(1, 1, *team), low(1, 1, *team[:3], ("AZUMARILL", 18)))
+""")
+    assert out == ["[] []", "[] ['MARILL']", "[] ['MARILL'] []"], out
+
+
 def test_did_not_learn_text_is_closed_with_a_button():
     """피드백 15:24 (game3 STUCK): 2:2 배틀에서 'ZIGZAGOON did not learn SAND ATTACK' 만 여섯 번"""
     from types import SimpleNamespace as N

@@ -60,7 +60,7 @@ STONE_PRICE = 2100
 
 FLOORS_FOR: dict = {}      # (단계, 계열) -> 그 포켓몬만 다른 기준
 DRILLS: dict = {}          # 단계 -> (맵, 걸을 줄, 횟수)
-SUPPORT: dict = {}         # (스타팅 계열, 배지) -> 그 배지를 딸 때까지만 함께 키울 도우미 계열
+SUPPORT: dict = {}         # (스타팅 계열, 배지) -> (그 배지를 딸 때까지만 함께 키울 도우미 계열, 이 이야기 뒤부터)
 SUPPORT_NOW: tuple = ()    # 지금 함께 키우는 도우미 (supporting 이 채운다)
 HELPERS: dict = {}         # 계열 -> 맡을 비전기술. 잡기만 하고 키우지 않는다 (에메랄드)
 NEW_GAME = ("PalletTown",)
@@ -180,9 +180,9 @@ def line_of(species_id: int) -> int | None:
     return next((f for f in (*WANT, *SUPPORT_NOW) if species_id in LINES[f]), None)
 
 
-def supporting(badges) -> None:
+def supporting(badges, story) -> None:
     global SUPPORT_NOW
-    SUPPORT_NOW = tuple(f for (start, badge), f in SUPPORT.items() if WANT[:1] == (start,) and badge not in badges)
+    SUPPORT_NOW = tuple(f for (start, badge), (f, after) in SUPPORT.items() if WANT[:1] == (start,) and badge not in badges and story.get(after))
 
 
 def names() -> set:

@@ -82,7 +82,7 @@ MART_SECOND = {"LilycoveCity_DepartmentStore_2F": (
 
 def read(mem, st, sb1: int) -> None:
     """VARS 를 st.story 에 적는다"""
-    entry_plan.supporting(st.badges)
+    entry_plan.supporting(st.badges, st.story)
     if not st.in_intro:
         for name, var in VARS.items():
             st.story[name] = mem.var(sb1, var)

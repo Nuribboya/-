@@ -47,10 +47,16 @@ FLOORS_FOR = {("roxanne", F["BLAZIKEN"]): 16, ("roxanne", F["AZUMARILL"]): 12, (
               ("wattson", F["SCEPTILE"]): 24, ("wattson", F["HARIYAMA"]): 24, ("wattson", F["BLAZIKEN"]): 28,
               # 110번도로 라이벌 모의전 (약 없이): 늪짱이 Lv22 + 가보리 Lv18 76%, Lv20 99% / 나무돌이 팀 Lv20 0%, Lv23 + Lv21 둘 80%
               ("rival110", F["SWAMPERT"]): 22, ("rival110", F["AGGRON"]): 20, ("rival110", F["SCEPTILE"]): 23,
-              ("rival110", F["HARIYAMA"]): 21, ("rival110", F["BLAZIKEN"]): 28}
-# 스타팅이 불리한 관장 앞에서만 함께 키우는 도우미: (스타팅 계열, 배지) -> 계열. 모의전 (원규, 4000판): 영치코 Lv20 혼자 9%,
+              ("rival110", F["HARIYAMA"]): 21, ("rival110", F["BLAZIKEN"]): 28,
+              # 민지 모의전 (3000판). 피드백 16:54: 산길에서 한 시간에 1레벨씩 크고 있었는데, 늪짱이 Lv32 팀은 이미 98%, 영치코 Lv35 +
+              # 마릴리 Lv21 은 98% (약 4개) 였다. 나무돌이 팀은 Lv30 에도 45% 지만 마릴리 Lv18 을 앞세우면 80%대
+              ("flannery", F["SWAMPERT"]): 30, ("flannery", F["BLAZIKEN"]): 34, ("flannery", F["AZUMARILL"]): 18,
+              ("flannery", F["MANECTRIC"]): 23, ("flannery", F["AGGRON"]): 24, ("flannery", F["ALTARIA"]): 18,
+              ("flannery", F["SCEPTILE"]): 25}
+# 스타팅이 불리한 관장 앞에서만 함께 키우는 도우미: (스타팅 계열, 배지) -> (계열, 이 이야기 뒤부터). 모의전 (원규, 4000판): 영치코 Lv20 혼자 9%,
 # 물대포 (Lv10) 를 배운 마릴 Lv12 를 앞세우면 71%
-SUPPORT = {(F["BLAZIKEN"], "Stone"): F["AZUMARILL"]}
+SUPPORT = {(F["BLAZIKEN"], "Stone"): (F["AZUMARILL"], "pokedex"), (F["BLAZIKEN"], "Heat"): (F["AZUMARILL"], "chimney"),
+           (F["SCEPTILE"], "Heat"): (F["AZUMARILL"], "chimney")}
 # 기준에 못 미치면 도는 풀숲: 단계 -> (맵, 걸을 줄, 이만큼만). 그 관장 마을 옆에서 레벨이 가장 맞는 곳 (줄은 map.bin 에서 걸어서 닿는지 확인)
 DRILLS = {
     "roxanne": ("Route116", _row(5, 13, 14), 40),                # Lv6~8, 금탄시티 옆
