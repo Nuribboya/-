@@ -877,6 +877,9 @@ class BattleMixin:
         return ("All your Pokemon fainted, so this battle is lost. The text after it did not end "
                 f"[screen {self._ctrl_screen(0)}, script {self._script_at():08X}].")
 
+    # 피드백(에메랄드 game3, 철구): 늪짱이 25/67 (37%) 이 35% 에 안 걸려 고급상처약 4개를 남기고 졌다 -> 관장전은 반에서.
+    # 모의전 승률 (철구 Lv21 / 암페어 영치코 Lv28): 35% 에서 79 / 76, 50% 에서 87 / 83, 60% 에서 70 / 81
+    BOSS_HEAL_AT = 0.5
     BATTLE_HEAL_AT, BATTLE_HEAL_MAX = 0.35, 8      # 피드백(3회차 game4): 독수전에서 8개를 사 가서 6개만 쓰고 짐
 
     def _next_hit_kills(self, st) -> bool:
@@ -911,7 +914,8 @@ class BattleMixin:
         # 피드백(3회차 game4, 챔피언로드): 마비된 BLASTOISE 가 턴을 계속 쉬며 MAROWAK 에게 72 -> 7
         fixes = CURES.get((me.status or "")[:3], ()) if has_status(me, "PAR", "SLP", "FRZ") else ()
         sick = bool(fixes and bag_count(st, fixes) and foe.hp > foe.max_hp * 0.25)
-        if not sick and not self._next_hit_kills(st) and (me.hp >= me.max_hp * self.BATTLE_HEAL_AT or foe.hp <= foe.max_hp * 0.25):
+        at = self.BOSS_HEAL_AT if R.name == "emerald" and boss_battle(st) else self.BATTLE_HEAL_AT
+        if not sick and not self._next_hit_kills(st) and (me.hp >= me.max_hp * at or foe.hp <= foe.max_hp * 0.25):
             return ""
         # 피드백(game3, 실프 라이벌): BLASTOISE 가 쓰러진 뒤 GLOOM/GOLBAT 이 '가장 센 포켓몬' 이 아니라서 고급상처약 3개를
         # 남기고, 상대 마지막 GROWLITHE 39/87 앞에서 짐 -> 살아 있는 포켓몬 중에서 가장 세면 쓴다

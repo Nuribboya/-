@@ -14008,6 +14008,24 @@ for m, hp, helper in (("DewfordTown", 85, 100), ("DewfordTown", 95, 100), ("Dewf
                    "['Route109', 'DewfordTown', 'Route104_MrBrineysHouse']", "wattson brawly", "True", "False", "False", "True", "False"], out
 
 
+def test_emerald_leader_battles_use_potions_at_half_hp():
+    """피드백(game3): 철구전에서 늪짱이 25/67 (37%) 이 고급상처약 4개를 남기고 쓰러졌다"""
+    out = _as_emerald("""
+from types import SimpleNamespace as N
+from pokemon_ai import agent, entry_emerald as e, entry_plan as p
+def mon(sp, lv, hp, top, moves=()): return N(species=sp, species_id=e._ID[sp], level=lv, hp=hp, max_hp=top, status="", moves=list(moves), ability=0, types=("WATER",))
+hit = [N(id=55, name="WATER GUN", type="WATER", power=40, pp=20, max_pp=25)]
+def said(where, hp, foe=N(species="MEDITITE", species_id=1, level=16, hp=37, max_hp=37, status="", moves=[])):
+    me = mon("MARSHTOMP", 21, hp, 67, hit); a = object.__new__(agent.Agent); a.do_heal = lambda w: "healed"
+    return bool(a._battle_heal(N(map_name=where, battle_player=me, battle_enemy=foe, party=[me], battle_kind="trainer", bag={"Items": [("SUPER POTION", 4)]}, foe_trainer=0)))
+print(said("DewfordTown_Gym", 25), said("DewfordTown_Gym", 40), said("Route110", 25), said("Route110", 20))
+p.WANT = e.PLANS[2]; print(p.floor_of(mon("COMBUSKEN", 24, 1, 1), "wattson"))
+p.WANT = e.PLANS[1]; print([p.floor_of(mon(n, 20, 1, 1), "wattson") for n in ("GROVYLE", "MAKUHITA", "ARON")])
+p.WANT = e.PLANS[3]; print(p.floor_of(mon("MARSHTOMP", 24, 1, 1), "wattson"))
+""")
+    assert out == ["True False False True", "28", "[24, 24, 21]", "21"], out
+
+
 def test_emerald_stage_changes_do_not_crash(tmp_path):
     """피드백 CRASH game2: 'Stage' object has no attribute 'goal'. 모든 단계로 넘어가 본다"""
     out = _as_emerald(f"""
