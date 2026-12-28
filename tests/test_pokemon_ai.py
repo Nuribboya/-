@@ -4842,6 +4842,8 @@ def test_map_edge_skips_rows_where_the_next_map_is_a_wall():
     assert tiles == [(47, 20), (47, 21), (47, 22)]
     g.beyond = {(48, y): 1 << 10 for y in range(-1, 41)}            # 전부 막혀 있으면 (잘못 읽음) 예전처럼
     assert len(edge_tiles(g, "EAST")[0]) == 40
+    g.beyond = {(48, y): (0x3000 if 30 <= y < 35 else 0x3FF) for y in range(-1, 41)}      # 0x3FF = 연결된 맵이 없는 칸
+    assert edge_tiles(g, "EAST")[0] == [(47, y) for y in range(30, 35)]
 
 
 def test_koga_detour_for_tm27_return_when_the_strong_mon_has_no_neutral_move():
@@ -13506,7 +13508,8 @@ def ride(start, to, menu, slow, trip=5, line=None, talk=True):
             if pick: g.dest, g.sail = pick, trip
             else: g.locked = False
     a.bridge, a.do_go_to, a._here = N(press=press, wait=lambda n: None), go, lambda: g.here
-    a.mem = N(u8=lambda at: int(at == rom.R.FIELD_LOCKED and g.locked))
+    a.mem = N(u8=lambda at: int(at == rom.R.FIELD_LOCKED and g.locked), r=N(read=lambda at, n: bytes(n)))
+    a._position = lambda: (0, 0, 5, 4)
     e = next(e for e in world.world()[start][0] if e.to == to)
     guide.current, guide.now_line = lambda st: (0, N(key="x")), lambda k, st: line or world.line(e) + " (on the way to X)"
     st = N(map_name=start, in_intro=False, in_battle=False, story=dict(pokedex=True, petalburg_gym=2, letter=menu is not None), party=[1])
@@ -13521,6 +13524,44 @@ print(ride(DEW, SLATE, [HOUSE, SLATE, ""], 2, line="your team is hurt, heal firs
 print(ride(DEW, SLATE, [HOUSE, SLATE, ""], 2, talk=False))
 """)
     assert out[-2:] == ["('', 'DewfordTown', 0, 0)", "('', 'DewfordTown', 3, 1)"], out[-2:]
+
+
+def test_emerald_catches_mr_briney_walking_around():
+    """피드백 09:55 (game4): 브리니가 집 안을 돌아 A 가 허공에 눌렸고, 세 번 실패하자 다시는 배를 타려 하지 않았다"""
+    out = _as_emerald("""
+import struct
+from types import SimpleNamespace as N
+from pokemon_ai import agent
+from pokemon_ai.firered import G_OBJECT_EVENTS
+from pokemon_ai.rom import R
+LOOP = [(9, y) for y in range(3, 6)] + [(x, 6) for x in range(9, 6, -1)] + [(6, y) for y in range(6, 3, -1)] + [(x, 3) for x in range(6, 9)]
+def catch(me, start, loop=LOOP):
+    g = N(i=start, t=0, face="UP", locked=False)
+    def run(n):
+        for _ in range(n):
+            g.t += 1
+            if g.t % 16 == 0 and not g.locked and loop[(g.i + 1) % len(loop)] != me: g.i = (g.i + 1) % len(loop)
+    def press(b, hold=0, wait=0):
+        if b == "A":
+            dx, dy = {"UP": (0, -1), "DOWN": (0, 1), "LEFT": (-1, 0), "RIGHT": (1, 0)}[g.face]
+            g.locked = g.locked or loop[g.i] == (me[0] + dx, me[1] + dy)
+        else: g.face = b
+        run(hold + wait)
+    def read(at, n):
+        if at == R.FIELD_LOCKED: return bytes([g.locked])
+        assert at == G_OBJECT_EVENTS
+        raw = bytearray(n)
+        for k, (gfx, (x, y), player) in enumerate(((0, me, 1), (30, loop[g.i], 0), (98, (7, 5), 0))):      # 98 = 갈매기
+            raw[k * 0x24], raw[k * 0x24 + 2], raw[k * 0x24 + 5] = 1, player, gfx
+            struct.pack_into("<hh", raw, k * 0x24 + 0x10, x + 7, y + 7)
+        return bytes(raw)
+    a = object.__new__(agent.Agent); a.bridge = N(press=press, wait=run)
+    a.mem = N(u8=lambda at: read(at, 1)[0], r=N(read=read)); a._position = lambda: (17, 0, *me); a._facing = lambda: g.face
+    return a._catch_walker()
+print(all(catch(me, i) for me in ((9, 4), (6, 5), (8, 4), (7, 3), (5, 4), (10, 5)) for i in range(len(LOOP)) if LOOP[i] != me))
+print(catch((2, 7), 0))
+""")
+    assert out[-2:] == ["True", "False"], out[-2:]
 
 
 def test_emerald_does_not_count_on_a_boat_that_is_not_there():
@@ -13538,7 +13579,7 @@ for m in ("Route104", "Route104_MrBrineysHouse"):
 s._open_exits = lambda st: {(e.x, e.y): 0 for e in s.world.world()["Route104"][0] if e.y >= 38} if st.map_name == "Route104" else None
 assert "PetalburgCity" in guide.now_line("roxanne", at("Route104", 8))        # 실제로 묶인 남쪽 절반: 북쪽 끝은 안 닿는다
 print(s.way(at("RustboroCity"), {"DewfordTown"})); print(s.way(at("Route104_MrBrineysHouse", pokenav=True), {"DewfordTown"}))
-print(s.way(at("DewfordTown", pokenav=True), {"SlateportCity"}).startswith("go to x=12, y=9, talk to MR. BRINEY and sail to SLATEPORT"))
+print(s.way(at("DewfordTown", pokenav=True), {"SlateportCity"}).startswith("go_to person at x=12, y=9, talk to MR. BRINEY and sail to SLATEPORT"))
 print(s.way(at("DewfordTown", pokenav=True, letter=True), {"SlateportCity"}))
 print(s.way(at("Route112_CableCarStation"), {"MtChimney"})); print(s.way(at("Route112_CableCarStation", meteor=True), {"MtChimney"}))
 """)

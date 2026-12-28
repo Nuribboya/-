@@ -132,7 +132,10 @@ class HoennMixin:
         A 만 누르면 거절한다 (위로 갈 곳을 고른다. 항목이 3개 이하라 끝에서 돌지 않는다). 예/아니오는 예에서 시작해 UP 이 무해하다"""
         from . import guide, world
         rides = [e for e in world.world().get(st.map_name, ([], {}))[0] if e.how.startswith("ride: talk")]
-        if not rides or self.__dict__.setdefault("_ride_fails", 0) >= 3:
+        if not rides:
+            return ""
+        if self.__dict__.setdefault("_ride_fails", 0) >= 3:            # 세 번 안 되면 몇 번 모델에게 맡겼다가 다시 해 본다
+            self._ride_fails = self._ride_fails + 1 if self._ride_fails < 10 else 0
             return ""
         _i, stage = guide.current(st)
         line = guide.now_line(stage.key, st) if stage else ""
@@ -141,9 +144,12 @@ class HoennMixin:
             return ""
         # 무로마을 메뉴는 등화 / 잿빛 / 그만 이고 커서는 그만: 잿빛은 꼭 한 칸 위. 편지를 전하기 전에는 '등화로 돌아갈래?' (예) 만 묻는다
         keys = ("UP", "UP", "UP", "A") if to.to.endswith("BrineysHouse") and st.story.get("letter") else ("UP", "A")
+        locked = lambda: bool(self.mem.u8(R.FIELD_LOCKED))
         for _ in range(3):
-            if "pressed A" not in self.do_go_to(f"person at x={to.x}, y={to.y}"):
-                break
+            if not locked():
+                self.do_go_to(f"person at x={to.x}, y={to.y}")
+            if not locked() and not self._catch_walker():
+                continue
             # 거절되면 잠금이 풀린 채 제자리: 순서를 한 칸 밀어 (메뉴가 뜨자마자 A 가 걸린 것) 다시 말 건다. 타면 지나는 길마다 맵이 바뀌고 내려서야 풀린다
             self._press_while_not(lambda: self._here() in (st.map_name, to.to) and not self.mem.u8(R.FIELD_LOCKED), keys, 400)
             keys = keys[1:] + keys[:1]
@@ -152,6 +158,27 @@ class HoennMixin:
                 return f"rode to {to.to}"
         self._ride_fails += 1
         return ""
+
+    def _catch_walker(self) -> bool:
+        """돌아다니는 사람이 옆에 오면 그쪽을 보고 말을 건다. 말이 걸리면 True.
+        피드백(game4): 브리니가 집 안을 네모나게 돌아 (pret WALK_SEQUENCE) 도착해서 누른 A 가 허공에 눌렸다. 우리가 길에 서 있으면 앞에서 멈춘다"""
+        from .firered import G_OBJECT_EVENTS, MAP_OFFSET, OBJECT_EVENT_COUNT, OBJECT_EVENT_SIZE as SIZE, gfx_name
+        for _ in range(45):
+            if self.mem.u8(R.FIELD_LOCKED):
+                return True
+            x, y = self._position()[2:]
+            raw, face = self.mem.r.read(G_OBJECT_EVENTS, SIZE * OBJECT_EVENT_COUNT), ""
+            for o in (raw[k:k + SIZE] for k in range(0, len(raw), SIZE)):
+                if o[0] & 1 and not o[2] & 1 and not o[1] >> 5 & 1 and gfx_name(o[5]) == "person":
+                    ox, oy = (v - MAP_OFFSET for v in struct.unpack_from("<hh", o, 0x10))
+                    face = next((d for d, (dx, dy) in STEP.items() if (x + dx, y + dy) == (ox, oy)), "") or face
+            if not face:
+                self.bridge.wait(8)
+                continue
+            if self._facing() != face:
+                self.bridge.press(face, hold=4, wait=4)
+            self.bridge.press("A", hold=4, wait=16)
+        return bool(self.mem.u8(R.FIELD_LOCKED))
 
     def _petalburg_door(self, st) -> str:
         """등화도시 체육관: 이긴 방의 다음 문을 연다 (문 앞에서 A, '들어가겠습니까?' 에 YES). 다쳤으면 먼저 나가서 회복한다"""

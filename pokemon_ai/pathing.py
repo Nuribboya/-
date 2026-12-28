@@ -295,7 +295,10 @@ def edge_tiles(grid: MapGrid, direction: str) -> tuple[list[tuple[int, int]], st
         tiles, d, out = [(grid.w - 1, y) for y in range(grid.h)], "RIGHT", (1, 0)
     beyond = getattr(grid, "beyond", {}) or {}
     if beyond:
-        open_ = [(x, y) for x, y in tiles if not (beyond.get((x + out[0], y + out[1]), 0) >> 10 & 3)]
+        # 피드백(에메랄드 game1): 106번도로 (48,19) 아래는 연결된 맵이 없는 칸 (pret offset 60: 무로마을은 x=60 부터).
+        # 게임은 그런 칸을 MAPGRID_UNDEFINED (0x3FF) 로 채우고 막힌 것으로 본다
+        shut = lambda b: b == 0x3FF or b >> 10 & 3
+        open_ = [(x, y) for x, y in tiles if not shut(beyond.get((x + out[0], y + out[1]), 0))]
         if open_:
             tiles = open_
     return tiles, d

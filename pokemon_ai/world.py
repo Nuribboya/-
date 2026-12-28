@@ -91,7 +91,7 @@ def line(e: Exit) -> str:
     if e.how == "emerge":
         return f"go to x={e.x}, y={e.y} and press B to come up to the surface."
     if e.how.startswith("ride: "):
-        return f"go to x={e.x}, y={e.y}, {e.how[6:]}."
+        return f"go_to person at x={e.x}, y={e.y}, {e.how[6:]}."
     if e.how == "hole":
         return f"go to x={e.x}, y={e.y}: the cracked floor breaks and you fall to {e.to}, which is the way."
     return f"go_to {e.to} at x={e.x}, y={e.y}."
