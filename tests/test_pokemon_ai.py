@@ -14034,15 +14034,17 @@ def test_emerald_mt_chimney_is_left_by_cable_car_while_magma_is_there():
     """피드백 15:24 (game2 STUCK): 다치자 막힌 산길로 내려가라고 해서 정류장을 드나들었다"""
     out = _as_emerald("""
 from types import SimpleNamespace as N
-from pokemon_ai import story_emerald as s, world
-centers = {m for m in world.world() if m.endswith("_PokemonCenter_1F")}
+from pokemon_ai import story_emerald as s, entry_emerald as e
 for done in (0, 1):
     for where, x, y in (("MtChimney", 12, 16), ("MtChimney_CableCarStation", 6, 4), ("Route112_CableCarStation", 6, 4)):
         st = N(map_name=where, x=x, y=y, badges=["Stone", "Knuckle", "Dynamo"], story={**{k: 1 for k in s.STORY_FLAGS}, "chimney": done}, nearby=[], puzzle={}, party=[], bag={})
-        print(s.way(st, centers, rides=False))
+        st.party = [N(species="COMBUSKEN", species_id=e._ID["COMBUSKEN"], level=33, hp=0, max_hp=92, status="", ability=0, types=("FIRE",), moves=[N(id=52, name="EMBER", power=40, pp=20, type="FIRE")])]
+        st.in_battle, st.in_intro, st.money, st.heal_map = False, False, 900, "MauvilleCity"
+        print(s.now_line("flannery" if done else "chimney", st))
 """)
     assert "go_to MtChimney_CableCarStation" in out[0] and "ride the CABLE CAR" in out[1] and "go_to Route112 " in out[2], out
-    assert "JaggedPass" in out[3], out
+    # 피드백 16:20 (game2): 두목을 이긴 뒤에도, 많이 다쳤으면 트레이너가 있는 산길 말고 케이블카로
+    assert "go_to MtChimney_CableCarStation" in out[3] and "ride the CABLE CAR" in out[4] and "go_to Route112 " in out[5], out
 
 
 def test_emerald_trains_for_flannery_above_lavaridge():

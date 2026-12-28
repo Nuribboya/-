@@ -236,7 +236,7 @@ def way(st, goals, rides: bool = True, skip=lambda e: False) -> str:
         if (e.to, e.land_y) in (("JaggedPass", 5), ("MtChimney", 41)):
             return not st.story.get("chimney")
         need = next((f for k, f in RIDE_NEEDS.items() if e.how.startswith("ride: talk") and k in e.how), "")
-        down = "CABLE CAR" in e.how and not st.story.get("chimney")          # 굴뚝산에서 회복하러 내려갈 길은 이것뿐
+        down = "CABLE CAR" in e.how and (not st.story.get("chimney") or st.map_name.startswith("MtChimney"))      # 회복하러 내려갈 때
         return bool(need) and not ((rides or down) and st.story.get(need))
     have, seen = caps(st), _open_exits(st)
     for exits in (seen, None) if seen is not None else (None,):
@@ -361,7 +361,10 @@ def now_line(stage_key: str, st) -> str:
             return "your team is hurt: go_to Nurse, press A and heal."
         centers = {m for m in world.world() if m.endswith("_PokemonCenter_1F")}
         # 피드백 08:22 (game2/3): 104번도로에서 다치자 아직 없는 배로 무로마을 센터에 가라고 해 빈 브리니 집을 드나들었다
-        if back := way(st, centers, rides=False):
+        # 피드백 16:20 (game2): 마적을 이긴 뒤 영치코가 기절한 채 산길로 내려가다 트레이너에게 전멸했다 ($7300 의 절반을 잃음)
+        # -> 많이 다쳤으면 굴뚝산에서는 트레이너가 없는 케이블카로 내려간다
+        top = here.startswith("MtChimney")
+        if back := way(st, centers, rides=False, skip=lambda e: top and e.to == "JaggedPass"):
             return "your team is hurt, heal first: " + back
     # 피드백(game4): 잿빛시티 센터에 안 들러서, 라이벌에게 지고 무로마을에서 깨어나 배를 다시 탔다. 들어가기만 하면 깨어나는 곳이 바뀐다
     # 피드백 14:16 (game4): 보라시티 센터도 안 들러서, 암페어에게 지고 잿빛시티에서 깨어났다 -> 관장이 있는 마을마다
