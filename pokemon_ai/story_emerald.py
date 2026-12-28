@@ -8,11 +8,14 @@ from __future__ import annotations
 
 from typing import Callable, NamedTuple
 
-from . import entry_plan, world
+from . import entry_plan, puzzles_emerald, world
 from .rom import R
 
 BADGE_NAMES = ["Stone", "Knuckle", "Dynamo", "Heat", "Balance", "Feather", "Mind", "Rain"]
 STORY_FLAGS = {
+    # 등화도시 체육관 방마다 있는 트레이너 (TRAINER_FLAGS_START 0x500 + opponents.h 번호)
+    "gym_randall": 0x547, "gym_parker": 0x548, "gym_george": 0x549, "gym_berke": 0x54A, "gym_mary": 0x559, "gym_alexia": 0x55A,
+    "gym_jody": 0x55B,
     "starter": 0x860, "pokedex": 0x861, "rival103": 0x082, "goods_found": 0x08F, "goods_back": 0x090, "pokenav": 0x0BC, "letter": 0x0BD,
     "shipyard": 0x094, "goods_given": 0x095, "hm_cut": 0x089, "hm_smash": 0x06B, "hm_strength": 0x06A, "hm_surf": 0x07A, "hm_fly": 0x06E,
     "hm_dive": 0x07B, "hm_waterfall": 0x138, "meteor": 0x0CF, "chimney": 0x08B, "goggles": 0x0DD, "castform": 0x097, "scope": 0x11D,
@@ -126,14 +129,14 @@ STAGES: list[Stage] = [
     Stage("goods_given", "Give the goods to Captain Stern", _f("goods_given"), ("SlateportCity_OceanicMuseum_2F",),
           "go_to person at x=13, y=6 (Captain Stern) and press A, then beat the two Team Aqua grunts.", 15),
     Stage("wattson", "Beat Wattson (Mauville City)", _badge("Dynamo"), ("MauvilleCity_Gym",),
-          "press the floor switches to turn off the electric gates, then go_to Wattson and press A. He uses Electric types: Ground moves are strong.", 24),
+          "go_to Wattson and press A. The path walks over the floor switches that open the electric gates. He uses Electric types: Ground moves are strong.", 24),
     Stage("smash", "Get HM06 Rock Smash", _f("hm_smash"), ("MauvilleCity_House1",), "go_to person at x=4, y=4 and press A to get HM06 ROCK SMASH."),
     Stage("meteor", "Follow Team Magma to Meteor Falls", _f("meteor"), ("MeteorFalls_1F_1R",), "walk toward the bridge and watch the scene."),
     Stage("chimney", "Stop Team Magma on Mt. Chimney", _f("chimney"), ("MtChimney",), "go_to Maxie and press A to battle.", 25),
     Stage("flannery", "Beat Flannery (Lavaridge Town)", _badge("Heat"), ("LavaridgeTown_Gym_1F",),
-          "find the way through the hot springs to Flannery. She uses Fire types: Water, Ground and Rock moves are strong.", 29),
+          "go_to Flannery and press A. She uses Fire types: Water, Ground and Rock moves are strong.", 29),
     Stage("norman", "Beat your father Norman (Petalburg City)", _badge("Balance"), ("PetalburgCity_Gym",),
-          "choose doors to reach Norman. He uses Normal types: Fighting moves are strong.", 31),
+          "go_to Norman and press A. He uses Normal types: Fighting moves are strong.", 31),
     Stage("surf", "Get HM03 Surf", _f("hm_surf"), ("PetalburgCity_WallysHouse",), "go_to person at x=3, y=4 (Wally's father) and press A to get HM03 SURF."),
     Stage("strength", "Get HM04 Strength", _f("hm_strength"), ("RusturfTunnel",),
           "break the rocks between the two people with ROCK SMASH and go_to person at x=23, y=5 to get HM04 STRENGTH."),
@@ -260,7 +263,10 @@ def opening(st) -> str:
 def now_line(stage: Stage, st) -> str:
     from .guide import _hurt
     here = st.map_name
-    if _hurt(st):
+    hurt = bool(_hurt(st))
+    if stage.key in ("norman", "flannery") and (line := puzzles_emerald.line(st, stage.key, hurt)):
+        return line
+    if hurt:
         if here.endswith("_PokemonCenter_1F"):
             return "your team is hurt: go_to Nurse, press A and heal."
         centers = {m for m in world.world() if m.endswith("_PokemonCenter_1F")}

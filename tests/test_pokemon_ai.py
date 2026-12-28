@@ -13299,6 +13299,50 @@ print(round(ss.progress(st), 2), advisor.next_gym(N(**{**st.__dict__, "badges": 
     assert out[5].startswith("0.0 Pick a starter |") and out[6] == "8.27 Roxanne"
 
 
+def test_emerald_gym_puzzles():
+    """전기문 (스위치를 밟으면 뒤바뀜), 온천 구멍, 등화도시의 문"""
+    out = _as_emerald("""
+from types import SimpleNamespace as N
+from pokemon_ai import agent, puzzles_emerald as p, story_emerald as s
+from pokemon_ai.pathing import MapGrid, STEP
+rows = '########## ########## ####..#### ####..#### ###....### ###....### ####..#### ########## ####..#... ......#... ......#... ####..#..# .......... .......### ...####### .......... .......... ##......## ##.#..#.## ##......## ##......##'.split()
+b = [0x3000 | (0x400 if c == "#" else 0) | 1 for r in rows for c in r]
+for x, y in p.SWITCHES: b[y * 10 + x] = 0x3000 | p.SWITCH_UP
+g = MapGrid(10, 21, b, {})
+plain, path = g.routes(4, 19, set()), p.routes("MauvilleCity_Gym", g, 4, 19, set())[(5, 3)]
+x, y, on, last = 4, 19, False, 0
+for d in path:                                    # 게임처럼 걸으며 벽을 다시 본다
+    x, y = x + STEP[d][0], y + STEP[d][1]
+    assert (rows[y][x] == "#") == (on and (x, y) in p.BEAMS), (x, y)
+    if p.SWITCHES.get((x, y), last) != last: on, last = not on, p.SWITCHES[(x, y)]
+print((5, 3) in plain, (x, y), last > 0)
+for xy in p.SWITCHES: b[xy[1] * 10 + xy[0]] = 0x3206
+print(p.mauville_routes(g, 4, 19, set()) == g.routes(4, 19, set()))
+base = dict(in_battle=False, in_intro=False, party=[], badges=["Stone", "Knuckle", "Dynamo"], money=0, bag={}, x=13, y=17)
+hot = N(**base, map_name="LavaridgeTown_Gym_1F", story={}, nearby=["EXIT LavaridgeTown_Gym_B1F at x=10, y=18 (walk: DOWN 1)", "EXIT LavaridgeTown_Gym_B1F at x=8, y=9 (walk: UP 8)"])
+print(p.line(hot, "flannery"))
+hot.nearby.append("Flannery at x=13, y=9 (walk: UP 7)"); print(repr(p.line(hot, "flannery")), len(p.HOLES[hot.map_name]) == len(set(p.HOLES[hot.map_name])))
+pet = N(**{**base, "y": 82, "x": 4}, map_name="PetalburgCity_Gym", story={"pokedex": True, "petalburg_gym": 6}, nearby=[])
+print(p.line(pet, "norman")); pet.story["gym_randall"] = True; print(p.line(pet, "norman")); print(p.line(pet, "norman", hurt=True))
+pet.y = 3; print(repr(p.line(pet, "norman"))); pet.y = 82
+class B:
+    log, at = [], [4, 82]
+    def press(self, k, hold=0, wait=0):
+        self.log.append(k)
+        if self.log[-3:] == ["UP", "A", "A"] and self.at == [1, 80]: self.at[:] = [7, 46]
+a = object.__new__(agent.Agent); a.bridge = B()
+a.mem = N(state=lambda: None, reach={(1, 80): ["LEFT"]})
+a._position = lambda: (0, 0, *B.at)
+a._walk_path = lambda path: B.at.__setitem__(slice(None), [1, 80])
+print(a._hoenn_scene(pet), B.at, B.log)
+pet.y, pet.x = 46, 7; print(repr(a._hoenn_scene(pet)))
+""")
+    assert out[0] == "False (5, 3) True" and out[1] == "True"
+    assert out[2].startswith("go_to LavaridgeTown_Gym_B1F at x=8, y=9") and out[3] == "'' True"
+    assert "person at x=4, y=81" in out[4] and "x=1, y=79" in out[5] and "PetalburgCity_Gym at x=7, y=85" in out[6] and out[7] == "''"
+    assert out[8] == "went through the next door of the gym [7, 46] ['UP', 'A', 'A']" and out[9] == "''"
+
+
 def test_new_runs_skip_the_zapdos_trip(tmp_path, monkeypatch, plan):
     from pokemon_ai import guide
     zap = next(s for s in guide.STAGES if s.key == "zapdos")

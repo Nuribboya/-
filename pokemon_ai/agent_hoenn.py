@@ -7,6 +7,8 @@ src/{wallclock,starter_choose,main_menu,naming_screen}.c
 
 from __future__ import annotations
 
+from types import SimpleNamespace
+
 from .agent_common import *  # noqa: F401,F403
 from .rom import R
 
@@ -40,8 +42,10 @@ class HoennMixin:
 
     def _hoenn_scene(self, st) -> str:
         """지금 장면이 정해진 순서로만 넘어가는 곳이면 끝까지 넘긴다. 한 일 (없으면 '')"""
-        if R.name != "emerald" or st.in_intro or st.in_battle or st.story.get("pokedex"):
+        if R.name != "emerald" or st.in_intro or st.in_battle:
             return ""
+        if st.story.get("pokedex"):
+            return self._petalburg_door(st)
         here, s = st.map_name, st.story
         intro = s.get("intro", 0)
         if here == TRUCK:
@@ -66,6 +70,19 @@ class HoennMixin:
             ok = self._press_while_not(lambda: self._story_var("lab") != 2, ("A",), 60)
             return "received the first Pokemon from Professor Birch" if ok else ""
         return ""
+
+    def _petalburg_door(self, st) -> str:
+        """등화도시 체육관: 이긴 방의 다음 문을 연다 (문 앞에서 A, '들어가겠습니까?' 에 YES). 다쳤으면 먼저 나가서 회복한다"""
+        from . import guide, puzzles_emerald
+        if st.map_name != "PetalburgCity_Gym" or st.story.get("petalburg_gym") != 6 or guide._hurt(st):
+            return ""
+        door = puzzles_emerald.petalburg_door(st)
+        if not door or not self._walk_reach((door[0], door[1] + 1)):
+            return ""
+        self.bridge.press("UP", hold=6, wait=20)
+        room = puzzles_emerald.room(st)
+        moved = lambda: puzzles_emerald.room(SimpleNamespace(y=self._position()[3])) != room
+        return "went through the next door of the gym" if self._press_while_not(moved, ("A",), 14, 50) else ""
 
     def _walk_reach(self, spot: tuple) -> bool:
         """이 칸까지 걷는다 (mem.state 가 계산해 둔 길)"""
