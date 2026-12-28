@@ -14103,6 +14103,28 @@ p.WANT = e.PLANS[3]; guide.GYM_LOSSES.clear(); print([m.species for m in p.low(s
     assert out[5:] == ["False", "24 0", "['ARON']"], out
 
 
+def test_emerald_potions_go_to_the_best_fighter_and_the_center_is_not_a_loop():
+    """피드백 13:05: 나무돌이 앞의 가보리 17/49 에 약을 안 쓰고 4배로 맞는 늪짱이에게 다 썼다 / 게임2 가 센터를 드나들기만 했다"""
+    out = _as_emerald("""
+from types import SimpleNamespace as N
+from pokemon_ai import advisor, agent, entry_emerald as e, entry_plan as p, story_emerald as s
+def mon(sp, lv, hp, top=50): return N(species=sp, species_id=e._ID[sp], level=lv, hp=hp, max_hp=top, status="", moves=[N(id=33, name="TACKLE", power=35, pp=30, type="NORMAL")], ability=0, types=("WATER",))
+hits = {"ARON": (20, 14), "MARSHTOMP": (19, 40)}
+advisor.exchange = lambda me, foe: (foe.hp / hits[me.species][0], me.hp / hits[me.species][1])
+foe = N(species="GROVYLE", species_id=1, level=20, hp=52, max_hp=52, status="", moves=[])
+a = object.__new__(agent.Agent); a.do_heal = lambda w: "healed"
+def heals(me, *rest, trainer=530):
+    return bool(a._battle_heal(N(map_name="Route110", battle_player=me, battle_enemy=foe, party=[me, *rest], battle_kind="trainer", bag={"Items": [("SUPER POTION", 4)]}, foe_trainer=trainer)))
+print(heals(mon("ARON", 18, 17), mon("MARSHTOMP", 23, 70, 73)), heals(mon("ARON", 18, 17), mon("MARSHTOMP", 23, 70, 73), trainer=5))
+hits["MARSHTOMP"] = (40, 10); print(heals(mon("ARON", 18, 17), mon("MARSHTOMP", 23, 70, 73)))
+p.WANT = e.PLANS[2]; done = {k: True for k in ("starter", "rival103", "pokedex", "hm_cut", "goods_found", "goods_back", "pokenav", "letter", "shipyard", "goods_given")}
+def line(where, hp): return s.now_line("wattson", N(map_name=where, x=7, y=8, party=[mon("ELECTRIKE", 14, hp), mon("COMBUSKEN", 26, 50)], badges=["Stone"], story={**done, "petalburg_gym": 3, "route110": 1},
+    in_battle=False, in_intro=False, bag={"Items": [("SUPER POTION", 8)], "Poke Balls": [("POKE BALL", 30)]}, money=0, nearby=[], puzzle={}, heal_map="MauvilleCity"))
+print(line("MauvilleCity", 40)[:30], "|", line("MauvilleCity_PokemonCenter_1F", 40)[:28], "|", line("MauvilleCity_PokemonCenter_1F", 50)[:15])
+""")
+    assert out == ["True False", "False", "your team is hurt, heal first: | your team is hurt: go_to Nur | train ELECTRIKE"], out
+
+
 def test_emerald_stage_changes_do_not_crash(tmp_path):
     """피드백 CRASH game2: 'Stage' object has no attribute 'goal'. 모든 단계로 넘어가 본다"""
     out = _as_emerald(f"""

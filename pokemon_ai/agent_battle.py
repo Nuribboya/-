@@ -901,6 +901,17 @@ class BattleMixin:
         except Exception:
             return False
 
+    @staticmethod
+    def _best_here(st) -> bool:
+        """피드백(에메랄드 game3/4, 110번도로 라이벌): 나무돌이에게 유리한 가보리 Lv18 은 17/49 에서도 약을 못 받고 쓰러졌고, 4배로 맞는
+        늪짱이 Lv21 이 '가장 센 포켓몬' 이라 약을 다 썼다 -> 센 상대 앞에서 다 채운 이 포켓몬이 더 높은 레벨의 누구보다 잘 싸우면 쓴다"""
+        from .advisor import exchange
+        me, foe = st.battle_player, st.battle_enemy
+        if R.name != "emerald" or not boss_battle(st) or not (mine := exchange(me, foe)):
+            return False
+        rest = [exchange(m, foe) for m in st.party if m.hp > 0 and m.level > me.level]
+        return None not in rest and all(mine[1] * me.max_hp / me.hp / mine[0] > live / kill for kill, live in rest)
+
     def _battle_heal(self, st) -> str:
         """피드백(4게임 모두): 독수전에서 VENUSAUR 가 HP 20/154 인데 'fight CUT' 만 하다 쓰러짐 (회복약은 heal 도구로만 씀).
         트레이너 배틀에서 가장 센 포켓몬의 HP 가 35% 아래이고 상대가 곧 쓰러질 상태가 아니면 회복약을 먼저 쓴다
@@ -919,7 +930,7 @@ class BattleMixin:
             return ""
         # 피드백(game3, 실프 라이벌): BLASTOISE 가 쓰러진 뒤 GLOOM/GOLBAT 이 '가장 센 포켓몬' 이 아니라서 고급상처약 3개를
         # 남기고, 상대 마지막 GROWLITHE 39/87 앞에서 짐 -> 살아 있는 포켓몬 중에서 가장 세면 쓴다
-        if me.level < max((m.level for m in st.party if m.hp > 0), default=0) or not (
+        if me.level < max((m.level for m in st.party if m.hp > 0), default=0) and not self._best_here(st) or not (
                 sick or any(n in HEAL_HP and q for n, q in st.bag.get("Items", []))):      # 열매 주머니의 ORAN BERRY 는 못 꺼낸다
             return ""
         if self.__dict__.pop("_skip_battle_heal", False):

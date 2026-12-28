@@ -306,7 +306,7 @@ def scratched(st, stage) -> bool:
     if stage.key == "rival110":            # 여기서 훈련하니 조금 다칠 때마다 돌아가지 않는다
         return False
     town, inside = stage.at[0].split("_")[0], st.map_name == stage.at[0] and stage.key in ("roxanne", "brawly")
-    return (stage.key in entry_plan.FLOORS and stage.key != "league" and (inside or st.map_name == town)
+    return (stage.key in entry_plan.FLOORS and stage.key != "league" and (inside or st.map_name in (town, f"{town}_PokemonCenter_1F"))      # 센터 안도: 피드백(game2) 들어가면 안 다친 것이 돼 드나들기만 했다
             and any(m.hp < m.max_hp * 0.9 for m in st.party if entry_plan.line_of(m.species_id) in entry_plan.WANT))
 
 
