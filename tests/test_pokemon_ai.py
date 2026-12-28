@@ -14086,6 +14086,19 @@ print(line(up, 13, 10, 61, (13, 18), flannery=True)); print(line(up, 13, 17, 20,
     assert out[4].startswith("go_to Flannery") and "go_to LavaridgeTown at" in out[5], out
 
 
+def test_a_loss_in_a_gym_with_floors_counts(tmp_path, monkeypatch):
+    """피드백 17:30 (game2): 민지에게 두 번 졌는데 '관장이 아닌 배틀' 로 적혀서 더 키우지 않았다"""
+    from pokemon_ai import guide
+    from pokemon_ai.agent_common import in_gym
+    assert [in_gym(n) for n in ("LavaridgeTown_Gym_1F", "LavaridgeTown_Gym_B1F", "PewterCity_Gym", "LavaridgeTown", "JaggedPass")] == [True] * 3 + [False] * 2
+    monkeypatch.setattr(guide, "GYM_LOSSES", {})
+    st = _overworld([_mon(8, 30, [33])])
+    agent, _ = _scripted_agent(tmp_path, monkeypatch, [st])
+    st.map_name = "LavaridgeTown_Gym_1F"
+    agent._record_gym_loss(st)
+    assert guide.GYM_LOSSES == {"LavaridgeTown_Gym_1F": 1} and "loss 1" in (agent.workdir / "gym_last_loss.txt").read_text(encoding="utf-8")
+
+
 def test_emerald_goes_to_flannery_when_the_team_can_win():
     """피드백 16:54: game3 는 늪짱이로 이미 이기는데 썬더라이를 훈련하고 있었고, game1 은 마릴리가 있어야 이긴다"""
     out = _as_emerald("""

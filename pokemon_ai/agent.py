@@ -422,7 +422,7 @@ class Agent(WalkMixin, CavesMixin, FightMixin, BattleMixin, ItemsMixin, MovesMix
             here = guide.current(st)[1]
             town = getattr(here, "title", "")
             # 피드백(game2): 22번도로에서 두 번 전멸했는데 누구에게 어떻게 졌는지 안 보였다 -> 리그 단계는 길 위의 라이벌도
-            late = here is not None and here.key == "league" and not gym.endswith("_Gym")
+            late = here is not None and here.key == "league" and not in_gym(gym)
             late = late or gym in getattr(here, "at", ())         # 에메랄드: 110번도로 라이벌
             return text if late or gym.replace("_Gym", "")[:7] in town.replace(" ", "") else ""
         except Exception:

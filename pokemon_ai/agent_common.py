@@ -267,9 +267,15 @@ if R.name == "emerald":
                                  30, 32, 33, 34, 514, 597, 601, 602, 732, 734, *range(261, 265), 335, 804))
 
 
+def in_gym(name) -> bool:
+    """피드백 17:30 (game2): 민지의 체육관은 LavaridgeTown_Gym_1F 라 '_Gym' 으로 끝나지 않는다 -> 두 번 지고도 관장에게 진 것으로 세지
+    않아 더 키우지 않았고, 관장전의 회복 기준도 쓰지 않았다 (루네시티도 _Gym_1F)"""
+    return bool(re.search(r"_Gym(_B?1F)?$", str(name)))
+
+
 def boss_battle(st) -> bool:
     """진 과정을 남길 배틀: 체육관과 센 트레이너"""
-    return str(st.map_name).endswith("_Gym") or getattr(st, "foe_trainer", 0) in STRONG_TRAINERS
+    return in_gym(st.map_name) or getattr(st, "foe_trainer", 0) in STRONG_TRAINERS
 
 
 def _where(e: Exception) -> str:

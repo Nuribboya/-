@@ -381,7 +381,7 @@ class BattleMixin:
         # 사용자: '교체할때 왜 자꾸 턴낭비를 하는거같지' -> 사천왕전에서는 나누지 않는다. 센 포켓몬이 다시 들어오며 매번 한 대 맞는데
         # 그 HP 를 채울 곳이 없다 (모의, 3회차 game2: 국화까지 이긴 비율이 나누면 38%, 안 나누면 45%)
         # 3마리 팀은 체육관의 큰 경험치도 나눈다
-        gym = entry_plan.small() and str(st.map_name).endswith("_Gym") and self._easy_win(me, foe)
+        gym = entry_plan.small() and in_gym(st.map_name) and self._easy_win(me, foe)
         if ("trainer" not in (st.battle_kind or "") or "double" in st.battle_kind or boss_battle(st) and not gym
                 or str(st.map_name).startswith("PokemonLeague_") or me.level <= top - self.TRAIN_GAP
                 or me.hp < me.max_hp * self.SHARE_HP):
@@ -763,11 +763,12 @@ class BattleMixin:
             except Exception:
                 pass
             return
-        guide.GYM_LOSSES[st.map_name] = guide.GYM_LOSSES.get(st.map_name, 0) + 1
+        where = st.map_name.replace("_Gym_B1F", "_Gym_1F")
+        guide.GYM_LOSSES[where] = guide.GYM_LOSSES.get(where, 0) + 1
         try:
             turns = self.__dict__.get("_gym_turns") or []
             (self.workdir / "gym_last_loss.txt").write_text(
-                f"{st.map_name}\nloss {guide.GYM_LOSSES[st.map_name]}: " + " > ".join(turns), encoding="utf-8")
+                f"{where}\nloss {guide.GYM_LOSSES[where]}: " + " > ".join(turns), encoding="utf-8")
         except Exception:
             pass
         try:
