@@ -277,7 +277,7 @@ class BattleMixin:
         return None
 
     ALONE = 0.5              # 상대를 쓰러뜨릴 때까지 잃을 HP 가 이만큼 아래면 약한 포켓몬이 직접 싸워 경험치를 다 가진다
-    EASY_WIN = 0.4           # 체육관과 사천왕: 다시 들어올 센 포켓몬이 이만큼도 잃지 않을 상대에게만 경험치를 나눈다
+    EASY_WIN = 0.4           # 체육관 (3마리 팀): 다시 들어올 센 포켓몬이 이만큼도 잃지 않을 상대에게만 경험치를 나눈다
 
     def _trainee_wins(self, me, foe) -> bool:
         """3마리 팀: 레벨이 밀려도 상성으로 이길 상대면 바꾸지 않는다 (바꾸면 경험치의 절반이 센 포켓몬에게 간다)"""
@@ -343,7 +343,6 @@ class BattleMixin:
         self.bridge.press("A", hold=6, wait=60)             # SHIFT
         return mon, foe, why
 
-    SHARE_ROOMS = frozenset(("PokemonLeague_LoreleisRoom", "PokemonLeague_BrunosRoom", "PokemonLeague_AgathasRoom"))
     SHARE_HP = 0.6           # 센 포켓몬이 다시 들어오며 한 대 맞으니, 이보다 HP 가 적으면 그냥 이어서 싸운다
 
     def _share_next(self, st, me, foe):
@@ -352,13 +351,12 @@ class BattleMixin:
         그래서 키울 포켓몬이 맨 앞에 나왔다가 바뀌면 첫 상대의 경험치만 나눠 받았다 -> 보통 트레이너와 싸울 때는 다음 상대
         앞에도 공짜로 내보낸다. 상대가 세면 _switch_plan 이 바로 센 포켓몬과 바꾼다 (맞는 쪽은 센 포켓몬)"""
         top = max(m.level for m in st.party)
-        # 사용자: 사천왕에 도전하면서 키운다 -> 앞의 세 방에서는 추천 엔트리가 Lv45 가 될 때까지 나눠 준다. 목호까지 갔으면 이기는 데 집중
-        from .guide import to_train
-        league = st.map_name in self.SHARE_ROOMS and bool(entry_plan.WANT and to_train(st)) and self._easy_win(me, foe)
+        # 사용자: '교체할때 왜 자꾸 턴낭비를 하는거같지' -> 사천왕전에서는 나누지 않는다. 센 포켓몬이 다시 들어오며 매번 한 대 맞는데
+        # 그 HP 를 채울 곳이 없다 (모의, 3회차 game2: 국화까지 이긴 비율이 나누면 38%, 안 나누면 45%)
         # 3마리 팀은 체육관의 큰 경험치도 나눈다
         gym = entry_plan.small() and str(st.map_name).endswith("_Gym") and self._easy_win(me, foe)
-        if ("trainer" not in (st.battle_kind or "") or "double" in st.battle_kind or not league and (boss_battle(st) and not gym
-                or str(st.map_name).startswith("PokemonLeague_")) or me.level <= top - self.TRAIN_GAP
+        if ("trainer" not in (st.battle_kind or "") or "double" in st.battle_kind or boss_battle(st) and not gym
+                or str(st.map_name).startswith("PokemonLeague_") or me.level <= top - self.TRAIN_GAP
                 or me.hp < me.max_hp * self.SHARE_HP):
             return None
         core = self._core(st)
@@ -367,9 +365,7 @@ class BattleMixin:
                 # 레벨 차가 작아 _switch_plan 이 바꿔 주지 않는 포켓몬은 스스로 싸울 만한 상대에게만
                 and (foe.level <= m.level + 4 or m.level <= top - self.STRONG_GAP)
                 and any(mv.power and mv.pp > 0 for mv in m.moves)]
-        weak = [m for m in weak if entry_plan.line_of(m.species_id)] or ([] if league else weak)
-        if league:
-            weak = [m for m in weak if any(m is t for _, t in to_train(st))]
+        weak = [m for m in weak if entry_plan.line_of(m.species_id)] or weak
         return min(weak, key=lambda m: m.level, default=None)
 
     def _ensure_trainee_lead(self, strongest: bool = False, toward: str = "") -> str:

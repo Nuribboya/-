@@ -12184,34 +12184,26 @@ def test_the_team_levels_up_by_challenging_the_elite_four(tmp_path, monkeypatch,
     assert "LoreleisRoom" in guide.STAGE_NOW["league"][st.map_name](st)
     st.map_name, st.x, st.y = "VictoryRoad_2F", 46, 11
     assert agent._vr_strong_lead(st) and "TRAIN" not in guide.STAGE_NOW["league"]["VictoryRoad_2F"](st)
-    # 앞의 세 방에서는 다음 상대 앞에 키울 포켓몬이 공짜로 나와 경험치를 나눠 받는다
-    boss, lapras, digda, rat = st.party
-    boss, foe = _fighter(), _weak(95, 51, 120)
-    st.party[0] = boss
-
-    def pick(where, party=st.party, me=boss, foe=foe):
-        s = NS(party=list(party), battle_kind="trainer", map_name=where, foe_trainer=410)
-        return agent._share_next(s, me, foe)
-    assert pick("PokemonLeague_LoreleisRoom") is digda and pick("PokemonLeague_AgathasRoom") is digda
-    hard = _fighter(131, 54, (58,), 220)
-    hard.stats = (120, 200, 200, 300, 200)
-    assert pick("PokemonLeague_LoreleisRoom", foe=hard) is None                      # 다시 들어올 때 크게 맞을 상대
-    assert pick("PokemonLeague_LancesRoom") is None and pick("PokemonLeague_ChampionsRoom") is None
-    assert pick("PokemonLeague_BrunosRoom", [boss, rat]) is None                      # 꼬렛에게는 주지 않는다
-    lapras.level = digda.level = 45
-    assert pick("PokemonLeague_LoreleisRoom") is None                                # 다 컸으면 이기는 데 집중
 
 
-def test_sharing_exp_in_loreleis_room_swaps_the_strong_one_back(tmp_path, monkeypatch, plan):
-    """칸나 방: 키울 포켓몬이 공짜로 나왔다가 바로 거북왕과 바뀐다 (맞는 쪽은 거북왕)"""
+def test_the_elite_four_are_fought_without_exp_switches(tmp_path, monkeypatch, plan):
+    """사용자: '교체할때 왜 자꾸 턴낭비를 하는거같지' (키울 포켓몬을 냈다가 센 포켓몬이 다시 들어오며 한 대 맞음)"""
+    from types import SimpleNamespace as NS
     turtle, low = _fighter(), _fighter(50, 30, (89,), 60)
     plan.WANT = (7, 50)
     agent, game = _text_battle(tmp_path, monkeypatch, [turtle, low], [_weak(86, 40, 40), _weak(95, 52, 90), _weak(95, 52, 90)])
     game.where = "PokemonLeague_LoreleisRoom"
     out = agent.execute("fight", {"move": "BEST"})
-    assert game.me is low and "to share the EXP" in out, out
-    monkeypatch.setattr(agent, "do_switch", lambda who: "to " + who)
-    assert agent._switch_plan(agent.mem.state()).endswith("to BLASTOISE Lv55")
+    assert game.me is turtle and "to share the EXP" not in out, out
+
+    def pick(where):
+        s = NS(party=[turtle, low], battle_kind="trainer", map_name=where, foe_trainer=0)
+        return agent._share_next(s, turtle, _weak(95, 52, 90))
+    for small in (False, True):                                                       # 3마리 팀도 마찬가지
+        if small:
+            monkeypatch.setitem(plan.SMALL, 9, (7, 50))
+        assert not any(pick(f"PokemonLeague_{r}Room") for r in ("Loreleis", "Brunos", "Agathas", "Lances", "Champions"))
+        assert pick("Route3") is low
 
 
 def test_no_exp_sharing_when_it_would_cost_the_battle(tmp_path, monkeypatch):
