@@ -337,14 +337,14 @@ class Poster:
 
     def _tick(self, now: float) -> bool:
         items, new_offset = self._pending()
-        keep = []
+        keep, seen = [], dict(self.seen_stuck)      # 올린 뒤에만 self 에 적는다 (피드백 14:43: 10분을 기다리는 동안 막힘 6건을 '이미 올림' 으로 버렸다)
         for x in items:  # 같은 자리 막힘은 한 시간에 한 번만
             if x.get("kind") == "stuck":
                 # 같은 자리라도 새 버전에서 또 막히면 다시 올린다 (고친 게 통했는지 봐야 하므로)
                 key = f"{x['game']}|{x.get('location')}|{x.get('x')},{x.get('y')}|{x.get('version', '')}"
-                if now - self.seen_stuck.get(key, 0) < STUCK_REPEAT:
+                if now - seen.get(key, 0) < STUCK_REPEAT:
                     continue
-                self.seen_stuck[key] = now
+                seen[key] = now
             keep.append(x)
         urgent = any(x.get("kind") == "crash" for x in keep)
         status_due = now - self.last_status >= self.status_every
@@ -362,6 +362,7 @@ class Poster:
             return False
         body = render(keep, statuses, with_status=status_due or bool(keep), root=self.root)
         self.post(self.root, body)
+        self.seen_stuck = seen
         self.offset = new_offset
         self.last_post = now
         if status_due or keep:

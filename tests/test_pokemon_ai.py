@@ -2578,6 +2578,20 @@ def test_keep_going_recovers_from_crashes(tmp_path, monkeypatch):
     assert len(runs) == 6
 
 
+def test_a_stuck_alert_right_after_a_report_is_not_lost(tmp_path):
+    """피드백 14:43: 막힘 6건이 보고서에 없었다. 10분을 기다리는 동안 '이미 올린 막힘' 으로 적어 버렸다"""
+    from pokemon_ai import feedback as fb
+    posted = []
+    p = fb.Poster(tmp_path, post=lambda root, body: posted.append(body))
+    p.last_post = p.last_status = 10_000
+    fb.record(tmp_path, "stuck", "game3", location="Route117", x=59, y=9, recent=[], version="v")
+    assert p.tick(now=10_060) is False and p.tick(now=10_120) is False and posted == []
+    assert p.tick(now=10_000 + p.every + 1) is True and "Route117" in posted[-1]
+    fb.record(tmp_path, "stuck", "game3", location="Route117", x=59, y=9, recent=[], version="v")
+    p.tick(now=10_000 + 2 * p.every + 60)
+    assert len(posted) == 1                                            # 같은 자리는 한 시간에 한 번
+
+
 def test_feedback_setup_cleans_and_checks_the_token(tmp_path, monkeypatch):
     from pokemon_ai import feedback as fb
     assert fb.clean_token(' "github_pat_AB C\x16\r\n" ') == "github_pat_ABC"  # 따옴표/공백/^V 제거
