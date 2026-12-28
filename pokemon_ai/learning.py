@@ -399,14 +399,31 @@ class ProgressTracker:
     best_levels: int = 0
     badges: int = 0
     recent: list[str] = field(default_factory=list)
+    hops: list = field(default_factory=list)
+    HOPS = 16
+
+    def pacing(self, here: str, new_tile: bool, new_map: bool, levels: int, in_battle: bool) -> bool:
+        """피드백(에메랄드 game2/4): 두 맵 사이를 한 시간 넘게 오갔는데 맵이 바뀔 때마다 '진행' 으로 세어 막힘 알림이 없었다 ->
+        배틀도 레벨업도 처음 밟는 칸도 없이 같은 두 맵만 HOPS 번 바뀌면 막힘"""
+        if new_tile or in_battle or levels > self.best_levels:
+            self.hops = []
+        elif new_map:
+            self.hops = [m for m in self.hops if m in (here, self.hops[-1])] + [here]
+            if len(self.hops) >= self.HOPS:
+                self.since_progress, self.hops = len(self.hops), []
+                return True
+        return False
 
     def update(self, state: GameState, new_tile: bool, new_map: bool, action: str) -> bool:
         """행동 하나 뒤 호출. 막힘 경고를 띄울 시점이면 True."""
         self.recent = (self.recent + [action])[-12:]
         levels = sum(m.level for m in state.party)
+        pacing = self.pacing(state.map_name, new_tile, new_map, levels, state.in_battle)
         progressed = new_tile or new_map or len(state.badges) > self.badges or levels > self.best_levels
         self.badges = max(self.badges, len(state.badges))
         self.best_levels = max(self.best_levels, levels)
+        if pacing:
+            return True
         if progressed or state.in_battle:  # 배틀 중 행동은 막힘으로 치지 않는다
             if progressed:
                 self.since_progress = 0

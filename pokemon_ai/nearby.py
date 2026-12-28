@@ -39,6 +39,7 @@ class Nearby:
         except Exception:     # 못 읽으면 예전처럼 방향만 알려 준다
             self.grid = self.reach = None
         self.mem.routes = {}
+        self.mem.edge_spots = set()
         self._list_people()
         try:
             self._list_signs()
@@ -299,4 +300,10 @@ class Nearby:
             edges.append(f"MAP EDGE {direction} -> {dest}" + (": no walkable path from here" if path is None
                                                              else f"; walk: {compress(path)}"))
             self._remember("exit", path, direction, f"MAP EDGE {direction}", dest)
+        if R.name == "emerald":
+            from .world import forked
+            for e in forked(map_name(self.group, self.num)):       # 'go_to Route117 at x=19, y=10' 로 어느 칸인지까지 고른다
+                if (path := self.reach.get((e.x, e.y))) is not None:
+                    self.mem.edge_spots.add((e.x, e.y))
+                    self._remember("exit", path + [e.how[5:]], f"{e.to} at x={e.x}, y={e.y}")
         return edges

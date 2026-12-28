@@ -13024,7 +13024,7 @@ for st in s.STAGES:
     have += [st.key] if st.key in s.HM else []
 print(len(s.STAGES), len(have), world.route("MauvilleCity", "LavaridgeTown"), len(world.route("MauvilleCity", "LavaridgeTown", ["smash"])))
 """)
-    assert out == ["39 6 None 8"], out
+    assert out == ["40 6 None 8"], out
 
 
 def test_emerald_goal_text_says_where_to_go_next():
@@ -14097,7 +14097,7 @@ print("heal" in line(st("Route110", mon("MARSHTOMP", 22, 50), mon("ARON", 18, 45
 guide.GYM_LOSSES["Route110"] = 5; print(p.floor_of(ready[0], "rival110"), p.floor_of(mon("ZIGZAGOON", 9), "rival110"))
 p.WANT = e.PLANS[3]; guide.GYM_LOSSES.clear(); print([m.species for m in p.low(st("Route110", mon("ELECTRIKE", 14), *weak), "rival110")])
 """)
-    assert out[0] == "rival110 wattson smash"
+    assert out[0] == "rival110 wally smash"
     assert out[1].startswith("train ARON Lv20 before this Gym: fight what appears") and out[2].startswith("go_to MauvilleCity"), out
     assert out[3].startswith("go_to SlateportCity_PokemonCenter_1F") and out[4].startswith("train ARON Lv20 before this Gym: go_to Route110"), out
     assert out[5:] == ["False", "24 0", "['ARON']"], out
@@ -14123,6 +14123,44 @@ def line(where, hp): return s.now_line("wattson", N(map_name=where, x=7, y=8, pa
 print(line("MauvilleCity", 40)[:30], "|", line("MauvilleCity_PokemonCenter_1F", 40)[:28], "|", line("MauvilleCity_PokemonCenter_1F", 50)[:15])
 """)
     assert out == ["True False", "False", "your team is hurt, heal first: | your team is hurt: go_to Nur | train ELECTRIKE"], out
+
+
+def test_emerald_map_edges_with_two_ways_out_name_the_right_one():
+    """피드백 13:45: 초록마을에서 동쪽 위로 나가 막힌 풀밭만 드나들었고 (game2), 민진이 막은 체육관 문 앞에서도 그랬다 (game4)"""
+    out = _as_emerald("""
+from types import SimpleNamespace as N
+from pokemon_ai import nearby, story_emerald as s, world
+def st(m, near, spots=None, story=(), badges=("Stone",)):
+    return N(map_name=m, x=1, y=1, party=[], badges=list(badges), story={k: 1 for k in story}, nearby=near, puzzle={} if spots is None else {"edges": spots}, money=0, bag={})
+east = ["MAP EDGE EAST -> Route117; walk: RIGHT 1"]
+print(s.way(st("VerdanturfTown", east, {(19, 6), (19, 10)}), {"MauvilleCity_Gym"}))
+print(s.way(st("Route117", ["MAP EDGE EAST -> MauvilleCity; walk: RIGHT 1"], set()), {"MauvilleCity_Gym"}))
+print(s.way(st("MauvilleCity", ["MAP EDGE NORTH -> Route111; walk: UP 1"], {(16, 0)}, badges=("Stone",)), {"Route111"}))
+class M: pass
+n = object.__new__(nearby.Nearby); n.mem = M(); n.mem.routes, n.mem.edge_spots, n.mem.r = {}, set(), None
+nearby.map_name = lambda g, k: "VerdanturfTown"; nearby.read_connections = lambda *a: []
+n.group = n.num = 0; n.reach = {(19, 6): ["UP"], (19, 10): ["DOWN", "DOWN"]}; n.grid = None
+n._map_edges(); print(n.mem.routes["route117 at x=19, y=10"], sorted(n.mem.edge_spots))
+early = [x.key for x in s.STAGES[:s.STAGES.index(next(x for x in s.STAGES if x.key == "wally"))]]
+a = N(map_name="MauvilleCity", party=[1], badges=["Stone"], story={**{k: 1 for k in s.STORY_FLAGS if k != "wally"}, "petalburg_gym": 2, "route110": 1})
+print(s.current(a)[1].key); a.story["wally"] = 1; print(s.current(a)[1].key, s.GFX_NAMES[135])
+""")
+    assert out == ["go_to Route117 at x=19, y=10 (the EAST edge of this map). (on the way to MauvilleCity_Gym)",
+                   "go_to MauvilleCity (the EAST edge of this map). (on the way to MauvilleCity_Gym)",
+                   "go_to Route111 at x=16, y=0 (the NORTH edge of this map).",
+                   "('exit', ['DOWN', 'DOWN', 'RIGHT']) [(19, 6), (19, 10)]", "wally", "wattson Wally"], out
+
+
+def test_walking_between_two_maps_is_reported_as_stuck():
+    from types import SimpleNamespace as N
+    from pokemon_ai.learning import ProgressTracker
+    def run(maps, battle=(), t=None):
+        t, hits = t or ProgressTracker(best_levels=20), 0
+        for i, m in enumerate(maps):
+            hits += t.update(N(map_name=m, party=[N(level=20)], badges=[], in_battle=i in battle), False, i == 0 or maps[i - 1] != m, "go")
+        return hits
+    assert run(["A", "B"] * 10) == 1 and run(["A", "B"] * 10, battle={9}) == 0
+    assert run(["A", "B", "C", "D"] * 10) == 0 and run(["A", "A", "B", "B"] * 10) == 1
 
 
 def test_emerald_stage_changes_do_not_crash(tmp_path):

@@ -18,7 +18,7 @@ STORY_FLAGS = {
     "gym_randall": 0x547, "gym_parker": 0x548, "gym_george": 0x549, "gym_berke": 0x54A, "gym_mary": 0x559, "gym_alexia": 0x55A,
     "gym_jody": 0x55B,
     "starter": 0x860, "pokedex": 0x861, "rival103": 0x082, "goods_found": 0x08F, "goods_back": 0x090, "pokenav": 0x0BC, "letter": 0x0BD,
-    "shipyard": 0x094, "goods_given": 0x095, "hm_cut": 0x089, "hm_smash": 0x06B, "hm_strength": 0x06A, "hm_surf": 0x07A, "hm_fly": 0x06E,
+    "shipyard": 0x094, "goods_given": 0x095, "wally": 0x0BE, "hm_cut": 0x089, "hm_smash": 0x06B, "hm_strength": 0x06A, "hm_surf": 0x07A, "hm_fly": 0x06E,
     "hm_dive": 0x07B, "hm_waterfall": 0x138, "meteor": 0x0CF, "chimney": 0x08B, "goggles": 0x0DD, "castform": 0x097, "scope": 0x11D,
     "orb": 0x0D4, "groudon": 0x06F, "harbor": 0x061, "submarine": 0x070, "space": 0x075, "kyogre": 0x081,
     **lessons_emerald.STORY_FLAGS, "e4_sidney": 0x4FB, "e4_phoebe": 0x4FC, "e4_glacia": 0x4FD, "e4_drake": 0x4FE,
@@ -137,6 +137,9 @@ STAGES: list[Stage] = [
     # 피드백 12:35: 110번도로 라이벌에게 세 판이 다섯 번쯤 졌다 (보라시티로 가려면 꼭 싸운다) -> 따로 준비하는 단계로
     Stage("rival110", "Beat your rival on Route 110", lambda st: _v("route110", 1)(st) or "Dynamo" in st.badges, ("Route110",),
           "go_to MauvilleCity (the NORTH edge of this map). Your rival stops you on the way and battles you.", 20),
+    # 피드백 13:45 (game4): 민진이 체육관 문 (8,5) 바로 앞에 서 있어 길이 없자 117번도로를 드나들기만 했다. 이겨야 비킨다
+    Stage("wally", "Battle Wally in Mauville City", lambda st: _f("wally")(st) or "Dynamo" in st.badges, ("MauvilleCity",),
+          "go_to Wally (in front of the Gym door), press A and choose YES to battle him. He blocks the door until you win.", 16),
     Stage("wattson", "Beat Wattson (Mauville City)", _badge("Dynamo"), ("MauvilleCity_Gym",),
           "go_to Wattson and press A. The path walks over the floor switches that open the electric gates. He uses Electric types: Ground moves are strong.", 24),
     Stage("smash", "Get HM06 Rock Smash", _f("hm_smash"), ("MauvilleCity_House1",), "go_to person at x=4, y=4 and press A to get HM06 ROCK SMASH."),
@@ -211,6 +214,8 @@ def _open_exits(st) -> dict | None:
     names = {"UP": "NORTH", "DOWN": "SOUTH", "LEFT": "WEST", "RIGHT": "EAST"}
     out = {(e.x, e.y): 0 for e in exits if not e.how.startswith(("edge", *_HAND)) and _exit_open(st, e.x, e.y)
            or e.how.startswith("edge") and _edge_open(st, names[e.how[5:]])}
+    if (spots := getattr(st, "puzzle", {}).get("edges")) is not None:      # 여러 갈래 가장자리는 실제로 닿는 칸만
+        out = {xy: d for xy, d in out.items() if xy in spots or xy not in {(e.x, e.y) for e in world.forked(st.map_name)}}
     if not out:
         return None
     return {**out, **{(e.x, e.y): 0 for e in exits if e.how.startswith(_HAND)}}
@@ -230,7 +235,7 @@ def way(st, goals, rides: bool = True) -> str:
     for exits in (seen, None) if seen is not None else (None,):
         r = world.route(st.map_name, goals, have, exits, shut=shut)
         if r:
-            return world.line(r[0]) + (f" (on the way to {r[-1].to})" if len(r) > 1 else "")
+            return world.line(r[0], st.map_name) + (f" (on the way to {r[-1].to})" if len(r) > 1 else "")
     if world.route(st.map_name, goals, world.CAPS, shut=shut):
         need = next((c for c in HM if c not in have and world.route(st.map_name, goals, [*have, c], shut=shut)), "")
         return f"the way to {next(iter(goals))} needs {need.upper() or 'more HM moves'}: teach it with the learn tool first."

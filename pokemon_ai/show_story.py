@@ -88,13 +88,13 @@ GOALS = {"starter": "Pick a starter", "parcel": "Deliver Oak's parcel", "brock":
 LAST_ROOMS, LAST_ROAD = ("e4_lorelei", "e4_bruno", "e4_agatha", "e4_lance", "e4_champ"), ("Route23", "VictoryRoad", "IndigoPlateau", "PokemonLeague")
 NEW_GAME = entry_plan.NEW_GAME
 if R.name == "emerald":
-    _LEGS = (("starter", "rival103", "pokedex", "dad", "roxanne"), ("cut", "goods", "goods_back", "pokenav", "letter", "shipyard", "goods_given", "rival110", "wattson"),
+    _LEGS = (("starter", "rival103", "pokedex", "dad", "roxanne"), ("cut", "goods", "goods_back", "pokenav", "letter", "shipyard", "goods_given", "rival110", "wally", "wattson"),
              ("smash", "meteor", "chimney", "flannery"), ("brawly",), ("norman",),
              ("surf", "strength", "weather", "fly", "scope", "winona"), ("orb", "groudon", "harbor", "submarine", "tate"),
              ("space", "dive", "kyogre", "origin", "rayquaza", "waterfall", "juan"))
     GOALS = {"starter": "Pick a starter", "rival103": "Beat the rival", "pokedex": "Get the Pokédex", "dad": "Meet Dad in Petalburg",
              "cut": "Get Cut", "goods": "Chase Team Aqua", "goods_back": "Return the Devon Goods", "pokenav": "Meet Mr. Stone",
-             "letter": "Find Steven", "shipyard": "Visit the shipyard", "goods_given": "Meet Captain Stern", "rival110": "Beat the rival again", "smash": "Get Rock Smash",
+             "letter": "Find Steven", "shipyard": "Visit the shipyard", "goods_given": "Meet Captain Stern", "rival110": "Beat the rival again", "wally": "Battle Wally", "smash": "Get Rock Smash",
              "meteor": "Reach Meteor Falls", "chimney": "Stop Team Magma", "surf": "Get Surf", "strength": "Get Strength",
              "weather": "Save the Weather Institute", "fly": "Get Fly", "scope": "Get the Devon Scope", "orb": "Climb Mt. Pyre",
              "groudon": "Raid the Magma Hideout", "harbor": "Meet Captain Stern", "submarine": "Raid the Aqua Hideout",

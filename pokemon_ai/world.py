@@ -82,10 +82,23 @@ def route(here: str, dest, caps=(), open_exits=None, avoid=(), game: str = "", s
     return None
 
 
-def line(e: Exit) -> str:
-    """길 안내 한 줄 (go_to 도구가 알아듣는 말)"""
+@lru_cache(maxsize=None)
+def forked(here: str, game: str = "") -> frozenset:
+    """같은 이웃 맵으로 나가는 가장자리가 여러 곳이고, 어디로 나가는지에 따라 갈 수 있는 곳이 달라지는 출구들.
+    피드백(game2): 초록마을 동쪽 끝 위쪽 (19,6) 으로 나가면 117번도로의 막힌 풀밭이라 되돌아오기만 했다 (아래쪽 (19,10) 이 길)"""
+    w, sides = world(game), {}
+    for e in w.get(here, ([], {}))[0]:
+        if e.how.startswith("edge"):
+            sides.setdefault((e.to, e.how), []).append(e)
+    seen = lambda e, have: frozenset(i for i, _ in _ways(w[e.to][1], (e.land_x, e.land_y), have))
+    return frozenset(e for es in sides.values() if any(len({seen(e, have) for e in es if e.to in w}) > 1 for have in (0, ALL)) for e in es)
+
+
+def line(e: Exit, here: str = "") -> str:
+    """길 안내 한 줄 (go_to 도구가 알아듣는 말). here: 지금 맵 (가장자리의 어느 칸인지까지 짚어야 하는지 본다)"""
     if e.how.startswith("edge"):
-        return f"go_to {e.to} (the {({'UP': 'NORTH', 'DOWN': 'SOUTH', 'LEFT': 'WEST', 'RIGHT': 'EAST'})[e.how[5:]]} edge of this map)."
+        spot = f" at x={e.x}, y={e.y}" if here and e in forked(here) else ""
+        return f"go_to {e.to}{spot} (the {({'UP': 'NORTH', 'DOWN': 'SOUTH', 'LEFT': 'WEST', 'RIGHT': 'EAST'})[e.how[5:]]} edge of this map)."
     if e.how == "dive":
         return f"go to the dark deep water at x={e.x}, y={e.y} and use DIVE."
     if e.how == "emerge":
