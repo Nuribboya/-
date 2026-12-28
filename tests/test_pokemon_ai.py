@@ -13482,6 +13482,47 @@ print(read(*range(B, B + 8), C) == (f.BADGE_NAMES, True), hex(B), hex(C))
     exec(code, {})
 
 
+def test_emerald_rides_the_boat_and_the_cable_car():
+    """행선지 메뉴는 커서가 '그만둔다' 에서 시작한다 (pret multichoicedefault). 글이 찍히는 동안 누른 UP 은 버려진다"""
+    out = _as_emerald("""
+from types import SimpleNamespace as N
+from pokemon_ai import agent, guide, rom, world
+def ride(start, to, menu, slow, trip=5, line=None, talk=True):
+    # menu: 항목들 (None = 예/아니오). slow: 메뉴가 뜨기 전에 버려지는 입력 수
+    g = N(here=start, locked=False, wait=0, cur=0, sail=0, dest="", went=[], talks=0)
+    a = object.__new__(agent.Agent)
+    def go(t):
+        g.talks += 1; g.locked, g.wait, g.cur = talk, slow, len(menu) - 1 if menu else 0
+        return f"go_to {t}: arrived (faced UP and pressed A)"
+    def press(b, hold=0, wait=0):
+        assert g.locked, "pressed a key in the open field"
+        if g.sail:
+            g.sail -= 1; g.here = "Route105" if g.sail else g.dest
+            g.locked = bool(g.sail); return
+        if g.wait: g.wait -= 1; return
+        if b == "UP": g.cur = max(0, g.cur - 1)
+        elif b == "A":
+            pick = (menu or [to, ""])[g.cur]; g.went.append(pick)
+            if pick: g.dest, g.sail = pick, trip
+            else: g.locked = False
+    a.bridge, a.do_go_to, a._here = N(press=press, wait=lambda n: None), go, lambda: g.here
+    a.mem = N(u8=lambda at: int(at == rom.R.FIELD_LOCKED and g.locked))
+    e = next(e for e in world.world()[start][0] if e.to == to)
+    guide.current, guide.now_line = lambda st: (0, N(key="x")), lambda k, st: line or world.line(e) + " (on the way to X)"
+    st = N(map_name=start, in_intro=False, in_battle=False, story=dict(pokedex=True, petalburg_gym=2, letter=menu is not None), party=[1])
+    return a._hoenn_scene(st), g.here, g.talks, getattr(a, "_ride_fails", 0)
+HOUSE, DEW, SLATE = "Route104_MrBrineysHouse", "DewfordTown", "Route109"
+for slow in range(9):
+    for start, to, menu in ((HOUSE, DEW, None), (HOUSE, DEW, [DEW, ""]), (SLATE, DEW, None), (SLATE, DEW, [DEW, ""]), (DEW, SLATE, [HOUSE, SLATE, ""]),
+                            (DEW, HOUSE, None), ("Route112_CableCarStation", "MtChimney_CableCarStation", None)):
+        got = ride(start, to, menu, slow)
+        assert got[:2] == (f"rode to {to}", to), (start, to, menu, slow, got)
+print(ride(DEW, SLATE, [HOUSE, SLATE, ""], 2, line="your team is hurt, heal first: go_to X"))
+print(ride(DEW, SLATE, [HOUSE, SLATE, ""], 2, talk=False))
+""")
+    assert out[-2:] == ["('', 'DewfordTown', 0, 0)", "('', 'DewfordTown', 3, 1)"], out[-2:]
+
+
 def test_emerald_stage_changes_do_not_crash(tmp_path):
     """피드백 CRASH game2: 'Stage' object has no attribute 'goal'. 모든 단계로 넘어가 본다"""
     out = _as_emerald(f"""

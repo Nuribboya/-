@@ -65,7 +65,7 @@ class HoennMixin:
             ok = self._press_while_not(lambda: not self.mem.u8(R.FIELD_LOCKED), ("A",), 120)
             return "listened to everyone in the lab" if ok else ""
         if st.story.get("pokedex"):
-            return self._petalburg_door(st)
+            return self._petalburg_door(st) or self._ride(st)
         here, s = st.map_name, st.story
         intro = s.get("intro", 0)
         if here == TRUCK:
@@ -89,6 +89,32 @@ class HoennMixin:
                 self.bridge.press("B", hold=6, wait=40)
             ok = self._press_while_not(lambda: self._story_var("lab") != 2, ("A",), 60)
             return "received the first Pokemon from Professor Birch" if ok else ""
+        return ""
+
+    def _ride(self, st) -> str:
+        """안내가 배(브리니)나 케이블카를 타라고 할 때 탄다. pret multichoicedefault: 행선지 메뉴는 커서가 '그만둔다' 에서 시작해
+        A 만 누르면 거절한다 (위로 갈 곳을 고른다. 항목이 3개 이하라 끝에서 돌지 않는다). 예/아니오는 예에서 시작해 UP 이 무해하다"""
+        from . import guide, world
+        rides = [e for e in world.world().get(st.map_name, ([], {}))[0] if e.how.startswith("ride: talk")]
+        if not rides or self.__dict__.setdefault("_ride_fails", 0) >= 3:
+            return ""
+        _i, stage = guide.current(st)
+        line = guide.now_line(stage.key, st) if stage else ""
+        to = next((e for e in rides if line.startswith(world.line(e))), None)       # 회복, 쇼핑, 훈련이 먼저면 타지 않는다
+        if to is None:
+            return ""
+        # 무로마을 메뉴는 등화 / 잿빛 / 그만 이고 커서는 그만: 잿빛은 꼭 한 칸 위. 편지를 전하기 전에는 '등화로 돌아갈래?' (예) 만 묻는다
+        keys = ("UP", "UP", "UP", "A") if to.to.endswith("BrineysHouse") and st.story.get("letter") else ("UP", "A")
+        for _ in range(3):
+            if "pressed A" not in self.do_go_to(f"person at x={to.x}, y={to.y}"):
+                break
+            # 거절되면 잠금이 풀린 채 제자리: 순서를 한 칸 밀어 (메뉴가 뜨자마자 A 가 걸린 것) 다시 말 건다. 타면 지나는 길마다 맵이 바뀌고 내려서야 풀린다
+            self._press_while_not(lambda: self._here() in (st.map_name, to.to) and not self.mem.u8(R.FIELD_LOCKED), keys, 400)
+            keys = keys[1:] + keys[:1]
+            if self._here() == to.to:
+                self._ride_fails = 0
+                return f"rode to {to.to}"
+        self._ride_fails += 1
         return ""
 
     def _petalburg_door(self, st) -> str:
