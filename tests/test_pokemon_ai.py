@@ -13393,6 +13393,32 @@ def test_start_all_opens_emerald(tmp_path):
     assert b"set POKEMON_GAME=firered\r\n" in bat and b"POKEMON_GAME=emerald" not in bat
 
 
+def test_emerald_long_talks_are_played_by_code():
+    """피드백(game1/4): 도감을 받는 대사를 A 한 번에 14초씩 넘겼다. 민진의 포획 장면은 배틀까지 끼어 더 길다"""
+    out = _as_emerald("""
+from types import SimpleNamespace as N
+from pokemon_ai import agent, rom
+def scene(here, texts, battle=False, **v):
+    g = N(left=texts, n=0)
+    a = object.__new__(agent.Agent)
+    def press(b, hold=0, wait=0):
+        assert b == "A" and g.left > 0, "pressed after the talk was over"
+        g.left -= 1; g.n += 1
+        if "petalburg_gym" in v: v["petalburg_gym"] = 2 if g.left < 2 else 1 if g.left < texts - 9 else v["petalburg_gym"]
+    a.bridge = N(press=press, wait=lambda n: setattr(g, "left", 0) if texts == 1 else None)      # 1 = 문을 지나는 짧은 잠김
+    a.mem = N(u8=lambda at: int(at == rom.R.FIELD_LOCKED and g.left > 0))
+    a._story_var = lambda n: v[n]
+    done = a._hoenn_scene(N(map_name=here, in_intro=False, in_battle=battle, story=dict(v), party=[1]))
+    return f"{done} | {g.n}"
+LAB, GYM = "LittlerootTown_ProfessorBirchsLab", "PetalburgCity_Gym"
+print(scene(LAB, 14, lab=4, intro=7)); print(scene(LAB, 8, lab=4, intro=7, pokedex=True)); print(scene(LAB, 1, lab=5, pokedex=True))
+print(scene(GYM, 80, petalburg_gym=0, pokedex=True)); print(scene("Route102", 40, True, petalburg_gym=1, pokedex=True))
+print(scene(GYM, 1, petalburg_gym=0, pokedex=True)); print(scene("Route102", 40, True, petalburg_gym=0, pokedex=True))
+""")
+    talk, ralts = "listened to everyone in the lab", "met Dad and helped Wally catch a Ralts"
+    assert out[-7:] == [f"{talk} | 14", f"{talk} | 8", " | 0", f"{ralts} | 80", f"{ralts} | 40", " | 0", " | 0"]
+
+
 def test_emerald_stage_changes_do_not_crash(tmp_path):
     """피드백 CRASH game2: 'Stage' object has no attribute 'goal'. 모든 단계로 넘어가 본다"""
     out = _as_emerald(f"""

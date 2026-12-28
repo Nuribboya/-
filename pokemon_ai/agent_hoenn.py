@@ -30,6 +30,15 @@ class HoennMixin:
             self.bridge.press(keys[i % len(keys)], hold=6, wait=wait)
         return done()
 
+    def _held(self) -> bool:
+        """대사나 연출이 붙잡고 있는지. 문을 지나는 짧은 잠김은 아니다 (0.7초 사이를 두고 세 번 본다)"""
+        for k in range(3):
+            if not self.mem.u8(R.FIELD_LOCKED):
+                return False
+            if k < 2:
+                self.bridge.wait(20)
+        return True
+
     def _here(self) -> str:
         return map_name(*self._position()[:2])
 
@@ -42,8 +51,19 @@ class HoennMixin:
 
     def _hoenn_scene(self, st) -> str:
         """지금 장면이 정해진 순서로만 넘어가는 곳이면 끝까지 넘긴다. 한 일 (없으면 '')"""
-        if R.name != "emerald" or st.in_intro or st.in_battle:
+        if R.name != "emerald" or st.in_intro:
             return ""
+        gym = st.story.get("petalburg_gym")
+        # 민진의 포획 장면 (체육관 -> 102번도로 배틀 -> 체육관): 배틀도 정해진 대로만 흘러가니 A 만 누른다. 1 = 하는 중, 2 = 끝
+        if gym == 1 or (gym == 0 and st.map_name == "PetalburgCity_Gym" and self._held()):
+            ok = self._press_while_not(lambda: self._story_var("petalburg_gym") >= 2 and not self.mem.u8(R.FIELD_LOCKED), ("A",), 500)
+            return "met Dad and helped Wally catch a Ralts" if ok else ""
+        if st.in_battle:
+            return ""
+        if st.map_name == "LittlerootTown_ProfessorBirchsLab" and st.story.get("lab") != 2 and self._held():
+            # 피드백(game1/4): 도감과 몬스터볼을 받는 긴 대사를 한 번에 A 하나씩 (한 번 생각에 14초) 넘겼다
+            ok = self._press_while_not(lambda: not self.mem.u8(R.FIELD_LOCKED), ("A",), 120)
+            return "listened to everyone in the lab" if ok else ""
         if st.story.get("pokedex"):
             return self._petalburg_door(st)
         here, s = st.map_name, st.story
