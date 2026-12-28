@@ -64,6 +64,12 @@ class HoennMixin:
             # 피드백(game1/4): 도감과 몬스터볼을 받는 긴 대사를 한 번에 A 하나씩 (한 번 생각에 14초) 넘겼다
             ok = self._press_while_not(lambda: not self.mem.u8(R.FIELD_LOCKED), ("A",), 120)
             return "listened to everyone in the lab" if ok else ""
+        if st.map_name == "RustboroCity" and st.story.get("rustboro") == 6:
+            return self._pokenav_lesson()
+        if st.map_name == "RustboroCity_DevonCorp_3F" and self._held():
+            # 피드백(game1/3): 사장에게 데려가는 연출 중에 '길이 막혔다'며 걷기만 되풀이했다
+            ok = self._press_while_not(lambda: not self.mem.u8(R.FIELD_LOCKED), ("A",), 150)
+            return "listened to Mr. Stone" if ok else ""
         if st.story.get("pokedex"):
             return self._petalburg_door(st) or self._ride(st)
         here, s = st.map_name, st.story
@@ -89,6 +95,36 @@ class HoennMixin:
                 self.bridge.press("B", hold=6, wait=40)
             ok = self._press_while_not(lambda: self._story_var("lab") != 2, ("A",), 60)
             return "received the first Pokemon from Professor Birch" if ok else ""
+        return ""
+
+    def _pokenav_key(self) -> str:
+        """포켓내비 수업에서 지금 누를 키. 대사는 A"""
+        mem = self.mem
+        if self._cb2() == R.CB2_POKENAV:
+            nav = mem.u32(R.POKENAV)
+            if not 0x02000000 <= nav < 0x02040000:
+                return "A"
+            called = mem.u16(nav + 8) == 2                 # POKENAV_MODE_FORCE_CALL_EXIT: 전화했으니 B 로 나간다
+            if called:
+                return "B"
+            if mem.u32(nav + 4) in (0, 1, 4):              # 첫 화면. 11 = MATCH CALL 목록 (맨 위 사장 -> CALL: A 두 번)
+                menu = mem.u32(nav + 0x14)
+                if 0x02000000 <= menu < 0x02040000 and mem.u16(menu + 2) != 2:
+                    return "DOWN"
+            return "A"
+        tasks = mem.r.read(R.TASKS, 0x28 * 16)
+        if any(tasks[k + 4] and int.from_bytes(tasks[k:k + 4], "little") & ~1 == R.TASK_MULTICHOICE for k in range(0, len(tasks), 0x28)):
+            at = mem.u8(R.MENU + 2)
+            return "A" if at == 3 else "DOWN" if at < 3 else "UP"
+        return "A"
+
+    def _pokenav_lesson(self) -> str:
+        """금탄시티 데봉 앞: 연구원이 MATCH CALL 을 넣어 주고 POKeNAV 를 열어 사장에게 전화하라고 한다.
+        피드백(game1/4): 메뉴 커서가 POKeDEX 에서 시작해 A 도 B 도 '포켓내비를 골라 줘' 로 끝없이 되돌아갔다 (POKeNAV 는 4번째)"""
+        for _ in range(250):
+            if self._story_var("rustboro") != 6 and not self.mem.u8(R.FIELD_LOCKED):
+                return "learned to use Match Call and phoned Mr. Stone"
+            self.bridge.press(self._pokenav_key(), hold=6, wait=30)
         return ""
 
     def _ride(self, st) -> str:

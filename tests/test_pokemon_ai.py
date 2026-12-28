@@ -12923,7 +12923,7 @@ def test_rom_numbers_live_in_one_table():
     assert not loose
     for name, (fr, em) in rom.ADDRESSES.items():
         if fr is None:                       # 에메랄드에만 필요한 자리
-            assert name in ("SHOP_STOCK", "CB2_STARTER", "TASK_STARTER") and em >> 24 in (2, 8)
+            assert name in ("SHOP_STOCK", "CB2_STARTER", "TASK_STARTER", "CB2_POKENAV", "POKENAV") and em >> 24 in (2, 8)
             continue
         assert fr >> 24 in (2, 3, 8), name
         assert em is None or (em >> 24 == fr >> 24 and em != fr), name
@@ -13706,6 +13706,62 @@ p.WANT = e.PLANS[3]; state(mon(20, 25)); print(p.SUPPORT_NOW)
     assert more == ["train MARILL Lv12 befo 1", "False", "[1]", "() None", "()"], more
     assert "Roxanne" in out[0] and "heal first" in out[1] and out[2] == "False True", out
     assert "train COMBUSKEN Lv18" in out[3] and out[4] == "False" and out[5] == "20 0", out
+
+
+def test_emerald_phones_mr_stone():
+    """피드백 09:38 (game1/4): 데봉 앞에서 POKeNAV 를 고를 때까지 되돌아가는 메뉴에 갇혔다. pret RustboroCity/scripts.inc, pokenav*.c"""
+    out = _as_emerald("""
+from types import SimpleNamespace as N
+from pokemon_ai import agent, firered, story_emerald as s
+from pokemon_ai.rom import R
+NAV, SUB = 0x02010000, 0x02011000
+def lesson(screen, slow, cur=0):
+    # 화면: talk, menu (8칸), main (포켓내비 첫 화면), list, option, call, bye, field
+    g = N(screen=screen, cur=cur, mode=1, wait=slow, log=[])
+    def to(name, cur=0): g.screen, g.cur, g.wait = name, cur, slow
+    def press(b, hold=0, wait=0):
+        assert g.screen != "field", "pressed a key in the open field"
+        g.log.append(b)
+        if g.wait: g.wait -= 1; return
+        c = g.screen
+        if c == "talk": to("menu")
+        elif c == "menu":
+            if b == "A": to("main" if g.cur == 3 else "talk")
+            elif b == "B": to("talk")
+            else: g.cur = min(7, max(0, g.cur + (1 if b == "DOWN" else -1)))
+        elif c == "main":
+            if b == "DOWN": g.cur = (g.cur + 1) % 4
+            elif b == "A" and g.cur == 2: to("list")
+            elif b == "B" and g.mode == 2: to("bye")
+        elif c == "list":
+            if b == "A": to("option")
+            elif b == "B" and g.mode == 2: to("main", 2)
+        elif c == "option":
+            if b == "A": g.mode = 2; to("call")
+            else: to("list")
+        elif c == "call": to("list")
+        elif c == "bye": to("field")
+    nav = lambda: g.screen in ("main", "list", "option", "call")
+    a = object.__new__(agent.Agent); a.bridge = N(press=press, wait=lambda n: None)
+    def read(at, n):
+        if at == R.TASKS:
+            raw = bytearray(n)
+            if g.screen == "menu": raw[0x50:0x55] = (R.TASK_MULTICHOICE | 1).to_bytes(4, "little") + bytes([1])
+            return bytes(raw)
+        return {R.FIELD_LOCKED: int(g.screen != "field"), R.MENU + 2: g.cur, NAV + 8: g.mode, SUB + 2: g.cur, R.POKENAV: NAV,
+                NAV + 4: 0 if g.screen == "main" else 11, NAV + 0x14: SUB}[at].to_bytes(n, "little")
+    a._cb2 = lambda: R.CB2_POKENAV if nav() else 0
+    a.mem = object.__new__(firered.FireRedMemory); a.mem.r = N(read=read)      # 진짜 읽기 함수로
+    a._story_var = lambda name: 7 if g.screen == "field" else 6
+    st = N(map_name="RustboroCity", in_intro=False, in_battle=False, story=dict(pokedex=True, petalburg_gym=2, rustboro=6), party=[1])
+    return a._hoenn_scene(st), g.screen, len(g.log)
+for slow in range(6):
+    for start in (("talk",), ("menu",), ("menu", 6), ("main",), ("list",), ("option",)):
+        got = lesson(start[0], slow, *start[1:])
+        assert got[:2] == ("learned to use Match Call and phoned Mr. Stone", "field"), (start, slow, got)
+print("ok", lesson("talk", 0)[2], s.VARS["rustboro"] == 0x405A)
+""")
+    assert out[-1].startswith("ok ") and out[-1].endswith("True"), out[-1]
 
 
 def test_emerald_stage_changes_do_not_crash(tmp_path):

@@ -72,6 +72,8 @@ ADDRESSES = {
     "TASK_EVOLUTION": (0x080CE8DC, 0x0813E570),  # Task_EvolutionScene. data[0] 단계, [6][7] 기술 배우기, [10] 파티 칸
     "CB2_STARTER": (None, 0x081341E0),  # CB2_StarterChoose: 가방에서 볼 셋이 나온 화면
     "TASK_STARTER": (None, 0x0813425C),  # Task_HandleStarterChooseInput: 고르는 중. data[0] = 커서
+    "CB2_POKENAV": (None, 0x081C7400),
+    "POKENAV": (None, 0x0203CF40),  # gPokenavResources (포인터): +4 화면 번호, +8 mode, +0x10 substructPtrs
     "TASK_PC_MENU": (0x0808C39C, 0x080C7268),
     "TASK_MULTICHOICE": (0x0809CC98, 0x080E2058),  # 파이어레드의 이름은 Task_MultichoiceMenu_HandleInput
     # ROM: 배틀 글 (gBattlescriptCurrInstr 가 여기면 그 질문이 떠 있다)

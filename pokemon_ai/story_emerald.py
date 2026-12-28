@@ -27,7 +27,7 @@ STORY_FLAGS = {
         "SlateportCity", "MauvilleCity", "RustboroCity", "FortreeCity", "LilycoveCity", "MossdeepCity", "SootopolisCity", "EverGrandeCity"))},
 }
 # 플래그가 아니라 숫자로 남는 것 (vars.h)
-VARS = {"petalburg_gym": 0x4085, "sootopolis": 0x405E, "elite4": 0x409C,
+VARS = {"petalburg_gym": 0x4085, "sootopolis": 0x405E, "elite4": 0x409C, "rustboro": 0x405A,
         # 오프닝: 집 (트럭 1~2, 엄마 3, 시계 4~5, 텔레비전 6, 끝 7), 라이벌 (만남 3), 101번도로 (구해 줘 2), 연구소 (볼 고름 2)
         "intro": 0x4092, "town": 0x4050, "met_rival": 0x408D, "route101": 0x4060, "lab": 0x4084}
 

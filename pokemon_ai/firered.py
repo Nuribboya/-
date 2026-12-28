@@ -426,6 +426,9 @@ class FireRedMemory:
     def u8(self, a: int) -> int:
         return self.r.read(a, 1)[0]
 
+    def u16(self, a: int) -> int:
+        return int.from_bytes(self.r.read(a, 2), "little")
+
     def u32(self, a: int) -> int:
         return struct.unpack("<I", self.r.read(a, 4))[0]
 
