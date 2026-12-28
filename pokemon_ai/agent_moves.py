@@ -614,6 +614,10 @@ class MovesMixin:
                 break
             if at <= self.ASK_TEXT:
                 self._tap("A", 30)
+            elif at > self.ASK_STOP:
+                # 피드백 15:24 (game3 STUCK): 'did not learn' 글은 버튼을 기다리는데 (pret sText_DidNotLearnMove 의 \\p) 보고만 있어서
+                # 2:2 배틀에서 같은 대답을 여섯 번 되풀이했다
+                self._tap("B", 30)
             elif at not in (self.ASK_DELETE, self.ASK_STOP):
                 self.bridge.wait(20)
             else:

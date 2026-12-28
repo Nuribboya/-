@@ -227,10 +227,15 @@ RIDE_NEEDS = {"DEWFORD": "pokenav", "PETALBURG": "pokenav", "SLATEPORT": "letter
 
 
 def way(st, goals, rides: bool = True) -> str:
-    """목표 맵으로 가는 다음 한 걸음. 기술이 없어서 못 가면 무엇이 필요한지. rides=False: 배와 케이블카는 타지 않는다"""
+    """목표 맵으로 가는 다음 한 걸음. 기술이 없어서 못 가면 무엇이 필요한지. rides=False: 배는 타지 않는다"""
     def shut(e) -> bool:
+        # 피드백 15:24 (game2 STUCK): 굴뚝산에서 다치자 울퉁불퉁 산길로 내려가라고 했는데, 마그마단이 떠날 때까지는 아쿠아단과 마그마단이
+        # (19~22,39) 한 줄을 막고 서 있다 (pret map.json) -> 그동안은 케이블카로만 오르내린다
+        if (e.to, e.land_y) in (("JaggedPass", 5), ("MtChimney", 41)):
+            return not st.story.get("chimney")
         need = next((f for k, f in RIDE_NEEDS.items() if e.how.startswith("ride: talk") and k in e.how), "")
-        return bool(need) and not (rides and st.story.get(need))
+        down = "CABLE CAR" in e.how and not st.story.get("chimney")          # 굴뚝산에서 회복하러 내려갈 길은 이것뿐
+        return bool(need) and not ((rides or down) and st.story.get(need))
     have, seen = caps(st), _open_exits(st)
     for exits in (seen, None) if seen is not None else (None,):
         r = world.route(st.map_name, goals, have, exits, shut=shut)

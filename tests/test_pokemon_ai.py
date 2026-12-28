@@ -13969,6 +13969,38 @@ for at, tiles in (((4, 21), [(x, 13) for x in range(5, 23)]), ((25, 13), [(x, 12
     assert out == ["13 8 " + str({("RIGHT", 9), ("LEFT", 9)}), "12 8 " + str({("RIGHT", 5), ("LEFT", 5)})] or [o[:4] for o in out] == ["13 8", "12 8"], out
 
 
+def test_emerald_mt_chimney_is_left_by_cable_car_while_magma_is_there():
+    """피드백 15:24 (game2 STUCK): 다치자 막힌 산길로 내려가라고 해서 정류장을 드나들었다"""
+    out = _as_emerald("""
+from types import SimpleNamespace as N
+from pokemon_ai import story_emerald as s, world
+centers = {m for m in world.world() if m.endswith("_PokemonCenter_1F")}
+for done in (0, 1):
+    for where, x, y in (("MtChimney", 12, 16), ("MtChimney_CableCarStation", 6, 4), ("Route112_CableCarStation", 6, 4)):
+        st = N(map_name=where, x=x, y=y, badges=["Stone", "Knuckle", "Dynamo"], story={**{k: 1 for k in s.STORY_FLAGS}, "chimney": done}, nearby=[], puzzle={}, party=[], bag={})
+        print(s.way(st, centers, rides=False))
+""")
+    assert "go_to MtChimney_CableCarStation" in out[0] and "ride the CABLE CAR" in out[1] and "go_to Route112 " in out[2], out
+    assert "JaggedPass" in out[3], out
+
+
+def test_did_not_learn_text_is_closed_with_a_button():
+    """피드백 15:24 (game3 STUCK): 2:2 배틀에서 'ZIGZAGOON did not learn SAND ATTACK' 만 여섯 번"""
+    from types import SimpleNamespace as N
+    from pokemon_ai import agent
+    a = object.__new__(agent.Agent)
+    spots, taps = [a.ASK_DELETE, a.ASK_STOP, a.ASK_STOP + 8, a.ASK_LEARN - 10], []
+    a._script_at = lambda: spots[0]
+    a._tap = lambda k, wait=0: (taps.append(k), spots.pop(0))
+    a.bridge = N(wait=lambda n: None)
+    a.mem = N(state=lambda: N(badges=[], party=[], story={}))
+    mv = lambda i, n, p, t: N(id=i, name=n, power=p, pp=20, type=t)
+    mon = N(species="ZIGZAGOON", species_id=263, level=13, types=("NORMAL",), ability=0,
+            moves=[mv(29, "HEADBUTT", 70, "NORMAL"), mv(249, "ROCK SMASH", 20, "FIGHT"), mv(39, "TAIL WHIP", 0, "NORMAL"), mv(15, "CUT", 50, "NORMAL")])
+    out = a._answer_learn(mon, 28)
+    assert "did not learn SAND" in out and taps == ["B", "A", "B"], (out, taps)
+
+
 def test_training_walk_goes_on_when_somebody_steps_aside():
     """피드백 15:03 (game4): 117번도로의 훈련 줄에 뛰어다니는 트레이너가 있어 'stopped (blocked' 가 되풀이됐다"""
     out = _as_emerald("""
