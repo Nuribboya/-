@@ -49,9 +49,10 @@ def _ways(rows: dict, spot: tuple, have: int):
             yield i, min(fit)
 
 
-def route(here: str, dest, caps=(), open_exits=None, avoid=(), game: str = "") -> list[Exit] | None:
+def route(here: str, dest, caps=(), open_exits=None, avoid=(), game: str = "", shut=lambda e: False) -> list[Exit] | None:
     """here 에서 dest (맵 이름, 또는 여러 개 중 아무거나) 까지 지나갈 출구들. 이미 있으면 [], 길이 없으면 None.
-    open_exits: 지금 걸어서 닿는 출구 자리 {(x, y): 걸음 수}. 모르면 (None) 이 맵의 모든 출구를 닿는 것으로 본다"""
+    open_exits: 지금 걸어서 닿는 출구 자리 {(x, y): 걸음 수}. 모르면 (None) 이 맵의 모든 출구를 닿는 것으로 본다.
+    shut: 지금 이야기에서는 아직 못 쓰는 출구인지"""
     w, goals, have = world(game), {dest} if isinstance(dest, str) else set(dest), mask(caps)
     if here in goals:
         return []
@@ -60,7 +61,7 @@ def route(here: str, dest, caps=(), open_exits=None, avoid=(), game: str = "") -
     heap, best, n = [], {}, 0
     for i, e in enumerate(w[here][0]):
         d = 0 if open_exits is None else open_exits.get((e.x, e.y))
-        if d is not None and e.to not in avoid:
+        if d is not None and e.to not in avoid and not shut(e):
             if e.how in ("dive", "emerge") and not have & mask(["dive"]):
                 continue
             heapq.heappush(heap, (d + WARP_COST, n, e, (e,)))
@@ -75,7 +76,7 @@ def route(here: str, dest, caps=(), open_exits=None, avoid=(), game: str = "") -
         best[spot] = cost
         exits, rows = w[e.to]
         for i, d in _ways(rows, spot[1:], have):
-            if exits[i].to not in avoid:
+            if exits[i].to not in avoid and not shut(exits[i]):
                 n += 1
                 heapq.heappush(heap, (cost + d + WARP_COST, n, exits[i], path + (exits[i],)))
     return None

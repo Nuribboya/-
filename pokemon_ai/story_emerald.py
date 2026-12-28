@@ -203,15 +203,23 @@ def _open_exits(st) -> dict | None:
     return {**out, **{(e.x, e.y): 0 for e in exits if e.how.startswith(_HAND)}}
 
 
-def way(st, goals) -> str:
-    """목표 맵으로 가는 다음 한 걸음. 기술이 없어서 못 가면 무엇이 필요한지"""
+# 배와 케이블카는 이야기가 거기까지 가야 탈 수 있다 (pret: 브리니는 데봉 사장을 만난 뒤에야 집에 있고, 잿빛시티 행은 편지를 전한 뒤,
+# 케이블카 길은 유성폭포 장면 뒤에 마그마단이 비켜 준다)
+RIDE_NEEDS = {"DEWFORD": "pokenav", "PETALBURG": "pokenav", "SLATEPORT": "letter", "CABLE CAR": "meteor"}
+
+
+def way(st, goals, rides: bool = True) -> str:
+    """목표 맵으로 가는 다음 한 걸음. 기술이 없어서 못 가면 무엇이 필요한지. rides=False: 배와 케이블카는 타지 않는다"""
+    def shut(e) -> bool:
+        need = next((f for k, f in RIDE_NEEDS.items() if e.how.startswith("ride: talk") and k in e.how), "")
+        return bool(need) and not (rides and st.story.get(need))
     have, seen = caps(st), _open_exits(st)
     for exits in (seen, None) if seen is not None else (None,):
-        r = world.route(st.map_name, goals, have, exits)
+        r = world.route(st.map_name, goals, have, exits, shut=shut)
         if r:
             return world.line(r[0]) + (f" (on the way to {r[-1].to})" if len(r) > 1 else "")
-    if world.route(st.map_name, goals, world.CAPS):
-        need = next((c for c in HM if c not in have and world.route(st.map_name, goals, [*have, c])), "")
+    if world.route(st.map_name, goals, world.CAPS, shut=shut):
+        need = next((c for c in HM if c not in have and world.route(st.map_name, goals, [*have, c], shut=shut)), "")
         return f"the way to {next(iter(goals))} needs {need.upper() or 'more HM moves'}: teach it with the learn tool first."
     return ""
 
@@ -278,7 +286,8 @@ def now_line(stage_key: str, st) -> str:
         if here.endswith("_PokemonCenter_1F"):
             return "your team is hurt: go_to Nurse, press A and heal."
         centers = {m for m in world.world() if m.endswith("_PokemonCenter_1F")}
-        if back := way(st, centers):
+        # 피드백 08:22 (game2/3): 104번도로에서 다치자 아직 없는 배로 무로마을 센터에 가라고 해 빈 브리니 집을 드나들었다
+        if back := way(st, centers, rides=False):
             return "your team is hurt, heal first: " + back
     if line := _shop_line(st):
         return line

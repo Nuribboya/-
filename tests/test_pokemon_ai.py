@@ -13523,6 +13523,31 @@ print(ride(DEW, SLATE, [HOUSE, SLATE, ""], 2, talk=False))
     assert out[-2:] == ["('', 'DewfordTown', 0, 0)", "('', 'DewfordTown', 3, 1)"], out[-2:]
 
 
+def test_emerald_does_not_count_on_a_boat_that_is_not_there():
+    """피드백 08:22 (game2/3): 다친 채 104번도로에 있으면 배를 타고 무로마을 센터로 가라고 했다 (브리니는 아직 집에 없다)"""
+    out = _as_emerald("""
+from types import SimpleNamespace as N
+from pokemon_ai import guide, story_emerald as s
+def at(here, hp=30, **story):
+    st = N(map_name=here, story=dict(pokedex=True, **story), in_battle=False, badges=["Stone"], nearby=[], x=17, y=52, money=0, bag={},
+           party=[N(level=9, hp=hp, max_hp=30, species="TORCHIC", species_id=280, moves=[], status="")])
+    return st
+for m in ("Route104", "Route104_MrBrineysHouse"):
+    for kw in ({}, dict(pokenav=True)):
+        print(guide.now_line("roxanne", at(m, 8, **kw)))
+s._open_exits = lambda st: {(e.x, e.y): 0 for e in s.world.world()["Route104"][0] if e.y >= 38} if st.map_name == "Route104" else None
+assert "PetalburgCity" in guide.now_line("roxanne", at("Route104", 8))        # 실제로 묶인 남쪽 절반: 북쪽 끝은 안 닿는다
+print(s.way(at("RustboroCity"), {"DewfordTown"})); print(s.way(at("Route104_MrBrineysHouse", pokenav=True), {"DewfordTown"}))
+print(s.way(at("DewfordTown", pokenav=True), {"SlateportCity"}).startswith("go to x=12, y=9, talk to MR. BRINEY and sail to SLATEPORT"))
+print(s.way(at("DewfordTown", pokenav=True, letter=True), {"SlateportCity"}))
+print(s.way(at("Route112_CableCarStation"), {"MtChimney"})); print(s.way(at("Route112_CableCarStation", meteor=True), {"MtChimney"}))
+""")
+    out = out[-10:]
+    assert all("PokemonCenter_1F" in ln for ln in out[:4]) and not any("BRINEY" in ln or "Dewford" in ln for ln in out[:4]), out
+    assert "BRINEY" not in out[4] and "sail to DEWFORD" in out[5] and out[6] == "False" and "sail to SLATEPORT" in out[7]
+    assert "CABLE" not in out[8] and "ride the CABLE CAR" in out[9]
+
+
 def test_emerald_stage_changes_do_not_crash(tmp_path):
     """피드백 CRASH game2: 'Stage' object has no attribute 'goal'. 모든 단계로 넘어가 본다"""
     out = _as_emerald(f"""
