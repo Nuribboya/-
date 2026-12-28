@@ -2,7 +2,7 @@
 
 다른 파일은 숫자를 직접 쓰지 않고 R.이름 으로 읽는다. 다음 판(에메랄드)은 이 표의 둘째 칸으로 돌아간다.
 출처: pret/pokefirered (BPRE v1.0) 와 pret/pokeemerald (BPEE) 의 symbols 브랜치와 include/global.h, constants/flags.h.
-에메랄드 칸은 심볼표에서 옮긴 값이고 아직 실제 롬으로 확인하지 않았다. None 은 짜임이 달라 새로 만들어야 하는 것.
+에메랄드 칸은 심볼표에서 옮긴 값이다. 실제 롬으로는 emerald_check 가 보는 것 (저장, 파티, 맵, 표) 만 확인했다. None = 그 게임에 없는 것.
 """
 
 from __future__ import annotations
@@ -31,9 +31,10 @@ ADDRESSES = {
     "MENU": (0x0203ADE4, 0x0203CD90),  # menu.c sMenu (cursorPos +2). 같은 이름이 여럿이라 크기 0xC 인 것
     "START_MENU_CURSOR": (0x020370F4, 0x0203760E),
     "PARTY_MENU": (0x0203B0A0, 0x0203CEC8),  # slotId +9
-    "BAG_STATE": (0x0203ACFC, None),  # 에메랄드는 gBagPosition 의 짜임이 달라 새로 읽어야 한다
-    "SHOP_ROW": (0x02039940, None),  # sShopData.selectedRow. 에메랄드는 포인터를 한 번 따라가야 한다
-    "SUMMARY_MOVE_CURSOR": (0x0203B16D, None),  # 에메랄드는 sMonSummaryScreen->firstMoveIndex
+    "BAG_STATE": (0x0203ACFC, 0x0203CE58),  # gBagMenuState / gBagPosition. 짜임은 BAG_LAYOUT
+    "SHOP_ROW": (0x02039940, 0x02039F70),  # sShopData.selectedRow. 에메랄드는 포인터 (VIA 만큼 더한 곳)
+    "SHOP_STOCK": (None, 0x02039F68),  # sMartInfo.itemList, 다음 4바이트에 itemCount (u16)
+    "SUMMARY_MOVE_CURSOR": (0x0203B16D, 0x0203CF1C),  # 에메랄드는 sMonSummaryScreen->firstMoveIndex (포인터, VIA)
     # RAM: 배틀
     "BATTLE_TYPE_FLAGS": (0x02022B4C, 0x02022FEC),
     "BATTLE_MONS": (0x02023BE4, 0x02024084),
@@ -63,7 +64,7 @@ ADDRESSES = {
     "CB2_BAG": (0x08107EE0, 0x081AAD5C),
     "CB2_PARTY": (0x0811EBA0, 0x081B01B0),
     "CB2_PARTY_INIT": (0x0811EBD0, 0x081B01E0),  # 여는 중
-    "CB2_SUMMARY": (0x08137EE8, None),  # pret CB2_RunPokemonSummaryScreen. 에메랄드는 이름이 겹치는 MainCB2 라 확인이 필요하다
+    "CB2_SUMMARY": (0x08137EE8, 0x081BFAB4),  # pret CB2_RunPokemonSummaryScreen / pokemon_summary_screen.c 의 MainCB2
     "CB2_EVOLUTION_BEGIN": (0x080CDD18, 0x0813D9B0),
     "CB2_EVOLUTION_LOAD": (0x080CE0E8, 0x0813DD7C),
     "CB2_EVOLUTION": (0x080CE710, 0x0813E3A4),
@@ -107,6 +108,15 @@ SAVE = {
                     (("Items", 0x560, 30), ("Key Items", 0x5D8, 30), ("Poke Balls", 0x650, 16),
                      ("TMs & HMs", 0x690, 64), ("Berries", 0x790, 46))),
 }
+# 메뉴 화면의 짜임
+MENUS = {
+    # (주머니 번호의 자리와 바이트 수, 커서[], 스크롤[], 주머니 수). pret item_menu.h
+    "BAG_LAYOUT": ((6, 2, 14, 8, 3), (5, 1, 8, 18, 5)),
+    "BAG_POCKET_INDEX": ({"Items": 0, "Key Items": 1, "Poke Balls": 2},
+                         {"Items": 0, "Poke Balls": 1, "TMs & HMs": 2, "Berries": 3, "Key Items": 4}),
+    # 위 주소가 포인터일 때 따라간 뒤 더할 자리 (pret shop.c ShopData, pokemon_summary_screen.c PokemonSummaryScreenData)
+    "VIA": ({}, {"SHOP_ROW": 0x2006, "SUMMARY_MOVE_CURSOR": 0x40C6}),
+}
 # 바닥 타일 (pret constants/metatile_behaviors.h, metatile_behavior.c, fieldmap.h): (파이어레드, 에메랄드)
 _ARROWS = {0x62: "RIGHT", 0x63: "LEFT", 0x64: "UP", 0x65: "DOWN"}
 TILES = {
@@ -131,7 +141,7 @@ def table(game: str) -> SimpleNamespace:
     """한 게임의 숫자들. R.PLAYER_PARTY 처럼 읽는다"""
     col, code = GAMES[game]
     return SimpleNamespace(name=game, code=code, CONTROLLER_SCREENS=SCREENS[col],
-                           **{k: v[col] for k, v in {**ADDRESSES, **SAVE, **TILES}.items()})
+                           **{k: v[col] for k, v in {**ADDRESSES, **SAVE, **MENUS, **TILES}.items()})
 
 
 R = table(os.environ.get("POKEMON_GAME", "").strip().lower() or "firered")

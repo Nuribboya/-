@@ -12010,7 +12010,7 @@ def test_money_gone_means_it_was_bought(tmp_path, monkeypatch):
     seen = [before]
     monkeypatch.setattr(agent.mem, "state", lambda *a, **k: seen[0])
     monkeypatch.setattr(agent, "do_go_to", lambda t: "faced UP and pressed A")
-    monkeypatch.setattr(agent, "_open_shop_at", lambda clerk, i: True)
+    monkeypatch.setattr(agent, "_open_shop_at", lambda *a: True)
     monkeypatch.setattr(agent, "_back_out", lambda: seen.__setitem__(0, after))
     out = agent._do_buy(1, "THUNDER STONE")
     assert out.startswith("Paid for") and "do not buy it again" in out, out
@@ -12922,6 +12922,9 @@ def test_rom_numbers_live_in_one_table():
                 loose += [f"{f.name}:{n}" for x in re.findall(r"\b0x0[2389][0-9A-Fa-f]{6}\b", line.split("#")[0]) if int(x, 16) not in edges]
     assert not loose
     for name, (fr, em) in rom.ADDRESSES.items():
+        if fr is None:                       # 에메랄드에만 필요한 자리
+            assert name == "SHOP_STOCK" and em >> 24 == 2
+            continue
         assert fr >> 24 in (2, 3, 8), name
         assert em is None or (em >> 24 == fr >> 24 and em != fr), name
 
@@ -13092,6 +13095,73 @@ print(e.text())
     assert "Take MUDKIP: press RIGHT once" in out[8]
     assert out[9] == "[20, 12]"                    # 도우미 (마릴 Lv5) 는 키울 대상이 아니다
     assert "LINOONE and AZUMARILL only to carry HM moves" in out[10]
+
+
+def test_emerald_bag_shop_and_hm_menus():
+    """가방 주머니가 끝에서 돌고, 상점 목록이 이야기에 따라 바뀌어도 메모리를 읽으며 맞춘다"""
+    out = _as_emerald("""
+from types import SimpleNamespace as N
+from pokemon_ai import agent, entry_plan as e, story_emerald as s
+from pokemon_ai.rom import R
+from pokemon_ai.gamedata import ITEM_NAMES
+ids = {v: k for k, v in ITEM_NAMES.items()}
+class Game:
+    pocket, cur, scr, log, shop = 3, [0] * 5, [0] * 5, [], None
+    def read(self, at, n):
+        if at == R.BAG_STATE:
+            w = lambda v: b"".join(x.to_bytes(2, "little") for x in v)
+            return (bytes(4) + bytes([0, self.pocket, 0, 0]) + w(self.cur) + w(self.scr))[:n]
+        if at == R.SHOP_STOCK:
+            return (0x08200000).to_bytes(4, "little") + len(self.stock).to_bytes(2, "little")
+        if at == 0x08200000:
+            return b"".join(ids[x].to_bytes(2, "little") for x in self.stock)[:n]
+        if at == 0x02010000 + 0x2006:
+            return self.row[0].to_bytes(2, "little") + self.row[1].to_bytes(2, "little")
+        raise KeyError(hex(at))
+    def u32(self, at):
+        return {R.SHOP_ROW: self.shop or 0, R.SUMMARY_MOVE_CURSOR: 0x02020000}[at]
+    def press(self, b, hold=0, wait=0):
+        self.log.append(b)
+        if self.shop:
+            self.row[0] += {"DOWN": 1, "UP": -1}.get(b, 0)
+        elif b in ("LEFT", "RIGHT"):
+            self.pocket = (self.pocket + (1 if b == "RIGHT" else -1)) % 5
+        else:
+            c = self.cur[self.pocket] + {"DOWN": 1, "UP": -1}.get(b, 0)
+            if c > 7:
+                self.scr[self.pocket] += 1
+            else:
+                self.cur[self.pocket] = max(c, 0)
+    def wait(self, n): pass
+g = Game()
+a = object.__new__(agent.Agent)
+a.bridge, a.mem = g, N(r=g, u32=g.u32, u8=lambda at: 0)
+print(a._aim_bag(a.BAG_POCKET_INDEX["Items"], 2), a._aim_bag(a.BAG_POCKET_INDEX["TMs & HMs"], 25), a._bag_at())
+print(a._shop_row())
+g.shop, g.row, g.stock = 0x02010000, [0, 0], ["POKE BALL", "POTION", "SUPER POTION"]
+print(a._live_row("POTION", 3), a._live_row("TIMER BALL", 1), a._shop_cursor_to(2), a._shop_row())
+e.WANT = e.PLANS[2]
+mon = lambda sp, *mv: N(species_id=sp, species="X", nickname="", level=9, hp=30, max_hp=30, status="", stats=(), moves=[N(id=i, name="", power=40, type="NORMAL", pp=9) for i in mv])
+def st(m, party, tms=(), money=3000, balls=0):
+    return N(map_name=m, x=1, y=1, party=party, badges=[], story=dict(starter=1, rival103=1, pokedex=1, petalburg_gym=2), nearby=[], in_battle=False,
+             in_intro=False, money=money, game_clear=False, bag={"TMs & HMs": [(t, 1) for t in tms], "Poke Balls": [("POKE BALL", balls)], "Items": []})
+print(a._hm_to_teach(st("X", [mon(280, 1)], ["HM01", "HM03"])), "|", a._hm_to_teach(st("X", [mon(280, 1), mon(288, 1)], ["TM39", "HM01"])),
+      "|", a._hm_to_teach(st("X", [mon(183, 1), mon(288, 15)], ["HM01", "HM08"])))
+print(a._teach_plan(st("X", [mon(280, 1), mon(183, 1, 2, 57)], ["HM08"]), "DIVE", "BEST"))
+print(s.shop(st("RustboroCity", [mon(280)])), s.shop(st("RustboroCity", [mon(280)], balls=16)), s.shop(st("RustboroCity", [mon(280)], money=350)))
+from pokemon_ai import guide
+print(guide.goal_text(st("PetalburgCity", [mon(280)])).splitlines()[1])
+from pokemon_ai.firered import gfx_name
+print(gfx_name(58), "|", gfx_name(129), "|", gfx_name(240), "|", gfx_name(130), "|", gfx_name(19))
+""")
+    assert out[0] == "True True (2, 25)"
+    assert out[1] == "None"                              # 목록 화면이 뜨기 전에는 포인터가 비어 있다
+    assert out[2] == "1 -1 True 2"
+    assert out[3] == " | CUT | DIVE"                     # 싸우는 포켓몬에게는 비전기술을 가르치지 않는다
+    assert out[4] == "('HM08', 291, 1, None)"
+    assert out[5] == "('POKE BALL', 13) ('SUPER POTION', 3) None", out[5]
+    assert "go_to PetalburgCity_Mart first and use buy with item POKE BALL" in out[6]
+    assert out[7] == "Nurse (heals your Pokemon) | Norman | your rival | Winona | person"
 
 
 def test_new_runs_skip_the_zapdos_trip(tmp_path, monkeypatch, plan):

@@ -186,6 +186,10 @@ class MovesMixin:
         """가방에 있는데 아무도 모르는 SURF / STRENGTH (배울 수 있는 포켓몬이 있을 때). 13단계 이후 파도타기/괴력이 길에
         필요하다 (pret: 홍련섬은 물길, 챔피언로드는 바위 밀기)"""
         tms = [n for n, q in st.bag.get("TMs & HMs", []) if q > 0]
+        if R.name == "emerald":
+            return next((mv for mv, (hm, mid) in self.HMS.items() if hm in tms and mv in self.HM_JOBS
+                         and not any(x.id == mid for m in st.party for x in m.moves)
+                         and any(m.species_id in self.HM_JOBS[mv] for m in st.party)), "")
         for move, (hm, mid), species in (("SURF", self.HMS["SURF"], self.SURF_SPECIES),
                                          ("STRENGTH", self.HMS["STRENGTH"], self.STRENGTH_SPECIES),
                                          ("FLY", self.HMS["FLY"], self.FLY_SPECIES),
@@ -340,6 +344,12 @@ class MovesMixin:
     TEACH_SPECIES = {"CUT": CUT_SPECIES, "SURF": SURF_SPECIES, "STRENGTH": STRENGTH_SPECIES, "FLY": FLY_SPECIES,
                      "GIGA DRAIN": GIGA_DRAIN_SPECIES, "RETURN": RETURN_SPECIES, "SECRET POWER": RETURN_SPECIES,
                      "THUNDERBOLT": {145}, "THUNDER": {145}, "ICE BEAM": {131}, "BLIZZARD": {131, 9}}
+    if R.name == "emerald":
+        # 비전기술은 도우미에게만 (entry_emerald.HELPERS): 싸우는 3마리의 기술 칸을 아낀다
+        from .entry_emerald import HM_JOBS
+        HMS = {"CUT": ("HM01", 15), "ROCK SMASH": ("HM06", 249), "SURF": ("HM03", 57), "STRENGTH": ("HM04", 70),
+               "DIVE": ("HM08", 291), "WATERFALL": ("HM07", 127), "FLY": ("HM02", 19)}
+        TEACH_SPECIES = {**TEACH_SPECIES, **HM_JOBS}
 
     def _teach_plan(self, st, move: str, forget: str) -> tuple:
         """누구에게 무엇을 지우고 가르칠지: (HM/TM 이름, 기술 번호, 파티 칸, 지울 기술 칸 또는 None)"""
@@ -364,7 +374,7 @@ class MovesMixin:
             drop = None
         elif drop is None:
             drop = self._teach_drop(st, mon, move_id, forget)
-        if "TM CASE" not in [n for n, q in st.bag.get("Key Items", [])]:
+        if R.name == "firered" and "TM CASE" not in [n for n, q in st.bag.get("Key Items", [])]:
             raise ValueError("the TM CASE is not in the Key Items pocket")
         return hm, move_id, slot, drop
 
@@ -472,6 +482,8 @@ class MovesMixin:
         keys = [n for n, q in st.bag.get("Key Items", [])]
         tms = [n for n, q in st.bag.get("TMs & HMs", [])]
         self._open_start_menu(st, 2)                        # 가방
+        if R.name == "emerald":
+            return self._aim_teach_list(hm)
         for _ in range(3):
             self._tap("LEFT", 12)                           # 주머니는 끝에서 돌지 않음 -> Items
         self._tap("RIGHT", 20)                              # Key Items
@@ -490,6 +502,25 @@ class MovesMixin:
         self._tap("A", 30)                                  # USE / GIVE / EXIT
         case_cb = self.mem.u32(G_MAIN_CB2)                  # TM CASE 화면
         self._tap("A", 60)                                  # USE -> 'Booted up an HM.'
+        return self._wait_teach_list(case_cb)
+
+    def _aim_teach_list(self, hm: str) -> bool:
+        """에메랄드: TM/HM 은 케이스 없이 가방의 셋째 주머니에 있다. 가방을 열 때 번호순 (TM 먼저, HM 나중) 으로 정렬되므로
+        (item_menu.c SortBerriesOrTMHMs) 연 뒤에 다시 읽은 순서로 고른다"""
+        for _ in range(8):
+            if self._bag_open():
+                break
+            self.bridge.wait(20)
+        names = [n for n, q in self.mem.state().bag.get("TMs & HMs", []) if q > 0]
+        if not self._bag_open() or hm not in names or not self._aim_bag(self.BAG_POCKET_INDEX["TMs & HMs"], names.index(hm)):
+            return False
+        case_cb = self.mem.u32(G_MAIN_CB2)
+        self._tap("A", 30)                                  # USE / GIVE / CANCEL
+        self._tap("A", 60)                                  # USE -> 'Booted up an HM.'
+        return self._wait_teach_list(case_cb)
+
+    def _wait_teach_list(self, case_cb: int) -> bool:
+        """'Teach it to a POKeMON?' YES 를 지나 파티 화면이 열릴 때까지"""
         # 대사 -> 'Teach CUT to a POKeMON?' YES -> 파티 화면. 피드백(game2): A 4번을 정해 놓고 누르면 파티 화면이 먼저
         # 열렸을 때 마지막 A 가 맨 앞 포켓몬 (훈련용 MACHOP Lv22) 을 골라 TM27 RETURN 이 그쪽으로 감.
         # 화면(gMain.callback2)이 바뀌면 바로 멈춘다
@@ -527,7 +558,8 @@ class MovesMixin:
         cur = None
         for _ in range(12):
             try:
-                cur = self.mem.u8(self.SUMMARY_MOVE_CURSOR)
+                via = R.VIA.get("SUMMARY_MOVE_CURSOR", 0)
+                cur = self.mem.u8(self.mem.u32(self.SUMMARY_MOVE_CURSOR) + via if via else self.SUMMARY_MOVE_CURSOR)
             except Exception:
                 cur = None
             if cur is None or cur == drop or cur > 4:

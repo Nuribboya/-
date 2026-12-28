@@ -22,10 +22,11 @@ class ItemsMixin:
 
     def _bag_at(self) -> tuple[int, int]:
         """(주머니 0~2, 그 주머니에서 커서가 있는 줄)"""
-        raw = self.mem.r.read(self.BAG_STATE, 20)
-        at = lambda k: int.from_bytes(raw[k:k + 2], "little")
-        pocket = at(6)
-        return pocket, at(8 + 2 * pocket) + at(14 + 2 * pocket) if pocket < 3 else -1
+        where, size, cursor, scroll, pockets = R.BAG_LAYOUT
+        raw = self.mem.r.read(self.BAG_STATE, 28)
+        at = lambda k, n=2: int.from_bytes(raw[k:k + n], "little")
+        pocket = at(where, size)
+        return pocket, at(cursor + 2 * pocket) + at(scroll + 2 * pocket) if pocket < pockets else -1
 
     def _aim_bag(self, pocket: int, index: int) -> bool:
         """누른 버튼이 연출에 먹혔어도 주머니와 줄이 맞을 때까지 고친다. 끝내 안 맞으면 False"""
@@ -33,8 +34,9 @@ class ItemsMixin:
             here = self._bag_at()[0]
             if here == pocket:
                 break
-            self.bridge.press("RIGHT" if here < pocket else "LEFT", hold=4, wait=16)
-        for _ in range(30):
+            # 에메랄드는 주머니가 미끄러져 바뀐 뒤에야 번호가 바뀐다 (item_menu.c Task_SwitchBagPocket)
+            self.bridge.press("RIGHT" if here < pocket else "LEFT", hold=4, wait=16 if R.name == "firered" else 40)
+        for _ in range(max(30, 2 * index + 10)):
             here, row = self._bag_at()
             if here != pocket or row == index:
                 break
@@ -53,6 +55,17 @@ class ItemsMixin:
         if pocket == "Poke Balls" and self._bag_open() is False:
             self._bag_why = f"the bag did not open, screen {self._cb2():#x}, {self._ctrl_screen(0)}"
             return False
+        if R.name == "emerald":                          # 주머니가 끝에서 돌아서 눌러 세는 것은 안 통한다: 읽으며 맞춘다
+            if not self._aim_bag(self.BAG_POCKET_INDEX[pocket], index):
+                self._bag_why = f"bag cursor at {self._bag_at()}, wanted {(self.BAG_POCKET_INDEX[pocket], index)}"
+                if pocket == "Poke Balls":
+                    return False
+                self._back_out()
+                raise ValueError(f"the bag did not reach that item ({self._bag_why}); try again")
+            self.bridge.press("A", hold=6, wait=20)
+            self.bridge.press("A", hold=6, wait=40)
+            self._bag_why = ""
+            return True
         for _ in range(5):
             self.bridge.press("LEFT", hold=4, wait=10)
         for _ in range(self.BAG_POCKET_INDEX[pocket]):
@@ -298,12 +311,17 @@ class ItemsMixin:
         hp0 = mon.hp
         press = self._tap
         self._open_start_menu(st, 2)                        # 가방
-        for _ in range(3):
-            press("LEFT", 12)                               # Items 주머니 (끝에서 돌지 않음)
-        for _ in range(len(items) + 1):
-            press("UP", 6)
-        for _ in range(idx):
-            press("DOWN", 8)
+        if R.name == "emerald":
+            if not self._aim_bag(self.BAG_POCKET_INDEX["Items"], idx):
+                self._close_field_menus()
+                return f"{item} was NOT used on {mon.species} (the bag menu did not go as expected)."
+        else:
+            for _ in range(3):
+                press("LEFT", 12)                           # Items 주머니 (끝에서 돌지 않음)
+            for _ in range(len(items) + 1):
+                press("UP", 6)
+            for _ in range(idx):
+                press("DOWN", 8)
         press("A", 30)                                      # USE / GIVE / TOSS / CANCEL
         press("A", 150)                                     # USE -> 파티 화면
         press("LEFT", 12)                                   # 첫 칸
@@ -678,10 +696,32 @@ class ItemsMixin:
 
     def _shop_row(self):
         try:
-            v = self.mem.u32(self.SHOP_ROW)
+            at = self.SHOP_ROW
+            if via := R.VIA.get("SHOP_ROW"):
+                if not (at := self.mem.u32(at)):
+                    return None                          # 목록 화면이 아직 안 떴다
+                at += via
+            v = int.from_bytes(self.mem.r.read(at, 4), "little") if via else self.mem.u32(at)
             return (v & 0xFFFF) + (v >> 16)
         except Exception:
             return None
+
+    def _live_stock(self) -> list:
+        """지금 말을 건 점원이 파는 물건 번호들 (에메랄드: 같은 상점도 이야기에 따라 목록이 바뀐다)"""
+        if not R.SHOP_STOCK:
+            return []
+        raw = self.mem.r.read(R.SHOP_STOCK, 6)
+        at, n = int.from_bytes(raw[:4], "little"), int.from_bytes(raw[4:], "little")
+        if not 0x08000000 <= at < 0x0A000000 or not 0 < n <= 20:
+            return []
+        items = self.mem.r.read(at, 2 * n)
+        return [int.from_bytes(items[k:k + 2], "little") for k in range(0, 2 * n, 2)]
+
+    def _live_row(self, name: str, index: int) -> int:
+        """name 이 실제 목록의 몇째 줄인지. 목록을 못 읽으면 적어 둔 index, 읽었는데 없으면 -1"""
+        from .gamedata import ITEM_NAMES
+        live = self._live_stock()
+        return next((k for k, i in enumerate(live) if ITEM_NAMES.get(i) == name), -1) if live else index
 
     def _shop_cursor_to(self, index: int) -> bool:
         """상점 BUY 목록 커서를 index 칸으로. 메모리의 실제 커서를 읽으며 누른다 (못 읽으면 예전처럼 맨 위에서 세기)"""
@@ -774,7 +814,7 @@ class ItemsMixin:
         out = self.do_go_to(clerk)   # 점원에게 가서 A -> BUY / SELL / SEE YA
         if "pressed A" not in out:
             return "buy: could not reach the shop clerk: " + out
-        if not self._open_shop_at(clerk, index):
+        if not self._open_shop_at(clerk, index, name):
             # 피드백(game4, 석영고원): REVIVE (4번째) 를 사려다 커서가 안 움직여 ULTRA BALL 2개 ($2400) 를 삼.
             # 목록이 페이드 인 중이면 입력을 버린다 (pret shop.c Task_BuyMenu: !gPaletteFade.active 일 때만).
             # 커서를 못 맞추면 사지 않고 닫는다
@@ -838,7 +878,7 @@ class ItemsMixin:
             self.bridge.press("B", hold=6, wait=40)
         self._back_out()
 
-    def _open_shop_at(self, clerk: str, index: int) -> bool:
+    def _open_shop_at(self, clerk: str, index: int, name: str = "") -> bool:
         """말을 건 점원의 BUY 목록을 열고 커서를 index 줄에. 피드백(game1, 노랑시티): 'cursor did not reach HYPER POTION
         (row 0)' 가 두 번. BUY 의 A 가 'May I help you?' 글에 묻히면 목록이 안 열리고 DOWN 은 BUY/SELL/SEE YA 커서만
         움직인다 (row 는 지난번 값 0 그대로) -> 닫고 점원에게 한 번 더 말 건다"""
@@ -848,7 +888,10 @@ class ItemsMixin:
                 if "pressed A" not in self.do_go_to(clerk):
                     return False
             self._open_buy_list()
-            if self._shop_cursor_to(index):
+            row = self._live_row(name, index)
+            if row < 0:
+                return False                             # 이 상점은 아직 이 물건을 안 판다
+            if self._shop_cursor_to(row):
                 return True
         return False
 

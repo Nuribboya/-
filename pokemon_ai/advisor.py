@@ -9,6 +9,7 @@ import re
 
 from .gamedata import (ITEM_NAMES, LEARNSET, MOVES, SPECIES, TM_LEARN, TM_MOVE, TYPE_CHART, TYPE_ITEMS, TYPE_ORDER,
                        WEIGHT, WILD)
+from .rom import R
 
 # 단계(guide.STAGES key) -> 다음 체육관 (관장, 상대 타입들, 상대가 쓰는 공격 타입들)
 GYMS = [
@@ -58,6 +59,8 @@ MART_CLERK = {"CeladonCity_DepartmentStore_2F": "shop clerk at x=1, y=6",
 MART_SECOND = {"CeladonCity_DepartmentStore_2F": (
     ["GREAT BALL", "SUPER POTION", "REVIVE", "ANTIDOTE", "PARLYZ HEAL", "AWAKENING", "BURN HEAL", "ICE HEAL",
      "SUPER REPEL"], "shop clerk at x=1, y=8")}
+if R.name == "emerald":
+    from .story_emerald import MART_CLERK, MART_ITEMS, MART_SECOND  # noqa: F811
 PRICES = {"TM05": 1000, "TM15": 7500, "TM28": 2000, "TM31": 3000, "TM43": 3000, "TM45": 3000,   # pret items.json
           "POKE BALL": 200, "GREAT BALL": 600, "ULTRA BALL": 1200, "POTION": 300, "SUPER POTION": 700,
           "HYPER POTION": 1200, "REVIVE": 1500, "FULL HEAL": 600, "ANTIDOTE": 100, "PARLYZ HEAL": 200,

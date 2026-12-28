@@ -21,6 +21,9 @@ PLANS = {i + 1: tuple(F[n] for n in team.split()) for i, team in enumerate((
 # 비전머신 도우미: 경험치를 주지 않고 길만 연다. 싸우는 3마리의 기술 칸을 비전머신에 쓰지 않게 (비전기술은 못 지운다).
 # pret tmhm_learnsets.h: 마릴은 풀베기/공중날기 말고 다 배우고, 지그제구리는 풀베기와 바위깨기를 배운다
 HELPERS = {F["LINOONE"]: ("CUT", "ROCK SMASH"), F["AZUMARILL"]: ("SURF", "STRENGTH", "DIVE", "WATERFALL")}
+HM_JOBS = {mv: frozenset(LINES[fam]) for fam, moves in HELPERS.items() for mv in moves}
+# 공중날기는 도우미가 못 배운다: 있으면 싸우는 쪽이 (플라이곤/파비코리)
+HM_JOBS["FLY"] = frozenset((*LINES[F["FLYGON"]][2:], *LINES[F["ALTARIA"]]))
 
 # 맵 -> (계열들, 단계들, 걸을 줄, 이만큼 돌아도 없으면 그만둠). 모두 이야기가 지나가는 길 위에 있다
 _row = lambda x0, x1, y: [(x, y) for x in range(x0, x1 + 1)]

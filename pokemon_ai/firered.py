@@ -63,6 +63,8 @@ GFX_NAMES = {
     63: "ship Captain", 98: "Fossil",
     136: "Zapdos", 137: "Moltres", 138: "Articuno", 139: "Mewtwo",   # 전설: 말을 걸면 배틀 (Lv50, 쓰러뜨리면 사라짐)
 }
+if R.name == "emerald":
+    from .story_emerald import GFX_NAMES  # noqa: F811
 
 
 # pret include/constants/event_object_movement.h: NONE, LOOK_AROUND, FACE_UP..FACE_RIGHT, FACE_* 조합, ROTATE_*
@@ -72,6 +74,8 @@ STATIC_MOVEMENT = {0, 1, 7, 8, 9, 10} | set(range(13, 27))
 def gfx_name(gfx: int) -> str:
     if gfx in GFX_NAMES:
         return GFX_NAMES[gfx]
+    if R.name == "emerald":
+        return "your rival" if gfx >= 240 else "person"     # 240~: 판마다 다른 그림 (VAR_0 = 라이벌)
     if 109 <= gfx <= 150:
         return "Pokemon"
     return "person"

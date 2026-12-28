@@ -957,7 +957,7 @@ class BattleMixin:
     # ---- 가방/교체/기술/상점 (사용자 요청: 작은 모델이 메뉴 커서를 못 맞추니 버튼 순서를 코드가 정한다) ----------
     # FRLG 가방 주머니 순서: Items, Key Items, Poke Balls (pret item_menu.c). 주머니는 끝에서 돌지 않으므로
     # LEFT 를 여러 번 누르면 어디서 시작하든 Items 로 간다. 목록도 UP 을 많이 누르면 맨 위.
-    BAG_POCKET_INDEX = {"Items": 0, "Key Items": 1, "Poke Balls": 2}
+    BAG_POCKET_INDEX = R.BAG_POCKET_INDEX
 
     def _pending_move(self, st):
         """지금 배우려는 기술: (포켓몬, 새 기술 id). 레벨업 시점 기술 중 아직 모르는 것 (4개가 찬 경우)."""

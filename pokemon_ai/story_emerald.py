@@ -25,6 +25,53 @@ STORY_FLAGS = {
 # 플래그가 아니라 숫자로 남는 것 (vars.h)
 VARS = {"petalburg_gym": 0x4085, "sootopolis": 0x405E, "elite4": 0x409C}
 
+# pret include/constants/event_objects.h OBJ_EVENT_GFX_* -> 화면 글과 go_to 에서 부르는 이름
+GFX_NAMES = {
+    58: "Nurse (heals your Pokemon)", 83: "shop clerk", 59: "Poke Ball (item)", 97: "Professor Birch's bag", 64: "Professor Birch",
+    82: "small tree (needs CUT)", 86: "cracked rock (needs ROCK SMASH)", 87: "boulder (needs STRENGTH)", 88: "Mr. Briney's boat",
+    60: "berry tree", 61: "berry tree", 62: "berry tree", 215: "Mom", 100: "your rival", 105: "your rival", 116: "Devon employee",
+    117: "Team Aqua member", 118: "Team Aqua member", 119: "Team Magma member", 120: "Team Magma member", 195: "Archie", 196: "Maxie",
+    121: "Sidney", 122: "Phoebe", 123: "Glacia", 124: "Drake", 133: "Wallace", 134: "Steven", 135: "Wally", 219: "Scott",
+    125: "Roxanne", 126: "Brawly", 127: "Wattson", 128: "Flannery", 129: "Norman", 130: "Winona", 131: "Liza", 132: "Tate", 218: "Juan",
+    207: "Rayquaza", 41: "Rayquaza", 197: "Kyogre", 205: "Kyogre", 198: "Groudon", 206: "Groudon", 199: "Fossil", 204: "Kecleon",
+    200: "Regirock", 201: "Regice", 202: "Registeel", 98: "Pokemon", 208: "Pokemon", 211: "Pokemon", 220: "Pokemon",
+}
+# 상점 물건 (pret data/maps/*/scripts.inc pokemart). 이야기에 따라 늘어나는 상점은 늘어난 뒤의 목록: 줄은 살 때 실제 목록에서 읽는다
+MART_ITEMS = {
+    "EverGrandeCity_PokemonLeague_1F": ["ULTRA BALL", "HYPER POTION", "MAX POTION", "FULL RESTORE", "FULL HEAL", "REVIVE",
+        "MAX REPEL"],
+    "FallarborTown_Mart": ["GREAT BALL", "SUPER POTION", "ANTIDOTE", "PARLYZ HEAL", "ESCAPE ROPE", "SUPER REPEL", "X SPECIAL",
+        "X SPEED", "X ATTACK", "X DEFEND", "DIRE HIT", "GUARD SPEC."],
+    "FortreeCity_Mart": ["GREAT BALL", "ULTRA BALL", "SUPER POTION", "HYPER POTION", "ANTIDOTE", "PARLYZ HEAL", "AWAKENING",
+        "REVIVE", "SUPER REPEL", "WOOD MAIL"],
+    "LavaridgeTown_HerbShop": ["ENERGYPOWDER", "ENERGY ROOT", "HEAL POWDER", "REVIVAL HERB"],
+    "LavaridgeTown_Mart": ["GREAT BALL", "SUPER POTION", "ANTIDOTE", "PARLYZ HEAL", "AWAKENING", "BURN HEAL", "REVIVE",
+        "SUPER REPEL", "X SPEED"],
+    "LilycoveCity_DepartmentStore_2F": ["POKE BALL", "GREAT BALL", "ULTRA BALL", "ESCAPE ROPE", "FULL HEAL", "ANTIDOTE",
+        "PARLYZ HEAL", "BURN HEAL", "ICE HEAL", "AWAKENING", "FLUFFY TAIL"],
+    "LilycoveCity_DepartmentStore_4F": ["TM38", "TM25", "TM14", "TM15"],
+    "MauvilleCity_Mart": ["POKE BALL", "GREAT BALL", "SUPER POTION", "ANTIDOTE", "PARLYZ HEAL", "AWAKENING", "X SPEED", "X ATTACK",
+        "X DEFEND", "GUARD SPEC.", "DIRE HIT", "X ACCURACY"],
+    "MossdeepCity_Mart": ["ULTRA BALL", "NET BALL", "DIVE BALL", "HYPER POTION", "FULL HEAL", "REVIVE", "MAX REPEL", "X ATTACK",
+        "X DEFEND"],
+    "OldaleTown_Mart": ["POKE BALL", "POTION", "ANTIDOTE", "PARLYZ HEAL", "AWAKENING"],
+    "PetalburgCity_Mart": ["POKE BALL", "GREAT BALL", "POTION", "SUPER POTION", "ANTIDOTE", "PARLYZ HEAL", "AWAKENING",
+        "ESCAPE ROPE", "REPEL", "X SPEED", "X ATTACK", "X DEFEND", "ORANGE MAIL"],
+    "RustboroCity_Mart": ["POKE BALL", "TIMER BALL", "REPEAT BALL", "POTION", "SUPER POTION", "ANTIDOTE", "PARLYZ HEAL",
+        "ESCAPE ROPE", "REPEL", "X SPEED", "X ATTACK", "X DEFEND"],
+    "SlateportCity_Mart": ["POKE BALL", "GREAT BALL", "POTION", "SUPER POTION", "ANTIDOTE", "PARLYZ HEAL", "ESCAPE ROPE", "REPEL",
+        "HARBOR MAIL"],
+    "SootopolisCity_Mart": ["ULTRA BALL", "HYPER POTION", "MAX POTION", "FULL HEAL", "REVIVE", "MAX REPEL", "X ATTACK", "X DEFEND",
+        "SHADOW MAIL"],
+    "VerdanturfTown_Mart": ["GREAT BALL", "NEST BALL", "SUPER POTION", "ANTIDOTE", "PARLYZ HEAL", "AWAKENING", "BURN HEAL",
+        "ICE HEAL", "REPEL", "X SPECIAL", "FLUFFY TAIL"],
+}
+# 점원이 'shop clerk' 그림이 아닌 상점: 자리로 부른다 (pret map.json)
+MART_CLERK = {"LilycoveCity_DepartmentStore_2F": "person at x=7, y=6", "LilycoveCity_DepartmentStore_4F": "person at x=7, y=6",
+              "LavaridgeTown_HerbShop": "person at x=3, y=2"}
+MART_SECOND = {"LilycoveCity_DepartmentStore_2F": (
+    ["POTION", "SUPER POTION", "HYPER POTION", "MAX POTION", "REVIVE", "REPEL", "SUPER REPEL", "MAX REPEL"], "person at x=10, y=6")}
+
 
 def read(mem, st, sb1: int) -> None:
     """VARS 를 st.story 에 적는다"""
@@ -63,38 +110,38 @@ STAGES: list[Stage] = [
           "go_to Norman, your father, and press A. Then help Wally catch a Pokemon."),
     Stage("roxanne", "Beat Roxanne (Rustboro City)", _badge("Stone"), ("RustboroCity_Gym",),
           "go_to Roxanne and press A. She uses Rock types: Water, Grass and Fighting moves are strong.", 15),
-    Stage("cut", "Get HM01 Cut", _f("hm_cut"), ("RustboroCity_CuttersHouse",), "go_to the man in this house and press A to get HM01 CUT."),
+    Stage("cut", "Get HM01 Cut", _f("hm_cut"), ("RustboroCity_CuttersHouse",), "go_to person at x=7, y=5 and press A to get HM01 CUT."),
     Stage("goods", "Take the Devon Goods back", _f("goods_found"), ("RusturfTunnel",),
           "go to the end of the tunnel and beat the Team Aqua grunt.", 11),
     Stage("goods_back", "Return the Devon Goods", _f("goods_back"), ("RustboroCity",), "go_to the Devon employee near the DEVON building and press A."),
-    Stage("pokenav", "Meet the president of Devon", _f("pokenav"), ("RustboroCity_DevonCorp_3F",), "go_to Mr. Stone, the president, and press A."),
+    Stage("pokenav", "Meet the president of Devon", _f("pokenav"), ("RustboroCity_DevonCorp_3F",), "go_to person at x=17, y=5 (Mr. Stone, the president) and press A."),
     Stage("letter", "Bring the letter to Steven", _f("letter"), ("GraniteCave_StevensRoom",), "go_to Steven and press A."),
     Stage("brawly", "Beat Brawly (Dewford Town)", _badge("Knuckle"), ("DewfordTown_Gym",),
           "go_to Brawly and press A. He uses Fighting types: Flying and Psychic moves are strong.", 19),
-    Stage("shipyard", "Bring the Devon Goods to the shipyard", _f("shipyard"), ("SlateportCity_SternsShipyard_1F",), "go_to Dock and press A."),
+    Stage("shipyard", "Bring the Devon Goods to the shipyard", _f("shipyard"), ("SlateportCity_SternsShipyard_1F",), "go_to person at x=5, y=5 (Dock) and press A."),
     Stage("goods_given", "Give the goods to Captain Stern", _f("goods_given"), ("SlateportCity_OceanicMuseum_2F",),
-          "go_to Captain Stern and press A, then beat the two Team Aqua grunts.", 15),
+          "go_to person at x=13, y=6 (Captain Stern) and press A, then beat the two Team Aqua grunts.", 15),
     Stage("wattson", "Beat Wattson (Mauville City)", _badge("Dynamo"), ("MauvilleCity_Gym",),
           "press the floor switches to turn off the electric gates, then go_to Wattson and press A. He uses Electric types: Ground moves are strong.", 24),
-    Stage("smash", "Get HM06 Rock Smash", _f("hm_smash"), ("MauvilleCity_House1",), "go_to the man in this house and press A to get HM06 ROCK SMASH."),
+    Stage("smash", "Get HM06 Rock Smash", _f("hm_smash"), ("MauvilleCity_House1",), "go_to person at x=4, y=4 and press A to get HM06 ROCK SMASH."),
     Stage("meteor", "Follow Team Magma to Meteor Falls", _f("meteor"), ("MeteorFalls_1F_1R",), "walk toward the bridge and watch the scene."),
     Stage("chimney", "Stop Team Magma on Mt. Chimney", _f("chimney"), ("MtChimney",), "go_to Maxie and press A to battle.", 25),
     Stage("flannery", "Beat Flannery (Lavaridge Town)", _badge("Heat"), ("LavaridgeTown_Gym_1F",),
           "find the way through the hot springs to Flannery. She uses Fire types: Water, Ground and Rock moves are strong.", 29),
     Stage("norman", "Beat your father Norman (Petalburg City)", _badge("Balance"), ("PetalburgCity_Gym",),
           "choose doors to reach Norman. He uses Normal types: Fighting moves are strong.", 31),
-    Stage("surf", "Get HM03 Surf", _f("hm_surf"), ("PetalburgCity_WallysHouse",), "go_to Wally's father and press A to get HM03 SURF."),
+    Stage("surf", "Get HM03 Surf", _f("hm_surf"), ("PetalburgCity_WallysHouse",), "go_to person at x=3, y=4 (Wally's father) and press A to get HM03 SURF."),
     Stage("strength", "Get HM04 Strength", _f("hm_strength"), ("RusturfTunnel",),
-          "break the rocks between the two people with ROCK SMASH and talk to the man to get HM04 STRENGTH."),
+          "break the rocks between the two people with ROCK SMASH and go_to person at x=23, y=5 to get HM04 STRENGTH."),
     Stage("weather", "Free the Weather Institute", _f("castform"), ("Route119_WeatherInstitute_2F",),
-          "beat Team Aqua and Shelly, then talk to the scientist.", 28),
+          "beat the Team Aqua members (Shelly is at x=4, y=6), then go_to person at x=18, y=6 (the scientist).", 28),
     Stage("fly", "Get HM02 Fly from your rival (Route 119)", _f("hm_fly"), ("Route119",),
           "walk north over the bridge past the Weather Institute: your rival battles you and gives HM02 FLY.", 31),
     Stage("scope", "Get the Devon Scope from Steven (Route 120)", _f("scope"), ("Route120",),
           "go_to Steven on the bridge and press A, then battle the hidden Kecleon.", 30),
     Stage("winona", "Beat Winona (Fortree City)", _badge("Feather"), ("FortreeCity_Gym",),
           "turn the gates to reach Winona. She uses Flying types: Electric, Ice and Rock moves are strong.", 33),
-    Stage("orb", "Climb Mt. Pyre", _f("orb"), ("MtPyre_Summit",), "beat the Team Aqua grunts, then talk to the old couple.", 32),
+    Stage("orb", "Climb Mt. Pyre", _f("orb"), ("MtPyre_Summit",), "beat the Team Aqua members, then go_to person at x=23, y=5 (the old lady).", 32),
     Stage("groudon", "Stop Maxie in the Magma Hideout", _f("groudon"), ("MagmaHideout_4F",), "go_to Maxie and beat him.", 39),
     Stage("harbor", "Meet Captain Stern in Slateport Harbor", _f("harbor"), ("SlateportCity_Harbor",),
           "go in from the city after the interview scene in front of the harbor and watch Team Aqua steal the submarine."),
@@ -156,6 +203,37 @@ def way(st, goals) -> str:
     return ""
 
 
+HEALS = ("HYPER POTION", "SUPER POTION", "POTION")          # 센 것부터 (값에 비해 많이 차는 것만)
+
+
+def shop(st) -> tuple[str, int] | None:
+    """이 마을 상점에서 살 (물건, 개수). 엔트리를 잡을 공 먼저, 그다음 회복약. 돈 $300 은 남긴다"""
+    from .advisor import BALLS, PRICES, bag_count
+    from .guide import MART_GAVE_UP
+    here = st.map_name
+    mart = here if here in MART_ITEMS else f"{here}_Mart"
+    if mart not in MART_ITEMS or mart in MART_GAVE_UP or not _f("pokedex")(st):
+        return None
+    stock, money = [*MART_ITEMS[mart], *MART_SECOND.get(mart, ([], ""))[0]], st.money - 300
+    left = len([f for f in (*entry_plan.missing(st), *entry_plan.helpers_missing(st))])
+    want = []
+    if entry_plan.WANT and left and (n := bag_count(st, BALLS)) < 2 * left:
+        want.append((next((b for b in ("POKE BALL", "GREAT BALL") if b in stock), ""), 4 * left - n))
+    if (n := bag_count(st, HEALS)) < 3:
+        want.append((next((h for h in HEALS if h in stock and PRICES[h] * 2 <= money), ""), (10 if "PokemonLeague" in mart else 5) - n))
+    for item, n in want:
+        if item and (n := min(n, money // PRICES[item])) > 0:
+            return item, n
+    return None
+
+
+def _shop_line(st) -> str:
+    if not (plan := shop(st)):
+        return ""
+    buy = f"use buy with item {plan[0]} and quantity {plan[1]}"
+    return f"{buy}, then go on." if st.map_name in MART_ITEMS else f"go_to {st.map_name}_Mart first and {buy}."
+
+
 def now_line(stage: Stage, st) -> str:
     from .guide import _hurt
     here = st.map_name
@@ -165,6 +243,8 @@ def now_line(stage: Stage, st) -> str:
         centers = {m for m in world.world() if m.endswith("_PokemonCenter_1F")}
         if back := way(st, centers):
             return "your team is hurt, heal first: " + back
+    if line := _shop_line(st):
+        return line
     if stage.key == "starter" and here in stage.at:
         from .entry_emerald import STARTER_KEYS
         from .guide import STARTER
