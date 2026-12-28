@@ -562,13 +562,18 @@ class ItemsMixin:
                             + self.do_use_item(item, i))
         return ""
 
+    @staticmethod
+    def _no_center_near(st) -> bool:
+        from .story_emerald import far_from_center
+        return "PokemonLeague" not in st.map_name and far_from_center(st)
+
     def _field_patch_up(self, st) -> str:
         """사천왕 방 사이 (센터 없음): 기절한 포켓몬은 REVIVE, HP 가 깎였으면 회복약. 하나 쓰고 돌아간다"""
         from .advisor import CURES, HEAL_HP
         here = str(getattr(st, "map_name", ""))
         if getattr(st, "in_battle", False):
             return ""
-        if here.startswith(self.DUNGEONS):
+        if here.startswith(self.DUNGEONS) or R.name == "emerald" and self._no_center_near(st):
             return self._dungeon_patch_up(st)
         if not here.startswith("PokemonLeague_"):
             return ""

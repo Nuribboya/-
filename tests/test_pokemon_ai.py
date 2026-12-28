@@ -13952,6 +13952,36 @@ for at, tiles in (((4, 21), [(x, 13) for x in range(5, 23)]), ((25, 13), [(x, 12
     assert out == ["13 8 " + str({("RIGHT", 9), ("LEFT", 9)}), "12 8 " + str({("RIGHT", 5), ("LEFT", 5)})] or [o[:4] for o in out] == ["13 8", "12 8"], out
 
 
+def test_emerald_small_wounds_do_not_end_a_cave_trip():
+    """피드백(game4): 가보리 28/41 (늪짱이는 63/63) 때문에 성호에게 가다 두 번 돌아 나갔다. 밟아야 시작되는 장면은 코드가 걸어간다"""
+    out = _as_emerald("""
+from types import SimpleNamespace as N
+from pokemon_ai import agent, entry_emerald as e, entry_plan, guide, story_emerald as s
+from pokemon_ai.rom import R
+entry_plan.WANT = e.PLANS[4]
+mv = [N(id=33, name="TACKLE", type="NORMAL", power=35, pp=30, max_pp=35)]
+def mon(sp, lv, hp, top): return N(species=sp, species_id=e._ID[sp], level=lv, hp=hp, max_hp=top, moves=mv, status="", ability=0)
+def st(where, aron, swamp, zig=23, **kw):
+    return N(**{**dict(map_name=where, x=16, y=9, party=[mon("ARON", 14, aron, 41), mon("ZIGZAGOON", 7, zig, 23), mon("MARSHTOMP", 20, swamp, 63)], badges=["Stone"],
+             story={"pokedex": True}, in_battle=False, in_intro=False, bag={}, money=0, nearby=[], puzzle={}), **kw})
+print([guide._hurt(st(m, *hp)) for m, hp in (("GraniteCave_B2F", (28, 63)), ("GraniteCave_B2F", (28, 63, 1)), ("GraniteCave_B2F", (12, 63)), ("GraniteCave_B2F", (41, 30)),
+                                             ("DewfordTown", (28, 63)), ("Route106", (28, 63)), ("DewfordTown", (41, 63)))])
+g = N(at=(27, 18), lock=0, a=0)
+a = object.__new__(agent.Agent)
+done = {k: True for k in ("starter", "rival103", "pokedex", "hm_cut", "goods_found", "goods_back", "pokenav", "letter", "shipyard", "goods_given", "hm_smash")}
+m = st("MeteorFalls_1F_1R", 41, 63, badges=["Stone", "Knuckle", "Dynamo"], story={**done, "petalburg_gym": 2})
+a.mem = N(u8=lambda x: g.lock, state=lambda: m, reach={(14, 18): ["LEFT"] * 13})
+def walk(t): g.at, g.lock = t, 1; return True
+def press(b, hold=6, wait=0): g.a += 1; g.lock = int(g.a < 9)
+a._walk_reach, a.bridge = walk, N(press=press, wait=lambda n: None)
+print(s.current(m)[1].key, a._step_on(m), g.at, g.lock)
+def nothing(t): return True
+a._walk_reach = nothing; a._step_tries = {}; print([a._step_on(m) for _ in range(7)] == [""] * 7, a._step_tries)
+""")
+    assert out == ["[False, False, True, True, True, True, False]", "meteor walked up and watched what happened (14, 18) 0",
+                   "True {'MeteorFalls_1F_1R': 5}"], out
+
+
 def test_emerald_stage_changes_do_not_crash(tmp_path):
     """피드백 CRASH game2: 'Stage' object has no attribute 'goal'. 모든 단계로 넘어가 본다"""
     out = _as_emerald(f"""

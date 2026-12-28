@@ -72,7 +72,7 @@ class HoennMixin(TutorMixin):
             ok = self._press_while_not(lambda: not self.mem.u8(R.FIELD_LOCKED), ("A",), 150)
             return "listened to Mr. Stone" if ok else ""
         if st.story.get("pokedex"):
-            return self._petalburg_door(st) or self._tutor_stop(st) or self._ride(st)
+            return self._petalburg_door(st) or self._tutor_stop(st) or self._step_on(st) or self._ride(st)
         here, s = st.map_name, st.story
         intro = s.get("intro", 0)
         if here == TRUCK:

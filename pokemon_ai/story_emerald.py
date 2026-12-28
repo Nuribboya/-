@@ -6,6 +6,7 @@
 
 from __future__ import annotations
 
+from functools import lru_cache
 from typing import Callable, NamedTuple
 
 from . import entry_plan, lessons_emerald, puzzles_emerald, world
@@ -126,7 +127,7 @@ STAGES: list[Stage] = [
           "go_to Roxanne and press A. She uses Rock types: Water, Grass and Fighting moves are strong.", 15),
     Stage("cut", "Get HM01 Cut", _f("hm_cut"), ("RustboroCity_CuttersHouse",), "go_to person at x=7, y=5 and press A to get HM01 CUT."),
     Stage("goods", "Take the Devon Goods back", _f("goods_found"), ("RusturfTunnel",),
-          "go to the end of the tunnel and beat the Team Aqua grunt.", 11),
+          "go_to Team Aqua member at x=14, y=5 and press A to battle.", 11),
     Stage("goods_back", "Return the Devon Goods", _f("goods_back"), ("RustboroCity",), "go_to the Devon employee near the DEVON building and press A."),
     Stage("pokenav", "Meet the president of Devon", _f("pokenav"), ("RustboroCity_DevonCorp_3F",), "go_to person at x=17, y=5 (Mr. Stone, the president) and press A."),
     Stage("letter", "Bring the letter to Steven", _f("letter"), ("GraniteCave_StevensRoom",), "go_to Steven and press A."),
@@ -159,10 +160,10 @@ STAGES: list[Stage] = [
     Stage("groudon", "Stop Maxie in the Magma Hideout", _f("groudon"), ("MagmaHideout_4F",), "go_to Maxie and beat him.", 39),
     Stage("harbor", "Meet Captain Stern in Slateport Harbor", _f("harbor"), ("SlateportCity_Harbor",),
           "go in from the city after the interview scene in front of the harbor and watch Team Aqua steal the submarine."),
-    Stage("submarine", "Chase Team Aqua (Aqua Hideout, Lilycove City)", _f("submarine"), ("AquaHideout_B2F",), "beat Matt near the submarine.", 34),
+    Stage("submarine", "Chase Team Aqua (Aqua Hideout, Lilycove City)", _f("submarine"), ("AquaHideout_B2F",), "go_to Team Aqua member at x=23, y=19 (Matt) and press A to battle.", 34),
     Stage("tate", "Beat Tate and Liza (Mossdeep City)", _badge("Mind"), ("MossdeepCity_Gym",),
           "ride the arrow panels to Tate and Liza. It is a double battle against Psychic types: Water, Dark, Ghost and Grass moves are strong.", 42),
-    Stage("space", "Defend the Space Center", _f("space"), ("MossdeepCity_SpaceCenter_2F",), "beat Team Magma together with Steven.", 44),
+    Stage("space", "Defend the Space Center", _f("space"), ("MossdeepCity_SpaceCenter_2F",), "beat the three Team Magma members (answer YES), then go_to Steven and press A to battle at his side.", 44),
     Stage("dive", "Get HM08 Dive from Steven", _f("hm_dive"), ("MossdeepCity_StevensHouse",), "go_to Steven and press A to get HM08 DIVE."),
     Stage("kyogre", "Stop Archie in the Seafloor Cavern", _f("kyogre"), ("SeafloorCavern_Room9",), "go_to Archie and beat him.", 43),
     Stage("origin", "Find Wallace in the Cave of Origin", _v("sootopolis", 3), ("CaveOfOrigin_B1F",), "go_to Wallace, press A and answer SKY PILLAR."),
@@ -291,6 +292,32 @@ def tired(st, stage) -> bool:
     hits = [mv for mv in (top.moves if top else []) if mv.power and mv.id in MOVES]
     best = max(hits, key=lambda mv: mv.power * (1.5 if mv.type in types_of(top) else 1), default=None)
     return best is not None and best.pp * 3 < MOVES[best.id][4]
+
+
+@lru_cache(maxsize=256)
+def _center_steps(here: str, have: tuple) -> int:
+    """포켓몬센터까지 지나갈 출구 수 (배와 케이블카는 빼고). 길이 없으면 99"""
+    centers = {m for m in world.world() if m.endswith("_PokemonCenter_1F")}
+    r = world.route(here, centers, have, None, shut=lambda e: e.how.startswith("ride: talk"))
+    return 99 if r is None else len(r)
+
+
+def far_from_center(st) -> bool:
+    """피드백(game4): 성호에게 가다가 바위동굴 깊은 곳에서 가보리가 28/41 이라고 밖으로 나가기를 두 번 했다 (늪짱이는 63/63).
+    센터가 출구 셋 이상 떨어져 있으면 조금 다친 것으로는 돌아가지 않고, 상처약을 쓰며 간다"""
+    return _center_steps(st.map_name, tuple(caps(st))) > 2
+
+
+def worn(st) -> bool:
+    """멀어도 돌아갈 만큼 다쳤는지: 키우는 포켓몬이 35% 아래, 또는 가장 센 포켓몬이 절반 아래. 길 여는 도우미는 보지 않는다"""
+    ours = [m for m in st.party if entry_plan.line_of(m.species_id) in entry_plan.WANT] or st.party
+    top = max(st.party, key=lambda m: m.level)
+    return top.hp < top.max_hp * 0.5 or any(m.hp < m.max_hp * 0.35 for m in ours)
+
+
+# 밟아야 장면이 시작되는 칸 (pret map.json coord_events): 단계 -> (맵, 칸들). go_to 로 부를 이름이 없어서 agent_tutor 가 걸어간다
+STEP_ON = {"meteor": ("MeteorFalls_1F_1R", ((14, 18),)), "fly": ("Route119", ((25, 31), (26, 31))),
+           "harbor": ("SlateportCity_Harbor", ((8, 13), (8, 12))), "rayquaza": ("SkyPillar_Top", ((14, 9),))}
 
 
 def now_line(stage_key: str, st) -> str:

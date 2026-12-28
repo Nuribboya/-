@@ -30,6 +30,26 @@ class TutorMixin:
                 self._tutor_fail(house)
         return ""
 
+    def _step_on(self, st) -> str:
+        """밟아야 시작되는 장면 (story_emerald.STEP_ON): 그 칸까지 걷고 대사를 넘긴다. 다섯 번 해도 아무 일이 없으면 모델에게 맡긴다"""
+        from . import guide
+        from .story_emerald import STEP_ON, current
+        stage = current(st)[1]
+        where, tiles = STEP_ON.get(stage.key if stage else "", ("", ()))
+        tries = self.__dict__.setdefault("_step_tries", {})
+        reach = getattr(self.mem, "reach", None) or {}
+        tile = next((t for t in tiles if t in reach), None)
+        if st.map_name != where or tile is None or tries.get(where, 0) >= 5 or guide._hurt(st):
+            return ""
+        tries[where] = tries.get(where, 0) + 1
+        there = self._walk_reach(tile)
+        self.bridge.wait(30)
+        if not self.mem.u8(R.FIELD_LOCKED):
+            return ""
+        in_battle = lambda: self.mem.state().in_battle
+        self._press_while_not(lambda: not self.mem.u8(R.FIELD_LOCKED) or in_battle(), ("A",), 200)
+        return "walked up and watched what happened" if there or in_battle() else "met someone on the way"
+
     def _tutor_fail(self, what) -> None:
         fails = self.__dict__.setdefault("_tutor_fails", {})
         fails[what] = fails.get(what, 0) + 1

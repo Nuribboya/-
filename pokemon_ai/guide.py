@@ -313,7 +313,14 @@ def _mt_moon_b2f(st):
 
 def _hurt(st) -> bool:
     from .advisor import lead_low_attacks
-    return any(m.hp < m.max_hp * 0.7 for m in getattr(st, "party", []) or []) or lead_low_attacks(st)
+    if lead_low_attacks(st):
+        return True
+    if not any(m.hp < m.max_hp * 0.7 for m in getattr(st, "party", []) or []):
+        return False
+    if R.name == "emerald":
+        from .story_emerald import far_from_center, worn
+        return worn(st) or not far_from_center(st)
+    return True
 
 
 # 피드백(4게임 모두): 독수에게 VENUSAUR 혼자 회복약 없이 싸우다 전멸 (연막/작아지기로 빗나가고 자폭에 맞음).
