@@ -13523,7 +13523,10 @@ for slow in range(9):
         assert got[:2] == (f"rode to {to}", to), (start, to, menu, slow, got)
 print(ride(DEW, SLATE, [HOUSE, SLATE, ""], 2, line="your team is hurt, heal first: go_to X"))
 print(ride(DEW, SLATE, [HOUSE, SLATE, ""], 2, talk=False))
+why = "train ARON Lv21 before this Gym: "        # 피드백(game4 STUCK): 앞에 이유가 붙으면 배를 타지 않고 말만 걸었다
+print(ride(DEW, SLATE, [HOUSE, SLATE, ""], 2, line=why + world.line(next(e for e in world.world()[DEW][0] if e.to == SLATE)) + " (on the way to Route117)"))
 """)
+    assert out.pop() == "('rode to Route109', 'Route109', 1, 0)"
     assert out[-2:] == ["('', 'DewfordTown', 0, 0)", "('', 'DewfordTown', 3, 1)"], out[-2:]
 
 

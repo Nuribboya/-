@@ -140,7 +140,8 @@ class HoennMixin(TutorMixin):
             return ""
         _i, stage = guide.current(st)
         line = guide.now_line(stage.key, st) if stage else ""
-        to = next((e for e in rides if line.startswith(world.line(e))), None)       # 회복, 쇼핑, 훈련이 먼저면 타지 않는다
+        to = next((e for e in rides if world.line(e) in line), None)       # 회복, 쇼핑, 이 섬의 훈련이 먼저면 줄에 배가 없다
+        # 피드백(game4 STUCK, 무로마을): 'train ARON Lv21 before this Gym: go_to person ... MR. BRINEY' 처럼 앞에 이유가 붙으면 배를 못 탔다
         if to is None:
             return ""
         # 무로마을 메뉴는 등화 / 잿빛 / 그만 이고 커서는 그만: 잿빛은 꼭 한 칸 위. 편지를 전하기 전에는 '등화로 돌아갈래?' (예) 만 묻는다
