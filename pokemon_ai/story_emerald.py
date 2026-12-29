@@ -19,7 +19,7 @@ STORY_FLAGS = {
     "gym_jody": 0x55B,
     "starter": 0x860, "pokedex": 0x861, "rival103": 0x082, "goods_found": 0x08F, "goods_back": 0x090, "pokenav": 0x0BC, "letter": 0x0BD,
     "shipyard": 0x094, "goods_given": 0x095, "wally": 0x0BE, "hm_cut": 0x089, "hm_smash": 0x06B, "hm_strength": 0x06A, "hm_surf": 0x07A, "hm_fly": 0x06E,
-    "hm_dive": 0x07B, "hm_waterfall": 0x138, "meteor": 0x0CF, "chimney": 0x08B, "goggles": 0x0DD, "castform": 0x097, "scope": 0x11D,
+    "hm_dive": 0x07B, "hm_waterfall": 0x138, "meteor": 0x0CF, "chimney": 0x08B, "goggles": 0x0DD, "castform": 0x097, "scope": 0x11D, "kecleon_fled": 0x127,
     "orb": 0x0D4, "groudon": 0x06F, "harbor": 0x061, "submarine": 0x070, "space": 0x075, "kyogre": 0x081,
     **lessons_emerald.STORY_FLAGS, "e4_sidney": 0x4FB, "e4_phoebe": 0x4FC, "e4_glacia": 0x4FD, "e4_drake": 0x4FE,
     # SYSTEM_FLAGS 0x860 + 0xF~: 가 본 마을 = 공중날기로 갈 수 있는 곳
@@ -409,6 +409,9 @@ def now_line(stage_key: str, st) -> str:
         # 산길의 풀숲은 턱 위라 아래쪽 (용암마을 쪽) 입구로 들어가면 못 닿는다: 케이블카로 올라가 위에서 내려온다
         if road := way(st, {spot[0]}, skip=lambda e: e.to == "JaggedPass" and e.land_y == 40):
             return f"{need}: {road}"
+    if stage.key == "weather" and here in stage.at and any("at x=4, y=6 " in n for n in getattr(st, "nearby", None) or ()):
+        # 피드백 16:24 (game2 STUCK): 'Shelly' 와 'scientist' 는 목록에 없는 이름이라 40번 동안 제자리였다 (안내의 첫 go_to 는 아직 없는 사람)
+        return "go_to Team Aqua member at x=4, y=6 (Shelly, their leader) and press A to battle. Then the scientist thanks you."
     if here in stage.at:
         return stage.here
     return way(st, set(stage.at))

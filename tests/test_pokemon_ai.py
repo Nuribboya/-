@@ -15400,3 +15400,41 @@ def test_a_turn_lost_to_confusion_is_not_the_moves_fault():
         a._note_repeats(me, "VITAL THROW", "same")
         a._note_repeats(me, "VITAL THROW", "same")
         assert bool(getattr(a, "_fight_ban", None)) is banned, state
+
+
+def test_emerald_invisible_kecleon_and_the_man_on_the_bridge():
+    out = _as_emerald("""
+import struct
+from types import SimpleNamespace as N
+from pokemon_ai import agent, nearby, story_emerald as s
+from pokemon_ai.pathing import WATER
+from pokemon_ai.rom import R
+def obj(gfx, x, y, unseen=0, lid=5):
+    o = bytearray(nearby.OBJECT_EVENT_SIZE); o[0] = 1; o[1] = unseen << 5; o[5], o[8], o[9], o[10] = gfx, lid, 35, 0
+    struct.pack_into("<hh", o, 0x10, x + nearby.MAP_OFFSET, y + nearby.MAP_OFFSET); return bytes(o)
+raw = (obj(204, 20, 11, 1) + obj(134, 13, 15) + obj(100, 5, 5, 1)).ljust(nearby.OBJECT_EVENT_SIZE * nearby.OBJECT_EVENT_COUNT, bytes(1))
+mem = N(r=N(read=lambda a, n: raw), _offscreen_people=lambda *a: [(27, 2, 15, "Kecleon"), (1, 1, 30, "Scott")])
+near = nearby.Nearby(mem, 0, 35, 20, 9, 12); near._find_people()
+print(sorted(near.unseen), sorted(p[3] for p in near.people + near.far_people))
+wet = {(13, 14), (8, 8), (8, 9)}
+near.grid = N(inside=lambda x, y: True, behavior=lambda x, y: min(WATER) if (x, y) in wet else 0)
+print([t for t, f in near._talk_spots(13, 15)], len(near._talk_spots(8, 8)))
+def fled(works=True, **story):
+    g = N(keys="", left=0, gone=False); a = object.__new__(agent.Agent)
+    st = lambda: N(map_name="FortreeCity", badges=[], story={"scope": True, "kecleon_fled": g.gone, **story})
+    a.mem = N(state=st, u8=lambda at: int(g.left > 0)); a._walk_reach = lambda t: t == (25, 7)
+    def press(b, hold=6, wait=0):
+        g.keys += b[0]
+        if g.left: g.left -= 1; g.gone = works and not g.left
+        elif b == "A": g.left = 3
+    a.bridge = N(press=press, wait=lambda n: None)
+    return a._show_kecleon(st())[:20], g.keys
+print(fled(), fled(works=False), fled(scope=False), fled(kecleon_fled=True))
+guide = lambda near: s.now_line("weather", N(map_name="Route119_WeatherInstitute_2F", nearby=near, heal_map="", badges=[], party=[], story={"pokedex": 1}, money=0, bag={}, x=9, y=9, puzzle={}))
+from pokemon_ai import guide as g; g._hurt = lambda st: False; s.tired = s.scratched = lambda st, x: False
+s.entry_plan.drill = lambda st, k: None; s.entry_plan.hunting = lambda st: False
+print(guide(["Team Aqua member at x=4, y=6 (1 LEFT; to talk)"])[:44]); print(guide(["person at x=18, y=6 (9 RIGHT)"])[:44])
+""")
+    assert out == ["[(20, 11), (27, 2)] ['Scott', 'Steven']", "[(13, 16), (14, 15), (12, 15)] 4",
+                   "('used the Devon Scope', 'DAAAA') ('', 'DAAAA') ('', '') ('', '')", "go_to Team Aqua member at x=4, y=6 (Shelly, ",
+                   "beat the Team Aqua members (Shelly is at x=4"], out

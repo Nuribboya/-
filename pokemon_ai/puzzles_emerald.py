@@ -141,6 +141,9 @@ def read_gates(mem, name: str) -> tuple | None:
     return tuple(b for v in two for b in (v & 0xFF, v >> 8))
 
 
+GFX_KECLEON = 204               # pret OBJ_EVENT_GFX_KECLEON: 데봉스코프로 볼 때까지 투명하다
+
+
 def routes(name: str, grid: MapGrid, sx: int, sy: int, blocked: set, start_z: int | None = None, gates: tuple | None = None) -> dict:
     if name == "FortreeCity_Gym":
         return fortree_routes(grid, sx, sy, blocked, start_z, gates)

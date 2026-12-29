@@ -53,6 +53,20 @@ class TutorMixin:
         tries["bed"] = 0
         return "slept in the bed of the Weather Institute: the whole team is healed"
 
+    def _show_kecleon(self, st) -> str:
+        """검방울시티 체육관 앞 다리 (25,8) 을 막은 투명한 켈리몬: 데봉스코프를 받은 뒤 위에서 말을 걸고 YES 면 달아난다
+        (pret FortreeCity scripts.inc: 배틀은 없다)"""
+        tries = self.__dict__.setdefault("_step_tries", {})
+        if st.map_name != "FortreeCity" or not st.story.get("scope") or st.story.get("kecleon_fled") or "Feather" in st.badges \
+                or tries.get("kecleon", 0) >= 5 or not self._walk_reach((25, 7)):
+            return ""
+        tries["kecleon"] = tries.get("kecleon", 0) + 1
+        self.bridge.press("DOWN", hold=6, wait=20)
+        self.bridge.press("A", hold=6, wait=40)
+        self._press_while_not(lambda: not self.mem.u8(R.FIELD_LOCKED), ("A",), 60)
+        return "used the Devon Scope: the invisible Kecleon ran away and the bridge to the Gym is open" \
+            if self.mem.state().story.get("kecleon_fled") else ""
+
     def _step_on(self, st) -> str:
         """밟아야 시작되는 장면 (story_emerald.STEP_ON): 그 칸까지 걷고 대사를 넘긴다. 다섯 번 해도 아무 일이 없으면 모델에게 맡긴다"""
         from . import guide

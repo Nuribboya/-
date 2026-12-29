@@ -11,7 +11,7 @@ import time
 from .firered import (DIR_NAMES, G_MAP_HEADER, G_OBJECT_EVENTS, MAP_OFFSET, MB_COUNTER, OBJECT_EVENT_COUNT,
                       OBJECT_EVENT_SIZE, SURF_GFX, gfx_name, relative)
 from .maps import map_name
-from .pathing import (OPPOSITE, STEP, MapGrid, compress, edge_tiles, is_rom, neighbours, read_connections, route_to,
+from .pathing import (OPPOSITE, STEP, WATER, MapGrid, compress, edge_tiles, is_rom, neighbours, read_connections, route_to,
                       warp_kind)
 from .rom import R
 from . import puzzles_emerald
@@ -27,6 +27,7 @@ class Nearby:
         self.found: list[tuple[int, str]] = []                 # (거리, 문장)
         self.people: list[tuple[int, int, int, str]] = []      # (x, y, 거리, 이름)
         self.far_people: list[tuple[int, int, int, str]] = []
+        self.unseen: set[tuple[int, int]] = set()              # 투명해서 목록에 없지만 길을 막는 것 (켈리몬)
         self.facing = ""
         self.player_z = None
         self.grid = self.reach = None                          # 맵 충돌 정보, 갈 수 있는 칸 -> 길
@@ -74,10 +75,13 @@ class Nearby:
             if o[9] != self.num or o[10] != self.group:
                 continue
             live_ids.add(o[8])        # 게임이 이미 띄운 사람 (보이지 않게 해 둔 사람도)
-            if o[1] >> 5 & 1:         # invisible
-                continue
             ox, oy = struct.unpack_from("<hh", o, 0x10)
             ox, oy = ox - MAP_OFFSET, oy - MAP_OFFSET
+            if o[1] >> 5 & 1:         # invisible
+                # 피드백 16:29 (game1/4): 120번도로 (20,11) 의 투명한 켈리몬에게 막혀 'DOWN 0' 만 되풀이했다 -> 안 보여도 막힌 칸
+                if R.name == "emerald" and o[5] == puzzles_emerald.GFX_KECLEON:
+                    self.unseen.add((ox, oy))
+                continue
             if o[5] == GFX_BOULDER:
                 boulders.add((ox, oy))
             dist = self._dist(ox, oy)
@@ -90,6 +94,10 @@ class Nearby:
             self.people += self.mem._offscreen_people(self.px, self.py, self.radius, live_ids)
         except Exception:
             pass
+        if R.name == "emerald":
+            hidden = [p for p in self.people if p[3] == "Kecleon"]
+            self.unseen |= {(p[0], p[1]) for p in hidden}
+            self.people = [p for p in self.people if p not in hidden]
 
     def _find_paths(self) -> None:
         """실제로 걸어갈 수 있는 길 (맵 충돌 정보)"""
@@ -105,6 +113,7 @@ class Nearby:
         clear = getattr(mem, "can_clear", ())
         grid.walls = {(o[0], o[1]) for o in self.people + self.far_people if o[3] in clear}
         mem.walls = grid.walls
+        people |= self.unseen
         blocked = (people - grid.walls) | avoid
         # 피드백(game2): 1F 에서 (5,6) 사다리로 가는 경로가 중간의 다른 사다리 (19,14) 를 밟고 지나가
         # B1F 로 떨어짐 -> 다시 올라와 또 떨어지는 순환. 밟으면 이동하는 칸(사다리/구멍)은 목적지일 때만 밟는다
@@ -178,6 +187,10 @@ class Nearby:
         """옆 칸 + 계산대 너머 칸. pret field_control_avatar.c: 바라본 칸이 MB_COUNTER(0x80) 면 한 칸 더 너머의
         사람과 말한다 (피드백: 포켓몬센터 간호사 'no walkable path' -> 'go_to Nurse' 40번)"""
         spots = neighbours(ox, oy)
+        if R.name == "emerald" and self.grid is not None:
+            # 피드백 16:29 (game1/4): 다리 위의 성호에게 말을 걸러 다리 밑 물 (13,14) 로 가려 했다. 물과 땅은 높이가 달라 말이 안 걸린다
+            wet = lambda x, y: self.grid.inside(x, y) and self.grid.behavior(x, y) in WATER
+            spots = [s for s in spots if not wet(*s[0]) or wet(ox, oy)]
         if self.grid is not None:
             for (nx, ny), face in list(spots):
                 try:
