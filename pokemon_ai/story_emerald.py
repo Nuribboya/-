@@ -377,16 +377,25 @@ def opening(st) -> str:
     return ""
 
 
+# 관장 앞으로 보는 맵 (그 마을 말고도). 문밖에서도 같은 답이어야 회복하러 나왔다가 바로 되돌아가지 않는다
+AROUND = {"groudon": ("JaggedPass", "Route112", "LavaridgeTown")}
+
+
 def tired(st, stage) -> bool:
-    """관장 앞인데 가장 센 포켓몬의 주력기 PP 가 1/3 아래. 피드백 09:18 (game2): 불꽃세례 0 으로 노우즈패스를 쪼기 (1씩) 로만 때렸다"""
+    """관장 앞인데 가장 센 포켓몬의 주력기들 PP 가 1/3 아래. 피드백 09:18 (game2): 불꽃세례 0 으로 노우즈패스를 쪼기 (1씩) 로만 때렸다
+    피드백 10:58 (game2 STUCK): 오버히트 0 이면 불꽃펀치가 10 남아도 아지트 안에서만 '회복하러' 가 켜져, 문을 16번 드나들었다
+    -> 자기 타입이고 절반 넘게 센 기술의 PP 를 합쳐서 보고, 문밖 (AROUND) 에서도 똑같이 본다"""
     from .advisor import types_of
     from .gamedata import MOVES
-    if stage.key not in entry_plan.FLOORS or stage.key == "league" or st.map_name.split("_")[0] != stage.at[0].split("_")[0]:
+    places = (stage.at[0].split("_")[0], *AROUND.get(stage.key, ()))
+    if stage.key not in entry_plan.FLOORS or stage.key == "league" or st.map_name.split("_")[0] not in places:
         return False
     top = max((m for m in st.party if m.hp > 0), key=lambda m: m.level, default=None)
     hits = [mv for mv in (top.moves if top else []) if mv.power and mv.id in MOVES]
-    best = max(hits, key=lambda mv: mv.power * (1.5 if mv.type in types_of(top) else 1), default=None)
-    return best is not None and best.pp * 3 < MOVES[best.id][4]
+    force = lambda mv: mv.power * (1.5 if mv.type in types_of(top) else 1)
+    best = max(hits, key=force, default=None)
+    main = [mv for mv in hits if mv is best or mv.type in types_of(top) and force(mv) * 2 >= force(best)]
+    return best is not None and sum(mv.pp for mv in main) * 3 < sum(MOVES[mv.id][4] for mv in main)
 
 
 def scratched(st, stage) -> bool:

@@ -774,9 +774,11 @@ class Agent(WalkMixin, CavesMixin, FightMixin, BattleMixin, ItemsMixin, MovesMix
         있어서 퀴즈 글만 열고 끝, 두 번 반복. 공략대로 대신 가는 길 (do_go_to 안쪽 포함) 도 모두 이 함수를 쓴다"""
         self._acted, self._went = False, ""
         # 피드백 09:32 (에메랄드 game3 STUCK): 훈련할 곳에서 'learn' 을 고르면 공략의 다음 출구로 나가, 아지트 문만 드나들었다
-        if entry_plan.DRILLS and (out := self._drill_job(self.mem.state())):
-            self._acted = True
-            return out
+        if entry_plan.DRILLS:
+            st = self.mem.state()
+            if out := self._drill_job(st) or self._push_boulders(st):
+                self._acted = True
+                return out
         out = self.do_go_to(target)
         if self._acted:                 # do_go_to 가 안에서 다른 곳으로 돌렸고 거기서 이미 했다
             return out

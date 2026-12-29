@@ -15619,6 +15619,12 @@ a.mem, a._walk_reach, a.bridge = N(state=state), walk, N(press=push, wait=lambda
 a._use_strength = lambda d, force=False: used.append(d) or on.__setitem__(0, True) or True
 print(a._push_boulders(state()), len(used), (6, 2) in a.mem.reach, "|", a._push_boulders(state()) == "")
 print(a._push_boulders(st("Route123")) == "", s.STEP_ON["groudon"][0])
+# 들어온 문 위에서 고른 walk 나 go_to 도 나가지 않고 바위부터 민다
+a.mem.routes = {"EXIT at x=10, y=34": ("exit", [])}
+a._guided_now, a._drill_job = lambda: "JaggedPass at x=10, y=34", lambda x: ""
+keep, a._push_boulders = a._push_boulders, lambda x: "pushed 2"
+print(a._walk_out_wrong_door(st("MagmaHideout_1F", x=10, y=34)), a.go_and_act("JaggedPass"))
+a._push_boulders = keep
 seen = []
 a._walk_reach = lambda t: seen.append(t) or True
 a.mem = N(reach={(14, 15): []}, state=lambda: st("JaggedPass"), u8=lambda x: 0)
@@ -15626,7 +15632,26 @@ a.bridge = N(press=push, wait=lambda n: None)
 print([a._step_on(st("JaggedPass", story={**done, "petalburg_gym": 9, "jagged": k})) for k in (0, 2, 1)], seen)
 """)
     assert out == ["[((5, 3), 'LEFT'), ((4, 1), 'RIGHT'), ((5, 1), 'RIGHT')] [] None",
-                   "pushed 3 boulder(s) with STRENGTH to open the way 1 True | True", "True JaggedPass", "['', '', ''] [(14, 15)]"], out
+                   "pushed 3 boulder(s) with STRENGTH to open the way 1 True | True", "True JaggedPass",
+                   "(pushed 2, so did not go back out)  pushed 2", "['', '', ''] [(14, 15)]"], out
+
+
+def test_emerald_low_pp_means_the_same_inside_and_outside_the_hideout():
+    """피드백 10:58 (game2 STUCK): 오버히트 0 이면 안에서는 '회복하러 나가라', 문밖에서는 '들어가라' 를 되풀이했다"""
+    out = _as_emerald(HOENN_TEAM + """
+from pokemon_ai.gamedata import MOVES
+def team(*pp):
+    b = mon("BLAZIKEN", 45, 140, 140, 315, 98, 317, 7)          # 오버히트, 전광석화, 암석봉인, 불꽃펀치
+    for m, p in zip(b.moves, pp): m.type, m.power, m.pp = MOVES[m.id][1], MOVES[m.id][2], p
+    return [b, mon("VIBRAVA", 38, 98, 98, 225), mon("MANECTRIC", 37, 100, 100, 209)]
+entry_plan.WANT = e.PLANS[2]
+def told(where, *pp):
+    m = st(where, party=team(*pp), story={**done, "petalburg_gym": 9, "jagged": 2})
+    return s.now_line("groudon", m).startswith("your team is hurt")
+for pp in ((0, 29, 6, 10), (0, 29, 6, 3)):
+    print([told(w, *pp) for w in ("MagmaHideout_1F", "JaggedPass", "Route112", "LavaridgeTown")])
+""")
+    assert out == [str([False] * 4), str([True] * 4)], out
 
 
 def test_mossdeep_gym_switches_are_solved():

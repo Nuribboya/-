@@ -303,6 +303,9 @@ class WalkMixin:
             if not on_exit:
                 return ""
             guided = self._guided_now()
+            if entry_plan.DRILLS and guided.lower().endswith(here) and (pushed := self._push_boulders(st)):
+                # 피드백 10:58 (game1): 문이 열리는 동안 고른 walk DOWN 이 바위 셋이 막은 아지트 1층에서 도로 나가 버렸다
+                return f"({pushed}, so did not go back out) "
             if not guided or " at x=" not in guided or guided.lower().endswith(here):
                 return ""
             return (f"(you are standing on the door you came in by; walking would go back out, so went to {guided} "
