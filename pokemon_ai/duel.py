@@ -935,14 +935,20 @@ _LESS = {f"{k}_DOWN{two}": (n, -2 if two else -1) for k, n in _DOWN.items() for 
 _SELF = {*_WEATHER, *_SCREEN, *_UP, "REST", "RESTORE_HP", "SOFTBOILED", "MOONLIGHT", "SYNTHESIS", "MORNING_SUN", "HAZE", "BELLY_DRUM", "CURSE"}
 
 
-def worth(b: Duel, won: int, last: bool) -> float:
-    """끝난 판의 값. 이긴 판은 남은 약과 HP 만큼 (다음 방에서 쓴다), 진 판은 줄인 상대의 HP 만큼 조금 더 쳐 준다"""
+SAVE = .012                           # 약값 $1000 을 아끼는 것의 값 (이긴 판 = .6)
+
+
+def stock(b: Duel) -> float:
+    """다음 방에 가져갈 약과 조각에서, 다친 만큼 채울 약을 뺀 값 ($1000 단위)"""
+    return 1.2 * b.pots + 1.5 * b.revives - sum(2.1 if m.hp <= 0 else 1.2 * (1 - m.hp / m.c.max_hp) for m in b.team)
+
+
+def worth(b: Duel, won: int, last: bool, had: float = 0.0) -> float:
+    """끝난 판의 값. 이긴 판은 지금 (had) 보다 약을 덜 썼을수록 (다음 방에서 쓴다), 진 판은 줄인 상대의 HP 만큼 조금 더 쳐 준다.
+    약이 많을 때 '이만하면 충분하다' 고 잘라 버리면 앞의 네 방에서 마구 마시고 윤진에게 진다 (모의전 게임4 Lv52/55/53, 약 49개: 18% -> 75%)"""
     if not won:
         return .1 * sum(1 - m.hp / m.c.max_hp for m in b.foes) / len(b.foes)
-    if last:
-        return 1.0
-    left = 1.2 * b.pots + 1.5 * b.revives - sum(2.1 if m.hp <= 0 else 1.2 * (1 - m.hp / m.c.max_hp) for m in b.team)          # 천 원 단위
-    return min(1.0, max(.3, .55 + .013 * left))
+    return 1.0 if last else max(.15, .6 + SAVE * (stock(b) - had))
 
 
 class Thought:
@@ -969,7 +975,7 @@ def think(b: Duel, seconds: float = 1.5, last: bool = True, seed=None, rounds: i
     """앞을 내다보고 고른다. 먼저 두 규칙 (act 의 mode) 중 나은 쪽을 정하고, 다른 행동은 그 규칙보다 뚜렷하게 나을 때만 고른다:
     비슷비슷한 행동 중에서 우연히 잘 나온 것을 매 턴 고르면 규칙보다도 못하다 (윤진전 24판에서 20%, 규칙은 39% 와 65%).
     moves, base = 한 턴의 행동이 아닌 것 (내보낼 포켓몬) 을 고를 때의 후보와 규칙의 답"""
-    rng, until, luck, games = random.Random(seed), clock() + seconds, [], 0
+    rng, until, luck, games, had = random.Random(seed), clock() + seconds, [], 0, stock(b)
 
     def play(move, mode, k):
         nonlocal games
@@ -978,7 +984,7 @@ def think(b: Duel, seconds: float = 1.5, last: bool = True, seed=None, rounds: i
         o = b.copy(random.Random(luck[k]))
         o.mode, games = mode, games + 1
         won = o.finish(move, b.turn + 160)
-        return worth(o, won, last), won
+        return worth(o, won, last, had), won
 
     rule = [base, base]
     if moves is None:
