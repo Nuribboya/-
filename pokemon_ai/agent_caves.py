@@ -282,6 +282,12 @@ class CavesMixin:
             n = 1
             while i + n < len(path) and path[i + n] == path[i]:
                 n += 1
+            if path[i].startswith("SURF_"):                 # 피드백 16:49 (game3 CRASH): 'SURF_UP' 을 버튼으로 눌렀다
+                self._start_surf(path[i][5:])
+                if not getattr(self.mem, "surfing", False):
+                    return "could not start SURF"
+                i += 1                                      # 올라타면서 한 칸 움직인다
+                continue
             if path[i].startswith("CLEAR_"):
                 if not self._clear_tile(path[i][6:]):
                     return "blocked"

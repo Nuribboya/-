@@ -83,6 +83,8 @@ class TutorMixin:
         tries[where] = tries.get(where, 0) + 1
         there = self._walk_reach(tile)
         self.bridge.wait(30)
+        if not there and self.mem.state().in_battle:
+            tries[where] -= 1                               # 먼 길에서 야생을 만난 것은 실패로 세지 않는다
         if not self.mem.u8(R.FIELD_LOCKED):
             return ""
         in_battle = lambda: self.mem.state().in_battle

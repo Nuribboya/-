@@ -953,10 +953,13 @@ class BattleMixin:
         약 하나가 상대의 한 대를 겨우 메우고 그걸로도 못 이기면, 보통 트레이너 앞에서는 쓰지 않는다"""
         from .advisor import HEAL_HP, exchange
         me, foe = st.battle_player, st.battle_enemy
-        if R.name != "emerald" or boss_battle(st) or not (ex := exchange(me, foe)):
+        if R.name != "emerald" or not (ex := exchange(me, foe)):
             return False
         heal = min(max((HEAL_HP[n] for n, q in st.bag.get("Items", []) if n in HEAL_HP and q), default=0), me.max_hp - me.hp)
         hit = me.hp / ex[1]
+        if boss_battle(st):
+            # 피드백 16:49 (game3, 119번도로 라이벌): 한 대에 98 씩 맞는 대짱이를 38 -> 88 로 고치고 다음 대에 쓰러졌고, 나무돌이 HP 3 을 남기고 졌다
+            return me.hp + heal <= hit
         return hit >= heal * 0.6 and ex[0] > (me.hp + heal) / hit
 
     def _battle_heal(self, st) -> str:

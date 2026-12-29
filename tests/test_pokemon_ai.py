@@ -15438,3 +15438,23 @@ print(guide(["Team Aqua member at x=4, y=6 (1 LEFT; to talk)"])[:44]); print(gui
     assert out == ["[(20, 11), (27, 2)] ['Scott', 'Steven']", "[(13, 16), (14, 15), (12, 15)] 4",
                    "('used the Devon Scope', 'DAAAA') ('', 'DAAAA') ('', '') ('', '')", "go_to Team Aqua member at x=4, y=6 (Shelly, ",
                    "beat the Team Aqua members (Shelly is at x=4"], out
+
+
+def test_emerald_walks_onto_water_and_saves_potions_that_cannot_help():
+    out = _as_emerald("""
+from types import SimpleNamespace as N
+from pokemon_ai import advisor, agent, agent_battle
+def walk(path, works=True):
+    a = object.__new__(agent.Agent); a.mem = N(surfing=False); log = []
+    def surf(d): log.append("surf " + d); a.mem.surfing = works
+    def go(d, n): log.append(f"{d} {n}"); return f"walk {d}: moved {n}/{n} tiles, stopped: done."
+    a._start_surf, a.do_walk = surf, go
+    return a._walk_path(path), log
+print(walk(["UP", "UP", "SURF_UP", "UP", "LEFT"])); print(walk(["SURF_UP", "UP"], works=False))
+def wasted(hp, hit, boss, to_ko=2.0):
+    agent_battle.boss_battle = lambda st: boss
+    advisor.exchange = lambda me, foe: (to_ko, hp / hit)
+    return agent.Agent._potion_wasted(N(battle_player=N(hp=hp, max_hp=136), battle_enemy=N(), bag={"Items": [("SUPER POTION", 2)]}))
+print(wasted(38, 98, True), wasted(38, 60, True), wasted(38, 60, False), wasted(38, 20, False))
+""")
+    assert out == ["('', ['UP 2', 'surf UP', 'UP 1', 'LEFT 1'])", "('could not start SURF', ['surf UP'])", "True False True False"], out
