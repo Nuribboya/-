@@ -178,7 +178,10 @@ class MapGrid:
             nx, ny = nx + dx, ny + dy
             if not self.inside(nx, ny) or (nx, ny) in blocked or self.solid(nx, ny):
                 return None
-            return nx, ny, z
+            # 내린 칸의 높이가 된다 (ObjectEventUpdateElevation). 피드백 11:28 (에메랄드 game1): 위층 높이 5 를 그대로 들고 내려,
+            # 턱 아래 (높이 3) 로만 갈 수 있는 LilycoveCity 바닷가와 아쿠아단 아지트까지 '길이 없다' 고 했다
+            t = self.elevation(nx, ny)
+            return nx, ny, (z if t == 15 or self.elevation(x, y) == 15 else t)
         if self.solid(nx, ny):
             return None
         # pret field_player_avatar.c: 물 위(파도타기 중)에서는 물로만 가고, 높이 3 인 땅으로만 내린다 (CanStopSurfing).

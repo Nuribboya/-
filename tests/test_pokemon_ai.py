@@ -15801,3 +15801,24 @@ def test_fight_says_what_the_foe_used_when_its_hp_did_not_move():
     assert a._after_move("MUDDY WATER", 0).endswith("foe TORKOAL HP 80/80 (it used PROTECT).")
     a._fight_sig = (260, 62, (4,), 81, 324, 28)
     assert a._after_move("MUDDY WATER", 0).endswith("foe TORKOAL HP 80/80.")
+
+
+def test_a_ledge_puts_you_at_the_height_of_the_landing():
+    """피드백 11:28 (에메랄드 game1): 높이 5 에서 턱을 내려오면 착지한 칸의 높이 3 이 된다. 그대로 5 로 두어 바닷가 길이 없다고 했다"""
+    from pokemon_ai.pathing import MapGrid
+    cell = lambda z, wall=0: (z << 12) | (0x400 if wall else 0)
+    cells = [cell(5), cell(3, 1), cell(3), cell(3)]
+    ledge = next(b for b, d in __import__("pokemon_ai.pathing", fromlist=["x"]).MB_JUMP.items() if d == (0, 1))
+    g = MapGrid(1, 4, cells, {})
+    g.behavior = lambda x, y: ledge if y == 1 else 0
+    assert g.routes(0, 0, set(), start_z=5)[(0, 3)] == ["DOWN", "DOWN"]
+    assert (0, 0) not in g.routes(0, 3, set(), start_z=3)
+
+
+def test_emerald_can_reach_the_aqua_hideout_from_everywhere():
+    out = _as_emerald(HOENN_TEAM + """
+late = {**done, "petalburg_gym": 9, "jagged": 2, "groudon": True, "harbor": True}
+for w in ("SlateportCity", "MauvilleCity", "Route119", "Route121", "LilycoveCity", "AquaHideout_1F"):
+    m = st(w, story=late); print(s.current(m)[1].key, s.now_line("submarine", m).endswith("(on the way to AquaHideout_B2F)"))
+""")
+    assert out == ["submarine True"] * 6, out
