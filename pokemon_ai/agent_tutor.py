@@ -505,7 +505,7 @@ class TutorMixin:
         return [(len(reach[near]), near, face, spot) for face, (dx, dy) in STEP.items()
                 if reach.get(near := (spot[0] - dx, spot[1] - dy)) is not None]
 
-    def _touch(self, spot: tuple) -> bool:
+    def _touch(self, spot: tuple, pages: int = 30) -> bool:
         """가까운 옆 칸에 서서 spot 을 보고 A, 나오는 글을 끝까지 넘긴다. 옆 칸에 서지 못했으면 False"""
         ways = self._beside(spot)
         if not ways or not self._walk_reach((way := min(ways))[1]):
@@ -515,7 +515,7 @@ class TutorMixin:
                 break
             self.bridge.press(way[2], hold=4, wait=12)         # 짧게: 빈 칸 쪽이라 길게 누르면 걸어가 버린다
         self.bridge.press("A", hold=6, wait=40)
-        self._press_while_not(lambda: not self.mem.u8(R.FIELD_LOCKED), ("A",), 30)
+        self._press_while_not(lambda: not self.mem.u8(R.FIELD_LOCKED), ("A",), pages)
         return True
 
     def _take_ball(self, spot: tuple, flag: str, what: str) -> str:

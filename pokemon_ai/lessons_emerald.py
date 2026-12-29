@@ -12,7 +12,7 @@ TUTOR = "FallarborTown_MoveRelearnersHouse"
 TUTOR_AT = (4, 4)
 # 109번도로 해변에 묻힌 하트비늘: 자리 -> 플래그 (FLAG_HIDDEN_ITEMS_START 0x1F4 + 0x34 / 0x5A). 셋째 것은 파도타기로만 간다
 SCALES = {(33, 5): 0x228, (13, 16): 0x24E}
-STORY_FLAGS = {"tm_dig": 0x105, "tm_brick": 0x79, "tm_quake": 0x442}
+STORY_FLAGS = {"tm_dig": 0x105, "tm_brick": 0x79, "tm_quake": 0x442, "tm_bolt": 0xD1, "plant_key": 0xD0}
 # 가는 길에 있는 집: 그 집 앞 맵 -> (집, 주는 사람 자리, 받은 플래그, 주는 것)
 GIFTS = {"Route114": ("Route114_FossilManiacsHouse", (3, 2), "tm_dig", "TM28 DIG"),
          "SootopolisCity": ("SootopolisCity_House1", (2, 4), "tm_brick", "TM31 BRICK BREAK")}
@@ -65,6 +65,9 @@ def line(st, way) -> str:
             and (todo := lessons(st)) and todo[0][0] >= DETOUR and (road := way(st, {TUTOR})) and " needs " not in road:
         from .gamedata import MOVES
         return f"{st.party[todo[0][1]].species} can remember {MOVES[todo[0][2]][0]} at the move tutor in Fallarbor Town: {road}"
+    from . import errand_emerald
+    if favor := errand_emerald.line(st, way):
+        return favor
     for outside, (house, (x, y), flag, what) in GIFTS.items():
         if here not in (outside, house) or house in GAVE_UP or st.story.get(flag):
             continue

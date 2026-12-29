@@ -15994,6 +15994,120 @@ visit(near, False); print(L.GAVE_UP); a._tutor_stop(a.mem.state()); print(L.GAVE
     assert out == ["('picked up TM26 EARTHQUAKE', (13, 5), ['RIGHT', 'A'], '')", "True", "set()", "{'SeafloorCavern_Room9'}"], out
 
 
+_FAVOR = """
+from pokemon_ai import errand_emerald as E, lessons_emerald as L
+late = {k: True for k in "strength groudon harbor submarine space hm_dive exp_share".split()}
+def favor(where, game=3, key="waterfall", hp=100, fly=33, bag=(), **story):
+    entry_plan.WANT = entry_plan.SMALL[game]
+    s.current = lambda st: next((i, z) for i, z in enumerate(s.STAGES) if z.key == key)
+    x = st(where, hp, fly, badges=["Stone", "Knuckle", "Dynamo", "Heat", "Balance", "Feather", "Mind"], bag={"Items": list(bag)},
+           story={**done, **late, "petalburg_gym": 9, "jagged": 2, "mossdeep": 3, "space_center": 3, "slateport": 2, "sootopolis": 5, **story})
+    x.party[1].moves += mv(249, 15, 291)
+    return x
+"""
+
+
+def test_emerald_fetches_thunderbolt_when_the_detour_is_short():
+    """썬더볼트의 큰 전기 기술은 번개뿐이다 (다섯 방 모의전 12 -> 78%): 암페어의 부탁을 언제 하러 가는지"""
+    out = _as_emerald(HOENN_TEAM + _FAVOR + """
+print([E.due(favor(w)) for w in ("Route131", "PacifidlogTown", "SootopolisCity")], E.due(favor("SootopolisCity", key="league")))
+print([E.due(favor("Route131", game=g, fly=19)) for g in (1, 2, 4)], [E.due(favor(w, 2, fly=19)) for w in ("SootopolisCity", "SootopolisCity_Mart", "SkyPillar_Top")])
+print(E.due(favor("Route131", tm_bolt=True)), E.due(favor("Route131", key="tate")))
+now = lambda *a, **kw: s.now_line("waterfall", favor(*a, **kw))
+print(now("PacifidlogTown"))
+print(now("MauvilleCity")); print(now("MauvilleCity", plant_key=True))
+print(now("NewMauville_Entrance", plant_key=True)); print(now("NewMauville_Entrance", plant_key=True, new_mauville=1))
+print(now("NewMauville_Inside", plant_key=True, new_mauville=1))
+print(now("NewMauville_Inside", plant_key=True, new_mauville=2, bag=[("ESCAPE ROPE", 1)])); print(now("NewMauville_Inside", plant_key=True, new_mauville=2))
+print(now("MauvilleCity", plant_key=True, new_mauville=2))
+L.GAVE_UP.add("bolt"); print(E.due(favor("Route131")), E.due(favor("MauvilleCity"))); L.GAVE_UP.clear()
+""")
+    assert out[:3] == ["[True, True, False] True", "[False, True, False] [True, False, True]", "False False"], out[:3]
+    assert "THUNDERBOLT" in out[3] and "go_to Route132" in out[3] and "on the way to MauvilleCity" in out[3], out[3]
+    assert "person at x=29, y=9" in out[4] and "needs a favor" in out[4] and "go_to Route110" in out[5], out[4:6]
+    assert "BASEMENT KEY" in out[6] and "go_to NewMauville_Inside" in out[7] and "colored buttons" in out[8], out[6:9]
+    assert "ESCAPE ROPE" in out[9] and "go_to NewMauville_Entrance" in out[10] and "gives TM24" in out[11] and out[12] == "False False", out[9:]
+
+
+def test_emerald_steps_on_the_buttons_of_new_mauville():
+    """단추를 밟을 때마다 칸막이가 바뀌는 방을, 야생을 만나며 끝까지: 단추 위의 로프를 먼저 줍고, 끝나면 그 로프로 나온다"""
+    out = _as_emerald(HOENN_TEAM + _FAVOR + """
+rows = ["###########", "#....#..#.#", "#....#..#.#", "#....#..#.#", "#....#..#.#", "#....#..#.#", "###########"]
+E.WALLS = {"blue": ((5, 1),), "green": ((8, 1),)}
+E.BUTTONS = {(2, 2): "blue", (6, 2): "green"}
+E.SWITCH, E.FOOT, E.GRAB, E.VOLTORB = (9, 1), (1, 5), frozenset({(6, 2)}), frozenset()
+class Plant:
+    def __init__(self, rope=True, wild=0):
+        self.g = MapGrid(11, 7, [(3 << 12) | (0xC00 if c == "#" else 0) for r in rows for c in r], {})
+        self.at, self.face, self.where, self.on, self.lock, self.battle, self.wild, self.steps = (1, 5, 3), "DOWN", E.PLANT, 1, 0, 0, wild, 0
+        self.balls, self.bag, self.rope, self.log, self.color, self.surfing = {(6, 2)}, [], rope, [], "", False
+    def state(self):
+        self.floor = (self.g, set(self.balls), set(), 3)
+        x = favor(self.where, plant_key=True, new_mauville=self.on, bag=self.bag); x.in_battle = self.battle > 0
+        return x
+    def u8(self, at): return self.lock > 0
+    def press(self, key, hold=6, wait=0):
+        if self.battle: return
+        if self.lock:
+            self.lock -= key == "A"
+            return
+        if key in STEP:
+            if key != self.face and hold < 8: self.face = key; return
+            self.face = key
+            if n := self.g.step(*self.at, *STEP[key], self.balls):
+                self.at, self.steps = n, self.steps + 1
+                if (c := E.BUTTONS.get(n[:2])) and c != self.color:
+                    self.color, self.lock = c, 1; self.log.append(c)
+                    for k, tops in E.WALLS.items():
+                        for x, top in tops:
+                            for i in range(4): self.g.blocks[(top + i) * 11 + x] = (3 << 12) | (0 if k == c and i > 1 else 0xC00)
+                if n[:2] == E.SWITCH: self.on, self.lock = 2, 4; self.log.append("off")
+                if self.wild and self.steps % self.wild == 0: self.battle = 1
+        elif key == "A" and (t := (self.at[0] + STEP[self.face][0], self.at[1] + STEP[self.face][1])) in self.balls:
+            self.balls = set(); self.lock = 2; self.log.append("item"); self.bag = [("ESCAPE ROPE", 1)] if self.rope else []
+def play(**kw):
+    p = Plant(**kw); a.__dict__.clear(); a.mem, a.bridge = p, N(press=p.press, wait=lambda n: None); said = []
+    a._position, a._here, a._in_battle = lambda: (24, 0, *p.at[:2]), lambda: p.where, lambda: p.battle > 0
+    def walk(d, n):
+        for i in range(n):
+            was = p.at; p.press(d, 16, 4)
+            if p.battle: return f"moved {i + 1}/{n} stopped: battle started."
+            if p.at == was: return f"moved {i}/{n} stopped: blocked"
+        return f"moved {n}/{n}"
+    a.do_walk, a._open_start_menu, a._aim_bag, a._close_field_menus = walk, lambda st, row: said.append(f"menu {row}"), lambda pocket, row: row == 0, lambda: None
+    a._tap = lambda k, wait=0: p.on == 2 and setattr(p, "where", "Route110")
+    for _ in range(40):
+        if p.battle: p.battle = 0; continue
+        if out := a._wattson_favor(p.state()): said.append(out)
+        if p.where != E.PLANT or p.on == 2 and p.at[:2] == E.FOOT: break
+    return p.log, p.at[:2], p.where, said, a.__dict__.get("_tutor_fails", {})
+print(play()); print(play(wild=4)[:3]); print(play(rope=False)[2:4])
+""")
+    assert out[0] == "(['blue', 'item', 'green', 'off'], (9, 1), 'Route110', ['stepped on the buttons of New Mauville and turned off the generator', " \
+                     "'menu 2', 'used the ESCAPE ROPE and left New Mauville'], {})", out[0]
+    assert out[1] == "(['blue', 'item', 'green', 'off'], (9, 1), 'Route110')" and "New Mauville" in out[2], out
+
+
+def test_emerald_wattson_and_the_locked_door():
+    """보라시티의 암페어에게 말을 걸어 열쇠와 TM24 를 받고, 잠긴 문 앞에서는 A 로 열쇠를 쓴다. 안 되면 다섯 번 뒤에 그만둔다"""
+    out = _as_emerald(HOENN_TEAM + _FAVOR + """
+def visit(where, gives, **story):
+    w = dict(story); pressed = []
+    a.mem = N(state=lambda: favor(where, **w), u8=lambda at: len(pressed) < 10, reach={(29, 8): ["UP"], (4, 2): ["UP"]})
+    a.bridge = N(press=lambda b, hold=6, wait=0: (pressed.append(b), w.update(gives) if len(pressed) > 8 else None), wait=lambda n: None)
+    a._position, a._in_battle, a._facing, a._here = lambda: (1, 0, 5, 5), lambda: False, lambda: "DOWN", lambda: where
+    a._walk_reach, a._walk_path = lambda spot: spot in a.mem.reach, lambda dirs: pressed.append(dirs)
+    if where != "MauvilleCity": a._position = lambda: (1, 0, 4, 2)
+    for _ in range(6):
+        if said := a._wattson_favor(a.mem.state()): return said
+print(visit("MauvilleCity", {"plant_key": True}))
+print(visit("NewMauville_Entrance", {"new_mauville": 1}, plant_key=True), a.__dict__.get("_tutor_fails"))
+print(visit("MauvilleCity", {"tm_bolt": True}, plant_key=True, new_mauville=2))
+a.__dict__.pop("_tutor_fails", None); print(visit("MauvilleCity", {}), L.GAVE_UP)
+""")
+    assert "BASEMENT KEY" in out[0] and "opened the locked door" in out[1] and "None" in out[1] and "TM24 THUNDERBOLT" in out[2] and out[3] == "None {'bolt'}", out
+
+
 def test_emerald_flies_ahead_when_the_walk_is_long():
     """피드백 08:21 (game4): 공중날기를 아는 파비코가 있는데 송화산에서 굴뚝산 쪽 아지트까지 걸어갔다"""
     out = _as_emerald(HOENN_TEAM + """

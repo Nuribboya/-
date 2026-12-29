@@ -18,9 +18,10 @@ from .agent_events import EventsMixin
 from .viewer_requests import ViewerMixin
 from .agent_hoenn import HoennMixin
 from .agent_boost import BoostMixin
+from .agent_errand import ErrandMixin
 
 
-class Agent(WalkMixin, CavesMixin, FightMixin, BattleMixin, ItemsMixin, MovesMixin, EventsMixin, ViewerMixin, HoennMixin, BoostMixin):
+class Agent(WalkMixin, CavesMixin, FightMixin, BattleMixin, ItemsMixin, MovesMixin, EventsMixin, ViewerMixin, HoennMixin, BoostMixin, ErrandMixin):
     def __init__(
         self,
         bridge: MGBABridge,

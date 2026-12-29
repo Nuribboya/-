@@ -34,6 +34,7 @@ STORY_FLAGS = {
 }
 # 플래그가 아니라 숫자로 남는 것 (vars.h)
 VARS = {"petalburg_gym": 0x4085, "sootopolis": 0x405E, "elite4": 0x409C, "rustboro": 0x405A, "route110": 0x4069, "jagged": 0x40C8, "slateport": 0x4058, "space_center": 0x409F, "mossdeep": 0x405D,
+        "new_mauville": 0x40BA,                   # 1 = 문이 열렸다, 2 = 발전기를 껐다
         # 오프닝: 집 (트럭 1~2, 엄마 3, 시계 4~5, 텔레비전 6, 끝 7), 라이벌 (만남 3), 101번도로 (구해 줘 2), 연구소 (볼 고름 2)
         "intro": 0x4092, "town": 0x4050, "met_rival": 0x408D, "route101": 0x4060, "lab": 0x4084}
 
@@ -312,9 +313,6 @@ def shut_now(st, rides: bool = True, skip=lambda e: False) -> Callable:
             return not st.story.get("chimney")
         # 피드백 15:59 (game1/4 STUCK): 다치자 검방울시티 센터로 가라고 했는데, 날씨연구소를 되찾기 전에는 아쿠아단이 그 앞 다리
         # (13,33) (13,34) 를 막고 서 있다 (pret map.json) -> 연구소 문만 드나들었다
-        # 132~134번수로는 서쪽으로 흐르는 물살뿐이라 (metatile 0x51 이 3780칸) 동쪽으로는 못 가고, 서쪽으로도 밀려다녀 길로 쓰지 않는다
-        if e.to in ("Route132", "Route133", "Route134"):
-            return True
         if e.to == "FortreeCity" and not st.story.get("castform"):
             return True
         need = next((f for k, f in RIDE_NEEDS.items() if e.how.startswith("ride: talk") and k in e.how), "")
