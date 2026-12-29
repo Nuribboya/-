@@ -15271,3 +15271,36 @@ p.WANT = e.PLANS[2]; print(p.floor_of(N(species_id=e._ID["TRAPINCH"], level=21),
     assert out == ["True False True True", out[1],
                    "True False False False None", "fought", "0"], out
     assert out[1].endswith("SUPER POTION AZUMARILL"), out
+
+
+def test_emerald_nurse_in_one_go_and_the_rock_in_the_tunnel():
+    out = _as_emerald("""
+from types import SimpleNamespace as N
+from pokemon_ai import agent, guide, story_emerald as s
+from pokemon_ai.rom import R
+def heal(x=7, pages=9):
+    a = object.__new__(agent.Agent); left, pressed, mon = [pages], [], N(hp=0, max_hp=105)
+    a.mem = N(u8=lambda at: int(left[0] > 0), state=lambda: N(map_name="PetalburgCity_PokemonCenter_1F", x=x, y=4, party=[mon], in_battle=False))
+    def press(b, hold=6, wait=0):
+        assert left[0] > 0; pressed.append(b); left[0] -= 1; mon.hp = 105 if left[0] < 4 else mon.hp
+    a.bridge = N(press=press, wait=lambda n: None)
+    s.current = lambda st: (0, next(k for k in s.STAGES if k.key == "norman"))
+    return a._hear_scene(), len(pressed)
+print(heal(), heal(x=3))
+def tunnel(reach, rock=True, wild=False, key="strength"):
+    s.current = lambda st: (0, next(k for k in s.STAGES if k.key == key)); guide._hurt = lambda st: False
+    a = object.__new__(agent.Agent); g = N(at=None, face="", left=0, wild=False)
+    st = lambda: N(map_name="RusturfTunnel", in_battle=g.wild, party=[])
+    a.mem = N(reach=reach, state=st, u8=lambda at: int(g.left > 0))
+    def walk(t): g.at = t; return True
+    def clear(face):
+        g.face, g.wild, g.left = face, wild, 0 if wild else 12 * rock
+        return rock and not wild
+    a._walk_reach, a._clear_tile = walk, clear
+    a.bridge = N(press=lambda b, hold=6, wait=0: setattr(g, "left", g.left - 1), wait=lambda n: None)
+    return a._step_on(st()), g.at, g.face, g.left
+print(tunnel({(23, 4): ["UP"], (25, 5): ["UP", "CLEAR_RIGHT", "RIGHT"]})); print(tunnel({(25, 5): ["LEFT"]})[1:3])
+print(tunnel({(23, 4): ["UP"]}, wild=True)[0]); print(tunnel({(23, 4): ["UP"]}, rock=False)[0] == "", tunnel({})[0] == "", tunnel({(23, 4): []}, key="goods")[1])
+""")
+    assert out == ["(' The Nurse healed your whole team.', 9) ('', 0)", "('broke the rock between the two people', (23, 4), 'RIGHT', 0)", "((25, 5), 'LEFT')",
+                   "broke the rock between the two people, and a wild Pokemon was under it", "True True None"], out

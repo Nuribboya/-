@@ -11,6 +11,8 @@ from .rom import R
 
 LIST_READY = (4, 6)              # MENU_STATE_IDLE_BATTLE_MODE / IDLE_CONTEST_MODE: 기술 목록에서 고르는 중
 
+NURSE = (7, 4)                   # 호연의 포켓몬센터는 모두 같은 모양: 카운터 앞, 위를 보고 말을 건다
+
 
 class TutorMixin:
     def _tutor_stop(self, st) -> str:
@@ -35,6 +37,8 @@ class TutorMixin:
         from . import guide
         from .story_emerald import STEP_ON, current
         stage = current(st)[1]
+        if stage and stage.key == "strength" and st.map_name == "RusturfTunnel" and not guide._hurt(st):
+            return self._open_tunnel()
         where, tiles = STEP_ON.get(stage.key if stage else "", ("", ()))
         tries = self.__dict__.setdefault("_step_tries", {})
         reach = getattr(self.mem, "reach", None) or {}
@@ -49,6 +53,24 @@ class TutorMixin:
         in_battle = lambda: self.mem.state().in_battle
         self._press_while_not(lambda: not self.mem.u8(R.FIELD_LOCKED) or in_battle(), ("A",), 200)
         return "walked up and watched what happened" if there or in_battle() else "met someone on the way"
+
+    # 금탄터널의 연인 사이의 바위: 설 칸 -> 바위 쪽 (pret RusturfTunnel map.json: 바위 (24,4) 와 (24,5), 남자 (23,5), 여자 (25,4))
+    TUNNEL_ROCKS = {(23, 4): "RIGHT", (25, 5): "LEFT"}
+
+    def _open_tunnel(self) -> str:
+        """괴력은 사람에게 말을 걸어서가 아니라, 바위를 깨면 시작되는 장면에서 받는다"""
+        reach, tries = getattr(self.mem, "reach", None) or {}, self.__dict__.setdefault("_step_tries", {})
+        spots = [(len(reach[t]), t) for t in self.TUNNEL_ROCKS if t in reach and not any(d.startswith("CLEAR_") for d in reach[t])]
+        if not spots or tries.get("tunnel", 0) >= 5 or not self._walk_reach(spot := min(spots)[1]):
+            return ""
+        tries["tunnel"] = tries.get("tunnel", 0) + 1
+        in_battle = lambda: self.mem.state().in_battle
+        if not self._clear_tile(self.TUNNEL_ROCKS[spot]) and not in_battle():
+            return ""
+        if not in_battle():
+            self.bridge.wait(60)
+            self._press_while_not(lambda: not self.mem.u8(R.FIELD_LOCKED) or in_battle(), ("A",), 200)
+        return "broke the rock between the two people" + (", and a wild Pokemon was under it" if in_battle() else "")
 
     def _second_seat(self, st) -> str:
         """2:2 에는 앞의 두 마리가 나간다. 피드백(110번도로, 네 판 모두): 길 여는 지그제구리 Lv8 이 둘째 칸이라 거의 혼자 싸웠다 ->
@@ -84,6 +106,11 @@ class TutorMixin:
             return ""
         from .story_emerald import current
         st = self.mem.state()
+        if st.map_name.endswith("_PokemonCenter_1F") and (st.x, st.y) == NURSE and not st.in_battle:
+            # 피드백 15:11 (game4): 회복 한 번에 'go_to Nurse' 를 세 번, 나가는 길에도 대사가 남아 있었다 (한 번 생각에 10초)
+            self._press_while_not(lambda: not self.mem.u8(R.FIELD_LOCKED), ("A",), 60)
+            whole = all(m.hp == m.max_hp for m in self.mem.state().party)
+            return " The Nurse healed your whole team." if whole else ""
         stage = current(st)[1]
         if st.in_battle or not stage or st.map_name not in stage.at or stage.key in self.ASKS:
             return ""
