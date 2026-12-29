@@ -113,10 +113,14 @@ class HoennMixin(TutorMixin):
                 if 0x02000000 <= menu < 0x02040000 and mem.u16(menu + 2) != 2:
                     return "DOWN"
             return "A"
-        tasks = mem.r.read(R.TASKS, 0x28 * 16)
+        return self._choice_key(3)
+
+    def _choice_key(self, want: int) -> str:
+        """고르는 메뉴가 떠 있으면 want 번째로 가는 키 (거기 있으면 A), 아니면 대사를 넘기는 A"""
+        tasks = self.mem.r.read(R.TASKS, 0x28 * 16)
         if any(tasks[k + 4] and int.from_bytes(tasks[k:k + 4], "little") & ~1 == R.TASK_MULTICHOICE for k in range(0, len(tasks), 0x28)):
-            at = mem.u8(R.MENU + 2)
-            return "A" if at == 3 else "DOWN" if at < 3 else "UP"
+            at = self.mem.u8(R.MENU + 2)
+            return "A" if at == want else "DOWN" if at < want else "UP"
         return "A"
 
     def _pokenav_lesson(self) -> str:
@@ -130,7 +134,7 @@ class HoennMixin(TutorMixin):
 
     def _ride(self, st) -> str:
         """안내가 배(브리니)나 케이블카를 타라고 할 때 탄다. pret multichoicedefault: 행선지 메뉴는 커서가 '그만둔다' 에서 시작해
-        A 만 누르면 거절한다 (위로 갈 곳을 고른다. 항목이 3개 이하라 끝에서 돌지 않는다). 예/아니오는 예에서 시작해 UP 이 무해하다"""
+        A 만 누르면 거절한다 -> 커서를 읽어 고른다. 예/아니오는 예에서 시작한다"""
         from . import guide, world
         rides = [e for e in world.world().get(st.map_name, ([], {}))[0] if e.how.startswith("ride: talk")]
         if not rides:
@@ -144,17 +148,24 @@ class HoennMixin(TutorMixin):
         # 피드백(game4 STUCK, 무로마을): 'train ARON Lv21 before this Gym: go_to person ... MR. BRINEY' 처럼 앞에 이유가 붙으면 배를 못 탔다
         if to is None:
             return ""
-        # 무로마을 메뉴는 등화 / 잿빛 / 그만 이고 커서는 그만: 잿빛은 꼭 한 칸 위. 편지를 전하기 전에는 '등화로 돌아갈래?' (예) 만 묻는다
-        keys = ("UP", "UP", "UP", "A") if to.to.endswith("BrineysHouse") and st.story.get("letter") else ("UP", "A")
+        # 무로마을 메뉴는 등화 / 잿빛 / 그만, 다른 곳은 무로 / 그만. 편지를 전하기 전에는 '등화로 돌아갈래?' (예) 만 묻는다.
+        # 피드백 14:46 (game3/4): UP 과 A 를 정해진 차례로 눌러, 메뉴가 뜬 때에 따라 등화 대신 잿빛을 골랐다. 내린 뒤에도 A 를 눌러
+        # 두 마을 사이를 계속 오갔다 -> 커서를 읽어 고르고, 어디든 내리면 멈춘다
+        want = 1 if st.map_name == "DewfordTown" and to.to == "Route109" else 0
+        docks = {st.map_name, *(e.to for e in rides)}
         locked = lambda: bool(self.mem.u8(R.FIELD_LOCKED))
         for _ in range(3):
             if not locked():
                 self.do_go_to(f"person at x={to.x}, y={to.y}")
             if not locked() and not self._catch_walker():
                 continue
-            # 거절되면 잠금이 풀린 채 제자리: 순서를 한 칸 밀어 (메뉴가 뜨자마자 A 가 걸린 것) 다시 말 건다. 타면 지나는 길마다 맵이 바뀌고 내려서야 풀린다
-            self._press_while_not(lambda: self._here() in (st.map_name, to.to) and not self.mem.u8(R.FIELD_LOCKED), keys, 400)
-            keys = keys[1:] + keys[:1]
+            # 거절되면 잠금이 풀린 채 제자리: 다시 말 건다. 타면 지나는 길마다 맵이 바뀌고 내려서야 풀린다
+            for _k in range(400):
+                if self._here() in docks and not locked():
+                    break
+                self.bridge.press(self._choice_key(want), hold=6, wait=30)
+            if self._here() != st.map_name and self._here() != to.to:
+                break                                          # 다른 부두: 다음 차례에 그곳의 안내대로
             if self._here() == to.to:
                 self._ride_fails = 0
                 return f"rode to {to.to}"

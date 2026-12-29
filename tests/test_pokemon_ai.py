@@ -13554,11 +13554,14 @@ def ride(start, to, menu, slow, trip=5, line=None, talk=True):
         if g.wait: g.wait -= 1; return
         if b == "UP": g.cur = max(0, g.cur - 1)
         elif b == "A":
+            assert not menu or (menu)[g.cur] == to, "picked " + repr(menu[g.cur])
             pick = (menu or [to, ""])[g.cur]; g.went.append(pick)
             if pick: g.dest, g.sail = pick, trip
             else: g.locked = False
     a.bridge, a.do_go_to, a._here = N(press=press, wait=lambda n: None), go, lambda: g.here
-    a.mem = N(u8=lambda at: int(at == rom.R.FIELD_LOCKED and g.locked), r=N(read=lambda at, n: bytes(n)))
+    task = lambda n: ((rom.R.TASK_MULTICHOICE | 1).to_bytes(4, "little") + b"\\1").ljust(n, b"\\0")
+    a.mem = N(u8=lambda at: int(g.locked) if at == rom.R.FIELD_LOCKED else g.cur if at == rom.R.MENU + 2 else 0,
+              r=N(read=lambda at, n: task(n) if at == rom.R.TASKS and menu and g.locked and not g.wait and not g.sail else bytes(n)))
     a._position = lambda: (0, 0, 5, 4)
     e = next(e for e in world.world()[start][0] if e.to == to)
     guide.current, guide.now_line = lambda st: (0, N(key="x")), lambda k, st: line or world.line(e) + " (on the way to X)"
@@ -13566,7 +13569,7 @@ def ride(start, to, menu, slow, trip=5, line=None, talk=True):
     return a._hoenn_scene(st), g.here, g.talks, getattr(a, "_ride_fails", 0)
 HOUSE, DEW, SLATE = "Route104_MrBrineysHouse", "DewfordTown", "Route109"
 for slow in range(9):
-    for start, to, menu in ((HOUSE, DEW, None), (HOUSE, DEW, [DEW, ""]), (SLATE, DEW, None), (SLATE, DEW, [DEW, ""]), (DEW, SLATE, [HOUSE, SLATE, ""]),
+    for start, to, menu in ((HOUSE, DEW, None), (HOUSE, DEW, [DEW, ""]), (SLATE, DEW, None), (SLATE, DEW, [DEW, ""]), (DEW, SLATE, [HOUSE, SLATE, ""]), (DEW, HOUSE, [HOUSE, SLATE, ""]),
                             (DEW, HOUSE, None), ("Route112_CableCarStation", "MtChimney_CableCarStation", None)):
         got = ride(start, to, menu, slow)
         assert got[:2] == (f"rode to {to}", to), (start, to, menu, slow, got)
