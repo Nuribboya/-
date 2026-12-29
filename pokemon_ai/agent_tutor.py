@@ -123,7 +123,8 @@ class TutorMixin:
         leave = bool(guide._hurt(st)) or "Mind" in st.badges
         goals = {*M.DOORS, M.OUT} if leave else set(M.LEADERS)
         if not leave:                                           # 스위치를 밟기 시작하면 go_to 를 거치지 않으니 여기서 앞의 두 마리를 세운다
-            self._lead_for(M.GYM)
+            # 피드백 14:26 (game1): 체육관 이름만 넘겨 관장전인 줄 몰랐고, 나무킹이 다섯째 칸에서 마지막에야 나왔다
+            self._lead_for("Tate and Liza")
             self._second_seat(self.mem.state())
         plan, want, legs, still = None, None, 0, 0
         while legs < 60 and still < 4 and not st.in_battle and st.map_name == M.GYM:

@@ -993,7 +993,10 @@ class BattleMixin:
             return ""
         # 피드백(game3, 실프 라이벌): BLASTOISE 가 쓰러진 뒤 GLOOM/GOLBAT 이 '가장 센 포켓몬' 이 아니라서 고급상처약 3개를
         # 남기고, 상대 마지막 GROWLITHE 39/87 앞에서 짐 -> 살아 있는 포켓몬 중에서 가장 세면 쓴다
-        if me.level < max((m.level for m in st.party if m.hp > 0), default=0) and not self._best_here(st) or not (
+        # 피드백 14:26 (game1, 풍과 란): 뒤에 나무킹 Lv46 이 있어 앞의 하리뭉과 보스로라는 약 8개를 하나도 못 받고 쓰러졌다.
+        # 2:2 관장전은 키우는 셋이 모두 버텨야 이긴다 (모의전: 약 없이 72%, 4개면 85%)
+        pair = "double" in (st.battle_kind or "") and boss_battle(st) and entry_plan.small() and entry_plan.line_of(me.species_id) in entry_plan.WANT
+        if me.level < max((m.level for m in st.party if m.hp > 0), default=0) and not pair and not self._best_here(st) or not (
                 sick or any(n in HEAL_HP and q for n, q in st.bag.get("Items", []))):      # 열매 주머니의 ORAN BERRY 는 못 꺼낸다
             return ""
         if self.__dict__.pop("_skip_battle_heal", False) or not sick and self._potion_wasted(st):

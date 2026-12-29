@@ -15934,3 +15934,24 @@ print(run(2), run(1), run(9), run(9, 20), run(2, 0, "trainer"))
 entry_plan.WANT = (); print(run(1))
 """)
     assert out == ["lhhlhh lhlh lhhhhhh lhh l", "l"], out
+
+
+def test_double_gym_battle_heals_every_trained_pokemon():
+    """피드백 14:26 (game1, 풍과 란): 약 8개를 남기고 나무킹 하나로 이겼다"""
+    out = _as_emerald(HOENN_TEAM + """
+entry_plan.WANT = e.PLANS[1]
+team = [mon("SCEPTILE", 46, 130, 130, 348), mon("HARIYAMA", 42, 60, 178, 2), mon("ARON", 42, 115, 115, 33), mon("ZIGZAGOON", 10, 5, 27, 33)]
+foe = lambda n, hp: N(species=n, species_id=1, level=41, hp=hp, max_hp=120, moves=[], status="")
+a.do_heal, a._next_hit_kills, a._potion_wasted, a._best_here = lambda i: "HEAL", lambda s: False, lambda s: False, lambda s: False
+def heal(i, one, two, where="MossdeepCity_Gym", kind="trainer double"):
+    a._battle_heals = 0
+    s2 = st(where, party=team, in_battle=True, battle_kind=kind, battle_player=team[0], battle_partner=team[i], battle_enemy=foe("CLAYDOL", one),
+            battle_enemy2=foe("XATU", two), bag={"Items": [("SUPER POTION", 6)]})
+    return a._battle_heal(a._patient(s2)[0]).endswith("HEAL")
+print(heal(1, 120, 120), heal(1, 0, 120), heal(1, 0, 20), heal(3, 120, 120), heal(1, 120, 120, "Route124"))
+""")
+    assert out == ["True True False False False"], out
+    import inspect
+    from pokemon_ai.agent_tutor import TutorMixin
+    assert any(b in "tate and liza" for b in __import__("pokemon_ai.agent_walk", fromlist=["x"]).WalkMixin.BOSSES)
+    assert '_lead_for("Tate and Liza")' in inspect.getsource(TutorMixin._mossdeep_gym)

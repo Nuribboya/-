@@ -380,6 +380,10 @@ class FightMixin:
         """약을 줄 쪽이 앞에 온 (상태, 파티 화면의 칸). 2:2 에서 오른쪽 포켓몬이 더 다쳤으면 둘을 바꿔 본다: 전에는 왼쪽만 고쳤다.
         파티 화면의 앞 두 칸은 왼쪽, 오른쪽 차례 (pret party_menu.c BufferBattlePartyOrderBySide)"""
         me, partner = st.battle_player, getattr(st, "battle_partner", None)
+        foe, foe2 = st.battle_enemy, getattr(st, "battle_enemy2", None)
+        if "double" in (getattr(st, "battle_kind", "") or "") and foe and foe2 and foe.hp <= foe.max_hp * 0.25 < foe2.hp:
+            st = copy.copy(st)                  # 왼쪽 상대가 쓰러졌거나 거의 쓰러졌으면 남은 쪽을 보고 정한다
+            st.battle_enemy, st.battle_enemy2 = foe2, foe
         if "double" not in (getattr(st, "battle_kind", "") or "") or not me or partner is None or partner.hp <= 0 \
                 or 0 < me.hp and me.hp * partner.max_hp <= partner.hp * me.max_hp:
             return st, 0
