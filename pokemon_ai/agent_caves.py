@@ -197,6 +197,7 @@ class CavesMixin:
             if why:
                 return f"Training on {label}: walking to the tall grass stopped ({why})."
             log.append("walked to the tall grass")
+        d, stops = "RIGHT", 0
         for i in range(8):
             st = self.mem.state()
             if st.in_battle:
@@ -204,9 +205,24 @@ class CavesMixin:
                         "fight it, then go_to again.")
             if (st.x, st.y) not in grass:
                 break
-            d, n = ("RIGHT", max(xs) - st.x) if st.x < max(xs) else ("LEFT", st.x - min(xs))
-            self.do_walk(d, n)
-            log.append(f"{d} {n}")
+            if st.x >= max(xs) or st.x <= min(xs):
+                d = "RIGHT" if st.x < max(xs) else "LEFT"
+            if stops:
+                # 피드백 12:39 (game1): 121번도로의 트레이너가 옆 칸까지 걸어와 싸운 뒤 그대로 서 있어 LEFT 5 만 24번 밀었다
+                # -> 막히면 반대로, 양쪽이 다 막혔으면 위아래로 비켜난다 (다음 go_to 가 트인 쪽 풀숲으로 간다)
+                d = {"RIGHT": "LEFT", "LEFT": "RIGHT"}[d] if stops == 1 else "DOWN" if stops == 2 else "UP"
+            n = {"RIGHT": max(xs) - st.x, "LEFT": st.x - min(xs)}.get(d, 1)
+            x, y = st.x, st.y
+            if n > 0:
+                self.do_walk(d, n)
+                log.append(f"{d} {n}")
+            now = self.mem.state()
+            moved = (now.x, now.y) != (x, y)
+            stops = 0 if moved else stops + 1
+            if moved and n > abs(now.x - x) + abs(now.y - y) and not now.in_battle:
+                d = {"RIGHT": "LEFT", "LEFT": "RIGHT"}.get(d, d)        # 가다가 막혔다: 여기서 돌아선다
+            if stops > 3:
+                break
         return f"Training on {label} ({note(self.mem.state())}): {', '.join(log)} in the tall grass."
 
     def _league_trainee(self, st):

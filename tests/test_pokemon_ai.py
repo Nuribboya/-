@@ -15872,3 +15872,23 @@ def told(*k):
 print(told("MagmaHideout_2F_1R", 0), told("MagmaHideout_2F_1R", 1), told("MagmaHideout_2F_1R", 0, 30), told("Route121", 0))
 """)
     assert out == ["True False False False"], out
+
+
+def test_training_walk_turns_round_when_a_trainer_stands_in_the_grass():
+    """피드백 12:39 (game1): (70,9) 에 트레이너가 남아 (71,9) 에서 LEFT 만 24번"""
+    out = _as_emerald(HOENN_TEAM + """
+row = [(x, 9) for x in range(66, 72)]
+def run(at, walls):
+    pos = list(at); seen = []
+    def walk(d, n):
+        dx, dy = STEP[d]
+        for _ in range(n):
+            if (pos[0] + dx, pos[1] + dy) in walls: break
+            pos[0] += dx; pos[1] += dy; seen.append(tuple(pos))
+    a.mem = N(state=lambda: st("Route121", x=pos[0], y=pos[1], in_battle=False), reach={})
+    a.do_walk = walk
+    a._grass_train(a.mem.state(), row, "Route121", lambda s: False, note=lambda s: "", trainee=False)
+    return len(seen), tuple(pos)
+print(run((71, 9), {(70, 9), (72, 9)}), run((66, 9), {(70, 9)})[0], run((66, 9), set())[0], run((67, 9), {(68, 9), (66, 9), (67, 10)}))
+""")
+    assert out == ["(1, (71, 10)) 24 40 (1, (67, 8))"], out
