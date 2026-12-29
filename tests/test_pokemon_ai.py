@@ -3598,6 +3598,91 @@ def test_spin_tiles_slide_until_a_stop_tile_or_wall():
     assert g.step(0, 0, 3, 1, 0, set()) == (5, 0, 0)
 
 
+class _Swimmer:
+    """물 위의 주인공을 프레임마다 (pret field_player_avatar.c): 방향을 돌리는 데 8, 한 칸에 8, 물살은 6 프레임에 한 칸씩 저절로"""
+    def __init__(self, agent, monkeypatch, grid, x, y):
+        self.grid, self.at, self.face, self.busy, self.swims, self.pushed = grid, (x, y, 1), "DOWN", 0, False, 0
+        monkeypatch.setattr(agent.bridge, "press", self.press, raising=False)
+        monkeypatch.setattr(agent.bridge, "wait", lambda n: self.tick(None, n), raising=False)
+        monkeypatch.setattr(agent, "_position", lambda: (24, 0, *self.at[:2]))
+        monkeypatch.setattr(agent, "_in_battle", lambda: False)
+        monkeypatch.setattr(agent, "_spin_map", lambda: True)
+        agent.mem.surfing = True
+
+    def press(self, key, hold=6, wait=0):
+        self.tick(key, hold)
+        self.tick(None, wait)
+
+    def tick(self, key, frames):
+        from pokemon_ai.pathing import MB_CURRENT, STEP
+        for _ in range(frames):
+            self.busy -= self.busy > 0
+            if self.busy:
+                continue
+            push = MB_CURRENT.get(self.grid.behavior(*self.at[:2]))
+            ride = push and self.grid._step1(*self.at, *push, set())
+            if ride:
+                self.at, self.busy, self.swims, self.pushed = ride, 6, True, self.pushed + 1
+                self.face = next(k for k, d in STEP.items() if d == push)
+            elif key is None:
+                self.swims = False
+            elif key != self.face and not self.swims:
+                self.face, self.busy = key, 8
+            else:
+                self.face, self.swims = key, True
+                nxt = self.grid._step1(*self.at, *STEP[key], set())
+                self.at, self.busy = nxt or self.at, 8
+
+
+def test_currents_carry_the_swimmer_and_the_road_counts_on_it(tmp_path, monkeypatch):
+    """피드백 15:07 (에메랄드 game3, 해저동굴 물살 방): 물살을 모르고 곧장 가는 길을 짜서 20분 넘게 밀려나기만 했다"""
+    from pokemon_ai.agent_walk import Trip
+    from pokemon_ai.pathing import MapGrid
+    # . 잔잔한 물, 화살표 = 물살, # 벽. 왼쪽 아래에서 위의 * 까지: 왼쪽을 바로 가로지르면 도로 밀려 내려온다
+    rows = ["##########",
+            "#...*....#",
+            "#v<<<<<<^#",
+            "#v......^#",
+            "#v<<<>>>^#",
+            "#v...^...#",
+            "#...>^v..#",
+            "#.....v..#",
+            "#........#",
+            "##########"]
+    kind = {"#": 0, ".": 1, "*": 1, ">": 2, "<": 3, "^": 4, "v": 5}
+    beh = {0: 0, 1: 0x15, 2: 0x50, 3: 0x51, 4: 0x52, 5: 0x53}
+    grid = MapGrid(10, 10, [kind[c] | (1 << 10 if c == "#" else 0) | 1 << 12 for r in rows for c in r], beh)
+    assert grid.step(3, 5, 1, 0, 1, set()) == (3, 6, 1) and grid.step(3, 6, 1, 1, 0, set()) == (8, 1, 1)       # 모퉁이를 돌아 위로
+    assert grid.step(3, 5, 1, 0, -1, set()) == (1, 6, 1)                                                      # 왼쪽으로, 다시 아래로
+    assert grid.step(3, 6, 1, 1, 0, {(5, 5)}) == (5, 6, 1)                                                    # 앞이 막히면 그 자리
+    ring = MapGrid(4, 4, [1 | 1 << 12, 1 | 1 << 12, 1 | 1 << 12, 0x1400] + [1 | 1 << 12, 2 | 1 << 12, 5 | 1 << 12, 0x1400]
+                   + [1 | 1 << 12, 4 | 1 << 12, 3 | 1 << 12, 0x1400] + [0x1400] * 4, beh)
+    assert ring.step(1, 0, 1, 0, 1, set()) is None                                                            # 끝없이 도는 물살
+    path = grid.routes(1, 8, set())[(4, 1)]
+    assert len(path) == 9 and path[-4:] == ["LEFT"] * 4, path
+    agent, _ = _scripted_agent(tmp_path, monkeypatch, [_overworld([_mon(9, 50, [57])], map_name="SeafloorCavern_Room6")])
+    me = _Swimmer(agent, monkeypatch, grid, 1, 8)
+    monkeypatch.setattr(agent, "_find_route", lambda key: (key, ("exit", grid.routes(*me.at[:2], set()).get((4, 1)))))
+    trip = Trip("up", "exit", path)
+    agent._walk_all(trip)
+    assert me.at[:2] == (4, 1) and me.pushed > 5 and trip.walked == len(path) and not trip.path, (me.at, trip)
+
+
+def test_only_maps_with_sliding_tiles_are_walked_one_step_at_a_time():
+    """지도의 물살과 화살표 칸은 SPIN_MAPS 에 적힌 맵에만 있다: 길 표에서 한쪽으로만 가는 물길 (132~134번수로) 도 그대로"""
+    out = _as_emerald("""
+from pokemon_ai import world
+from pokemon_ai.agent_walk import WalkMixin
+W = world.world()
+print({"SeafloorCavern_Room6", "SeafloorCavern_Room7", "Route132", "Route133", "Route134"} <= WalkMixin.SPIN_MAPS)
+def ways(m, door):
+    exits, rows = W[m]
+    return sorted(exits[int(k)][0] for k in rows[door])
+print(ways("SeafloorCavern_Room6", next(d for d in W["SeafloorCavern_Room6"][1] if d in ("4,1", (4, 1)))))
+""")
+    assert out[0] == "True" and "SeafloorCavern_Room2" not in out[1], out
+
+
 def test_rocket_hideout_guide_follows_the_lift_key():
     from pokemon_ai import guide
     class S:

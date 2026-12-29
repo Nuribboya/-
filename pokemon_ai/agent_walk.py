@@ -82,8 +82,9 @@ class WalkMixin:
             self.bridge.press("A", hold=6, wait=40)
         return f", then A {self.OAK_PRESSES} more times, but Oak is still talking"
 
-    # 화살표 바닥(MB_SPIN_*)이 있는 맵 (pret: RocketHideout_B2F/B3F, ViridianCity_Gym). 밟으면 여러 칸 미끄러진다
-    SPIN_MAPS = frozenset({"RocketHideout_B2F", "RocketHideout_B3F", "ViridianCity_Gym"})
+    # 화살표 바닥(MB_SPIN_*)이나 물살(MB_*_CURRENT)이 있는 맵 (pret map.bin 전부를 훑음). 밟으면 여러 칸 미끄러진다
+    SPIN_MAPS = frozenset({"RocketHideout_B2F", "RocketHideout_B3F", "ViridianCity_Gym", "SeafoamIslands_B3F", "SeafoamIslands_B4F",
+                           "SeafloorCavern_Room6", "SeafloorCavern_Room7", "Route132", "Route133", "Route134"})
 
     def _spin_map(self) -> bool:
         try:
@@ -169,7 +170,7 @@ class WalkMixin:
         spin = self._spin_map()
         # 피드백(game2): 홍련섬 센터로 'DOWN 6, RIGHT 10, UP 1' 인데 실제로는 (8,5) -> (23,15) 바다. 물 위에서는 한 칸이 8 프레임
         # (pret field_player_avatar.c: SURFING 이면 PlayerWalkFast) 이라 16 프레임 누르면 두 칸을 간다 -> 짧게 누르고 실제 칸을 센다
-        surf = bool(getattr(self.mem, "surfing", False)) and not spin
+        surf = bool(getattr(self.mem, "surfing", False))
         # 턱을 뛰어넘으면 두 칸째 자리는 열일곱 프레임쯤에 바뀐다 (pret field_camera.c CameraUpdate) -> 그 뒤에 본다
         hold, rest = (8, 4) if surf else (16, 4)
         while moved < steps:
@@ -182,7 +183,7 @@ class WalkMixin:
                 if surf:
                     self.bridge.wait(12)                   # 물에서 땅으로 뛰어내리는 동안은 입력이 안 먹는다
                 self.bridge.press(direction, hold=hold, wait=rest)
-                after = self._position()
+                after = self._settle(self._position()) if spin else self._position()
             if after == before and self._in_battle():
                 # 피드백(game1/3, 실프 라이벌): 라이벌이 말을 걸어 배틀이 시작됐는데 '입력 무시' 로 보고 A 를 계속 누름 ->
                 # 첫 번째 기술 (VENUSAUR 는 CUT) 로 3~4턴을 싸워, 재우기도 회복도 없이 HP 136 -> 22 에서 시작했다

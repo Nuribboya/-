@@ -31,6 +31,10 @@ CONNECTION_DIRS = {1: "SOUTH", 2: "NORTH", 3: "WEST", 4: "EAST"}
 # 방향이 바뀌며, 멈춤 칸(0x58)에 닿거나 앞이 막히면 선다 (로켓단 아지트 B2F/B3F, 상록 체육관)
 MB_SPIN = R.TILE_SPIN
 MB_STOP_SPINNING = 0x58
+# 물살 (pret MB_EASTWARD_CURRENT..SOUTHWARD, field_player_avatar.c ForcedMovement_Pushed*Current, 두 게임이 같다): 올라타면
+# 칸마다 적힌 방향으로 밀려가다가 잔잔한 칸에 닿거나 앞이 막히면 선다. 피드백 15:07 (에메랄드 game3): 이걸 모르고
+# 해저동굴 물살 방을 곧장 가로지르는 길을 짜서 20분 넘게 밀려나기만 했다
+MB_CURRENT = {0x50: (1, 0), 0x51: (-1, 0), 0x52: (0, -1), 0x53: (0, 1)}
 
 ARROW_WARPS, STEP_WARPS = R.TILE_ARROW_WARPS, R.TILE_STEP_WARPS
 # pret metatile_behaviors.h MB_IMPASSABLE_* -> 그 칸의 막힌 면 (event_object_movement.c IsMetatileDirectionallyImpassable:
@@ -149,9 +153,13 @@ class MapGrid:
         return bool(self.block(x, y) >> 10 & 3)
 
     def step(self, x: int, y: int, z: int, dx: int, dy: int, blocked: set) -> tuple[int, int, int] | None:
-        """(x,y) 높이 z 에서 한 칸 걸으면 도착하는 (x,y,z). 화살표 칸이면 미끄러져 멈추는 곳. 못 가면 None."""
+        """(x,y) 높이 z 에서 한 칸 걸으면 도착하는 (x,y,z). 화살표 칸이나 물살이면 미끄러져 멈추는 곳. 못 가면 None."""
         r = self._step1(x, y, z, dx, dy, blocked)
-        if r is None or self.behavior(r[0], r[1]) not in MB_SPIN:
+        if r is None:
+            return None
+        if self.behavior(r[0], r[1]) in MB_CURRENT:
+            return self._drift(r, blocked)
+        if self.behavior(r[0], r[1]) not in MB_SPIN:
             return r
         d = MB_SPIN[self.behavior(r[0], r[1])]
         for _ in range(100):
@@ -164,6 +172,16 @@ class MapGrid:
                 break
             r = nxt
         return r
+
+    def _drift(self, r: tuple[int, int, int], blocked: set) -> tuple[int, int, int] | None:
+        """물살에 올라탄 칸에서 밀려가 멈추는 칸. 끝없이 도는 물살이면 None"""
+        for _ in range(400):
+            d = MB_CURRENT.get(self.behavior(r[0], r[1]))
+            nxt = d and self._step1(*r, *d, blocked)
+            if not nxt:
+                return r
+            r = nxt
+        return None
 
     def _step1(self, x: int, y: int, z: int, dx: int, dy: int, blocked: set) -> tuple[int, int, int] | None:
         nx, ny = x + dx, y + dy
