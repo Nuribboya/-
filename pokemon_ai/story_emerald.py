@@ -425,7 +425,11 @@ def worn(st) -> bool:
     """멀어도 돌아갈 만큼 다쳤는지: 키우는 포켓몬이 35% 아래, 또는 가장 센 포켓몬이 절반 아래. 길 여는 도우미는 보지 않는다"""
     ours = [m for m in st.party if entry_plan.line_of(m.species_id) in entry_plan.WANT] or st.party
     top = max(st.party, key=lambda m: m.level)
-    return top.hp < top.max_hp * 0.5 or any(m.hp < m.max_hp * 0.35 for m in ours)
+    weak = sum(m.hp < m.max_hp * 0.35 for m in ours)
+    # 피드백 11:38 (game2/3): 마적까지 네 층인데 뒤의 한 마리가 쓰러질 때마다 마을로 되돌아가 세 번을 다시 올라왔다
+    # -> 훈련이 끝난 뒤 아지트 안에서는 가장 센 포켓몬이 멀쩡하면 한 마리쯤 쓰러져도 간다
+    spare = 1 if st.map_name.startswith("MagmaHideout") and not entry_plan.drill(st, "groudon") else 0
+    return top.hp < top.max_hp * 0.5 or weak > spare
 
 
 # 밟아야 장면이 시작되는 칸 (pret map.json coord_events): 단계 -> (맵, 칸들). go_to 로 부를 이름이 없어서 agent_tutor 가 걸어간다

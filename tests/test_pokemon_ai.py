@@ -15822,3 +15822,19 @@ for w in ("SlateportCity", "MauvilleCity", "Route119", "Route121", "LilycoveCity
     m = st(w, story=late); print(s.current(m)[1].key, s.now_line("submarine", m).endswith("(on the way to AquaHideout_B2F)"))
 """)
     assert out == ["submarine True"] * 6, out
+
+
+def test_one_fainted_teammate_does_not_send_emerald_out_of_the_hideout():
+    """피드백 11:38 (game2/3): 비브라바나 썬더볼트가 쓰러질 때마다 아지트에서 마을로 되돌아갔다"""
+    out = _as_emerald(HOENN_TEAM + """
+entry_plan.WANT = e.PLANS[2]
+def hurt(where, top, vib, man, lv=38):
+    m = st(where, party=[mon("BLAZIKEN", 46, top, 140, 317), mon("VIBRAVA", lv, vib, 98, 225), mon("MANECTRIC", 38, man, 112, 209)], story={**done, "petalburg_gym": 9, "jagged": 2})
+    return s.worn(m)
+print(hurt("MagmaHideout_2F_1R", 140, 0, 112), hurt("MagmaHideout_2F_1R", 60, 98, 112), hurt("MagmaHideout_2F_1R", 140, 0, 0),
+      hurt("MagmaHideout_2F_1R", 140, 0, 112, 30), hurt("Route119", 140, 0, 112))
+a._core = lambda x: None
+m = st("MagmaHideout_2F_1R", party=[mon("BLAZIKEN", 46, 140, 140, 317), mon("VIBRAVA", 38, 98, 98, 225), mon("MANECTRIC", 38, 112, 112, 209)])
+print(a._trainee_slot(m))
+""")
+    assert out == ["False True True True True", "0"], out
