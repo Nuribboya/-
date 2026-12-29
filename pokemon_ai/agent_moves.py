@@ -143,10 +143,11 @@ class MovesMixin:
             return out + " Then: " + self.do_go_to(target)
         return out
 
-    def do_fly(self, town: str) -> str:
+    def do_fly(self, town: str, south: bool = False) -> str:
         """START -> POKeMON -> FLY 를 아는 포켓몬 -> FLY (하위 메뉴: SUMMARY, 필드 기술(기술 순서), SWITCH, ...) ->
         지도. pret region_map.c HandleRegionMapInput: 방향키 한 번에 한 칸, 가장자리에서 멈춤 -> 왼쪽 위 (0,0) 로 보낸 뒤
         마을 칸까지 센다. 가 본 마을(FLAG_WORLD_MAP_*)에서 A 를 누르면 날아간다"""
+        from .story_emerald import LEAGUE_SOUTH
         st = self.mem.state()
         slot = self._can_fly(st)
         if slot is None or town not in self.FLY_CELLS:
@@ -169,7 +170,7 @@ class MovesMixin:
             press("LEFT", 8, 3)
         x, y = self.FLY_CELLS[town]
         # 그랜드시티는 두 칸이다. 리그에 가 봤으면 위 칸은 리그 건물 앞, 아래 칸은 챔피언로드 남쪽의 센터 (pret CB_HandleFlyMapInput posWithinMapSec)
-        y -= R.name == "emerald" and town == "EverGrandeCity" and bool(st.story.get("league_seen"))
+        y -= R.name == "emerald" and town == "EverGrandeCity" and bool(st.story.get("league_seen")) and not south
         for _ in range(x):
             press("RIGHT", 8, 3)
         for _ in range(y):
@@ -179,8 +180,9 @@ class MovesMixin:
         now = here
         for _ in range(15):                                 # 날아가는 연출 + 화면 전환
             self.bridge.wait(40)
-            now = self.mem.state().map_name
-            if now == land:
+            st = self.mem.state()
+            now = st.map_name
+            if now == land and (not south or st.y >= LEAGUE_SOUTH):
                 return f"Flew to {town} with {mon.species}'s FLY."
         for _ in range(3):
             press("B", 30)

@@ -287,7 +287,8 @@ def note(st) -> str:
     return (f" | wanted team: {len(WANT) - len(left)}/{len(WANT)}"
             + (f", missing {', '.join(NAMES[f] for f in left)}" if left else "")
             + (f", {low} below Lv{TEAM_LEVEL}" if low else "" if left else f", all Lv{TEAM_LEVEL}+")
-            + (f", hunts {tries}" if tries else "") + (f", EXP. SHARE: {share}" if share else ""))
+            + (f", hunts {tries}" if tries else "") + (f", EXP. SHARE: {share}" if share else "")
+            + (f", {n} trainers left in the south of Victory Road" if (n := getattr(st, "story", {}).get("vr_left")) and st.story.get("league_seen") else ""))
 
 
 # ---- 공략: 추천 엔트리를 얻으러 잠깐 들르는 곳 --------------------------------------------------------------------

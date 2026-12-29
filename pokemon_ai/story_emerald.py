@@ -10,7 +10,7 @@ import re
 from functools import lru_cache
 from typing import Callable, NamedTuple
 
-from . import entry_plan, lessons_emerald, puzzles_emerald, raisers_emerald, world
+from . import entry_plan, lessons_emerald, puzzles_emerald, raisers_emerald, trainers_emerald, world
 from .pathing import STEP
 from .rom import R
 
@@ -373,6 +373,23 @@ def fly_to(st) -> str:
     return best[2] if best[0] + FLY_SAVES < steps(st.map_name, goals, _open_exits(st)) and best[2] != st.map_name else ""
 
 
+CROSSED = "victory road again"          # entry_plan.HUNTS 의 칸: 남쪽으로 다시 날아간 횟수
+
+
+def cross_again(st) -> bool:
+    """리그 쪽에 있는 덜 큰 팀이 챔피언로드의 남쪽으로 날아가 한 번 더 지나올지. 트레이너 한 명에 상금 $2050 과 야생 다섯 마리 몫의 경험치인데,
+    리그 쪽에서는 걸어서 만날 수 없다. 피드백 20:35 (game4): 트레이너를 찾아가기 전 버전으로 지나와 열셋이 그대로 남았고, 약값이 모자라 권수에게 졌다"""
+    here = st.map_name
+    if not st.story.get("league_seen") or st.story.get("vr_left", 0) < trainers_emerald.AGAIN or entry_plan.HUNTS.get(CROSSED, 0) >= 2:
+        return False
+    if here == "VictoryRoad_1F":
+        exits = _open_exits(st) or {}
+        side = (39, 5) in exits and (15, 40) not in exits
+    else:
+        side = here == LEAGUE_HALL or here == "EverGrandeCity" and st.y < LEAGUE_SOUTH
+    return side and flies(st) and bool(entry_plan.low(st, "league"))
+
+
 def boulder_way(st, floor: tuple, at: tuple) -> list | None:
     """괴력 바위를 밀어야 열리는 길이 더 가까우면 그 밀기 순서 [(설 칸, 방향), ...]. 밀 것이 없으면 None.
     마그마단 아지트 1층: 바위 세 개가 입구를 막아, 걸어서 닿는 출구는 들어온 문뿐이라 밖으로 나가라고 안내했다"""
@@ -637,6 +654,9 @@ def now_line(stage_key: str, st) -> str:
         return line
     if stage.key == "league" and (line := _league_line(st)):
         return line
+    if stage.key == "league" and cross_again(st):          # 나는 것은 agent_tutor._fly_ahead
+        there = "FLY to the south side of the city" if here == "EverGrandeCity" else way(st, {"EverGrandeCity"})
+        return f"beat the trainers in the south of Victory Road for money and EXP: {there}"
     if stage.key == "starter" and (line := opening(st)):
         return line
     if stage.key == "starter" and here in stage.at:

@@ -17256,6 +17256,54 @@ print(cell(False), cell(True))
     assert out[3] == "EverGrandeCity True" and out[4] == "(27, 9) (27, 8)", out[3:]
 
 
+def test_emerald_flies_back_for_the_trainers_in_the_south_of_victory_road():
+    """피드백 20:35 (game4): 트레이너를 찾아가기 전 버전으로 챔피언로드를 지나와 열셋이 그대로 남았다. 실제 지도: 날아가서 다시 지나오면 열다섯 명, $30750"""
+    out = _as_emerald(HOENN_TEAM + _FAVOR + _LEAGUE + """
+import tempfile
+from pathlib import Path
+from pokemon_ai import trainers_emerald as T
+flags = bytearray(300); print(T.south(bytes(flags)), end=" ")
+for n in (80, 96, 79): flags[(0x500 + n) // 8] |= 1 << n % 8
+print(T.south(bytes(flags)))
+door = lambda *to: [f"EXIT (door/stairs/mat) at x={x}, y={y} -> Map ({m}; walk: UP 1)" for x, y, m in to]
+def there(where, y=0, left=13, exits=(), **kw):
+    t = due(where, y=y, fly=kw.pop("fly", 19), vr_left=left, **kw)
+    if exits: t.nearby = door(*exits)
+    return t
+top, bottom = (39, 5, "EverGrandeCity"), (15, 40, "EverGrandeCity")
+row = lambda *e, **kw: there("VictoryRoad_1F", 4, exits=e, **kw)
+# 리그 쪽에 있을 때만. 날 수 없거나, 얼마 안 남았거나, 다 컸거나, 벌써 두 번 갔으면 가지 않는다
+print([s.cross_again(t) for t in (there(hall), there("EverGrandeCity", 6), row(top), there("EverGrandeCity", 49), row(bottom), there("SootopolisCity"))],
+      [s.cross_again(t) for t in (there(hall, fly=33), there(hall, left=4), there(hall, lv=(58, 58, 58)), there(hall, seen=False))])
+print(s.now_line("league", there(hall)), "|", s.now_line("league", row(top)), "|", s.now_line("league", there("EverGrandeCity", 6)))
+print(s.now_line("league", there("EverGrandeCity", 49, exits=((18, 41, "VictoryRoad_1F"),)))[-72:])
+a.workdir, flown = Path(tempfile.mkdtemp()), []
+a.do_fly = lambda t, south=False: flown.append((t, south)) or f"Flew to {t}"
+print([a._fly_ahead(there("EverGrandeCity", y)) for y in (6, 49, 6, 6)], flown, s.cross_again(there(hall)), (a.workdir / "hunts.json").read_text())
+entry_plan.HUNTS.clear()
+# 지도의 아래 칸에 내리고, 맵 이름이 같으니 자리로 내린 것을 안다
+del a.do_fly
+at, keys, waits = [there("EverGrandeCity", 6)], [], []
+a.mem = N(state=lambda: at[0], u32=lambda x: len(keys))
+def wait(n):
+    waits.append(n)
+    if len(waits) == 3: at[0] = there("EverGrandeCity", 49)
+a.bridge = N(press=lambda b, hold=6, wait=0: keys.append(b), wait=wait)
+a._open_party_slot = lambda t, k: keys.clear()
+print(a.do_fly("EverGrandeCity", south=True), len(waits), keys[-10:])
+a._stage_key, a._grass_train = lambda t: "league", lambda *k, **kw: "trained"
+print(repr(a._drill_lap(row(top))), a._drill_lap(row(top, left=0)))
+print(entry_plan.note(there(hall))[-45:])
+""")
+    assert out[0] == "13 11" and out[1] == "[True, True, True, False, False, False] [False, False, False, False]", out[:2]
+    assert out[2].startswith("beat the trainers in the south of Victory Road for money and EXP: go_to EverGrandeCity at x=9, y=11.") and out[2].count("beat the trainers") == 3, out[2]
+    assert "go_to EverGrandeCity at x=39, y=5" in out[2] and out[2].endswith("FLY to the south side of the city"), out[2]
+    assert out[3] == "go_to VictoryRoad_1F at x=18, y=41. (on the way to EverGrandeCity_PokemonLeague_1F)"[-72:], out[3]
+    assert out[4].startswith("['Flew to EverGrandeCity', '', 'Flew to EverGrandeCity', ''] [('EverGrandeCity', True), ('EverGrandeCity', True)] False"), out[4]
+    assert out[5] == "Flew to EverGrandeCity with ALTARIA's FLY. 3 ['DOWN', 'DOWN', 'DOWN', 'DOWN', 'DOWN', 'DOWN', 'DOWN', 'DOWN', 'DOWN', 'A']", out[5]
+    assert out[6] == "'' trained" and out[7].endswith("13 trainers left in the south of Victory Road"), out[6:]
+
+
 def test_emerald_moves_the_exp_share_to_who_still_needs_it():
     """다 큰 포켓몬이 학습장치를 지니고 있으면 경험치의 절반이 버려진다. 골뱃에게 약한 하리뭉은 뒤에서 큰다"""
     out = _as_emerald(HOENN_TEAM + _FAVOR + _LEAGUE + """

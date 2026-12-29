@@ -192,8 +192,13 @@ class TutorMixin:
 
     def _fly_ahead(self, st) -> str:
         """먼 목적지는 가까운 마을까지 난다 (story_emerald.fly_to). 같은 마을로는 10분에 한 번만"""
-        from .story_emerald import fly_to
-        if self._can_fly(st) is None or not (town := fly_to(st)):
+        from .story_emerald import CROSSED, cross_again, fly_to
+        if self._can_fly(st) is None:
+            return ""
+        if st.map_name == "EverGrandeCity" and cross_again(st):
+            entry_plan.hunted(self.workdir, CROSSED)
+            return self.do_fly("EverGrandeCity", south=True)
+        if not (town := fly_to(st)):
             return ""
         flown = self.__dict__.setdefault("_flown", {})
         if time.time() - flown.get(town, 0) < 600:

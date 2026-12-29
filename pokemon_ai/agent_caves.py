@@ -102,10 +102,13 @@ class CavesMixin:
     def _drill_lap(self, st) -> str:
         """관장 전 훈련 (entry_plan.DRILLS). 피드백(에메랄드 game2): 아차모 Lv13 으로 바로 원규에게 가고 있었다"""
         from .guide import _hurt
+        from .story_emerald import cross_again
         stage = self._stage_key(st)
         spot = entry_plan.drill(st, stage)
         if not spot or st.map_name != spot[0] or _hurt(st) or stage == "league" and not (getattr(st, "story", None) or {}).get("league_seen"):
             return ""
+        if stage == "league" and cross_again(st):
+            return ""                                       # 남쪽 길의 트레이너들이 먼저다
         out = self._grass_train(st, spot[1], spot[0], lambda s: not entry_plan.drill(s, stage),
                                 lambda s: f"until {entry_plan.low_text(s, stage)}" if entry_plan.low(s, stage) else "done")
         # 풀숲에 못 닿아도 센다: 끝없이 돌아오지 않게. 배틀이 없던 바퀴는 세 번에 한 번만

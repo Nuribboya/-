@@ -27,6 +27,15 @@ def unbeaten(here: str, flags: bytes) -> list:
     return [spot for spot, (n, _) in TRAINERS.get(here, {}).items() if not done(n)]
 
 
+NORTH = (79, 324, 325)    # 1층의 이 셋은 리그 쪽에서도 걸어가 만난다. 나머지 열셋은 남쪽 길에만 있다
+AGAIN = 5                 # 남쪽 길에 이만큼 남았으면 날아가서 한 번 더 지나올 만하다
+
+
+def south(flags: bytes) -> int:
+    """챔피언로드의 남쪽 길에서 아직 안 이긴 트레이너 수"""
+    return sum(not flags[(FLAGS + n) // 8] >> (n % 8) & 1 for floor in TRAINERS.values() for n, _ in floor.values() if n not in NORTH)
+
+
 def next_one(st, reach: dict) -> list:
     """지금 걸어서 갈 만한, 아직 안 이긴 트레이너 한 명 (들르는 순서대로). 없으면 빈 목록"""
     for spot in (getattr(st, "puzzle", None) or {}).get("trainers") or ():
