@@ -469,15 +469,29 @@ def scratched(st, stage) -> bool:
 @lru_cache(maxsize=256)
 def _center_steps(here: str, have: tuple) -> int:
     """포켓몬센터까지 지나갈 출구 수 (배와 케이블카는 빼고). 길이 없으면 99"""
-    centers = {BED} | {m for m in world.world() if m.endswith("_PokemonCenter_1F")}
-    r = world.route(here, centers, have, None, shut=lambda e: e.how.startswith("ride: talk"))
+    r = world.route(here, _centers(), have, None, shut=lambda e: e.how.startswith("ride: talk"))
     return 99 if r is None else len(r)
+
+
+@lru_cache(maxsize=1)
+def _centers() -> frozenset:
+    return frozenset({BED} | {m for m in world.world() if m.endswith("_PokemonCenter_1F")})
+
+
+NEAR_STEPS = 40
 
 
 def far_from_center(st) -> bool:
     """피드백(game4): 성호에게 가다가 바위동굴 깊은 곳에서 가보리가 28/41 이라고 밖으로 나가기를 두 번 했다 (늪짱이는 63/63).
     센터가 출구 셋 이상 떨어져 있으면 조금 다친 것으로는 돌아가지 않고, 상처약을 쓰며 간다"""
-    return puzzles_emerald.in_springs(st) or _center_steps(st.map_name, tuple(caps(st))) > 2
+    if puzzles_emerald.in_springs(st) or _center_steps(st.map_name, have := tuple(caps(st))) > 2:
+        return True
+    # 피드백 16:07 (game1): 127번수로 서쪽 끝에서 하리뭉이 121/182 라고, 하늘기둥으로 가다 말고 센터까지 되돌아갔다 (출구는 둘뿐이지만
+    # 120걸음) -> 지금 자리에서 걸음 수로도 본다
+    doors = _open_exits(st) or {(e.x, e.y): 0 for e in world.world().get(st.map_name, ([], {}))[0]}
+    here = {xy: abs(xy[0] - getattr(st, "x", 0)) + abs(xy[1] - getattr(st, "y", 0)) for xy in doors}
+    trip = world.trip(st.map_name, _centers(), have, here, shut=lambda e: e.how.startswith("ride: talk"))
+    return trip is not None and trip[0] > NEAR_STEPS
 
 
 def _drilling(st) -> bool:

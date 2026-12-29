@@ -14316,6 +14316,8 @@ def st(where, aron, swamp, zig=23, **kw):
              story={"pokedex": True}, in_battle=False, in_intro=False, bag={}, money=0, nearby=[], puzzle={}), **kw})
 print([guide._hurt(st(m, *hp)) for m, hp in (("GraniteCave_B2F", (28, 63)), ("GraniteCave_B2F", (28, 63, 1)), ("GraniteCave_B2F", (12, 63)), ("GraniteCave_B2F", (41, 30)),
                                              ("DewfordTown", (28, 63)), ("Route106", (28, 63)), ("DewfordTown", (41, 63)))])
+# 피드백 16:07 (game1): 출구는 둘뿐이지만 127번수로 끝에서 센터까지 120걸음이었다 -> 지금 자리에서 걸음 수로 본다
+print([guide._hurt(st("Route106", *hp, x=x, y=17)) for x, *hp in ((68, 28, 63), (16, 28, 63), (16, 12, 63))])
 g = N(at=(27, 18), lock=0, a=0)
 a = object.__new__(agent.Agent)
 done = {k: True for k in ("starter", "rival103", "pokedex", "hm_cut", "goods_found", "goods_back", "pokenav", "letter", "shipyard", "goods_given", "hm_smash")}
@@ -14328,7 +14330,7 @@ print(s.current(m)[1].key, a._step_on(m), g.at, g.lock)
 def nothing(t): return True
 a._walk_reach = nothing; a._step_tries = {}; print([a._step_on(m) for _ in range(7)] == [""] * 7, a._step_tries)
 """)
-    assert out == ["[False, False, True, True, True, True, False]", "meteor walked up and watched what happened (14, 18) 0",
+    assert out == ["[False, False, True, True, True, False, False]", "[True, False, True]", "meteor walked up and watched what happened (14, 18) 0",
                    "True {'MeteorFalls_1F_1R': 5}"], out
 
 
