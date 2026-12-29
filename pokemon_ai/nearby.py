@@ -106,6 +106,7 @@ class Nearby:
         if grid is None:
             return
         grid.can_surf = bool(getattr(mem, "can_surf", False))
+        grid.can_climb = "waterfall" in getattr(mem, "caps", ())
         now = time.time()
         avoid = {t for t, until in getattr(mem, "bad_tiles", {}).get((self.group, self.num), {}).items() if until > now}
         people = {(o[0], o[1]) for o in self.people + self.far_people}

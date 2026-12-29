@@ -254,7 +254,7 @@ class BattleMixin:
     def _learned_factor(self, st):
         """사용자 요청(학습): 사천왕 기록에서 이 상대를 자주 쓰러뜨린 포켓몬은 높게 (교체 비용을 나눈다)"""
         book, foe = getattr(self, "bossbook", None), getattr(st, "battle_enemy", None)
-        if book and foe and str(getattr(st, "map_name", "")).startswith("PokemonLeague_"):
+        if book and foe and in_league(getattr(st, "map_name", "")):
             return lambda m: book.foe_factor(foe.species, m.species)
         return lambda m: 1.0
 
@@ -373,7 +373,7 @@ class BattleMixin:
         me, foe = st.battle_player, self._next_foe()
         if not me or me.hp == 0 or foe is None:
             return None
-        book = getattr(self, "bossbook", None) if str(st.map_name).startswith("PokemonLeague_") else None
+        book = getattr(self, "bossbook", None) if in_league(st.map_name) else None
         better = free_switch(st.party, me, foe, (lambda m: book.foe_factor(foe.species, m.species)) if book else None,
                              self._viewer_benched)
         mon, why = (better[0], "free") if better else (self._share_next(st, me, foe), "share")
@@ -406,7 +406,7 @@ class BattleMixin:
         # 3마리 팀은 체육관의 큰 경험치도 나눈다
         gym = entry_plan.small() and in_gym(st.map_name) and self._easy_win(me, foe)
         if ("trainer" not in (st.battle_kind or "") or "double" in st.battle_kind or boss_battle(st) and not gym
-                or str(st.map_name).startswith("PokemonLeague_") or me.level <= top - self.TRAIN_GAP
+                or in_league(st.map_name) or me.level <= top - self.TRAIN_GAP
                 or me.hp < me.max_hp * self.SHARE_HP):
             return None
         core = self._core(st)
@@ -434,13 +434,13 @@ class BattleMixin:
                 gtypes = ()
             if self._vr_strong_lead(st):
                 gtypes = ()      # 챔피언로드 야생/트레이너는 관장 타입과 무관 -> 가장 높은 레벨
-            from .bossbook import LEAGUE_TYPES
+            from .bossbook import FIRST_ROOM, LEAGUE_TYPES
             # 피드백(game3): 시바 방에서 국화 방으로 가며 시바(격투/바위) 상성으로 LAPRAS 를 선두로 -> 국화전에 LAPRAS 선두.
             # 다음 사천왕 방으로 가는 길이면 그 방의 타입으로 고른다
             # 공략의 목표에는 자리가 붙는다 ('PokemonLeague_AgathasRoom at x=6, y=2') -> 방 이름만 비교한다
             toward = toward.split(" at x=")[0]
             room = toward if toward in LEAGUE_TYPES else st.map_name if st.map_name in LEAGUE_TYPES else (
-                "PokemonLeague_LoreleisRoom" if st.map_name == "IndigoPlateau_PokemonCenter_1F" else "")
+                FIRST_ROOM if st.map_name in ("IndigoPlateau_PokemonCenter_1F", "EverGrandeCity_PokemonLeague_1F") else "")
             if room:
                 gtypes = LEAGUE_TYPES[room]   # 피드백: 시바/국화 방에서도 칸나(얼음/물) 상성으로 선두를 골랐음
             book = getattr(self, "bossbook", None)
@@ -602,7 +602,7 @@ class BattleMixin:
         피드백(game1): 실프 7층 라이벌에게 하루 3번 전멸 (VENUSAUR 45 는 SLEEP POWDER 가 있는데 체육관이 아니라 안 씀) -> 라이벌과 비주기에게도.
         모의 배틀에서 이길 확률이 5% -> 42%"""
         foe = st.battle_enemy
-        boss_room = boss_battle(st) or st.map_name.startswith("PokemonLeague_")
+        boss_room = boss_battle(st) or in_league(st.map_name)
         if not foe or not boss_room or foe.status or foe.hp <= foe.max_hp * 0.5:
             return None
         slot = next((i for i, m in enumerate(moves) if m.id in LEGEND_SLEEP and m.pp > 0), None)
@@ -743,6 +743,32 @@ class BattleMixin:
             self.bridge.press("A", hold=6, wait=90)
         self.mem.state()
         return f"SURF {face}: " + ("started" if getattr(self.mem, "surfing", False) else "did not start")
+
+    def _ride_falls(self, d: str) -> bool:
+        """폭포 옆 칸에서 폭포 쪽으로. 아래에서는 위를 보고 A -> 'Would you like to use WATERFALL?' YES -> 물줄기가 끝나는 곳까지
+        올라가고 (pret EventScript_UseWaterfall), 위나 옆에서는 발을 들이면 저절로 떠내려간다. 자리가 바뀌었으면 True"""
+        start = self._position()
+        if d != "UP":
+            for _ in range(2):                         # 처음 것은 방향만 돌 수 있다
+                self.bridge.press(d, hold=8, wait=12)
+                if self._settle(self._position()) != start:
+                    return True
+            return False
+        # 이미 위를 보고 있을 때 UP 을 누르면 폭포에 발을 들였다가 아래를 보고 밀려 나온다
+        if self._facing() != "UP":
+            self.bridge.press("UP", hold=6, wait=12)
+        for _ in range(14):
+            self.bridge.press("A", hold=6, wait=60)
+            if self._position() != start:
+                break
+        else:
+            self.bridge.press("B", hold=6, wait=40)
+            return False
+        for _ in range(60):                            # 한 칸에 32 프레임씩 천천히: 다 오를 때까지 조작이 잠겨 있다
+            if not self.mem.u8(self.FIELD_LOCKED):
+                break
+            self.bridge.wait(12)
+        return True
 
     def _clear_tile(self, face: str) -> bool:
         """바라본 나무/바위를 풀베기/바위깨기로 치운다. pret field_move_scripts.inc: A -> 'Would you like to...?' YES (기본 커서)

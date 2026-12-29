@@ -349,11 +349,13 @@ class EventsMixin:
 
     def _hall_of_fame(self, st) -> str:
         """피드백(3회차 game3 STUCK): 챔피언을 이기고 전당에 들어왔는데 오박사의 글이 열린 채로 go_to 와 learn 만 40번 -> 클리어가
-        기록되지 않았다. 이 방은 처음부터 끝까지 저절로 흐르는 장면이니 (pret PokemonLeague_HallOfFame) 클리어가 될 때까지 B 로 넘긴다"""
-        if st.map_name != "PokemonLeague_HallOfFame" or st.game_clear:
+        기록되지 않았다. 이 방은 처음부터 끝까지 저절로 흐르는 장면이니 (pret PokemonLeague_HallOfFame) 클리어가 될 때까지 B 로 넘긴다.
+        호연도 같다: 윤진을 이기면 라이벌과 털보박사가 들어오고, 윤진이 전당으로 데려간다 (pret EverGrandeCity_HallOfFame)"""
+        if not st.map_name.endswith("_HallOfFame") or st.game_clear:
             return ""
         done = self._press_until("B", lambda: self.mem.state().game_clear, 90)
-        return "(Read Professor Oak's text: the Hall of Fame!) " if done else "(Still reading Professor Oak's text.) "
+        who = "Wallace" if R.name == "emerald" else "Professor Oak"
+        return f"(Read {who}'s text: the Hall of Fame!) " if done else f"(Still reading {who}'s text.) "
 
     def _island_scene(self, st) -> str:
         """피드백(game3 STUCK): 2의섬 게임코너에서 들어가자마자 시작되는 긴 대화를 A 한 번씩 12턴. 저절로 시작되는 장면은

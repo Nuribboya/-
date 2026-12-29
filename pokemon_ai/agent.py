@@ -431,7 +431,7 @@ class Agent(WalkMixin, CavesMixin, FightMixin, BattleMixin, ItemsMixin, MovesMix
 
     def _count_league_trip(self, state) -> str:
         """사천왕 방에 들어갈 때마다 1 씩 (석영고원 상점 포기를 다음 방문에 풀려고)"""
-        inside = str(getattr(state, "map_name", "")).startswith("PokemonLeague_")
+        inside = in_league(getattr(state, "map_name", ""))
         if inside and not getattr(self, "_in_league", False):
             self._league_trips = getattr(self, "_league_trips", 0) + 1
         self._in_league = inside

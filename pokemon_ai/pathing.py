@@ -37,6 +37,10 @@ MB_STOP_SPINNING = 0x58
 MB_CURRENT = {0x50: (1, 0), 0x51: (-1, 0), 0x52: (0, -1), 0x53: (0, 1)}
 if R.name == "emerald":                 # MB_SLIDE_*: 이 게임에서는 루네시티 체육관의 얼음 계단뿐 (남쪽으로 미끄러진다)
     MB_CURRENT |= {0x44: (1, 0), 0x45: (-1, 0), 0x46: (0, -1), 0x47: (0, 1)}
+# 폭포: 위나 옆에서 들어서면 아래로 떠내려가고 (ForcedMovement_PushedSouthByCurrent), 아래에서는 폭포오르기로만 올라간다.
+# 물줄기가 끝나는 칸까지 한 번에 간다 (field_effect.c WaterfallFieldEffect_ContinueRideOrEnd)
+MB_WATERFALL = 0x13
+MB_CURRENT[MB_WATERFALL] = (0, 1)
 
 ARROW_WARPS, STEP_WARPS = R.TILE_ARROW_WARPS, R.TILE_STEP_WARPS
 # pret metatile_behaviors.h MB_IMPASSABLE_* -> 그 칸의 막힌 면 (event_object_movement.c IsMetatileDirectionallyImpassable:
@@ -99,6 +103,7 @@ class MapGrid:
         self.blocks = blocks
         self.behavior_of = behavior  # 메타타일 ID -> behavior
         self.can_surf = False        # SURF 를 아는 포켓몬 + Soul 배지: 땅(높이 3)에서 물로 들어갈 수 있음
+        self.can_climb = False       # 폭포오르기를 쓸 수 있음
         self.beyond: dict = {}       # 맵 바로 바깥 칸 (옆 맵) -> 블록. 모르면 비어 있음
 
     @classmethod
@@ -159,6 +164,11 @@ class MapGrid:
         r = self._step1(x, y, z, dx, dy, blocked)
         if r is None:
             return None
+        if self.falls(x, y, dx, dy):
+            if self.behavior(x, y) not in WATER:
+                return None                              # 땅에서 폭포로는 올라타지 못한다
+            if dy < 0:
+                return self._climb(r, blocked)
         if self.behavior(r[0], r[1]) in MB_CURRENT:
             return self._drift(r, blocked)
         if self.behavior(r[0], r[1]) not in MB_SPIN:
@@ -174,6 +184,16 @@ class MapGrid:
                 break
             r = nxt
         return r
+
+    def falls(self, x: int, y: int, dx: int, dy: int) -> bool:
+        """(x,y) 에서 이쪽 칸이 폭포인가 (이미 폭포 위라면 아니다)"""
+        return (self.inside(x + dx, y + dy) and self.behavior(x + dx, y + dy) == MB_WATERFALL
+                and self.behavior(x, y) != MB_WATERFALL)
+
+    def _climb(self, r: tuple[int, int, int] | None, blocked: set) -> tuple[int, int, int] | None:
+        while r and self.behavior(r[0], r[1]) == MB_WATERFALL:
+            r = self._step1(*r, 0, -1, blocked)
+        return r if self.can_climb else None
 
     def _drift(self, r: tuple[int, int, int], blocked: set) -> tuple[int, int, int] | None:
         """물살에 올라탄 칸에서 밀려가 멈추는 칸. 끝없이 도는 물살이면 None"""
@@ -243,7 +263,8 @@ class MapGrid:
                 if nxt and nxt not in prev:
                     # 땅 -> 물 한 걸음은 'SURF_<방향>': go_to 가 물을 보고 A, YES 로 파도타기를 시작한다
                     surf = (self.behavior(nxt[0], nxt[1]) in WATER and self.behavior(cur[0], cur[1]) not in WATER)
-                    prev[nxt] = (cur, "SURF_" + name if surf else "CLEAR_" + name if nxt[:2] in self.walls else name)
+                    prev[nxt] = (cur, "SURF_" + name if surf else "FALLS_" + name if self.falls(*cur[:2], dx, dy)
+                                 else "CLEAR_" + name if nxt[:2] in self.walls else name)
                     q.append(nxt)
         out: dict[tuple[int, int], list[str]] = {}
         for node in prev:

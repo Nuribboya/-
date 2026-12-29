@@ -885,6 +885,11 @@ class WalkMixin:
             # 땅 -> 물: 물을 바라보고 A -> 'Would you like to SURF?' YES (pret EventScript_UseSurf). 올라타면 한 칸 이동
             trip.log.append(self._start_surf(d[5:]))
             return bool(getattr(self.mem, "surfing", False)) and self._replan(trip)
+        if d.startswith("FALLS_"):
+            moved = self._ride_falls(d[6:])
+            trip.log.append(("rode the waterfall " if moved else "could not ride the waterfall ") + d[6:])
+            trip.replans += not moved
+            return trip.replans <= 3 and self._replan(trip)
         if d.startswith("CLEAR_"):
             d = d[6:]
             if self._clear_tile(d):

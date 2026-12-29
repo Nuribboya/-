@@ -22,6 +22,7 @@ from .bridge import MGBABridge
 from .rom import R
 from .firered import FireRedMemory, GameState, G_MAIN, G_MAIN_IN_BATTLE_BYTE, G_SAVE_BLOCK1_PTR
 from .costs import Ledger, call_cost
+from .bossbook import in_league  # noqa: F401
 from .learning import Learner
 from .maps import map_name
 from .pathing import OPPOSITE, STEP

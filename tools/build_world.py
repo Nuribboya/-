@@ -13,14 +13,14 @@ from itertools import combinations
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-from pokemon_ai.pathing import STEPS, WATER, MapGrid, warp_kind          # noqa: E402
+from pokemon_ai.pathing import MB_WATERFALL, STEPS, WATER, MapGrid, warp_kind          # noqa: E402
 from pokemon_ai.rom import R                                             # noqa: E402
 from pokemon_ai.world import CAPS, GATES                                 # noqa: E402
 
 GATED = GATES.get(R.name, {})
 BIT = {c: 1 << i for i, c in enumerate(CAPS)}
 OBJECTS = {"OBJ_EVENT_GFX_CUTTABLE_TREE": "cut", "OBJ_EVENT_GFX_BREAKABLE_ROCK": "smash", "OBJ_EVENT_GFX_PUSHABLE_BOULDER": "strength"}
-MB_WATERFALL, MB_NO_SURFACING, DIVEABLE = 0x13, {0x19, 0x2A}, {0x11, 0x12, 0x14}     # pret metatile_behavior.c
+MB_NO_SURFACING, DIVEABLE = {0x19, 0x2A}, {0x11, 0x12, 0x14}     # pret metatile_behavior.c
 BIKE_ONLY = set(range(0xD0, 0xD8))       # 진흙 비탈, 울퉁불퉁한 비탈, 난간: 자전거가 있어야 한다
 SIDES = {"up": ("UP", 0, -1), "down": ("DOWN", 0, 1), "left": ("LEFT", -1, 0), "right": ("RIGHT", 1, 0)}
 
@@ -159,12 +159,11 @@ class World:
 
     def distances(self, name: str, start: tuple, caps: int, exits: list) -> dict:
         g = self.grid(name)
-        g.can_surf = bool(caps & BIT["surf"])
+        g.can_surf, g.can_climb = bool(caps & BIT["surf"]), bool(caps & BIT["waterfall"])
         blocked = {(o["x"], o["y"]) for o in self.maps[name].get("object_events") or []
                    if (need := OBJECTS.get(o.get("graphics_id"))) and not caps & BIT[need]}
         blocked |= {tuple(e["at"]) for e in exits if e["how"] in ("step", "hole")}
-        blocked |= {(x, y) for y in range(g.h) for x in range(g.w) if (b := g.behavior(x, y)) in BIKE_ONLY
-                    or b == MB_WATERFALL and not caps & BIT["waterfall"]}
+        blocked |= {(x, y) for y in range(g.h) for x in range(g.w) if g.behavior(x, y) in BIKE_ONLY}
         if name in GATED and not caps & BIT[GATED[name][0]]:
             blocked |= GATED[name][1]
         x, y = start

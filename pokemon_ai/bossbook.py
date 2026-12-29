@@ -12,6 +12,7 @@ from __future__ import annotations
 from pathlib import Path
 
 from .learning import _load, _save, file_lock
+from .rom import R
 
 # 방마다 상대 주력 타입 (pret trainer_parties.h: 칸나 얼음/물, 시바 격투/바위, 국화 고스트/독, 목호 드래곤/비행.
 # 챔피언은 섞여 있어 타입 없이 기록과 레벨로)
@@ -21,7 +22,23 @@ LEAGUE_TYPES = {
     "PokemonLeague_AgathasRoom": ("GHOST", "POISON"),
     "PokemonLeague_LancesRoom": ("DRAGON", "FLYING"),
     "PokemonLeague_ChampionsRoom": (),
+} if R.name != "emerald" else {
+    # 혁진 악, 회연 고스트, 미혜 얼음 (다섯 중 셋이 물도), 권수 드래곤, 윤진 물
+    "EverGrandeCity_SidneysRoom": ("DARK",),
+    "EverGrandeCity_PhoebesRoom": ("GHOST",),
+    "EverGrandeCity_GlaciasRoom": ("ICE", "WATER"),
+    "EverGrandeCity_DrakesRoom": ("DRAGON", "FLYING"),
+    "EverGrandeCity_ChampionsRoom": ("WATER",),
 }
+FIRST_ROOM = next(iter(LEAGUE_TYPES))
+# 사천왕 방과 그 사이 (한번 들어서면 센터도 상점도 없다). 석영고원과 호연 리그 건물 1층은 아니다
+_HALLS = ("PokemonLeague_",) if R.name != "emerald" else (*LEAGUE_TYPES, "EverGrandeCity_Hall")          # Hall1~5, HallOfFame
+
+
+def in_league(name) -> bool:
+    return str(name or "").startswith(_HALLS)
+
+
 SHORT = {k: k.split("_")[1].replace("sRoom", "").replace("Room", "") for k in LEAGUE_TYPES}
 
 
@@ -66,7 +83,7 @@ class BossBook:
         p_battle, c_battle = getattr(prev, "in_battle", False), getattr(cur, "in_battle", False)
         cur_room = str(getattr(cur, "map_name", "") or "")
         party = [m for m in (getattr(cur, "party", None) or [])]
-        wiped = not cur_room.startswith("PokemonLeague_") or (party and all(m.hp == 0 for m in party))
+        wiped = not in_league(cur_room) or (party and all(m.hp == 0 for m in party))
         if not p_battle and c_battle and getattr(cur, "battle_player", None) is not None:
             # 피드백: 챔피언 방 기록이 없고 목호 방에 'Golbat 0W0L' -> 방에 들어서자마자 라이벌이 걸어와 배틀이 시작돼
             # 바로 전 상태는 아직 목호 방. 배틀이 시작된 방은 지금 상태의 방

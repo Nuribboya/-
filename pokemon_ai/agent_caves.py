@@ -345,6 +345,11 @@ class CavesMixin:
                     return "could not start SURF"
                 i += 1                                      # 올라타면서 한 칸 움직인다
                 continue
+            if path[i].startswith("FALLS_"):
+                if not self._ride_falls(path[i][6:]):
+                    return "could not ride the waterfall"
+                i += 1
+                continue
             if path[i].startswith("CLEAR_"):
                 if not self._clear_tile(path[i][6:]):
                     return "blocked"

@@ -413,7 +413,7 @@ class ItemsMixin:
         return mon.level < max(m.level for m in st.party) - cls.LEAGUE_WEAK
 
     def _league_revive(self, st) -> str:
-        if not (getattr(st, "in_battle", False) and str(getattr(st, "map_name", "")).startswith("PokemonLeague_")):
+        if not (getattr(st, "in_battle", False) and in_league(getattr(st, "map_name", ""))):
             return ""
         if "double" in (getattr(st, "battle_kind", "") or ""):
             return ""
@@ -582,7 +582,7 @@ class ItemsMixin:
     @staticmethod
     def _no_center_near(st) -> bool:
         from .story_emerald import far_from_center
-        return "PokemonLeague" not in st.map_name and far_from_center(st)
+        return not in_league(st.map_name) and far_from_center(st)
 
     def _field_patch_up(self, st) -> str:
         """사천왕 방 사이 (센터 없음): 기절한 포켓몬은 REVIVE, HP 가 깎였으면 회복약. 하나 쓰고 돌아간다"""
@@ -592,7 +592,7 @@ class ItemsMixin:
             return ""
         if here.startswith(self.DUNGEONS) or R.name == "emerald" and self._no_center_near(st):
             return self._dungeon_patch_up(st)
-        if not here.startswith("PokemonLeague_"):
+        if not in_league(here):
             return ""
         bag = {n: q for n, q in st.bag.get("Items", []) if q > 0}
         fails = self.__dict__.setdefault("_use_fails", {})
@@ -676,7 +676,7 @@ class ItemsMixin:
 
     def _league_pp(self, st) -> str:
         """포켓몬리그 배틀 중: 지금 싸우는 포켓몬의 센 공격기 PP 가 다 떨어지면 PP 회복약 (한 턴 사용)"""
-        if not (getattr(st, "in_battle", False) and str(getattr(st, "map_name", "")).startswith("PokemonLeague_")):
+        if not (getattr(st, "in_battle", False) and in_league(getattr(st, "map_name", ""))):
             return ""
         if "double" in (getattr(st, "battle_kind", "") or ""):
             return ""

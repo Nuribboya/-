@@ -3668,6 +3668,74 @@ def test_currents_carry_the_swimmer_and_the_road_counts_on_it(tmp_path, monkeypa
     assert me.at[:2] == (4, 1) and me.pushed > 5 and trip.walked == len(path) and not trip.path, (me.at, trip)
 
 
+class _Climber(_Swimmer):
+    """폭포 앞에서 위를 보고 A: 질문 -> YES -> '... used WATERFALL!' -> 한 칸에 32 프레임씩 끝까지 (field_effect.c WaterfallFieldEffect_*)"""
+    asked = climbing = rides = 0
+
+    def tick(self, key, frames):
+        g = self.grid
+        for _ in range(frames):
+            if self.climbing:
+                self.busy -= 1
+                if self.busy <= 0:
+                    x, y, z = self.at
+                    self.climbing = g.behavior(x, y) == 0x13 or not self.climbing % 2
+                    if self.climbing:
+                        self.at, self.busy, self.climbing = (x, y - 1, z), 32, 1
+                continue
+            if key == "A":
+                continue
+            super().tick(key, 1)
+
+    def press(self, key, hold=6, wait=0):
+        if key == "A" and not self.climbing and self.face == "UP" and self.grid.falls(*self.at[:2], 0, -1):
+            self.asked += 1
+            if self.asked == 4:                             # 글 두 쪽, YES, 'used WATERFALL!'
+                self.asked, self.climbing, self.busy, self.rides = 0, 2, 40, self.rides + 1
+        super().press(key, hold, wait)
+
+
+def test_waterfalls_are_climbed_with_the_move_and_slid_down_without_it(tmp_path, monkeypatch):
+    """아단을 이긴 뒤 그랜드시티로 가는 길은 폭포 하나뿐이다 (pret EverGrandeCity)"""
+    from pokemon_ai.agent_walk import Trip
+    from pokemon_ai.pathing import MapGrid
+    # g 땅, . 물, w 폭포, # 벽
+    rows = ["#ggg#",
+            "#...#",
+            "#.w.#",
+            "##w##",
+            "##w##",
+            "#...#",
+            "#gg.#",
+            "#####"]
+    beh = {0: 0, 1: 0x15, 2: 0x13, 3: 0}
+    block = {"#": 0 | 1 << 10, ".": 1 | 1 << 12, "w": 2 | 1 << 12, "g": 3 | 3 << 12}
+    grid = MapGrid(5, 8, [block[c] for r in rows for c in r], beh)
+    grid.can_surf = True
+    assert (2, 0) not in grid.routes(1, 6, set())                                             # 폭포오르기가 없으면 못 간다
+    assert grid.step(2, 1, 1, 0, 1, set()) == (2, 5, 1) and grid.step(1, 2, 1, 1, 0, set()) == (2, 5, 1)       # 위와 옆에서는 떠내려간다
+    grid.can_climb = True
+    path = grid.routes(1, 6, set())[(2, 0)]
+    assert path == ["SURF_UP", "RIGHT", "FALLS_UP", "UP"], path                                # 물줄기가 끝나는 칸 (2,1) 까지 한 번에
+    down = grid.routes(2, 0, set())[(1, 6)]
+    assert down == ["SURF_DOWN", "FALLS_DOWN", "DOWN", "LEFT"], down
+    agent, _ = _scripted_agent(tmp_path, monkeypatch, [_overworld([_mon(9, 50, [57])], map_name="EverGrandeCity")])
+    me = _Climber(agent, monkeypatch, grid, 1, 5)
+    monkeypatch.setattr(agent, "_facing", lambda: me.face)
+    monkeypatch.setattr(agent.mem, "u8", lambda a: int(bool(me.climbing)))
+    for goal, start, rides in (((3, 1), (1, 5, 1), 1), ((1, 5), (3, 1, 1), 1)):
+        me.at = start
+        monkeypatch.setattr(agent, "_find_route", lambda key: (key, ("exit", grid.routes(*me.at[:2], set()).get(goal))))
+        trip = Trip("up", "exit", grid.routes(*start[:2], set())[goal])
+        agent._walk_all(trip)
+        assert me.at[:2] == goal and me.rides == rides and not trip.replans, (me.at, me.rides, trip)
+    assert me.pushed >= 3, me.pushed
+    # 동굴 훈련처럼 정해진 길을 걸을 때도 같다
+    me.at = (1, 5, 1)
+    agent._walk_path(["RIGHT", "FALLS_UP", "LEFT"])
+    assert me.at[:2] == (1, 1) and me.rides == 2, me.at
+
+
 def test_only_maps_with_sliding_tiles_are_walked_one_step_at_a_time():
     """지도의 물살과 화살표 칸은 SPIN_MAPS 에 적힌 맵에만 있다: 길 표에서 한쪽으로만 가는 물길 (132~134번수로) 도 그대로"""
     out = _as_emerald("""
