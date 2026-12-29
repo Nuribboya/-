@@ -17314,3 +17314,39 @@ def test_party_is_read_while_the_game_rewrites_it():
             raw = bytes(whole[:0x20]) + bytes(halfway) + bytes(whole[0x50:])
             m = mem.decode_party_mon(raw)
             assert (m.species_id, m.level, [v.id for v in m.moves]) == (9, 51, [57, 89]), k
+
+
+def test_emerald_beats_the_trainers_of_victory_road_on_the_way():
+    """상금 $2050 과 야생 네다섯 마리 몫의 경험치. 실제 지도에서 215걸음만 더 걸으면 열다섯 명 (상금 $30750)"""
+    out = _as_emerald(HOENN_TEAM + _FAVOR + _LEAGUE + """
+from pokemon_ai import trainers_emerald as T, world
+print(sum(map(len, T.TRAINERS.values())), all(abs(x - a_) + abs(y - b_) == 1 for (x, y), cells in T.BESIDE.items() for a_, b_ in cells))
+flags = bytearray(300); flags[(0x500 + 324) // 8] |= 1 << 324 % 8
+print(T.unbeaten("VictoryRoad_1F", bytes(flags)), T.unbeaten("VictoryRoad_2F", bytes(flags)))
+def there(reach, x=0, y=0, left=((27, 34), (6, 15), (29, 17)), **kw):
+    t = due("VictoryRoad_1F", x=x, y=y, **kw); t.puzzle = {"trainers": list(left)}; a.mem = N(reach=reach, state=lambda: t); return t
+way = lambda n: ["UP"] * n
+# 적힌 순서대로, 너무 멀지 않은 사람. 다리 위 (28,17) (30,17) 에서는 다리 아래의 사람에게 말을 걸 수 없다
+print([T.next_one(there(r), r) for r in ({(6, 14): way(3), (27, 33): way(60)}, {(6, 14): way(3), (27, 33): way(99)}, {(28, 17): way(5), (30, 17): way(7)}, {(29, 16): way(4)})], T.next_one(there({}, 28, 34), {}))
+went = []
+a._stage_key = lambda x: "league"
+a._walk_path = lambda p: went.append(len(p)) or ""
+a.do_go_to = lambda t: went.append(t) or "talked"
+a._ensure_trainee_lead = lambda **k: ""
+def go(**kw):
+    went.clear(); r = {(6, 14): way(3)}; return a._cooltrainers(there(r, **kw))[:60], list(went)
+print(go()); print(go(left=()))
+hurt = there({(6, 14): way(3)}); hurt.party[0].hp = 60; print(repr(a._cooltrainers(hurt)), T.fit(hurt), T.fit(there({})))
+a._stage_key = lambda x: "juan"; print(repr(a._cooltrainers(there({(6, 14): way(3)})))); a._stage_key = lambda x: "league"
+# 세 번 가도 배틀이 안 되면 다음 사람
+T.SKIP.clear(); a.__dict__.pop("_r11_tries", None)
+print([bool(go()[0]) for _ in range(4)], sorted(T.SKIP))
+# 리그에 닿기 전에는 센 포켓몬이 앞에. 그 포켓몬이 기준까지 컸으면 뒤처진 쪽이
+lead = lambda lv, seen=False: a._vr_strong_lead(due("VictoryRoad_B1F", 2, lv, seen=seen))
+print(lead((51, 55, 50)), lead((51, 56, 50)), lead((56, 57, 58)), lead((51, 55, 50), True))
+""")
+    assert out[0] == "16 True" and out[1] == "[(27, 34), (6, 15), (33, 22), (29, 17)] []", out[:2]
+    assert out[2] == "[[(27, 34)], [(6, 15)], [], [(29, 17)]] [(27, 34)]", out[2]
+    assert out[3] == "('Earning money and EXP for the Elite Four (trainer at x=6, y=', [3, 'person at x=6, y=15'])" and out[4] == "('', [])", out[3:5]
+    assert out[5] == "'' False True" and out[6] == "''", out[5:7]
+    assert out[7] == "[True, True, True, False] [(6, 15)]" and out[8] == "True False True False", out[7:]

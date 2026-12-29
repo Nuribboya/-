@@ -22,7 +22,7 @@ class CavesMixin:
                 out = self._hunt_job(st)
                 if out:                       # 찾을 것이 없는 단계면 아래의 원래 할 일 (11번도로의 이슬전 훈련) 로
                     return out
-            if out := self._drill_job(st):
+            if out := self._cooltrainers(st) or self._drill_job(st):
                 return out
             if here in self.MAP_JOBS:
                 return getattr(self, self.MAP_JOBS[here])(st)
@@ -153,6 +153,15 @@ class CavesMixin:
             return ""
         return self._trainer_walk(st, route15_left(st), ROUTE15_SKIP, "Earning money and EXP on Route 15")
 
+    def _cooltrainers(self, st) -> str:
+        """에메랄드 챔피언로드: 출구나 훈련 줄보다 아직 안 이긴 가까운 트레이너부터"""
+        from . import trainers_emerald as T
+        from .guide import _hurt
+        if not (st.puzzle or {}).get("trainers") or self._stage_key(st) != "league" or _hurt(st) or not T.fit(st):
+            return ""
+        left = T.next_one(st, getattr(self.mem, "reach", None) or {})
+        return self._trainer_walk(st, left, T.SKIP, "Earning money and EXP for the Elite Four", T.BESIDE)
+
     def _cave_job(self, st) -> str:
         from .guide import prep_ready
         if self._stage_key(st) != "league":
@@ -168,12 +177,12 @@ class CavesMixin:
         from .guide import ROUTE11_SKIP, route11_left
         return self._trainer_walk(st, route11_left(st), ROUTE11_SKIP, "Training on Route 11 before the gym")
 
-    def _trainer_walk(self, st, left: list, skip: set, what: str) -> str:
-        """left 의 트레이너 중 가장 가까운 쪽으로"""
+    def _trainer_walk(self, st, left: list, skip: set, what: str, beside: dict | None = None) -> str:
+        """left 의 트레이너 중 가장 가까운 쪽으로. beside: 트레이너마다 말을 걸 수 있는 옆 칸 (없으면 상하좌우)"""
         reach = getattr(self.mem, "reach", None) or {}
         best = None
         for x, y in left:
-            for spot in ((x, y + 1), (x - 1, y), (x + 1, y), (x, y - 1)):
+            for spot in (beside or {}).get((x, y)) or ((x, y + 1), (x - 1, y), (x + 1, y), (x, y - 1)):
                 path = [] if spot == (st.x, st.y) else reach.get(spot)
                 if path is not None and (best is None or len(path) < len(best[1])):
                     best = ((x, y), path)
@@ -465,7 +474,10 @@ class CavesMixin:
         if not name.startswith("VictoryRoad_"):
             return False
         if R.name == "emerald":      # 리그 건물에 한 번 들어갈 때까지. 그 뒤에는 바로 옆의 간호사에게 다니며 훈련하는 곳이다
-            return not (getattr(st, "story", None) or {}).get("league_seen")
+            low = entry_plan.low(st, "league")
+            # 가장 센 쪽이 이미 기준까지 컸으면 뒤처진 쪽을 앞에 (트레이너의 큰 경험치를 다 큰 포켓몬에게 주지 않는다)
+            grown = low and max((m for m in st.party if entry_plan.line_of(m.species_id)), key=lambda m: m.level) not in low
+            return not (getattr(st, "story", None) or {}).get("league_seen") and not grown
         try:
             from .boulders import in_2f_exit_area
             from .guide import league_ready

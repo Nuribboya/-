@@ -781,7 +781,7 @@ class Agent(WalkMixin, CavesMixin, FightMixin, BattleMixin, ItemsMixin, MovesMix
         # 피드백 09:32 (에메랄드 game3 STUCK): 훈련할 곳에서 'learn' 을 고르면 공략의 다음 출구로 나가, 아지트 문만 드나들었다
         if entry_plan.DRILLS:
             st = self.mem.state()
-            if out := self._drill_job(st) or self._push_boulders(st):
+            if out := self._cooltrainers(st) or self._drill_job(st) or self._push_boulders(st):
                 self._acted = True
                 return out
         out = self.do_go_to(target)

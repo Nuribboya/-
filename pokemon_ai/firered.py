@@ -707,8 +707,10 @@ class FireRedMemory:
         if not in_intro:
             self._read_records(st, sb1, sb2)
         if R.name == "emerald":
-            from . import story_emerald
+            from . import story_emerald, trainers_emerald
             story_emerald.read(self, st, sb1)
+            if all_flags and st.map_name in trainers_emerald.TRAINERS:
+                st.puzzle["trainers"] = trainers_emerald.unbeaten(st.map_name, all_flags)
         else:
             from . import map_puzzles
             map_puzzles.read(self, st, sb1, all_flags)
