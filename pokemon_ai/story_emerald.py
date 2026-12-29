@@ -213,6 +213,12 @@ def current(st) -> tuple[int, Stage | None]:
 _HAND = ("dive", "emerge", "ride", "hole")          # Nearby 목록의 출구가 아닌 것
 
 
+def sea_spots(here: str, reach) -> set | None:
+    """다이빙하거나 올라올 수 있는 자리 중 지금 헤엄쳐 닿는 곳. 피드백 15:17 (game3 STUCK, 127번수로 바닷속): 골짜기가 벽으로 갈라져
+    있는데 모두 닿는 것으로 보고, 갈 수 없는 자리에서 올라오라고 했다"""
+    return None if reach is None else {(e.x, e.y) for e in world.world().get(here, ([], {}))[0] if e.how in ("dive", "emerge")} & set(reach)
+
+
 def _open_exits(st) -> dict | None:
     """지금 걸어서 닿는 출구들. 하나도 안 보이면 (사람이 막았거나 목록을 못 읽음) None = 모두 가능하다고 본다"""
     from .guide import _edge_open, _exit_open
@@ -222,9 +228,11 @@ def _open_exits(st) -> dict | None:
            or e.how.startswith("edge") and _edge_open(st, names[e.how[5:]])}
     if (spots := getattr(st, "puzzle", {}).get("edges")) is not None:      # 여러 갈래 가장자리는 실제로 닿는 칸만
         out = {xy: d for xy, d in out.items() if xy in spots or xy not in {(e.x, e.y) for e in world.forked(st.map_name)}}
-    if not out:
+    sea = getattr(st, "puzzle", {}).get("sea")
+    if not out and not sea:
         return None
-    return {**out, **{(e.x, e.y): 0 for e in exits if e.how.startswith(_HAND)}}
+    return {**out, **{(e.x, e.y): 0 for e in exits if e.how.startswith(_HAND)
+                      and (sea is None or e.how not in ("dive", "emerge") or (e.x, e.y) in sea)}}
 
 
 # 배와 케이블카는 이야기가 거기까지 가야 탈 수 있다 (pret: 브리니는 데봉 사장을 만난 뒤에야 집에 있고, 잿빛시티 행은 편지를 전한 뒤,

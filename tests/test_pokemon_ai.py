@@ -16153,6 +16153,20 @@ print(repr(a._dive_through(now())))
     assert out[1] == "used DIVE to come up to the surface: Route128 ['B', 'A', 'A']" and out[2] == "''", out
 
 
+def test_only_dive_spots_in_reach_are_offered():
+    """피드백 15:17 (game3 STUCK): 바닷속 골짜기는 벽으로 갈라져 있는데, 닿지 않는 (15,50) 에서 올라오라고 되풀이했다"""
+    out = _as_emerald(HOENN_TEAM + """
+s.caps = lambda x: ["cut", "smash", "strength", "surf", "dive"]
+edge = ["MAP EDGE SOUTH -> Underwater_Route128; walk: DOWN 1"]
+go = lambda sea, near=edge, m="Underwater_Route127": s.way(st(m, nearby=near, puzzle={"edges": set(), "sea": sea}), {"MossdeepCity_PokemonCenter_1F"})
+print(go({(29, 60)})); print(go(None)); print(go({(15, 50)}, [])); print(go(set())[:32])
+print(s.sea_spots("Underwater_Route127", {(29, 60): [], (3, 3): []}), s.sea_spots("Route101", {(1, 1): []}), s.sea_spots("Underwater_Route127", None))
+""")
+    assert out[0] == "go to x=29, y=60 and press B to come up to the surface. (on the way to MossdeepCity_PokemonCenter_1F)", out
+    assert "x=15, y=50" in out[1] and "x=15, y=50" in out[2] and out[3].startswith("go_to Underwater_Route128"), out
+    assert out[4] == "{(29, 60)} set() None", out
+
+
 def test_team_magma_leaves_the_road_to_the_space_center():
     """피드백 14:36 (game1 STUCK): 마그마단이 길을 막은 도시에서 게임코너만 드나들었다"""
     out = _as_emerald(HOENN_TEAM + """
