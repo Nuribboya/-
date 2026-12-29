@@ -60,6 +60,7 @@ if R.name == "emerald":
         ("THE RIVAL", "rival", (520, 521, 522, 523, 524, 525, 526, 527, 528, 529, 530, 531, 532, 533, 534, 535, 536, 537, 592, 593, 599, 600, 661, 662, 663, 664, 665, 666, 768, 769)),
         ) for n in ids}
 KINDS = {b.name: b.kind for b in BOSSES.values()}
+ELITE = [name for name, kind in KINDS.items() if kind == "elite"]          # 방 순서
 LEGENDS = {143: "SNORLAX", 144: "ARTICUNO", 145: "ZAPDOS", 146: "MOLTRES", 150: "MEWTWO"}
 if R.name == "emerald":
     LEGENDS = {404: "KYOGRE", 405: "GROUDON", 406: "RAYQUAZA"}
@@ -434,7 +435,7 @@ class Track:
             return [Event("champion", self.i, f"{me} IS THE CHAMPION!", f"It beat the whole game {after}", 10, "happy", pic, True,
                           f"{me} became the Champion")]
         if b.kind == "elite":
-            left = 4 - ("LORELEI", "BRUNO", "AGATHA", "LANCE").index(b.name)
+            left = len(ELITE) - ELITE.index(b.name)              # 피드백 12/29: 혁진을 이긴 순간 관동의 이름만 찾다가 화면이 꺼졌다
             return [Event("beat", self.i, f"{me} BEAT {b.name}!", f"{left} more to become Champion", 8, "happy", pic, False,
                           f"{me} beat {b.name} of the Elite Four")]
         return [Event("beat", self.i, f"{me} BEAT {b.name}!", after[0].upper() + after[1:], 6, "happy", pic, False, f"{me} beat {b.name}")]

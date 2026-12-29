@@ -203,6 +203,8 @@ class ItemsMixin:
                 return ("heal works only in battle (outside battle, the Nurse at a Pokemon Center heals for free), "
                         "so went on with the plan: " + self.go_and_act(guided))
             raise ValueError("heal works in battle. Outside battle, heal for free at a Pokemon Center (talk to the nurse).")
+        if self._saving(st):
+            return "The potions are saved until the team is trained, so you fight: " + self.do_fight("BEST")
         revive = self._league_revive(st) or self._league_pp(st)
         if revive:
             return revive
@@ -414,12 +416,19 @@ class ItemsMixin:
     # 그보다 LEAGUE_WEAK 넘게 낮은 포켓몬에게는 배틀 중에 안 쓰고, 방 사이에도 LEAGUE_KEEP 개씩은 센 포켓몬 몫으로 남긴다
     LEAGUE_WEAK, LEAGUE_KEEP = 15, 3
 
+    @staticmethod
+    def _saving(st) -> bool:
+        """에메랄드: 기준 레벨 (entry_emerald.LEAGUE_FLOORS) 이 안 된 채로 이미 사천왕 방에 들어와 있다 -> 약과 조각을 쓰지 않고 싸운다.
+        12/29 의 레벨로는 다 써도 한 번에 이길 확률이 0~10%. 져도 가방은 그대로라, 키운 뒤의 도전에 쓴다 (모의전, 클리어까지 게임3:
+        지금 다 쓰면 6.4시간, 아끼면 4.4시간. 게임4: 15시간과 6시간)"""
+        return R.name == "emerald" and in_league(getattr(st, "map_name", "")) and bool(entry_plan.drill(st, "league"))
+
     @classmethod
     def _league_weak(cls, st, mon) -> bool:
         return mon.level < max(m.level for m in st.party) - cls.LEAGUE_WEAK
 
     def _league_revive(self, st) -> str:
-        if not (getattr(st, "in_battle", False) and in_league(getattr(st, "map_name", ""))):
+        if not (getattr(st, "in_battle", False) and in_league(getattr(st, "map_name", ""))) or self._saving(st):
             return ""
         if "double" in (getattr(st, "battle_kind", "") or ""):
             return ""
@@ -591,11 +600,19 @@ class ItemsMixin:
         from .story_emerald import far_from_center
         return not in_league(st.map_name) and far_from_center(st)
 
+    def _nurse_near_row(self, st) -> bool:
+        """챔피언로드의 훈련 줄에 닿는 쪽: 리그 건물의 간호사가 가까우니 사천왕전에 쓸 약을 쓰지 않는다"""
+        spot = entry_plan.drill(st, "league") if R.name == "emerald" and str(getattr(st, "map_name", "")).startswith("VictoryRoad") else ()
+        if not spot or st.map_name != spot[0]:
+            return False
+        reach = getattr(self.mem, "reach", None) or {}
+        return (st.x, st.y) in spot[1] or any(t in reach for t in spot[1])
+
     def _field_patch_up(self, st) -> str:
         """사천왕 방 사이 (센터 없음): 기절한 포켓몬은 REVIVE, HP 가 깎였으면 회복약. 하나 쓰고 돌아간다"""
         from .advisor import CURES, HEAL_HP
         here = str(getattr(st, "map_name", ""))
-        if getattr(st, "in_battle", False):
+        if getattr(st, "in_battle", False) or self._saving(st) or self._nurse_near_row(st):
             return ""
         if here.startswith(self.DUNGEONS) or R.name == "emerald" and self._no_center_near(st):
             return self._dungeon_patch_up(st)
@@ -683,7 +700,7 @@ class ItemsMixin:
 
     def _league_pp(self, st) -> str:
         """포켓몬리그 배틀 중: 지금 싸우는 포켓몬의 센 공격기 PP 가 다 떨어지면 PP 회복약 (한 턴 사용)"""
-        if not (getattr(st, "in_battle", False) and in_league(getattr(st, "map_name", ""))):
+        if not (getattr(st, "in_battle", False) and in_league(getattr(st, "map_name", ""))) or self._saving(st):
             return ""
         if "double" in (getattr(st, "battle_kind", "") or ""):
             return ""
@@ -869,9 +886,10 @@ class ItemsMixin:
             # 피드백(game4, 석영고원): REVIVE (4번째) 를 사려다 커서가 안 움직여 ULTRA BALL 2개 ($2400) 를 삼.
             # 목록이 페이드 인 중이면 입력을 버린다 (pret shop.c Task_BuyMenu: !gPaletteFade.active 일 때만).
             # 커서를 못 맞추면 사지 않고 닫는다
+            seen = self._menu_shown()                        # 다음에 원인을 찾을 수 있게 남긴다
             self._close_shop()
-            self._buy_failed(st.map_name, give_up_at=3)
-            return f"buy: the shop list cursor did not reach {name} (row {self._shop_row()}), so nothing was bought."
+            again = self._shop_again(st.map_name) if self._buy_failed(st.map_name, give_up_at=3) else ""
+            return f"buy: the shop list cursor did not reach {name} (row {self._shop_row()}, {seen}), so nothing was bought. {again}".strip()
         # 피드백(game1, 석영고원): REVIVE 3개를 사려다 1개만 삼. 'REVIVE? Certainly. How many would you like?' 가
         # 다 찍혀야 개수 창이 뜨고 (pret shop.c BuyMenuDisplayMessage -> Task_BuyHowManyDialogueInit), 그 전의 UP 은
         # 버려진다. 글 속도 보통이면 한 글자 4프레임이라 60프레임으론 모자람 -> 충분히 기다린다
@@ -945,6 +963,19 @@ class ItemsMixin:
             if self._shop_cursor_to(row):
                 return True
         return False
+
+    def _shop_again(self, mart: str) -> str:
+        """리그 상점을 포기하게 되면 밖에 나갔다 와서 다시 산다 (세 번까지). 피드백 12/29 (game4): 약 20개를 산 뒤 목록이 세 번 안 열려
+        $37239 을 든 채 혁진에게 갔다 (지면 절반을 잃는다)"""
+        from . import guide
+        from .story_emerald import LEAGUE_HALL
+        rounds = self.__dict__.setdefault("_step_tries", {})
+        if R.name != "emerald" or mart != LEAGUE_HALL or rounds.get("shop again", 0) >= 3:
+            return ""
+        rounds["shop again"] = rounds.get("shop again", 0) + 1
+        guide.MART_GAVE_UP.discard(mart)
+        self._buy_fails.pop(mart, None)
+        return "Went outside to try again: " + self.do_go_to("EverGrandeCity")
 
     def _buy_failed(self, mart: str, give_up_at: int) -> bool:
         """이 상점에서 못 산 횟수를 센다. give_up_at 번째면 공략이 더 보내지 않게 하고 True"""

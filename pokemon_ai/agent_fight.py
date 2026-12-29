@@ -113,8 +113,8 @@ class FightMixin:
         if done:
             return done
         if self._league_three(st):               # 모의전과 같은 차례: 살리기 -> 능력 올리기 -> 나머지
-            done = self._league_revive(st) or self._power_up(st)
-            if done or self._raise_slot is not None:
+            done = self._league_revive(st) or ("" if self._saving(st) else self._power_up(st))
+            if done or self.__dict__.get("_raise_slot") is not None:
                 return done
         done = self._switch_plan(st) or self._league_revive(st) or self._league_pp(st)
         if done:

@@ -41,6 +41,7 @@ SMALL = {1: (1, GROWLITHE, MANKEY),
 FLOORS = {"surge": 20, "erika": 26, "koga": 33}
 EXP_SHARE = 182                                    # 도구 번호 (두 게임이 같다)
 AVOID: dict = {}
+BEHIND: dict = {}
 SEATS: dict = {}                                   # 에메랄드의 2:2 관장
 LEAGUE_PLAN: dict = {}                             # (팀, 방) -> 사천왕전에서 앞에 설 포켓몬과 올릴 능력 (에메랄드)
 DRILL, DRILL_MAX = "Route7", 25       # 민화 전: 7번도로 풀숲 (Lv17~22) 을 이만큼까지만 돈다
@@ -67,12 +68,13 @@ FLOORS_FOR: dict = {}      # (단계, 계열) -> 그 포켓몬만 다른 기준
 DRILLS: dict = {}          # 단계 -> (맵, 걸을 줄, 횟수)
 SUPPORT: dict = {}         # (스타팅 계열, 배지) -> (그 배지를 딸 때까지만 함께 키울 도우미 계열, 이 이야기 뒤부터)
 SUPPORT_NOW: tuple = ()    # 지금 함께 키우는 도우미 (supporting 이 채운다)
+LEAGUE_FLOORS: dict = {}   # 팀 번호 -> 사천왕에게 가기 전 레벨 (에메랄드)
 HELPERS: dict = {}         # 계열 -> 맡을 비전기술. 잡기만 하고 키우지 않는다 (에메랄드)
 NEW_GAME = ("PalletTown",)
 if R.name == "emerald":
     from .entry_emerald import AVOID, DRILLS, EVOLVES_AT, FLOORS, FLOORS_FOR, HELPERS, LEAGUE_PLAN, LINES, NAMES, NEW_GAME, PLANS, SEATS, SPOTS, SUPPORT  # noqa: F811
     from .entry_emerald import TM_FOR as _TM_HOENN
-    from .entry_emerald import RAISERS, TM_PLAN, TM_PLAN_FROM
+    from .entry_emerald import BEHIND, LEAGUE_FLOORS, RAISERS, TM_PLAN, TM_PLAN_FROM
     SMALL, DRILL = PLANS, ""
 
 WANT: tuple = ()           # 이 판이 모을 계열 (비어 있으면 꺼짐)
@@ -100,19 +102,23 @@ def tm_table(st) -> tuple | None:
 
 def floor_of(m, stage: str) -> int:
     base = FLOORS_FOR.get((stage, line_of(m.species_id)), FLOORS.get(stage, 0))
+    base = LEAGUE_FLOORS.get(team_no(), base) if stage == "league" else base
     # 피드백 12/29 (game2): 영치코 Lv37 로 민지에게 네 번 졌다. 레벨은 늘 지는 배틀에서 올라 번치코가 되지 못했다 -> 한 레벨만 더
     if base and _losses(stage) and m.level >= EVOLVES_AT.get(m.species_id, 100):
         return max(base, m.level + 1)
     return base + (1 if stage == "rival110" else 2) * _losses(stage) if base and line_of(m.species_id) in WANT else base
 
 
+TRAINED_LOSS = "EliteFour"      # GYM_LOSSES 의 칸: 기준 레벨을 채우고 도전한 사천왕전에서 진 횟수. 모의전 (게임4): 질 때마다 +2 면 16판 모두 깬다 (아니면 14)
+
+
 def _losses(stage: str) -> int:
-    """에메랄드: 이 관장에게 진 횟수 (둘까지). 질 때마다 2레벨 더 키우고 다시 간다"""
+    """에메랄드: 이 관장에게 진 횟수 (둘까지). 질 때마다 2레벨 더 키우고 다시 간다. 사천왕은 다 키우고도 진 것만 센다 (TRAINED_LOSS)"""
     if stage not in DRILLS:
         return 0
     from .guide import GYM_LOSSES
     from .story_emerald import STAGES
-    return min(GYM_LOSSES.get(next(s.at[0] for s in STAGES if s.key == stage), 0), 2)
+    return min(GYM_LOSSES.get(TRAINED_LOSS if stage == "league" else next(s.at[0] for s in STAGES if s.key == stage), 0), 2)
 
 
 def low(st, stage: str) -> list:
@@ -136,6 +142,15 @@ def seat(st, stage: str, row: int) -> int | None:
             if line_of(m.species_id) == fam and fam in WANT and m.hp >= m.max_hp * 0.4:
                 return i
     return None
+
+
+def share_slot(st, stage: str) -> int | None:
+    """학습장치를 지닐 포켓몬의 칸. 키우는 중이면 이 훈련 자리에서 앞에 서기 어려운 (BEHIND) 쪽, 그다음 가장 낮은 쪽"""
+    late = low(st, stage) if stage in DRILLS else []
+    team = late or [m for m in st.party if line_of(m.species_id) in WANT]
+    weak = BEHIND.get(DRILLS[stage][0], ()) if late else ()
+    best = min(team, key=lambda m: (line_of(m.species_id) not in weak, m.level), default=None)
+    return next((i for i, m in enumerate(st.party) if m is best), None)
 
 
 def low_text(st, stage: str) -> str:

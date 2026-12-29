@@ -595,6 +595,11 @@ class WalkMixin:
 
     def _train_first(self, target: str) -> str:
         """사용자: 추천 엔트리가 모두 Lv45 가 되기 전에는 사천왕 방에 들어가지 않는다 (들어가면 이기거나 질 때까지 못 나온다)"""
+        if R.name == "emerald":
+            from .story_emerald import LEAGUE_HALL
+            st = self.mem.state()
+            inside = st.map_name == LEAGUE_HALL and re.search(r"hall\d|room|x=(9|10), y=[12]\b", target.lower())
+            return "EverGrandeCity" if inside and entry_plan.drill(st, "league") else target
         if entry_plan.WANT and any(k in target.lower() for k in ("lorelei", "pokemonleague")):
             from . import guide
             st = self.mem.state()

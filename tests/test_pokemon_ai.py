@@ -3813,6 +3813,7 @@ milotic = lambda: real("MILOTIC", 58, ["RECOVER", "SURF", "ICE BEAM", "TOXIC"], 
 whiscash = lambda: real("WHISCASH", 56, ["EARTHQUAKE", "SURF", "AMNESIA", "HYPER BEAM"], (109, 104, 89, 107, 101), 206, 12)
 ludicolo = lambda: real("LUDICOLO", 56, ["GIGA DRAIN", "SURF", "LEECH SEED", "DOUBLE TEAM"], (100, 100, 100, 123, 134), 172, 33)
 STAT = {"X SPECIAL": 4, "X ATTACK": 1}
+floors, entry_plan.LEAGUE_FLOORS = entry_plan.LEAGUE_FLOORS, dict.fromkeys(range(1, 5), 50)      # 이 팀들은 다 키웠다고 본다
 class Room:
     def __init__(self, game, party, foe, room="ChampionsRoom", left=6, **bag):
         entry_plan.WANT = entry_plan.SMALL[game]
@@ -3886,6 +3887,8 @@ print(first(1, "DrakesRoom", [sceptile(), hariyama(), aggron()]), first(1, "Cham
 # 돈은 약 셋에 조각 하나로
 buy = lambda money, **bag: guide.league_shop(N(money=money, bag={"Items": [(k.replace("_", " "), n) for k, n in bag.items()]}), "EverGrandeCity_PokemonLeague_1F")
 print(buy(51000, FULL_HEAL=2), buy(36000, FULL_HEAL=2, REVIVE=10), buy(3000, FULL_HEAL=2, REVIVE=3, HYPER_POTION=30))
+entry_plan.LEAGUE_FLOORS = floors                    # 아직 덜 컸으면 아끼고 바로 공격한다
+print(turns(2, 1, [sceptile(), hariyama(), aggron()], wailord(), X_SPECIAL=4)[1])
 """)
     assert out[0].startswith("['X SPECIAL', 'X SPECIAL', 'X SPECIAL', 'LEAF BLADE', 'LEAF BLADE'] ['B', 'B', 'B'] League battle: X SPECIAL raised your SCEPTILE's Special Attack (1 of 3)"), out[0]
     assert out[1] == "['LEAF BLADE', 'LEAF BLADE'] ['LEAF BLADE', 'LEAF BLADE']" and out[2] == "['potion', 'X SPECIAL', 'X SPECIAL']", out[1:3]
@@ -3895,7 +3898,7 @@ print(buy(51000, FULL_HEAL=2), buy(36000, FULL_HEAL=2, REVIVE=10), buy(3000, FUL
     assert out[6:9] == ["ALTARIA None None", "['ALTARIA', 'WHISCASH', 'free'] ['A', 'A', 'A']", "None None"], out[6:9]
     assert out[9] == "Your SWAMPERT still has 150/194 HP, so the potion is saved and you fight: FIGHT -> SUR ['SURF'] True", out[9]
     assert out[10] == "HARIYAMA SCEPTILE SWAMPERT AGGRON", out[10]
-    assert out[11] == "('REVIVE', 10) ('HYPER POTION', 30) ('REVIVE', 2)", out[11]
+    assert out[11] == "('REVIVE', 10) ('HYPER POTION', 30) ('REVIVE', 2)" and out[12] == "['LEAF BLADE', 'LEAF BLADE']", out[11:]
 
 
 def test_only_maps_with_sliding_tiles_are_walked_one_step_at_a_time():
@@ -16131,7 +16134,7 @@ w2 = shopper("Route121"); print(repr(s.now_line("league", w2)[:30]))
     assert out[1] == "set()" and "go_to LilycoveCity_DepartmentStore_1F at x=27, y=6." in out[2], out
     assert out[3] == "your rival at x=27, y=7 True", out
     assert out[4].count("(your rival stands right in front of") == 3 and "['your rival at x=27, y=7'] ''" in out[4], out
-    assert out[5].startswith("[False, False, False, False, True, False] ['raisers'] False ") and "EverGrandeCity_ChampionsRoom" in out[5], out
+    assert out[5].startswith("[False, False, False, False, True, False] ['raisers'] False ") and "EverGrandeCity_PokemonLeague_1F" in out[5], out
     assert out[6] == "''" and "X SPECIAL" not in out[7], out
 
 
@@ -17163,3 +17166,151 @@ print("kept" if honest("Rock Tomb is super effective here!", two, use("ROCK TOMB
 """)
     assert out[:5] == ["kept"] * 5 and out[5:8] == ["Your turn, Swampert!", "TURBO mode: switch to COMBUSKEN!", "ARON needs care before the next fight."], out
     assert out[8:] == ["kept", "kept", "cut", "cut"], out
+
+
+_LEAGUE = """
+from pokemon_ai import agent_items, guide
+hall = "EverGrandeCity_PokemonLeague_1F"
+def due(where, game=4, lv=(52, 50, 45), money=100, bag=(), seen=True, x=0, y=0, fly=33, **story):
+    t = favor(where, game, "league", bag=bag, fly=fly, hm_waterfall=True, tm_brick=True, tm_quake=True, tm_bolt=True, tm_dig=True, league_seen=seen, **story)
+    team = {1: ("SCEPTILE", "HARIYAMA", "AGGRON"), 2: ("BLAZIKEN", "MANECTRIC", "FLYGON"), 3: ("SWAMPERT", "MANECTRIC", "AGGRON"), 4: ("AGGRON", "SWAMPERT", "ALTARIA")}[game]
+    t.party = [mon(n, l, 150, 150, 33) for n, l in zip(team, lv)] + [mon("MARILL", 8, 20, 20, 70, 127, 291, 57, 249, 15)]
+    t.party[2].moves += mv(fly)
+    for m in t.party: m.item, m.moves = 0, [N(**{**v.__dict__, "pp": 99}) for v in m.moves]
+    t.badges, t.money, t.x, t.y = [*t.badges, "Rain"], money, x, y
+    if where == "EverGrandeCity": t.nearby = ["EXIT (door/stairs/mat) at x=18, y=41 -> VictoryRoad_1F (13 DOWN; no walkable path from here)",
+        "EXIT (door/stairs/mat) at x=18, y=27 -> VictoryRoad_1F (1 UP; walk: UP 1)", "EXIT (door/stairs/mat) at x=18, y=5 -> EverGrandeCity_PokemonLeague_1F (22 UP; walk: UP 22)"]
+    return t
+now = lambda *k, **kw: s.now_line("league", due(*k, **kw))
+"""
+
+
+def test_emerald_trains_beside_the_league_before_the_elite_four():
+    """모의전: 12/29 의 레벨로는 사천왕을 한 번에 이길 확률이 0~10%. 챔피언로드의 리그 쪽 끝에서 기준 레벨까지 키우고, 그동안 약은 아낀다"""
+    out = _as_emerald(HOENN_TEAM + _FAVOR + _LEAGUE + """
+print([sorted({entry_plan.floor_of(m, "league") for m in due(hall, g).party[:3]}) for g in (1, 2, 3, 4)])
+# 방 안에서는 끝까지 싸우고, 리그 건물에서는 회복 -> 약 사기 -> 훈련. 다 키우면 문지기
+print(now("EverGrandeCity_SidneysRoom")[:12], "|", now(hall, money=30000)[:12], "|", now(hall), "|", now(hall, lv=(58, 58, 58))[:27])
+# 처음에는 리그까지 먼저 (져도 거기서 깨어난다). 그 뒤에는 건물 앞에서 동굴로
+print(now("SootopolisCity")[-49:], "|", now("EverGrandeCity", seen=False, y=28, x=18), "|", now("EverGrandeCity", y=28, x=18))
+print(now("VictoryRoad_1F", x=30, y=4)[:91])
+# 훈련 줄에서는 많이 다쳤을 때만 간호사에게 (줄의 어느 쪽 끝이든)
+def hurt(hp, x, top=150):
+    t = due("VictoryRoad_1F", x=x, y=4); t.party[2].hp, t.party[0].hp = hp, top; return bool(guide._hurt(t))
+print([hurt(90, x) for x in (30, 39)], [hurt(40, x) for x in (30, 39)], hurt(150, 39, 60))
+# 약을 아낀다: 방 안에서도, 줄이 닿는 동굴에서도. 기준 레벨이면 전처럼 쓴다
+a.mem = N(reach={(33, 4): ["LEFT"]})
+room = "EverGrandeCity_SidneysRoom"
+print([a._saving(due(room, lv=l)) for l in ((52, 50, 45), (58, 58, 58))], a._saving(due(hall)), [a._nurse_near_row(due("VictoryRoad_1F", x=39, y=5, lv=l)) for l in ((52, 50, 45), (58, 58, 58))])
+used = []; a.do_use_item = lambda item, i, k=None: used.append(item) or "ok"
+pack = [("HYPER POTION", 9), ("REVIVE", 5), ("X ATTACK", 5)]
+def patch(where, lv, **kw):
+    t = due(where, lv=lv, bag=pack, **kw); t.party[1].hp = 0; return a._field_patch_up(t)[:23]
+print([patch(room, l) for l in ((52, 50, 45), (58, 58, 58))], used)
+a.do_fight = lambda m: "fought"
+fight = due(room, bag=pack, in_battle=True); fight.in_battle, fight.battle_player, fight.battle_enemy, fight.battle_kind = True, fight.party[0], None, "trainer"
+print(a.do_heal("BEST"[:0]) if False else a._battle_heal(fight) == "", a._league_revive(fight) == "")
+# 다 키우고도 졌을 때만 두 레벨 더
+def lost(lv):
+    a.__dict__.pop("_loss_at", None); t = due(room, lv=lv); t.foe_trainer = 261; t.in_battle = True; a.workdir = __import__("pathlib").Path("/nonexistent"); a._record_gym_loss(t)
+    return guide.GYM_LOSSES.get("EliteFour", 0), entry_plan.floor_of(t.party[0], "league")
+print(lost((52, 50, 45)), lost((58, 58, 58)), lost((58, 58, 58)), lost((60, 60, 60)), lost((62, 62, 62)))
+""")
+    assert out[0] == "[[58], [56], [56], [58]]", out[0]
+    assert out[1].startswith("go_to Sidney | use buy with | train AGGRON and SWAMPERT and ALTARIA Lv58 before the Elite Four: go_to EverGrandeCity at x=9, y=11."), out[1]
+    assert out[1].endswith("| go_to person at x=9, y=2 (t"), out[1]
+    assert "(on the way to EverGrandeCity_PokemonLeague_1F) | " in out[2] and "go_to EverGrandeCity_PokemonLeague_1F at x=18, y=5. | " in out[2] and out[2].endswith("go_to VictoryRoad_1F at x=18, y=27."), out[2]
+    assert out[3].endswith("before the Elite Four: fight what appears. Use g"), out[3]
+    assert out[4] == "[False, False] [True, True] True", out[4]
+    assert out[5] == "[True, False] False [True, False]", out[5]
+    assert out[6] == "['', 'Before the next battle:'] ['REVIVE']" and out[7] == "True True", out[6:8]
+    assert out[8] == "(0, 58) (1, 60) (1, 60) (2, 62) (3, 62)", out[8]
+
+
+def test_emerald_goes_back_to_the_row_and_shops_again_at_the_league():
+    out = _as_emerald(HOENN_TEAM + _FAVOR + _LEAGUE + """
+at = [due(hall)]
+a.mem = N(state=lambda: at[0], reach={})
+print([a._train_first(t) for t in ("EverGrandeCity_Hall5 at x=9, y=1", "person at x=9, y=2", "Nurse", "VictoryRoad_1F")])
+at[0] = due(hall, lv=(58, 58, 58)); print(a._train_first("EverGrandeCity_Hall5 at x=9, y=1"))
+# 상점을 포기하는 대신 밖에 나갔다 온다 (세 번)
+went = []; a.do_go_to = lambda t: went.append(t) or "ok"
+a._buy_fails = {hall: 3}; guide.MART_GAVE_UP.add(hall)
+print([bool(a._shop_again(hall)) for _ in range(4)], went, hall in guide.MART_GAVE_UP, repr(a._shop_again("SootopolisCity_Mart")))
+# 하늘에서는 리그 건물 앞에 내린다: 지도의 위 칸
+fly = due("LilycoveCity", fly=19); fly.story["map_EverGrandeCity"] = True
+print(s.fly_to(fly), s.flies(fly))
+def cell(seen):
+    pressed = []; t = due("LilycoveCity", fly=19, seen=seen)
+    b = object.__new__(agent.Agent); b.mem = N(state=lambda: t, u32=lambda x: len(pressed)); b.bridge = N(press=lambda k, hold=0, wait=0: pressed.append(k), wait=lambda n: None)
+    b._open_party_slot, b._close_field_menus = lambda t, i: pressed.clear(), lambda *k: None
+    try: b.do_fly("EverGrandeCity")
+    except Exception: pass
+    first = pressed.index("RIGHT"); last = len(pressed) - pressed[::-1].index("RIGHT")
+    return pressed.count("RIGHT"), pressed[last:].count("DOWN")
+print(cell(False), cell(True))
+""")
+    assert out[0] == "['EverGrandeCity', 'EverGrandeCity', 'Nurse', 'VictoryRoad_1F']" and out[1].startswith("EverGrandeCity_Hall5"), out[:2]
+    assert out[2] == "[True, True, True, False] ['EverGrandeCity', 'EverGrandeCity', 'EverGrandeCity'] False ''", out[2]
+    assert out[3] == "EverGrandeCity True" and out[4] == "(27, 9) (27, 8)", out[3:]
+
+
+def test_emerald_moves_the_exp_share_to_who_still_needs_it():
+    """다 큰 포켓몬이 학습장치를 지니고 있으면 경험치의 절반이 버려진다. 골뱃에게 약한 하리뭉은 뒤에서 큰다"""
+    out = _as_emerald(HOENN_TEAM + _FAVOR + _LEAGUE + """
+t = due(hall, 1, lv=(58, 45, 46)); t.party[0].item = 182                     # 나무킹은 다 컸다
+t.party[0].moves = mv(348, 15); t.party[1].moves = mv(91, 263)               # 풀베기와 구멍파기: 필드 기술 하나씩
+keys, screen, slot = [], ["the map"], [0]
+def tap(k, wait=0):
+    keys.append(k)
+    if k == "B": screen[0] = "the map"; return
+    if screen[0] == "party" and k == "A": screen[0] = "menu"; keys[:] = ["A"]
+    elif screen[0] == "menu" and k == "A": screen[0] = "item"; seen.append(keys.count("DOWN")); keys[:] = []
+    elif screen[0] == "item" and k == "A":
+        if keys.count("DOWN"): t.party[slot[0]].item = 0; t.bag = {"Items": [("EXP. SHARE", 1)]}; screen[0] = "party"
+        else: screen[0] = "bag"
+    elif screen[0] == "bag" and k == "A": t.party[slot[0]].item = 182; t.bag = {"Items": []}; screen[0] = "party"
+seen = []
+a._open_party_slot = lambda x, i: (slot.__setitem__(0, i), screen.__setitem__(0, "party"))
+a._menu_shown, a._tap = lambda: screen[0], tap
+a._bag_open, a._aim_bag = lambda: screen[0] == "bag", lambda pocket, i: True
+a.bridge, a.mem = N(wait=lambda n: None), N(u8=lambda x: 0, state=lambda: t)
+t.bag = {"Items": []}
+a._stage_key = lambda x: "league"
+print(a._take_share(t), "|", [m.item for m in t.party], seen, repr(a._take_share(t)))
+print(a._trainee_slot(t))                                                    # 앞에는 보스로라
+t.party[2].level = 58; print(a._trainee_slot(t))                             # 하리뭉만 남으면 하리뭉이
+# 지닌 포켓몬이 아직 덜 컸으면 그대로
+t.party[0].item, t.party[1].item, t.party[0].level = 182, 0, 56
+print(repr(a._take_share(t)), entry_plan.share_slot(due(hall, 4), "league"))
+""")
+    assert out[0] == ("took the EXP. SHARE from SCEPTILE (it is trained enough); gave the EXP. SHARE to HARIYAMA: it gets half of the EXP from "
+                      "every battle | [0, 182, 0, 0] [3, 3] ''"), out[0]
+    assert out[1:] == ["2", "1", "'' 2"], out[1:]
+
+
+def test_screen_counts_down_the_hoenn_elite_four():
+    """피드백 12/29 20:08, 20:18 (방송 화면 CRASH): 혁진을 이긴 순간 관동의 이름만 찾다가 화면이 꺼졌다"""
+    out = _as_emerald("""
+from types import SimpleNamespace as N
+from pokemon_ai import show_story as ss
+k = object.__new__(ss.Track); k.name, k.trainer, k.losses, k.wins, k.i, k.sure = "SAGE", 261, 0, 0, 1, True
+k.store = N(won=lambda i, b: None)
+print(ss.ELITE)
+for b in ss.BOSSES.values():
+    if b.kind == "elite": print(k._beat(b)[0].title, "|", k._beat(b)[0].sub)
+""")
+    assert out[0] == "['SIDNEY', 'PHOEBE', 'GLACIA', 'DRAKE']" and out[1] == "SAGE BEAT SIDNEY! | 4 more to become Champion" and "1 more" in out[4], out
+
+
+def test_party_is_read_while_the_game_rewrites_it():
+    """피드백 12/29 20:18 (game4): 레벨이 오르는 순간의 대짱이가 '#20099' 로 읽혔다 (pret DecryptBoxMon 과 EncryptBoxMon 사이)"""
+    mem = fr.FireRedMemory(build_world()[0])
+    whole = bytearray(make_party_mon(0x1234567B, 0x89ABCDE1, 9, (57, 89, 0, 0), (15, 10, 0, 0), 51, 100, 182, "SWAMP"))
+    plain = fr.open_box(bytes(whole))
+    struct.pack_into("<H", whole, 0x1C, sum(struct.unpack("<24H", plain)) & 0xFFFF)
+    for k in range(13):                                          # 앞의 k 칸만 풀렸거나, 앞의 k 칸만 다시 잠긴 때
+        for halfway in (plain[:4 * k] + whole[0x20 + 4 * k:0x50], bytes(whole[0x20:0x20 + 4 * k]) + plain[4 * k:]):
+            raw = bytes(whole[:0x20]) + bytes(halfway) + bytes(whole[0x50:])
+            m = mem.decode_party_mon(raw)
+            assert (m.species_id, m.level, [v.id for v in m.moves]) == (9, 51, [57, 89]), k

@@ -168,6 +168,8 @@ class MovesMixin:
         for _ in range(self.FLY_MAP[0]):
             press("LEFT", 8, 3)
         x, y = self.FLY_CELLS[town]
+        # 그랜드시티는 두 칸이다. 리그에 가 봤으면 위 칸은 리그 건물 앞, 아래 칸은 챔피언로드 남쪽의 센터 (pret CB_HandleFlyMapInput posWithinMapSec)
+        y -= R.name == "emerald" and town == "EverGrandeCity" and bool(st.story.get("league_seen"))
         for _ in range(x):
             press("RIGHT", 8, 3)
         for _ in range(y):

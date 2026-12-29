@@ -154,8 +154,9 @@ class BattleMixin:
         if entry_plan.DRILLS and entry_plan.drill(st, stage := self._stage_key(st)):       # 관장 전 훈련: 기준에 못 미친 가장 낮은 포켓몬
             low = entry_plan.low(st, stage)
             # 학습장치를 지닌 쪽은 뒤에서도 절반을 받으니, 앞자리는 나머지 중 가장 낮은 포켓몬에게
+            weak = entry_plan.BEHIND.get(entry_plan.DRILLS[stage][0], ())           # 이 자리의 야생에게 약한 계열은 맨 나중에
             return min(((i, m) for i, m in enumerate(party) if m in low and m.hp > 0),
-                       key=lambda im: (getattr(im[1], "item", 0) == entry_plan.EXP_SHARE, im[1].level), default=(None,))[0]
+                       key=lambda im: (entry_plan.line_of(im[1].species_id) in weak, getattr(im[1], "item", 0) == entry_plan.EXP_SHARE, im[1].level), default=(None,))[0]
         try:
             from .guide import LEAGUE_LEVEL, current, league_ready
             league = current(st)[1] is not None and current(st)[1].key == "league" and not league_ready(st)
@@ -829,6 +830,8 @@ class BattleMixin:
             return
         where = st.map_name.replace("_Gym_B1F", "_Gym_1F")
         guide.GYM_LOSSES[where] = guide.GYM_LOSSES.get(where, 0) + 1
+        if R.name == "emerald" and in_league(where) and entry_plan.small() and not entry_plan.low(st, "league"):
+            guide.GYM_LOSSES[entry_plan.TRAINED_LOSS] = guide.GYM_LOSSES.get(entry_plan.TRAINED_LOSS, 0) + 1
         try:
             turns = self.__dict__.get("_gym_turns") or []
             (self.workdir / "gym_last_loss.txt").write_text(
@@ -1016,7 +1019,7 @@ class BattleMixin:
         me, foe = st.battle_player, st.battle_enemy
         legend = foe is not None and (foe.species_id in LEGEND_FLAGS
                                       or foe.species_id == entry_plan.SNORLAX and self._want_catch(st))
-        if not me or not foe or not ("trainer" in (st.battle_kind or "") or legend) or not me.max_hp or me.hp == 0:
+        if not me or not foe or not ("trainer" in (st.battle_kind or "") or legend) or not me.max_hp or me.hp == 0 or self._saving(st):
             return ""
         # 피드백(3회차 game4, 챔피언로드): 마비된 BLASTOISE 가 턴을 계속 쉬며 MAROWAK 에게 72 -> 7
         fixes = CURES.get((me.status or "")[:3], ()) if has_status(me, "PAR", "SLP", "FRZ") else ()

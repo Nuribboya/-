@@ -104,7 +104,7 @@ class CavesMixin:
         from .guide import _hurt
         stage = self._stage_key(st)
         spot = entry_plan.drill(st, stage)
-        if not spot or st.map_name != spot[0] or _hurt(st):
+        if not spot or st.map_name != spot[0] or _hurt(st) or stage == "league" and not (getattr(st, "story", None) or {}).get("league_seen"):
             return ""
         out = self._grass_train(st, spot[1], spot[0], lambda s: not entry_plan.drill(s, stage),
                                 lambda s: f"until {entry_plan.low_text(s, stage)}" if entry_plan.low(s, stage) else "done")

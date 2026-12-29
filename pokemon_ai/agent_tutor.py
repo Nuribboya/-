@@ -83,6 +83,37 @@ class TutorMixin:
         self.bridge.wait(60)
         return "met Captain Stern and followed him into the harbor" if inside() else ""
 
+    def _item_menu(self, st, slot: int) -> bool:
+        """START -> POKeMON -> 그 포켓몬 -> ITEM: GIVE / TAKE / CANCEL 이 뜬다. 포켓몬 화면이 안 열렸으면 False"""
+        self._open_party_slot(st, slot)
+        if self._menu_shown() == "the map":
+            return False
+        self._tap("A", 40)
+        for _ in range(2 + sum(1 for mv in st.party[slot].moves if mv.id in self.FIELD_MOVE_IDS)):      # SUMMARY, 필드 기술, SWITCH 다음이 ITEM
+            self._tap("DOWN", 8)
+        self._tap("A", 40)
+        return True
+
+    def _take_share(self, st) -> str:
+        """훈련 중에 학습장치를 지닌 포켓몬이 먼저 다 컸으면 떼어 낸다 (ITEM -> TAKE). 이어서 _hold_share 가 아직 못 큰 쪽에게 준다"""
+        from . import entry_plan as p
+        tries, stage = self.__dict__.setdefault("_step_tries", {}), self._stage_key(st)
+        slot = next((i for i, m in enumerate(st.party) if getattr(m, "item", 0) == p.EXP_SHARE), None)
+        if slot is None or not p.small() or not p.drill(st, stage) or st.party[slot] in p.low(st, stage) or tries.get("unshare", 0) >= 4 \
+                or self.mem.u8(R.FIELD_LOCKED):
+            return ""
+        tries["unshare"] = tries.get("unshare", 0) + 1
+        if self._item_menu(st, slot):
+            self._tap("DOWN", 8)
+            self._tap("A", 180)                                 # TAKE: 'Received the EXP. SHARE from ...'
+        for _ in range(6):
+            self._tap("B", 40)
+        now = self.mem.state()
+        if any(getattr(m, "item", 0) == p.EXP_SHARE for m in now.party):
+            return ""
+        tries["share"] = 0
+        return f"took the EXP. SHARE from {st.party[slot].species} (it is trained enough)" + (f"; {gave}" if (gave := self._hold_share(now)) else "")
+
     def _hold_share(self, st) -> str:
         """가방의 학습장치를 3마리 중 가장 낮은 포켓몬에게 지니게 한다 (START -> POKeMON -> 그 포켓몬 -> ITEM -> GIVE -> 가방)"""
         from . import entry_plan as p
@@ -90,18 +121,13 @@ class TutorMixin:
         items = [n for n, q in (getattr(st, "bag", None) or {}).get("Items", []) if q]
         if "EXP. SHARE" not in items or not p.small() or tries.get("share", 0) >= 3 or self.mem.u8(R.FIELD_LOCKED):
             return ""
-        slot, mon = min(((i, m) for i, m in enumerate(st.party) if p.line_of(m.species_id) in p.WANT), key=lambda im: im[1].level, default=(0, None))
-        if mon is None:
+        slot = p.share_slot(st, self._stage_key(st))
+        if slot is None:
             return ""
+        mon = st.party[slot]
         tries["share"] = tries.get("share", 0) + 1
-        self._open_party_slot(st, slot)
-        why = self._menu_shown()
-        if why != "the map":
-            self._tap("A", 40)
-            for _ in range(2 + sum(1 for mv in mon.moves if mv.id in self.FIELD_MOVE_IDS)):      # SUMMARY, 필드 기술, SWITCH 다음이 ITEM
-                self._tap("DOWN", 8)
-            self._tap("A", 40)                                  # GIVE / TAKE / CANCEL
-            self._tap("A", 60)
+        if self._item_menu(st, slot):
+            self._tap("A", 60)                                  # GIVE
             for _ in range(10):
                 if self._bag_open():
                     break

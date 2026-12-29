@@ -367,7 +367,8 @@ def fly_to(st) -> str:
     towns = [k[4:] for k, seen in st.story.items() if k.startswith("map_") and seen and f"{k[4:]}_PokemonCenter_1F" in world.world()]
     stage = current(st)[1]
     # 회복하러 갈 때는 어느 센터든 같으니, 다음 목적지에 가까운 마을로
-    ways = [(steps(c := f"{t}_PokemonCenter_1F", goals), steps(c, set(stage.at)), t) for t in towns]
+    lands = lambda t: LEAGUE_HALL if t == "EverGrandeCity" and st.story.get("league_seen") else f"{t}_PokemonCenter_1F"
+    ways = [(steps(c := lands(t), goals), steps(c, set(stage.at)), t) for t in towns]
     best = min(ways, default=(9999, 0, ""))
     return best[2] if best[0] + FLY_SAVES < steps(st.map_name, goals, _open_exits(st)) and best[2] != st.map_name else ""
 
@@ -397,6 +398,7 @@ def boulder_way(st, floor: tuple, at: tuple) -> list | None:
 HEALS = ("HYPER POTION", "SUPER POTION", "POTION")          # 센 것부터 (값에 비해 많이 차는 것만)
 
 
+LEAGUE_SOUTH = 38          # 그랜드시티에서 이보다 위는 리그 건물 앞, 아래는 챔피언로드 남쪽의 센터 (둘은 동굴로만 이어진다)
 LEAGUE_HALL = "EverGrandeCity_PokemonLeague_1F"          # 간호사와 상점이 있고, 여기서 시작하면 이기거나 질 때까지 못 나온다
 # 방 -> (이름, 이긴 플래그, 도움말). 마지막 방은 들어서면 저절로 시작한다 (pret EverGrandeCity_ChampionsRoom OnFrame)
 LEAGUE_ROOMS = {
@@ -421,7 +423,7 @@ def _league_line(st) -> str:
         return "go_to Nurse, press A and heal: there is no Pokemon Center between the five battles ahead."
     if line := _shop_line(st):
         return line
-    if not st.story.get("e4_open"):              # 처음에는 문 앞 (9,2) (10,2) 에 서 있다가, 말을 걸면 비킨다
+    if not st.story.get("e4_open") and not entry_plan.drill(st, "league"):              # 처음에는 문 앞 (9,2) (10,2) 에 서 있다가, 말을 걸면 비킨다
         return "go_to person at x=9, y=2 (the guard at the door) and press A: he checks your eight badges and lets you in."
     return ""
 
@@ -540,6 +542,9 @@ def far_from_center(st) -> bool:
     센터가 출구 셋 이상 떨어져 있으면 조금 다친 것으로는 돌아가지 않고, 상처약을 쓰며 간다"""
     if puzzles_emerald.in_springs(st) or _center_steps(st.map_name, have := tuple(caps(st))) > 2:
         return True
+    # 사천왕 전의 훈련 줄은 리그 간호사까지 36~45걸음이라, 줄의 어느 쪽 끝에 서 있느냐로 갈렸다 -> 많이 다쳤을 때 (worn) 만 다녀온다
+    if st.map_name.startswith("VictoryRoad") and _drilling(st):
+        return True
     # 피드백 16:07 (game1): 127번수로 서쪽 끝에서 하리뭉이 121/182 라고, 하늘기둥으로 가다 말고 센터까지 되돌아갔다 (출구는 둘뿐이지만
     # 120걸음) -> 지금 자리에서 걸음 수로도 본다
     doors = _open_exits(st) or {(e.x, e.y): 0 for e in world.world().get(st.map_name, ([], {}))[0]}
@@ -642,13 +647,16 @@ def now_line(stage_key: str, st) -> str:
     if entry_plan.hunting(st) and stage.key in entry_plan.SPOTS[here][1]:
         # 실제로 줄을 걷는 것은 agent_caves._hunt_job: go_to 를 부르면 먼저 풀숲을 돈다
         return f"{entry_plan.hunt_note(st)}. Use go_to {way(st, set(stage.at)).partition('go_to ')[2] or 'the next exit'}"
-    if spot := entry_plan.drill(st, stage.key):
-        what = {"groudon": "this boss", "rayquaza": "Juan's Gym"}.get(stage.key, "this Gym")
+    if (spot := entry_plan.drill(st, stage.key)) and not in_league(here):          # 사천왕 방에서는 돌아갈 수 없다: 끝까지 싸운다
+        what = {"groudon": "this boss", "rayquaza": "Juan's Gym", "league": "the Elite Four"}.get(stage.key, "this Gym")
         need = f"train {entry_plan.low_text(st, stage.key)} before {what}"
-        if here == spot[0]:                       # 줄을 걷는 것은 agent_caves._drill_job
+        first = stage.key == "league" and not st.story.get("league_seen")          # 리그에 한 번 들러야 져도 거기서 깨어나고, 돈도 약으로 바꿔 둔다
+        if here == spot[0] and not first:         # 줄을 걷는 것은 agent_caves._drill_job
             return f"{need}: fight what appears. Use go_to {way(st, set(stage.at)).partition('go_to ')[2] or 'the next exit'}"
         # 산길의 풀숲은 턱 위라 아래쪽 (용암마을 쪽) 입구로 들어가면 못 닿는다: 케이블카로 올라가 위에서 내려온다
-        if road := way(st, {spot[0]}, skip=lambda e: e.to == "JaggedPass" and e.land_y == 40):
+        # 사천왕 전의 줄은 챔피언로드의 리그 쪽 끝이다. 남쪽에서 오는 길에 그 맵 이름만 보면 1층과 지하 1층을 끝없이 오간다 -> 리그까지 먼저 간다
+        far = stage.key == "league" and here != LEAGUE_HALL and (first or not (here == "EverGrandeCity" and st.y < LEAGUE_SOUTH))
+        if road := way(st, {LEAGUE_HALL if far else spot[0]}, skip=lambda e: e.to == "JaggedPass" and e.land_y == 40):
             return f"{need}: {road}"
     if stage.key == "weather" and here in stage.at and any("at x=4, y=6 " in n for n in getattr(st, "nearby", None) or ()):
         # 피드백 16:24 (game2 STUCK): 'Shelly' 와 'scientist' 는 목록에 없는 이름이라 40번 동안 제자리였다 (안내의 첫 go_to 는 아직 없는 사람)

@@ -250,6 +250,21 @@ def _species_types(sid: int) -> tuple:
     return s[1] if s else ()
 
 
+def open_box(raw: bytes) -> bytes:
+    """BoxPokemon 의 잠긴 48바이트를 푼 것. 게임이 경험치나 HP 를 적는 사이 (pret DecryptBoxMon ~ EncryptBoxMon) 에 읽으면 이미 풀려 있거나
+    앞부분만 풀려 있다 -> 저장된 합 (CalculateBoxMonChecksum) 이 맞는 쪽을 고른다. 맞는 것이 없으면 보통 때처럼 푼다
+    피드백 12/29 20:18 (game4): 레벨이 오르는 순간의 대짱이가 '#20099' 로 읽혀, 키우는 포켓몬이 팀에 없다고 적혔다"""
+    personality, ot_id = struct.unpack_from("<II", raw, 0)
+    enc = struct.unpack_from("<12I", raw, 0x20)
+    dec = tuple(w ^ personality ^ ot_id for w in enc)
+    want = struct.unpack_from("<H", raw, 0x1C)[0]
+    for k in range(13):                                         # k = 0 의 첫째가 보통 때
+        for words in (enc[:k] + dec[k:], dec[:k] + enc[k:]):
+            if sum((w & 0xFFFF) + (w >> 16) for w in words) & 0xFFFF == want:
+                return struct.pack("<12I", *words)
+    return struct.pack("<12I", *dec)
+
+
 def is_shiny(personality: int, ot_id: int) -> bool:
     """pret include/pokemon.h GET_SHINY_VALUE: (otId 상위^하위) ^ (personality 상위^하위) < 8 이면 이로치"""
     return ((ot_id >> 16) ^ (ot_id & 0xFFFF) ^ (personality >> 16) ^ (personality & 0xFFFF)) < 8
@@ -493,9 +508,7 @@ class FireRedMemory:
         personality, ot_id = struct.unpack_from("<II", raw, 0)
         if personality == 0 and ot_id == 0:
             return None
-        key = personality ^ ot_id
-        enc = raw[0x20:0x50]
-        dec = b"".join(struct.pack("<I", struct.unpack_from("<I", enc, i)[0] ^ key) for i in range(0, 48, 4))
+        dec = open_box(raw)
         pos = SUBSTRUCT_POSITIONS[personality % 24]
         growth = dec[pos[0] * 12: pos[0] * 12 + 12]
         attacks = dec[pos[1] * 12: pos[1] * 12 + 12]
