@@ -335,10 +335,18 @@ class FightMixin:
                 # 피드백(3회차 game4, 챔피언로드): BLASTOISE 가 SURF PP 10 그대로 세 번 맞기만 했는데 까닭을 알 수 없었다
                 bad = f", {me.status}" if getattr(me, "status", "") else ""
                 return (f" Now: your {me.species} HP {me.hp}/{me.max_hp}{bad} ({name} PP {pp}), "
-                        f"foe {foe.species} HP {foe.hp}/{foe.max_hp}.")
+                        f"foe {foe.species} HP {foe.hp}/{foe.max_hp}{self._why_unhurt(foe)}.")
         except Exception:
             pass
         return ""
+
+    def _why_unhurt(self, foe) -> str:
+        """피드백 11:15 (game2/3/4): 코터스에게 두 번을 써도 HP 가 그대로인 까닭을 알 수 없었다 -> 그대로면 상대가 마지막에 쓴 기술도 적는다"""
+        from .gamedata import MOVES
+        if (getattr(self, "_fight_sig", None) or (0,) * 4)[3] != foe.hp:
+            return ""
+        last = int.from_bytes(self.mem.r.read(R.LAST_MOVES + 2, 2), "little")
+        return f" (it used {MOVES[last][0]})" if last in MOVES else ""
 
     def _note_repeats(self, me, name: str, now: str) -> None:
         """같은 기술에 같은 결과가 두 번이면 이 상대에게는 그 기술을 쉬게 한다 (_usable_move 가 읽는다)"""

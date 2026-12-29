@@ -15789,3 +15789,15 @@ print(lead("MagmaHideout_2F_1R"), lead("Route121"))
     assert out[0].startswith("expshare | go_to person at x=17, y=5") and out[1:3] == ["True", "groudon"], out
     assert out[3] == "gave the EXP. SHARE to SWABLU: it gets half of the EXP from every battle [2, 1] ['A', 'DOWN', 'DOWN', 'DOWN', 'A', 'A'] | ''", out
     assert out[4:] == ["1", "hunts drill groudon 7/60, EXP. SHARE: SWABLU", "2", "1 2", "1", "0 2"], out
+
+
+def test_fight_says_what_the_foe_used_when_its_hp_did_not_move():
+    from types import SimpleNamespace as N
+    from pokemon_ai.agent import Agent
+    a, foe = object.__new__(Agent), N(species="TORKOAL", hp=80, max_hp=80)
+    me = N(species="SWAMPERT", hp=54, max_hp=161, status="", moves=[N(pp=3)])
+    a.mem = N(state=lambda: N(in_battle=True, battle_player=me, battle_enemy=foe), r=N(read=lambda at, n: (182).to_bytes(2, "little")))
+    a._fight_sig = (260, 62, (4,), 80, 324, 28)
+    assert a._after_move("MUDDY WATER", 0).endswith("foe TORKOAL HP 80/80 (it used PROTECT).")
+    a._fight_sig = (260, 62, (4,), 81, 324, 28)
+    assert a._after_move("MUDDY WATER", 0).endswith("foe TORKOAL HP 80/80.")
