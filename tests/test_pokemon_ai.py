@@ -14073,7 +14073,7 @@ from pokemon_ai import story_emerald as s, entry_plan as p, entry_emerald as e
 p.WANT = e.PLANS[3]
 def line(where, x, y, hp, *exits, flannery=False):
     st = N(map_name=where, x=x, y=y, party=[N(species="MARSHTOMP", species_id=e._ID["MARSHTOMP"], level=33, hp=hp, max_hp=102, status="", ability=0, types=("WATER",), moves=[N(id=55, name="WATER GUN", power=40, pp=22, type="WATER")])],
-           badges=["Stone", "Dynamo"], story={**{k: 0 for k in s.STORY_FLAGS}, "pokedex": 1, "starter": 1, "chimney": 1, "petalburg_gym": 2}, in_battle=False, in_intro=False, bag={"Items": [("SUPER POTION", 8)]}, money=900, puzzle={}, heal_map="LavaridgeTown",
+           badges=["Stone", "Dynamo"], story={**{k: 0 for k in s.STORY_FLAGS}, "pokedex": 1, "starter": 1, "meteor": 1, "chimney": 1, "petalburg_gym": 2}, in_battle=False, in_intro=False, bag={"Items": [("SUPER POTION", 8)]}, money=900, puzzle={}, heal_map="LavaridgeTown",
            nearby=[f"EXIT (door/stairs/mat) at x={a}, y={b} -> LavaridgeTown_Gym (walk: UP 1)" for a, b in exits] + ["Flannery at x=13, y=9 (1 UP; to talk: then face UP and press A)"] * flannery)
     return s.now_line("flannery", st)[:100]
 up, down = "LavaridgeTown_Gym_1F", "LavaridgeTown_Gym_B1F"
