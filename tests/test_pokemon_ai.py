@@ -13151,8 +13151,8 @@ def test_blastoise_fetches_blizzard_for_lance(tmp_path, monkeypatch):
 def test_the_report_shows_full_heals():
     """피드백(3회차 game4): 거북왕이 마비된 채인데 만병통치제가 남았는지 보고서로 알 수 없었다"""
     from pokemon_ai.agent import Agent
-    st = _overworld([_mon(9, 78, [57])], bag={"Items": [("FULL HEAL", 2), ("REVIVE", 1)]})
-    assert "Revive 1, Full Heal 2" in Agent._league_bag_note(st)
+    st = _overworld([_mon(9, 78, [57])], bag={"Items": [("FULL HEAL", 2), ("REVIVE", 1), ("NUGGET", 3)]})
+    assert "Revive 1, Full Heal 2" in Agent._league_bag_note(st) and "balls 0, also Nugget 3 |" in Agent._league_bag_note(st)
 
 
 def test_revives_are_kept_for_the_strongest_in_the_league(tmp_path, monkeypatch):
