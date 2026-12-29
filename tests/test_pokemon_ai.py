@@ -16263,6 +16263,38 @@ print(s.now_line("juan", st("SootopolisCity_Gym_1F", badges=B, story={**story, "
     assert out[5] == "go_to Juan and press A | go_to SootopolisCity_Gym_1F at x=11, y=22.", out
 
 
+def test_space_center_stays_done_after_the_rival_call():
+    """피드백 15:37 (game3): 우주센터를 이기고 야외에서 250걸음을 걸으면 라이벌 전화가 플래그 0x75 를 지운다. 끝낸 단계로 되돌아가면 안 된다"""
+    out = _as_emerald(HOENN_TEAM + """
+B = ["Stone", "Knuckle", "Dynamo", "Heat", "Balance", "Feather", "Mind"]
+story = {**done, "petalburg_gym": 9, "jagged": 2, **{k: True for k in ("groudon", "harbor", "submarine")}}
+key = lambda **k: s.current(st("Underwater_Route128", badges=B, story={**story, **k}))[1].key
+print(key(), key(space_center=2), key(space=True), key(space=True, space_center=3, hm_dive=True), key(space_center=3), key(space_center=3, hm_dive=True))
+print(key(space_center=3, hm_dive=True, kyogre=True, sootopolis=1))
+""")
+    assert out == ["space space dive kyogre dive kyogre", "origin"], out
+
+
+def test_scenes_after_archie_are_read_through():
+    """아강을 이긴 뒤의 긴 장면 (128번수로, 루네시티, 하늘기둥): 이야기가 그 단계일 때만, 잠긴 동안만 A 로 넘긴다"""
+    out = _as_emerald(HOENN_TEAM + _STEVEN + """
+B = ["Stone", "Knuckle", "Dynamo", "Heat", "Balance", "Feather", "Mind"]
+story = {**done, "petalburg_gym": 9, "jagged": 2, "space_center": 3, **{k: True for k in ("groudon", "harbor", "submarine", "hm_dive", "kyogre")}}
+def scene(where, n, **k):
+    G.where, G.lock, G.left, G.keys = where, 1, n, []
+    return st(where, party=party, badges=B, story={**story, **k})
+def press(k, hold=6, wait=0):
+    G.keys.append(k); G.left -= k == "A"
+    if G.left <= 0: G.lock = 0
+a.bridge, a._choosing, a._held = N(press=press, wait=lambda n: None), lambda: False, lambda: bool(G.lock)
+a.mem = N(u8=lambda at: G.lock, state=lambda: N(in_battle=False, map_name=G.where))
+print([(a._steven_scene(scene(w, 9, sootopolis=v)), len(G.keys), G.lock) for w, v in (("Route128", 1), ("SootopolisCity", 1), ("SkyPillar_Outside", 3), ("SkyPillar_Top", 4), ("SootopolisCity", 5))])
+print([a._steven_scene(scene(w, 9, sootopolis=v)) for w, v in (("Route128", 3), ("SkyPillar_Outside", 5), ("Route127", 1))])
+G.lock = 0; print(repr(a._steven_scene(st("Route128", badges=B, story={**story, "sootopolis": 1}))))
+""")
+    assert out == [str([("went on with the scene", 9, 0)] * 5), "['', '', '']", "''"], out
+
+
 def test_team_magma_leaves_the_road_to_the_space_center():
     """피드백 14:36 (game1 STUCK): 마그마단이 길을 막은 도시에서 게임코너만 드나들었다"""
     out = _as_emerald(HOENN_TEAM + """

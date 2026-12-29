@@ -106,6 +106,12 @@ class Stage(NamedTuple):
         return self.here
 
 
+def _space_done(st) -> bool:
+    """우주센터를 지켰나. 피드백 15:37 (game3): 이긴 뒤 야외에서 250걸음을 걸으면 라이벌의 전화가 오고, 그 장면이 플래그 0x75 를 지운다
+    (pret RivalRayquazaCall). 그러면 끝낸 단계로 되돌아갔다. 지워지지 않는 숫자 (우주센터 3) 로 함께 본다"""
+    return bool(st.story.get("space")) or st.story.get("space_center", 0) >= 3
+
+
 def _f(name: str) -> Callable:
     return lambda st: bool(st.story.get(name))
 
@@ -178,7 +184,7 @@ STAGES: list[Stage] = [
     Stage("submarine", "Chase Team Aqua (Aqua Hideout, Lilycove City)", _f("submarine"), ("AquaHideout_B2F",), "go_to Team Aqua member at x=23, y=19 (Matt) and press A to battle.", 34),
     Stage("tate", "Beat Tate and Liza (Mossdeep City)", _badge("Mind"), ("MossdeepCity_Gym",),
           "ride the arrow panels to Tate and Liza. It is a double battle against Psychic types: Water, Dark, Ghost and Grass moves are strong.", 42),
-    Stage("space", "Defend the Space Center", _f("space"), ("MossdeepCity_SpaceCenter_2F",), "beat the three Team Magma members (answer YES), then go_to Steven and press A to battle at his side.", 44),
+    Stage("space", "Defend the Space Center", _space_done, ("MossdeepCity_SpaceCenter_2F",), "beat the three Team Magma members (answer YES), then go_to Steven and press A to battle at his side.", 44),
     Stage("dive", "Get HM08 Dive from Steven", _f("hm_dive"), ("MossdeepCity_StevensHouse",), "go_to Steven and press A to get HM08 DIVE."),
     Stage("kyogre", "Stop Archie in the Seafloor Cavern", _f("kyogre"), ("SeafloorCavern_Room9",), "go_to Archie and beat him.", 43),
     Stage("origin", "Find Wallace in the Cave of Origin", _v("sootopolis", 3), ("CaveOfOrigin_B1F",), "go_to Wallace, press A and answer SKY PILLAR."),
