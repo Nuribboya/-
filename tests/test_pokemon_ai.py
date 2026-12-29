@@ -15328,3 +15328,64 @@ print(go(mon(LINES[F["AGGRON"]][0], 28, 33), mon(marill[0], 8, 57)) == "")
 """)
     line = "('SURF', 1, None) ('SURF', 0, 'WATER GUN') True True ('SURF', 0, 'WATER GUN')"
     assert out == [line, line, "True"], out
+
+
+def test_emerald_heals_in_the_weather_institute_and_visits_each_center():
+    out = _as_emerald("""
+from types import SimpleNamespace as N
+from pokemon_ai import agent, guide, story_emerald as s
+from pokemon_ai.rom import R
+s._shop_line = lambda st: ""; s.lessons_emerald.line = lambda st, way: ""; s.entry_plan.drill = lambda st, k: None
+s.entry_plan.hunting = lambda st: False
+guide._hurt = lambda st: st.hurt; s.tired = s.scratched = lambda st, stage: False
+s.caps = lambda st: ["cut", "smash", "surf", "strength"]
+def now(where, hurt=False, heal="PetalburgCity", exits=None, key="weather", **story):
+    s._open_exits = lambda st: exits
+    return s.now_line(key, N(map_name=where, hurt=hurt, heal_map=heal, badges=[], party=[], story=story, x=0, y=0, puzzle={}))
+print(now("Route119", True, exits={(6, 32): 0})); print(now(s.BED, True)); print(now("Route119_WeatherInstitute_2F", True))
+print(now("MauvilleCity")); print(now("MauvilleCity", heal="MauvilleCity"))
+print(now("Route119", True, key="winona", castform=True, exits={(39, 8): 0, (6, 32): 90}))
+def bed(hp, works=True, fight=False):
+    a = object.__new__(agent.Agent); mon = N(hp=hp, max_hp=100); g = N(left=0, keys=[])
+    st = lambda: N(map_name=s.BED, in_battle=fight, party=[mon])
+    a.mem = N(reach={(2, 2): ["UP"]}, state=st, u8=lambda at: int(g.left > 0))
+    a._walk_reach = lambda t: not fight
+    def press(b, hold=6, wait=0):
+        g.keys.append(b)
+        if b == "A" and works and not g.left: g.left = 5
+        elif g.left: g.left -= 1; mon.hp = 100 if g.left == 1 else mon.hp
+    a.bridge = N(press=press, wait=lambda n: None)
+    return a._rest_in_bed(st()), "".join(k[0] for k in g.keys)
+print(bed(0)); print(bed(95), bed(50, works=False), bed(50, fight=True))
+""")
+    assert out == [
+        "your team is hurt, heal first: go_to Route119_WeatherInstitute_1F at x=6, y=32.",
+        "your team is hurt: go_to bed (top left corner of this room) and press A. It heals everyone for free.",
+        "your team is hurt, heal first: go_to Route119_WeatherInstitute_1F at x=17, y=1.",
+        "go_to MauvilleCity_PokemonCenter_1F at x=22, y=5. If you lose, you come back to this town.",
+        "go_to Route118 at x=39, y=9 (the EAST edge of this map). (on the way to Route119_WeatherInstitute_2F)",
+        "your team is hurt, heal first: go_to FortreeCity (the EAST edge of this map). (on the way to FortreeCity_PokemonCenter_1F)",
+        "('slept in the bed of the Weather Institute: the whole team is healed', 'LAAAAAA')",
+        "('', '') ('', 'LA') ('met someone on the way to the bed', '')"], out
+
+
+def test_emerald_facade_for_coverage_and_no_wasted_potions():
+    out = _as_emerald("""
+from types import SimpleNamespace as N
+from pokemon_ai import advisor as a, agent, agent_battle as b, entry_plan as p
+from pokemon_ai.entry_emerald import LINES, F
+from pokemon_ai.gamedata import MOVES, SPECIES
+def mv(i): n, t, pw, ac, pp, e = MOVES[i]; return N(id=i, name=n, type=t, power=pw, pp=pp)
+def mon(name, k, lv, *ids): sid = LINES[F[name]][k]; return N(species_id=sid, species=SPECIES[sid][0], level=lv, moves=[mv(i) for i in ids], hp=50, max_hp=80, pstats=())
+def go(*party, bag="TM42"):
+    p.WANT = tuple(F[n] for n in ("MANECTRIC", "SWAMPERT", "AGGRON", "BLAZIKEN", "ALTARIA"))
+    plan = a.cover_tm_plan(N(party=party, bag={"TMs & HMs": [(bag, 1)]}))
+    return plan and (party[plan[3]].species, plan[4])
+volt = mon("MANECTRIC", 1, 27, 33, 209, 98, 336); swamp = mon("SWAMPERT", 2, 36, 33, 91, 36, 57); aron = mon("AGGRON", 0, 26, 36, 317, 232, 29)
+print(go(swamp, volt, aron), go(swamp, aron), go(mon("BLAZIKEN", 2, 39, 315, 98, 317, 7), volt), go(mon("LINOONE", 0, 9, 33)), go(volt, bag="TM08"))
+print(go(mon("ALTARIA", 0, 21, 64, 31, 310, 47)))
+boss = [False]; b.boss_battle = lambda st: boss[0]; ex = [(8.0, 1.0)]; a.exchange = lambda me, foe: ex[0]
+def waste(hp=36): return agent.Agent._potion_wasted(N(battle_player=N(hp=hp, max_hp=76), battle_enemy=N(), bag={"Items": [("SUPER POTION", 3)]}))
+print(waste()); ex[0] = (1.5, 1.0); print(waste()); ex[0] = (8.0, 4.0); print(waste()); ex[0] = (8.0, 1.0); boss[0] = True; print(waste())
+""")
+    assert out == ["('MANECTRIC', 3) None ('MANECTRIC', 3) None None", "('SWABLU', 1)", "True", "False", "False", "False"], out

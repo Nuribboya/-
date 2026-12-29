@@ -32,6 +32,27 @@ class TutorMixin:
                 self._tutor_fail(house)
         return ""
 
+    BEDSIDE = {(2, 2): "LEFT", (2, 3): "LEFT"}
+
+    def _rest_in_bed(self, st) -> str:
+        """날씨연구소 1층의 침대: 센터가 먼 곳에서 공짜로 모두 회복한다. 조금만 다쳤어도 위층의 아쿠아단에게 가기 전에 눕는다"""
+        from .story_emerald import BED
+        whole = lambda s: all(m.hp >= m.max_hp * 0.9 for m in s.party)
+        tries = self.__dict__.setdefault("_step_tries", {})
+        spot = next((t for t in self.BEDSIDE if t in (getattr(self.mem, "reach", None) or {})), None) if st.map_name == BED else None
+        if spot is None or whole(st) or tries.get("bed", 0) >= 3:
+            return ""
+        tries["bed"] = tries.get("bed", 0) + 1
+        if not self._walk_reach(spot):
+            return "met someone on the way to the bed" if self.mem.state().in_battle else ""
+        self.bridge.press(self.BEDSIDE[spot], hold=6, wait=20)
+        self.bridge.press("A", hold=6, wait=40)
+        self._press_while_not(lambda: not self.mem.u8(R.FIELD_LOCKED), ("A",), 60)
+        if not whole(self.mem.state()):
+            return ""
+        tries["bed"] = 0
+        return "slept in the bed of the Weather Institute: the whole team is healed"
+
     def _step_on(self, st) -> str:
         """밟아야 시작되는 장면 (story_emerald.STEP_ON): 그 칸까지 걷고 대사를 넘긴다. 다섯 번 해도 아무 일이 없으면 모델에게 맡긴다"""
         from . import guide

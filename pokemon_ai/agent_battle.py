@@ -947,6 +947,18 @@ class BattleMixin:
         rest = [exchange(m, foe) for m in st.party if m.hp > 0 and m.level > me.level]
         return None not in rest and all(mine[1] * me.max_hp / me.hp / mine[0] > live / kill for kill, live in rest)
 
+    @staticmethod
+    def _potion_wasted(st) -> bool:
+        """피드백 15:59 (game3, 119번도로 로젤리아): 한 대에 37 씩 맞고 우리는 거의 못 때리는데 고급상처약을 세 개 쓰고도 졌다 ->
+        약 하나가 상대의 한 대를 겨우 메우고 그걸로도 못 이기면, 보통 트레이너 앞에서는 쓰지 않는다"""
+        from .advisor import HEAL_HP, exchange
+        me, foe = st.battle_player, st.battle_enemy
+        if R.name != "emerald" or boss_battle(st) or not (ex := exchange(me, foe)):
+            return False
+        heal = min(max((HEAL_HP[n] for n, q in st.bag.get("Items", []) if n in HEAL_HP and q), default=0), me.max_hp - me.hp)
+        hit = me.hp / ex[1]
+        return hit >= heal * 0.6 and ex[0] > (me.hp + heal) / hit
+
     def _battle_heal(self, st) -> str:
         """피드백(4게임 모두): 독수전에서 VENUSAUR 가 HP 20/154 인데 'fight CUT' 만 하다 쓰러짐 (회복약은 heal 도구로만 씀).
         트레이너 배틀에서 가장 센 포켓몬의 HP 가 35% 아래이고 상대가 곧 쓰러질 상태가 아니면 회복약을 먼저 쓴다
@@ -968,7 +980,7 @@ class BattleMixin:
         if me.level < max((m.level for m in st.party if m.hp > 0), default=0) and not self._best_here(st) or not (
                 sick or any(n in HEAL_HP and q for n, q in st.bag.get("Items", []))):      # 열매 주머니의 ORAN BERRY 는 못 꺼낸다
             return ""
-        if self.__dict__.pop("_skip_battle_heal", False):
+        if self.__dict__.pop("_skip_battle_heal", False) or not sick and self._potion_wasted(st):
             return ""
         # 피드백(3회차 game4): 꼬렛은 기절, 어니부기 공격기 PP 0 이라 TAIL WHIP 만 쓰면서 상처약까지 써 질 싸움이 길어졌다
         # (PP 가 전부 0 이면 STRUGGLE 로 때릴 수 있으니 그때는 회복한다)

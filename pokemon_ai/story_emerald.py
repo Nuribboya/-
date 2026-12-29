@@ -226,6 +226,9 @@ def _open_exits(st) -> dict | None:
 RIDE_NEEDS = {"DEWFORD": "pokenav", "PETALBURG": "pokenav", "SLATEPORT": "letter", "CABLE CAR": "meteor"}
 
 
+BED = "Route119_WeatherInstitute_1F"      # 침대 (0~1, 2~3) 를 조사하면 공짜로 모두 회복한다 (pret scripts.inc: 조건 없음)
+
+
 def way(st, goals, rides: bool = True, skip=lambda e: False) -> str:
     """목표 맵으로 가는 다음 한 걸음. 기술이 없어서 못 가면 무엇이 필요한지. rides=False: 배는 타지 않는다"""
     def shut(e) -> bool:
@@ -235,6 +238,10 @@ def way(st, goals, rides: bool = True, skip=lambda e: False) -> str:
         # (19~22,39) 한 줄을 막고 서 있다 (pret map.json) -> 그동안은 케이블카로만 오르내린다
         if (e.to, e.land_y) in (("JaggedPass", 5), ("MtChimney", 41)):
             return not st.story.get("chimney")
+        # 피드백 15:59 (game1/4 STUCK): 다치자 검방울시티 센터로 가라고 했는데, 날씨연구소를 되찾기 전에는 아쿠아단이 그 앞 다리
+        # (13,33) (13,34) 를 막고 서 있다 (pret map.json) -> 연구소 문만 드나들었다
+        if e.to == "FortreeCity" and not st.story.get("castform"):
+            return True
         need = next((f for k, f in RIDE_NEEDS.items() if e.how.startswith("ride: talk") and k in e.how), "")
         down = "CABLE CAR" in e.how and (not st.story.get("chimney") or st.map_name.startswith("MtChimney"))      # 회복하러 내려갈 때
         return bool(need) and not ((rides or down) and st.story.get(need))
@@ -328,7 +335,7 @@ def scratched(st, stage) -> bool:
 @lru_cache(maxsize=256)
 def _center_steps(here: str, have: tuple) -> int:
     """포켓몬센터까지 지나갈 출구 수 (배와 케이블카는 빼고). 길이 없으면 99"""
-    centers = {m for m in world.world() if m.endswith("_PokemonCenter_1F")}
+    centers = {BED} | {m for m in world.world() if m.endswith("_PokemonCenter_1F")}
     r = world.route(here, centers, have, None, shut=lambda e: e.how.startswith("ride: talk"))
     return 99 if r is None else len(r)
 
@@ -363,7 +370,9 @@ def now_line(stage_key: str, st) -> str:
     if hurt:
         if here.endswith("_PokemonCenter_1F"):
             return "your team is hurt: go_to Nurse, press A and heal."
-        centers = {m for m in world.world() if m.endswith("_PokemonCenter_1F")}
+        if here == BED:                      # 실제로 눕는 것은 agent_tutor._rest_in_bed
+            return "your team is hurt: go_to bed (top left corner of this room) and press A. It heals everyone for free."
+        centers = {BED} | {m for m in world.world() if m.endswith("_PokemonCenter_1F")}
         # 피드백 08:22 (game2/3): 104번도로에서 다치자 아직 없는 배로 무로마을 센터에 가라고 해 빈 브리니 집을 드나들었다
         # 피드백 16:20 (game2): 마적을 이긴 뒤 영치코가 기절한 채 산길로 내려가다 트레이너에게 전멸했다 ($7300 의 절반을 잃음)
         # -> 많이 다쳤으면 굴뚝산에서는 트레이너가 없는 케이블카로 내려간다
@@ -375,6 +384,10 @@ def now_line(stage_key: str, st) -> str:
     town = "SlateportCity" if stage.key == "rival110" else stage.at[0].split("_")[0] if stage.key == "wally" or stage.key in entry_plan.FLOORS else ""
     if here == town and getattr(st, "heal_map", "") not in ("", here) and f"{town}_PokemonCenter_1F" in world.world():
         return f"go_to {town}_PokemonCenter_1F: if you lose, you come back to this town."
+    # 피드백 15:59 (game3): 119번도로에서 전멸하자 한참 전에 들른 등화도시에서 깨어났다 -> 지나가는 마을마다 센터에 한 번 들어간다
+    if stage.key != "league" and getattr(st, "heal_map", "") not in ("", here) and (center := f"{here}_PokemonCenter_1F") in world.world() \
+            and (road := way(st, {center}, rides=False)) and " needs " not in road and "on the way" not in road:
+        return f"{road} If you lose, you come back to this town."
     if line := _shop_line(st):
         return line
     if line := lessons_emerald.line(st, way):

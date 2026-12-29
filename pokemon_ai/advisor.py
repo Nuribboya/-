@@ -1119,6 +1119,32 @@ def plan_tm(state, banned=(), spend=False):
     return best[:6] if best else None
 
 
+def cover_tm_plan(state, banned=()):
+    """에메랄드: 종길의 TM42 FACADE (노말 70) 를, 자속이 안 통하는 상대에게 쓸 기술이 가장 약한 키우는 포켓몬에게.
+    피드백 15:59 (game3): 썬더볼트 Lv27 이 로젤리아 (풀) 에게 QUICK ATTACK (40) 만 쓰다 졌고 TM42 는 가방에 있었다. plan_tm 은 다음 관장
+    (은송, 비행) 만 보니 전기 기술이 있는 썬더볼트에게는 이득이 0 이었다"""
+    from . import entry_plan
+    tm, mid = "TM42", 263
+    if R.name != "emerald" or (tm, mid) in banned or not any(
+            n == tm and q > 0 for n, q in (getattr(state, "bag", {}) or {}).get("TMs & HMs", [])):
+        return None
+    best = None
+    for i, mon in enumerate(state.party):
+        if entry_plan.line_of(mon.species_id) not in entry_plan.WANT or any(mv.id == mid for mv in mon.moves):
+            continue
+        types = types_of(mon)
+        other = max((_real_power(mv.id, mon) for mv in mon.moves if mv.power and mv.type not in types), default=0)
+        ids = [mv.id for mv in mon.moves]
+        weak = [(_real_power(x, mon), k) for k, x in enumerate(ids) if MOVES[x][1] == "NORMAL" and x not in HM_MOVES and _real_power(x, mon) < 70
+                and MOVES[x][0] not in SLEEP_MOVES]
+        if 70 - other < 20 or len(ids) >= 4 and not weak:
+            continue
+        drop = min(weak)[1] if len(ids) >= 4 else None
+        if best is None or 70 - other > best[0]:
+            best = (70 - other, tm, mid, i, drop, f"FACADE for {mon.species} (its strongest move against foes that resist its own type)")
+    return best
+
+
 def _clear_upgrade(mon, mid, ids, drop) -> bool:
     """사천왕만 남았을 때: 지우는 기술보다 한눈에 나은 TM 인지. 피드백(3회차 game2/3/4): 비주기의 TM26 EARTHQUAKE 로 DIG 을
     바꾸면 좋은데 팀 점수가 5% 까지는 안 올라서 끝까지 가방에 있었다. 뒤에 쓸 데가 없으니 아끼지 않는다"""
