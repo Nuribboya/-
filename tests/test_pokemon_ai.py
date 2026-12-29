@@ -3885,7 +3885,7 @@ def first(game, room, party):
 print(first(1, "DrakesRoom", [sceptile(), hariyama(), aggron()]), first(1, "ChampionsRoom", [hariyama(), sceptile(), aggron()]),
       first(4, "GlaciasRoom", [altaria(), swampert(), aggron()]), first(4, "GlaciasRoom", [altaria(), swampert(0), aggron()]))
 # 돈은 약 셋에 조각 하나로
-buy = lambda money, **bag: guide.league_shop(N(money=money, bag={"Items": [(k.replace("_", " "), n) for k, n in bag.items()]}), "EverGrandeCity_PokemonLeague_1F")
+buy = lambda money, **bag: guide.league_shop(N(money=money, party=[], bag={"Items": [(k.replace("_", " "), n) for k, n in bag.items()]}), "EverGrandeCity_PokemonLeague_1F")
 print(buy(51000, FULL_HEAL=2), buy(36000, FULL_HEAL=2, REVIVE=10), buy(3000, FULL_HEAL=2, REVIVE=3, HYPER_POTION=30))
 entry_plan.LEAGUE_FLOORS = floors                    # 아직 덜 컸으면 아끼고 바로 공격한다
 print(turns(2, 1, [sceptile(), hariyama(), aggron()], wailord(), X_SPECIAL=4)[1])
@@ -13388,7 +13388,7 @@ def test_rom_numbers_live_in_one_table():
     for name, (fr, em) in rom.ADDRESSES.items():
         if fr is None:                       # 에메랄드에만 필요한 자리
             assert name in ("SHOP_STOCK", "CB2_STARTER", "TASK_STARTER", "CB2_POKENAV", "POKENAV", "CB2_RELEARN", "RELEARN",
-                            "RELEARN_MENU", "CHOSEN_ORDER") and em >> 24 in (2, 8)
+                            "RELEARN_MENU", "CHOSEN_ORDER", "TASK_SHOP_MENU", "TASK_BAG_LIST", "TASK_SELL_COUNT") and em >> 24 in (2, 8)
             continue
         assert fr >> 24 in (2, 3, 8), name
         assert em is None or (em >> 24 == fr >> 24 and em != fr), name
@@ -17216,7 +17216,7 @@ def lost(lv):
     return guide.GYM_LOSSES.get("EliteFour", 0), entry_plan.floor_of(t.party[0], "league")
 print(lost((52, 50, 45)), lost((58, 58, 58)), lost((58, 58, 58)), lost((60, 60, 60)), lost((62, 62, 62)))
 """)
-    assert out[0] == "[[58], [56], [56], [58]]", out[0]
+    assert out[0] == "[[55], [56], [56], [58]]", out[0]
     assert out[1].startswith("go_to Sidney | use buy with | train AGGRON and SWAMPERT and ALTARIA Lv58 before the Elite Four: go_to EverGrandeCity at x=9, y=11."), out[1]
     assert out[1].endswith("| go_to person at x=9, y=2 (t"), out[1]
     assert "(on the way to EverGrandeCity_PokemonLeague_1F) | " in out[2] and "go_to EverGrandeCity_PokemonLeague_1F at x=18, y=5. | " in out[2] and out[2].endswith("go_to VictoryRoad_1F at x=18, y=27."), out[2]
@@ -17281,7 +17281,7 @@ print(a._take_share(t), "|", [m.item for m in t.party], seen, repr(a._take_share
 print(a._trainee_slot(t))                                                    # 앞에는 보스로라
 t.party[2].level = 58; print(a._trainee_slot(t))                             # 하리뭉만 남으면 하리뭉이
 # 지닌 포켓몬이 아직 덜 컸으면 그대로
-t.party[0].item, t.party[1].item, t.party[0].level = 182, 0, 56
+t.party[0].item, t.party[1].item, t.party[0].level = 182, 0, 54
 print(repr(a._take_share(t)), entry_plan.share_slot(due(hall, 4), "league"))
 """)
     assert out[0] == ("took the EXP. SHARE from SCEPTILE (it is trained enough); gave the EXP. SHARE to HARIYAMA: it gets half of the EXP from "
@@ -17366,3 +17366,103 @@ print(patch(status=("", "", "PAR", "")), patch(status=("", "", "", "PAR")))
 """)
     assert out[0] == "[] [('HYPER POTION', 1)] [] [] [('REVIVE', 1)]", out[0]
     assert out[1] == "[('FULL HEAL', 2)] []", out[1]
+
+
+_SELL_SHOP = """
+from pokemon_ai import rom, spares_emerald
+from pokemon_ai.agent_common import G_MAIN_CB2
+FIELD, BUYING = 0x08085E00, 0x080DFD00
+class Shop:
+    # pret shop.c / item_menu.c 의 차례와 걸리는 시간 (글은 한 글자에 네 프레임, 화면이 어두워지는 동안의 버튼은 버려진다)
+    def __init__(self, bag, money, late=0):
+        self.bag, self.money, self.late, self.bought = {k: list(v) for k, v in bag.items()}, money, late, 0
+        self.mode, self.left, self.next, self.row, self.pocket, self.at, self.n = "field", 0, None, 0, 0, [0] * 5, 1
+    def talk(self, _):
+        self.say(8, "page", self.late); return "arrived and pressed A"
+    def say(self, chars, then, extra=0): self.mode, self.left, self.next = "text", chars * 4 + extra, then
+    def fade(self, then): self.mode, self.left, self.next = "fade", 40, then
+    def shelf(self): return self.bag[["Items", "Poke Balls", "TMs & HMs", "Berries", "Key Items"][self.pocket]]
+    def item(self): return self.shelf()[self.at[self.pocket]]
+    def wait(self, n):
+        while self.left and n > 0:
+            k = min(n, self.left); n -= k; self.left -= k
+            if self.left: return
+            self.mode, self.row = self.next, 0
+            if self.mode == "sold":
+                name, q = self.item(); rest = q - self.n; self.money += self.n * 100
+                self.shelf()[self.at[self.pocket]:self.at[self.pocket] + 1] = [(name, rest)] if rest else []
+    def press(self, key, hold=6, wait=20):
+        m = self.mode
+        if m == "page" and key in "AB": self.say(20, "menu")
+        elif m == "menu" and key in ("UP", "DOWN"): self.row = min(2, max(0, self.row + (1 if key == "DOWN" else -1)))
+        elif m == "menu" and key == "A" and self.row < 2: self.fade(("buy", "list")[self.row])
+        elif m == "menu": self.say(18, "bye")
+        elif m == "buy" and key == "A": self.bought += 1
+        elif m == "buy" and key == "B": self.fade("back")
+        elif m == "bye" and key in "AB": self.mode = "field"
+        elif m == "list" and key in ("LEFT", "RIGHT"): self.pocket = (self.pocket + (1 if key == "RIGHT" else -1)) % 5; self.mode, self.left, self.next = "slide", 24, "list"
+        elif m == "list" and key in ("UP", "DOWN"): self.at[self.pocket] = min(len(self.shelf()), max(0, self.at[self.pocket] + (1 if key == "DOWN" else -1)))
+        elif m == "list" and (key == "B" or key == "A" and self.at[self.pocket] == len(self.shelf())): self.fade("back")
+        elif m == "list" and key == "A": self.n = 1; self.say(30, "no" if self.item()[0].startswith("HM") else "ask" if self.item()[1] == 1 else "count")
+        elif m == "no" and key in "AB": self.mode = "list"
+        elif m == "count" and key == "DOWN": self.n = self.n - 1 or self.item()[1]
+        elif m == "count" and key == "A": self.say(36, "ask")
+        elif m == "ask" and key == "A": self.say(42, "sold")
+        elif m in ("ask", "count") and key == "B" or m == "sold" and key in "AB": self.mode = "list"
+        if self.mode == "back": self.say(45, "menu")
+        self.wait(hold + wait)
+        if self.mode == "back": self.say(45, "menu")
+    def read(self, addr, n):
+        four = lambda v: v.to_bytes(4, "little")
+        if addr == R.TASKS:
+            func = {"menu": R.TASK_SHOP_MENU, "list": R.TASK_BAG_LIST, "count": R.TASK_SELL_COUNT}.get(self.mode, 0x08000100)
+            return (four(func | 1) + b"\\x01" + bytes(0x23) + bytes(0x28 * 15))[:n]
+        if addr == R.MENU + 2: return bytes([self.row])
+        if addr == R.FIELD_LOCKED: return bytes([self.mode != "field"])
+        if addr == G_MAIN_CB2:
+            bagged = self.mode in ("list", "slide", "no", "count", "ask", "sold") or self.mode == "text" and self.next in ("no", "ask", "count", "sold")
+            return four((R.CB2_BAG if bagged else BUYING if self.mode == "buy" else FIELD) | 1)
+        if addr in (R.BAG_STATE, R.BAG_STATE + 4):
+            raw = four(0) + bytes([3, self.pocket, 0, 0]) + b"".join(v.to_bytes(2, "little") for v in self.at) + bytes(10)
+            return raw[addr - R.BAG_STATE:][:n]
+        raise KeyError(hex(addr))
+"""
+
+
+def test_emerald_sells_what_nobody_needs_before_the_league_shop():
+    """모의전: 안 쓰는 기술머신만 팔아도 ($1500씩) 진 뒤의 게임3 이 5.2시간 -> 3.9시간. 점원의 글과 화면이 걸리는 시간까지 흉내 낸다"""
+    out = _as_emerald(HOENN_TEAM + _FAVOR + _LEAGUE + _SELL_SHOP + """
+pack = {"TMs & HMs": [("TM03", 1), ("TM04", 1), ("TM31", 1), ("HM01", 1), ("HM04", 1)], "Items": [("EXP. SHARE", 1), ("NUGGET", 2), ("HYPER POTION", 3), ("RARE CANDY", 1)],
+        "Poke Balls": [("MASTER BALL", 1), ("POKE BALL", 13)], "Berries": [("ORAN BERRY", 2)], "Key Items": []}
+def there(shop, game=3, **kw):
+    t = due(hall, game, money=shop.money, **kw); t.bag = {k: list(v) for k, v in shop.bag.items()}; return t
+def sell(late=0, game=3, bag=pack, **kw):
+    shop = Shop(bag, 5200, late); spares_emerald.tries["failed"] = 0
+    a.bridge, a.do_go_to = shop, shop.talk
+    a.mem = N(state=lambda: there(shop, game, **kw), r=shop, u8=lambda at: shop.read(at, 1)[0], u32=lambda at: int.from_bytes(shop.read(at, 4), "little"))
+    a._menu_shown = lambda: shop.mode
+    return a._sell_spare(there(shop, game, **kw)), shop
+said, shop = sell()
+print(said); print(shop.bag["TMs & HMs"], shop.bag["Items"], shop.bag["Poke Balls"], shop.mode, shop.bought)
+# 글이 언제 끝나든 BUY 의 물건을 사지 않고 모두 판다
+runs = [sell(k) for k in range(0, 60)]
+print({(s_.mode, s_.bought, tuple(s_.bag["TMs & HMs"]), len(s_.bag["Items"]), len(s_.bag["Poke Balls"])) for _, s_ in runs}, {said == r for r, _ in runs})
+# 앞으로 가르칠 기술머신은 남긴다 (게임1 의 하리뭉은 깨트리기를 배운다). 배웠으면 판다
+from pokemon_ai import guide
+name = lambda t: [n for _, n, _ in spares_emerald.spare(t)]
+def carry(game, *learnt, **kw):
+    t = due(hall, game, **kw); t.bag = {k: list(v) for k, v in pack.items()}; t.party[1].moves += mv(*learnt); return t
+print(name(carry(1)), name(carry(1, 280)))
+# 살 개수는 팔고 난 돈으로 셈한다. 두 번 못 팔면 그만둔다
+t = carry(3, money=600); print(guide.league_shop(t, hall), spares_emerald.worth(t)); spares_emerald.tries["failed"] = 2; print(guide.league_shop(t, hall), name(t))
+stuck = Shop(pack, 5200); stuck.press = lambda *k, **kw: None; spares_emerald.tries["failed"] = 0
+a.bridge, a.do_go_to = stuck, stuck.talk
+a.mem = N(state=lambda: there(stuck), r=stuck, u8=lambda at: stuck.read(at, 1)[0], u32=lambda at: int.from_bytes(stuck.read(at, 4), "little"))
+print(a._sell_spare(there(stuck)), spares_emerald.tries)
+""")
+    assert out[0] == "Sold what nobody on the team needs to pay for potions: TM03, TM04, TM31, Nugget x2, Poke Ball x13 ($5200 -> $7000).", out[0]
+    assert out[1] == "[('HM01', 1), ('HM04', 1)] [('EXP. SHARE', 1), ('HYPER POTION', 3), ('RARE CANDY', 1)] [('MASTER BALL', 1)] field 0", out[1]
+    assert out[2] == "{('field', 0, (('HM01', 1), ('HM04', 1)), 3, 1)} {True}", out[2]
+    assert out[3] == "['TM03', 'TM04', 'NUGGET', 'POKE BALL'] ['TM03', 'TM04', 'TM31', 'NUGGET', 'POKE BALL']", out[3]
+    assert out[4] == "('FULL HEAL', 2) 15800" and out[5] == "None []", out[4:6]
+    assert out[6].endswith("nothing ($5200 -> $5200). Stopped: the SELL list did not open [field]. {'failed': 1}"), out[6]

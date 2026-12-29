@@ -2599,6 +2599,9 @@ def league_shop(st, mart: str = "IndigoPlateau_PokemonCenter_1F"):
         return None
     potion = LEAGUE_MARTS.get(mart, "MAX POTION")
     money = getattr(st, "money", 0)
+    if R.name == "emerald":                             # 같은 점원에게 먼저 팔고 (agent_items._sell_spare) 산다
+        from .spares_emerald import worth
+        money += worth(st)
     sick = LEAGUE_HEALS - bag_count(st, ("FULL HEAL",))
     if sick > 0 and money >= LEAGUE_HEAL_MONEY:
         return "FULL HEAL", sick

@@ -82,6 +82,9 @@ ADDRESSES = {
     "RELEARN": (None, 0x0203BC34),  # sMoveRelearnerStruct (포인터): +0 상태 번호
     "RELEARN_MENU": (None, 0x0203BC38),  # sMoveRelearnerMenuState: 스크롤, 줄 (u16 둘)
     "TASK_PC_MENU": (0x0808C39C, 0x080C7268),
+    "TASK_SHOP_MENU": (None, 0x080DFB88),  # 점원의 BUY / SELL / QUIT 가 떠 있다 (pret shop.c Task_ShopMenu)
+    "TASK_BAG_LIST": (None, 0x081ABD28),  # 가방에서 물건을 고르는 중 (item_menu.c Task_BagMenu_HandleInput)
+    "TASK_SELL_COUNT": (None, 0x081AD794),  # 몇 개 팔지 고르는 중 (Task_ChooseHowManyToSell)
     "TASK_MULTICHOICE": (0x0809CC98, 0x080E2058),  # 파이어레드의 이름은 Task_MultichoiceMenu_HandleInput
     # ROM: 배틀 글 (gBattlescriptCurrInstr 가 여기면 그 질문이 떠 있다)
     "ASK_CHANGE": (0x081D874F, 0x082DA87F),  # 'Will you change POKeMON?'

@@ -847,6 +847,8 @@ class ItemsMixin:
         if R.name == "emerald" and not st.in_battle:
             if on := self._not_now(st):
                 return on
+            if sold := self._sell_spare(st):
+                return sold
             if plan := self._planned_buy(st):
                 item, quantity = plan[0], plan[1]
         if st.in_battle or not (st.map_name.endswith("_Mart") or st.map_name in MART_ITEMS):
@@ -944,6 +946,75 @@ class ItemsMixin:
             m = re.search(r"buy with item ([A-Z0-9' ]+?) and quantity (\d+)", now)
             plan = (m.group(1), int(m.group(2))) if m else guide._potion_plan(st, mart) if "buy with item" in now else None
         return plan
+
+    def _on_task(self, func: int) -> bool:
+        """이 화면 함수가 돌고 있는지 (pret gTasks: 0x28 바이트 x 16, func +0, isActive +4)"""
+        raw = self.mem.r.read(R.TASKS, 0x28 * 16)
+        return any(raw[k + 4] and int.from_bytes(raw[k:k + 4], "little") & ~1 == func for k in range(0, len(raw), 0x28))
+
+    def _sell_spare(self, st) -> str:
+        """리그 상점: 쓸 데 없는 기술머신, 볼, 보물을 판다 (spares_emerald). 되돌릴 수 없으니 거기 적힌 것만. 팔 것이 없으면 ''"""
+        from . import spares_emerald as spares
+        from .story_emerald import LEAGUE_HALL, MART_CLERK
+        todo = spares.spare(st) if st.map_name == LEAGUE_HALL else []
+        if not todo or "pressed A" not in self.do_go_to(MART_CLERK.get(st.map_name, "shop clerk")):
+            return ""
+        sold, why = [], "" if self._open_sell_bag() else "the SELL list did not open"
+        for pocket, name, n in todo if not why else ():
+            if why := self._sell_all(pocket, name):
+                break
+            sold.append((name if name.startswith("TM") else name.title()) + (f" x{n}" if n > 1 else ""))
+        spares.tries["failed"] += bool(why)
+        why = f" Stopped: {why} [{self._menu_shown()}]." if why else ""
+        self._press_while_not(lambda: not self.mem.u8(R.FIELD_LOCKED) and not self._bag_open(), ("B",), 20, wait=40)          # 가방 -> 점원 -> 바깥
+        after = self.mem.state()
+        self._shop_log = f"sold {', '.join(sold) or 'nothing'} (${st.money} -> ${after.money}){why}"[:300]
+        return f"Sold what nobody on the team needs to pay for potions: {', '.join(sold) or 'nothing'} (${st.money} -> ${after.money}).{why}"
+
+    def _open_sell_bag(self) -> bool:
+        """말을 건 점원의 BUY / SELL / QUIT 에서 SELL 을 골라 가방을 연다. BUY 가 열린 채 A 를 누르면 맨 위의 것을 사 버리니 B 로만 닫는다"""
+        field = self._cb2()
+        for _ in range(40):
+            if self._bag_open():                             # 3 = ITEMMENULOCATION_SHOP: 파는 가방이 맞는지
+                return self._until(lambda: self._on_task(R.TASK_BAG_LIST)) and self.mem.u8(self.BAG_STATE + 4) == 3
+            if self._on_task(R.TASK_SHOP_MENU):
+                row = self.mem.u8(R.MENU + 2)
+                self.bridge.press("A" if row == 1 else "DOWN" if row < 1 else "UP", hold=6 if row == 1 else 4, wait=90 if row == 1 else 12)
+            else:                                            # 필드 화면이면 점원의 글을 넘기고, 다른 화면 (BUY 목록) 이면 닫는다
+                self.bridge.press("A" if self._cb2() == field else "B", hold=6, wait=40)
+        return False
+
+    def _until(self, done, tries: int = 12) -> bool:
+        """아무것도 누르지 않고 기다린다"""
+        for _ in range(tries):
+            if done():
+                return True
+            self.bridge.wait(20)
+        return done()
+
+    def _sell_all(self, pocket: str, name: str) -> str:
+        """SELL 로 연 가방에서 이 물건을 모두 판다. 됐으면 '', 아니면 이유. pret item_menu.c Task_ItemContext_Sell: 하나뿐이면 곧바로 값을 말하고,
+        여럿이면 몇 개인지 먼저 묻는다 (1 에서 아래를 누르면 가진 만큼)"""
+        shelf = lambda: {n: q for n, q in self.mem.state().bag.get(pocket, []) if q > 0}
+        listed = lambda: self._on_task(R.TASK_BAG_LIST)
+        have = shelf()
+        if name not in have or not self._until(listed) or not self._aim_bag(self.BAG_POCKET_INDEX[pocket], list(have).index(name)):
+            return f"the cursor did not reach {name} ({self._bag_at()})"
+        self.bridge.press("A", hold=6, wait=30)
+        if have[name] > 1:
+            if not self._until(lambda: self._on_task(R.TASK_SELL_COUNT), 20):
+                return f"{name}: it did not ask how many"
+            self.bridge.press("DOWN", hold=4, wait=12)
+            self.bridge.press("A", hold=6, wait=30)
+        gone = lambda: shelf().get(name, 0) < have[name]
+        for _ in range(4):                                   # 'I can pay $1500. Would that be okay?' 가 다 찍히면 YES 가 뜬다
+            self.bridge.wait(150)
+            self.bridge.press("A", hold=6, wait=30)
+            if self._until(gone, 15):                        # 'Turned over the TM03 ...' 까지 찍혀야 가방에서 빠진다
+                break
+        else:
+            return f"{name} was not sold"
+        return "" if self._press_while_not(listed, ("A",), 8) else f"the list did not come back after {name}"
 
     def _close_shop(self) -> None:
         for _ in range(4):
