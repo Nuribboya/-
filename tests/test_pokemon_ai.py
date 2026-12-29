@@ -15701,8 +15701,20 @@ ready = team("MossdeepCity", 46, 42)
 print(entry_plan.seat(ready, "tate", 0), entry_plan.seat(ready, "tate", 1), entry_plan.seat(ready, "juan", 0))
 ready.party[3].hp = 5
 print(entry_plan.seat(ready, "tate", 1))
+entry_plan.WANT = e.PLANS[3]                      # 대짱이, 썬더볼트, 보스로라: 바위투성이 아지트에서는 썬더볼트를 키우지 않는다
+electric = team("MagmaHideout_1F"); electric.party[3] = mon("MANECTRIC", 34, 80, 80, 209)
+print(entry_plan.low_text(electric, "groudon"), "|", entry_plan.low_text(electric, "tate"))
+# learn 이 할 일이 없어 공략대로 갈 때도 (go_and_act) 문으로 나가지 않고 훈련한다
+a.mem, a.workdir, trained = N(state=lambda: electric), None, []
+entry_plan.hunted = lambda *k: None
+a._grass_train = lambda *k: trained.append(k[2]) or "Training"
+a.do_go_to = lambda t: "walked out"
+print(a.go_and_act("JaggedPass"), trained)
+electric.party[2].level = 40
+print(a.go_and_act("JaggedPass"))
 """)
     assert out[0].startswith("train ARON and SWABLU Lv37 before this boss: fight what appears"), out
     assert out[1].startswith("train ARON and SWABLU Lv37 before this boss: go_to MagmaHideout_"), out
     assert "train" not in out[2] and out[3] == "SWAMPERT and ARON and SWABLU Lv46 True", out
-    assert "go_to Route121" in out[4] and out[5:] == ["0 3 None", "2"], out
+    assert "go_to Route121" in out[4] and out[5:7] == ["0 3 None", "2"], out
+    assert out[7:] == ["ARON Lv37 | SWAMPERT and ARON and MANECTRIC Lv46", "Training ['MagmaHideout_1F']", "walked out"], out
