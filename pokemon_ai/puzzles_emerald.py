@@ -183,7 +183,7 @@ def _lavaridge(st, hurt: bool = False) -> str:
         # 피드백 17:20 (game3/4 STUCK): 1층에서는 센터로 가라며 아무 구멍이나, 지하에서는 민지 쪽 구멍을 알려 줘서 두 곳만 오갔다
         hole = next((xy for xy in WAY_OUT[st.map_name] if (st.x, st.y) != xy and _exit_open(st, *xy)), None)
         return "" if _exit_open(st, 13, 18) or not hole else (
-            f"your team is hurt, leave the Gym: go_to {_OTHER[st.map_name]} at x={hole[0]}, y={hole[1]}, the hot spring on the way out.")
+            f"your team is not ready, leave the Gym: go_to {_OTHER[st.map_name]} at x={hole[0]}, y={hole[1]}, the hot spring on the way out.")
     if _by_flannery(st):
         return ""
     hole = next((xy for xy in HOLES[st.map_name] if (st.x, st.y) != xy and _exit_open(st, *xy)), None)

@@ -14075,15 +14075,19 @@ def line(where, x, y, hp, *exits, flannery=False):
     st = N(map_name=where, x=x, y=y, party=[N(species="MARSHTOMP", species_id=e._ID["MARSHTOMP"], level=33, hp=hp, max_hp=102, status="", ability=0, types=("WATER",), moves=[N(id=55, name="WATER GUN", power=40, pp=22, type="WATER")])],
            badges=["Stone", "Dynamo"], story={**{k: 0 for k in s.STORY_FLAGS}, "pokedex": 1, "starter": 1, "chimney": 1, "petalburg_gym": 2}, in_battle=False, in_intro=False, bag={"Items": [("SUPER POTION", 8)]}, money=900, puzzle={}, heal_map="LavaridgeTown",
            nearby=[f"EXIT (door/stairs/mat) at x={a}, y={b} -> LavaridgeTown_Gym (walk: UP 1)" for a, b in exits] + ["Flannery at x=13, y=9 (1 UP; to talk: then face UP and press A)"] * flannery)
-    return s.now_line("flannery", st)[:75]
+    return s.now_line("flannery", st)[:100]
 up, down = "LavaridgeTown_Gym_1F", "LavaridgeTown_Gym_B1F"
 print(line(up, 2, 14, 61, (0, 17), (1, 14), (0, 10))); print(line(down, 0, 17, 61, (1, 14), (8, 9)))
 print(line(up, 2, 14, 20, (0, 17), (1, 14), (0, 10))); print(line(down, 0, 17, 20, (1, 14), (8, 9), (0, 17)))
+from pokemon_ai import guide
+guide.GYM_LOSSES[up] = 2; print(line(down, 0, 17, 102, (1, 14), (8, 9))); print(line(up, 13, 17, 102, (13, 18), (8, 9))); guide.GYM_LOSSES.clear()
 print(line(up, 13, 10, 61, (13, 18), flannery=True)); print(line(up, 13, 17, 20, (13, 18), (8, 9)))
 """)
     assert "x=0, y=10: the right" in out[0] and "x=1, y=14: the right" in out[1], out
     assert "leave the Gym" in out[2] and "leave the Gym" in out[3] and "x=8, y=9" in out[3], out
-    assert out[4].startswith("go_to Flannery") and "go_to LavaridgeTown at" in out[5], out
+    # 두 번 졌으면 (늪짱이 기준 Lv34) 미로 안에서도 나와서 훈련하러 간다
+    assert "leave the Gym" in out[4] and out[5].startswith("train MARSHTOMP") and "go_to LavaridgeTown at" in out[5], out
+    assert out[6].startswith("go_to Flannery") and "go_to LavaridgeTown at" in out[7], out
 
 
 def test_a_loss_in_a_gym_with_floors_counts(tmp_path, monkeypatch):
@@ -14111,8 +14115,12 @@ print(low(3, 1, ("MARSHTOMP", 32), ("ARON", 24), ("ELECTRIKE", 24), ("MARILL", 5
 print(low(2, 1, ("COMBUSKEN", 35), ("ELECTRIKE", 25), ("AZUMARILL", 21)), low(2, 1, ("COMBUSKEN", 35), ("ELECTRIKE", 25), ("MARILL", 9)))
 team = (("GROVYLE", 25), ("HARIYAMA", 27), ("ARON", 24), ("MARILL", 5))
 print(low(1, 0, *team), low(1, 1, *team), low(1, 1, *team[:3], ("AZUMARILL", 18)))
+from pokemon_ai import guide
+rest = (("ELECTRIKE", 25), ("AZUMARILL", 22))
+print(low(2, 1, ("COMBUSKEN", 37), *rest)); guide.GYM_LOSSES["LavaridgeTown_Gym_1F"] = 1
+print(low(2, 1, ("COMBUSKEN", 37), *rest), low(2, 1, ("BLAZIKEN", 38), *rest))
 """)
-    assert out == ["[] []", "[] ['MARILL']", "[] ['MARILL'] []"], out
+    assert out == ["[] []", "[] ['MARILL']", "[] ['MARILL'] []", "[]", "['COMBUSKEN'] []"], out
 
 
 def test_did_not_learn_text_is_closed_with_a_button():

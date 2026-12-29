@@ -354,7 +354,8 @@ def now_line(stage_key: str, st) -> str:
     stage = next(s for s in STAGES if s.key == stage_key)
     here = st.map_name
     hurt = bool(_hurt(st)) or tired(st, stage) or scratched(st, stage)
-    if stage.key in ("norman", "flannery", "winona") and (line := puzzles_emerald.line(st, stage.key, hurt)):
+    if stage.key in ("norman", "flannery", "winona") and (line := puzzles_emerald.line(
+            st, stage.key, hurt or stage.key == "flannery" and bool(entry_plan.drill(st, stage.key)))):       # 더 키워야 하면 미로에서도 나온다
         return line
     if hurt:
         if here.endswith("_PokemonCenter_1F"):

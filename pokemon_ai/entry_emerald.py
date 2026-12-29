@@ -53,6 +53,8 @@ FLOORS_FOR = {("roxanne", F["BLAZIKEN"]): 16, ("roxanne", F["AZUMARILL"]): 12, (
               ("flannery", F["SWAMPERT"]): 30, ("flannery", F["BLAZIKEN"]): 34, ("flannery", F["AZUMARILL"]): 18,
               ("flannery", F["MANECTRIC"]): 23, ("flannery", F["AGGRON"]): 24, ("flannery", F["ALTARIA"]): 18,
               ("flannery", F["SCEPTILE"]): 25}
+# 진화할 레벨을 넘겼는데 그 배틀을 져서 진화하지 못한 스타팅 (3세대는 이긴 배틀에서 레벨이 올라야 진화한다)
+EVOLVES_AT = {_ID["COMBUSKEN"]: 36, _ID["MARSHTOMP"]: 36, _ID["GROVYLE"]: 36}
 # 스타팅이 불리한 관장 앞에서만 함께 키우는 도우미: (스타팅 계열, 배지) -> (계열, 이 이야기 뒤부터). 모의전 (원규, 4000판): 영치코 Lv20 혼자 9%,
 # 물대포 (Lv10) 를 배운 마릴 Lv12 를 앞세우면 71%
 SUPPORT = {(F["BLAZIKEN"], "Stone"): (F["AZUMARILL"], "pokedex"), (F["BLAZIKEN"], "Heat"): (F["AZUMARILL"], "chimney"),
