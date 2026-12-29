@@ -248,11 +248,14 @@ def note(st) -> str:
         return ""
     from .guide import TEAM_LEVEL, to_train
     left, low = missing(st), len(to_train(st))
-    tries = ", ".join(f"{k} {n}/{SPOTS[k][3]}" for k, n in HUNTS.items() if k in SPOTS)
+    tries = ", ".join([f"{k} {n}/{SPOTS[k][3]}" for k, n in HUNTS.items() if k in SPOTS and (left or not DRILLS)]
+                      + [f"{k} {HUNTS[k]}/{DRILLS[k[6:]][2]}" for k in HUNTS if k[6:] in DRILLS])
+    holder = next((m.species for m in st.party if getattr(m, "item", 0) == EXP_SHARE), "")
+    share = holder or ("in the bag" if any(n == "EXP. SHARE" for n, _ in (getattr(st, "bag", None) or {}).get("Items", [])) else "")
     return (f" | wanted team: {len(WANT) - len(left)}/{len(WANT)}"
             + (f", missing {', '.join(NAMES[f] for f in left)}" if left else "")
             + (f", {low} below Lv{TEAM_LEVEL}" if low else "" if left else f", all Lv{TEAM_LEVEL}+")
-            + (f", hunts {tries}" if tries else ""))
+            + (f", hunts {tries}" if tries else "") + (f", EXP. SHARE: {share}" if share else ""))
 
 
 # ---- 공략: 추천 엔트리를 얻으러 잠깐 들르는 곳 --------------------------------------------------------------------

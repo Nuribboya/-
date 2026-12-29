@@ -15746,9 +15746,11 @@ print(a._hold_share(t), at, keys[:6], "|", repr(a._hold_share(t)))
 entry_plan.HUNTS.clear(); e.FLOORS_FOR.pop(("groudon", e.F["ALTARIA"]), None)
 t.map_name, t.story = "MagmaHideout_1F", {**done, "petalburg_gym": 9, "jagged": 1, "exp_share": True}
 print(a._trainee_slot(t))
+entry_plan.HUNTS["drill groudon"] = 7
+print(entry_plan.note(t).split("Lv45, ")[1])
 t.party[2].item = 0
 print(a._trainee_slot(t))
 """)
     assert out[0].startswith("expshare | go_to person at x=17, y=5") and out[1:3] == ["True", "groudon"], out
     assert out[3] == "gave the EXP. SHARE to SWABLU: it gets half of the EXP from every battle [2, 1] ['A', 'DOWN', 'DOWN', 'DOWN', 'A', 'A'] | ''", out
-    assert out[4:] == ["1", "2"], out
+    assert out[4:] == ["1", "hunts drill groudon 7/60, EXP. SHARE: SWABLU", "2"], out
