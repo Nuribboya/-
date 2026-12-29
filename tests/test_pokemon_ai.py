@@ -1922,6 +1922,29 @@ def test_go_to_routes_around_a_tile_it_cannot_enter(tmp_path, monkeypatch):
     assert (12, 10) in agent.mem.reach
 
 
+def test_battle_bag_is_opened_once_more_when_it_stays_shut():
+    """피드백 22:35 (에메랄드 game3, 윤진): 'bag cursor at (0, 8), wanted (0, 11)' - 안 열린 가방의 옛 커서를 보고 눌렀다.
+    한 번 물러났다가 다시 열고, 그래도 안 열리면 무엇이 떠 있었는지 남긴다"""
+    out = _as_emerald("""
+from types import SimpleNamespace as N
+from pokemon_ai import agent
+def run(opens):
+    a = object.__new__(agent.Agent); w = N(tries=0, row=8, log=[])
+    def press(k, hold=0, wait=0):
+        w.log.append(k)
+        w.tries += k == "A" and w.log[-2] == "RIGHT"                 # BAG 을 눌렀다
+        w.row += (k == "DOWN" and open_()) - (k == "UP" and open_() and w.row > 0)
+    open_ = lambda: w.tries >= opens
+    a.bridge = N(press=press, wait=lambda n: None); a._battle_menu_reset = lambda: None
+    a._bag_open, a._bag_at, a._cb2, a._ctrl_screen = open_, lambda: (0, w.row), lambda: 0x8038420, lambda b: "busy"
+    try: return a._open_bag_item("Items", 11, 12), w.tries, w.row, w.log[-2:]
+    except ValueError as e: return str(e), w.tries, w.row
+print(run(1)); print(run(2)); print(run(9))
+""")
+    assert out[0] == "(True, 1, 11, ['A', 'A'])" and out[1] == "(True, 2, 11, ['A', 'A'])", out
+    assert out[2] == "('the bag did not open, screen 0x8038420, busy; try again', 2, 8)", out[2]
+
+
 def test_a_person_on_an_avoided_tile_still_blocks_the_way():
     """피드백(game4): 13번도로 다리 (54,12) 에서 'UP 0' 만 8번. 두 칸 폭인데 한 칸엔 사람, 한 칸은 '잠깐 피하는 칸' ->
     피하는 칸을 빼고 다시 찾을 때 사람까지 빠져서 사람 쪽으로만 길을 냈다"""
@@ -1935,6 +1958,23 @@ def test_a_person_on_an_avoided_tile_still_blocks_the_way():
         later = time.time() + 60
         game.bad_tiles[(3, 0)] = {(x, 7): later, (side, 8): later}
         assert f"{turn} 1, UP 9" in next(n for n in game.state().nearby if n.startswith("MAP EDGE NORTH"))
+
+
+def test_a_rock_that_did_not_break_at_once_is_still_the_way():
+    """피드백 22:35 (에메랄드 game4): 챔피언로드 지하 1층 (20,26) 에서 옆의 금 간 바위를 한 번 못 깨자 그 칸을 2분 동안 피해
+    '길이 없다'만 나왔다. 돌아갈 길이 없으면 그 바위로 다시 간다. 돌아갈 길이 있으면 그쪽이다"""
+    rock = fr.gfx_label(96) if hasattr(fr, "gfx_label") else "cracked rock (needs ROCK SMASH)"
+    for rows, way in ((["##.###"] * 14, "CLEAR_UP"), (["##..##"] * 14, "RIGHT")):
+        mem, sb1 = build_world()
+        mem.write(sb1, struct.pack("<hhbb", 2, 8, 3, 0))
+        _put_layout(mem, rows)
+        _put_object(mem, 0, 0, 2, 8, 3, 0, player=True, facing=2)
+        _put_object(mem, 5, 96, 2, 7, 3, 0)
+        game = fr.FireRedMemory(mem)
+        game.can_clear = (rock,)
+        game.bad_tiles[(3, 0)] = {(2, 7): time.time() + 60}
+        game.state()
+        assert next(p for xy, p in game.reach.items() if xy[1] == 0)[0] == way, way
 
 
 def test_routes_use_the_players_real_elevation():
@@ -14135,9 +14175,23 @@ print(repr(a._walk_path(["RIGHT", "CLEAR_RIGHT", "RIGHT", "UP"])), seen)
     assert out[0] == "('small tree (needs CUT)',)" and "cracked rock" in out[1]
     assert out[2] == "['RIGHT', 'CLEAR_RIGHT', 'RIGHT', 'RIGHT'] None"
     assert out[3] == "(4, 3, ['RIGHT 1', 'cleared the way RIGHT', 'RIGHT 3'])"
-    assert out[4].startswith("(1, 8, ") and "could not clear" in out[4]          # 끝없이 되풀이하지 않는다
+    assert out[4].startswith("(1, 16, ") and "could not clear" in out[4]         # 끝없이 되풀이하지 않는다
     assert out[5].startswith("(1, 3, ") and "battle started" in out[5]
     assert out[6] == "'' ['RIGHT 1', 'clear RIGHT', 'RIGHT 2', 'UP 1']"
+    # 걸음이 끝나는 순간의 방향키는 무시된다: 그쪽을 볼 때까지 누른 뒤에 A
+    out = _as_emerald("""
+from types import SimpleNamespace as N
+from pokemon_ai import agent
+a = object.__new__(agent.Agent); w = N(face="DOWN", keys=[], walls={(21, 26)})
+def press(k, hold=0, wait=0):
+    w.keys.append(k)
+    if k == "RIGHT" and w.keys.count("RIGHT") == 2: w.face = k
+    if k == "A" and w.face == "RIGHT" and w.keys.count("A") == 9: w.walls = set()
+a.bridge = N(press=press, wait=lambda n: None); a.mem = N(state=lambda: setattr(a.mem, "walls", w.walls), walls=w.walls, player_facing=lambda: w.face)
+a._position = lambda: (24, 44, 20, 26); a._in_battle = lambda: False
+print(a._clear_tile("RIGHT"), w.keys)
+""")
+    assert out[0] == f"True {['RIGHT'] * 2 + ['A'] * 9}", out[0]
 
 
 def test_evolution_texts_are_closed_with_a(tmp_path, monkeypatch):

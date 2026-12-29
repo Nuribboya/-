@@ -787,8 +787,13 @@ class BattleMixin:
         -> '... used ...!' -> 사라짐. 바위에서는 야생 포켓몬이 나올 수 있다"""
         from .pathing import STEP
         (_g, _n, x, y), (dx, dy) = self._position(), STEP[face]
-        self.bridge.press(face, hold=6, wait=12)
-        for _ in range(8):
+        # 피드백 22:35 (game4): 챔피언로드 지하 1층에서 바위를 민 뒤 옆의 금 간 바위를 못 깨 2분 동안 길이 없었다. 걸음이 끝나는 순간의
+        # 방향키는 무시되니 그쪽을 볼 때까지 누르고, 글이 보통 속도면 사라지기까지 10초를 넘는다 (질문 270 프레임, 대사 100, 연출 200)
+        for _ in range(4):
+            self.bridge.press(face, hold=6, wait=12)
+            if self._facing() in ("", face):
+                break
+        for _ in range(16):
             self.bridge.press("A", hold=6, wait=70)
             if self._in_battle():
                 return False

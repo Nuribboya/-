@@ -43,21 +43,32 @@ class ItemsMixin:
             self.bridge.press("DOWN" if row < index else "UP", hold=4, wait=8)
         return self._bag_at() == (pocket, index)
 
-    def _open_bag_item(self, pocket: str, index: int, count: int) -> bool:
-        """False = 볼을 고르지 못해 A 를 누르지 않았다 (배틀 메뉴에서 누르면 FIGHT 와 기술이 골라져 잡을 상대를 때린다)"""
+    def _open_battle_bag(self) -> bool:
+        """배틀 메뉴에서 BAG 을 누르고 열릴 때까지 기다린다. False = 안 열렸다"""
         self._battle_menu_reset()
         self.bridge.press("RIGHT", hold=4, wait=8)       # BAG (오른쪽 위)
         self.bridge.press("A", hold=6, wait=60)
         for _ in range(8):
             if self._bag_open() is not False:
-                break
+                return True
             self.bridge.wait(20)
-        if pocket == "Poke Balls" and self._bag_open() is False:
+        return self._bag_open() is not False
+
+    def _open_bag_item(self, pocket: str, index: int, count: int) -> bool:
+        """False = 볼을 고르지 못해 A 를 누르지 않았다 (배틀 메뉴에서 누르면 FIGHT 와 기술이 골라져 잡을 상대를 때린다)"""
+        opened = self._open_battle_bag()
+        if not opened and R.name == "emerald":           # 피드백 22:35 (game3, 윤진): 안 열린 가방의 옛 커서 (0, 8) 를 보고 눌렀다 -> 한 번 더 연다
+            self._back_out()
+            self.bridge.wait(90)
+            opened = self._open_battle_bag()
+        if not opened and (pocket == "Poke Balls" or R.name == "emerald"):
             self._bag_why = f"the bag did not open, screen {self._cb2():#x}, {self._ctrl_screen(0)}"
-            return False
+            if pocket == "Poke Balls":
+                return False
+            raise ValueError(f"{self._bag_why}; try again")
         if R.name == "emerald":                          # 주머니가 끝에서 돌아서 눌러 세는 것은 안 통한다: 읽으며 맞춘다
             if not self._aim_bag(self.BAG_POCKET_INDEX[pocket], index):
-                self._bag_why = f"bag cursor at {self._bag_at()}, wanted {(self.BAG_POCKET_INDEX[pocket], index)}"
+                self._bag_why = f"bag cursor at {self._bag_at()}, wanted {(self.BAG_POCKET_INDEX[pocket], index)}, {self._ctrl_screen(0)}"
                 if pocket == "Poke Balls":
                     return False
                 self._back_out()

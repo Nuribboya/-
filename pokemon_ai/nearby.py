@@ -114,8 +114,8 @@ class Nearby:
         clear = getattr(mem, "can_clear", ())
         grid.walls = {(o[0], o[1]) for o in self.people + self.far_people if o[3] in clear}
         mem.walls = grid.walls
-        people |= self.unseen
-        blocked = (people - grid.walls) | avoid
+        people = (people | self.unseen) - grid.walls
+        blocked = people | avoid
         # 피드백(game2): 1F 에서 (5,6) 사다리로 가는 경로가 중간의 다른 사다리 (19,14) 를 밟고 지나가
         # B1F 로 떨어짐 -> 다시 올라와 또 떨어지는 순환. 밟으면 이동하는 칸(사다리/구멍)은 목적지일 때만 밟는다
         blocked |= mem._step_warp_tiles(grid) - {here}
