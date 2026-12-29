@@ -72,7 +72,7 @@ NEW_GAME = ("PalletTown",)
 if R.name == "emerald":
     from .entry_emerald import AVOID, DRILLS, EVOLVES_AT, FLOORS, FLOORS_FOR, HELPERS, LEAGUE_PLAN, LINES, NAMES, NEW_GAME, PLANS, SEATS, SPOTS, SUPPORT  # noqa: F811
     from .entry_emerald import TM_FOR as _TM_HOENN
-    from .entry_emerald import TM_PLAN, TM_PLAN_FROM
+    from .entry_emerald import RAISERS, TM_PLAN, TM_PLAN_FROM
     SMALL, DRILL = PLANS, ""
 
 WANT: tuple = ()           # 이 판이 모을 계열 (비어 있으면 꺼짐)

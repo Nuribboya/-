@@ -120,6 +120,9 @@ LEAGUE_PLAN = {(team, room): (F[first], {F[who]: (what, times)}) for team, room,
     (3, "ChampionsRoom", "MANECTRIC", "MANECTRIC", "X SPECIAL", 1),
     (4, "PhoebesRoom", "SWAMPERT", "SWAMPERT", "X ATTACK", 1), (4, "GlaciasRoom", "SWAMPERT", "SWAMPERT", "X ATTACK", 3),
     (4, "DrakesRoom", "SWAMPERT", "SWAMPERT", "X ATTACK", 3), (4, "ChampionsRoom", "SWAMPERT", "ALTARIA", "DRAGON DANCE", 5))}
+# 한 번 도전할 때 쓰는 X 도구: (평균, 열에 아홉은 이 안). 같은 모의전에서 센 것
+RAISERS = {1: {"X ATTACK": (6, 8), "X SPECIAL": (6, 10)}, 2: {"X ATTACK": (3, 5), "X SPECIAL": (3, 5)},
+           3: {"X ATTACK": (1, 1), "X SPECIAL": (6, 7)}, 4: {"X ATTACK": (11, 14)}}
 # 한 번 쓰면 없어지는 기술머신의 임자: 썬더볼트는 Lv45 까지 스파크뿐이고 (암페어의 SHOCK WAVE), 플라이곤은 모래지옥 말고 땅 기술을
 # 스스로 못 배운다 (114번도로의 DIG). 값 = (계열, 쓸 종, 기술 번호, 잡는 곳)
 TM_FOR = {"TM34": (F["MANECTRIC"], LINES[F["MANECTRIC"]], 351, "Route110"), "TM28": (F["FLYGON"], LINES[F["FLYGON"]], 91, "Route111")}

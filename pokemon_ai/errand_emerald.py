@@ -18,8 +18,9 @@ DOOR, LOCK = "NewMauville_Entrance", (4, 2)      # 밟으면 "문이 잠겨 있�
 PLANT, SWITCH, FOOT = "NewMauville_Inside", (33, 6), (32, 34)      # 빨간 단추, 들어온 계단 아래
 NEAR = (CITY, "Route110", "NewMauville")
 NAME = "bolt"                                    # 안 되면 lessons_emerald.GAVE_UP 에 적는 이름
-# 하늘을 못 나는 팀이 돌아가도 되는 걸음: 탑에서 내려와 루네시티로 가기 전에는 서쪽 물살을 타면 되고 (983걸음), 아단 뒤에는 어디서든
-WHEN = {"waterfall": 1100, "league": 9000}
+# 하늘을 못 나는 팀이 돌아가도 되는 걸음. 하늘기둥에서는 서쪽 물살을 타면 되어 983걸음이고, 루네시티에서는 1686걸음이다.
+# 언젠가는 다녀와야 하니 루네시티에 들어가기 전이면 지금 가고, 들어갔으면 아단 뒤에 (거기서 리그로 가면 되어 1557걸음)
+WHEN = {"waterfall": 1500, "league": 9000}
 
 # 단추를 밟으면 그 색 칸막이가 모두 열리고 다른 색은 닫힌다. 칸막이는 네 칸 높이이고, 열리면 아래 두 칸이 바닥이 된다 (맨 위 칸을 적었다)
 WALLS = {"blue": ((23, 34), (10, 16), (10, 0)), "green": ((37, 33), (28, 22), (10, 24), (21, 2))}
@@ -32,14 +33,14 @@ VOLTORB = frozenset({(25, 18), (6, 11), (13, 10)})           # 도구인 척하�
 def due(st) -> bool:
     """지금 이 부탁을 하러 갈 (하는 중일) 때인지"""
     from . import world
-    from .story_emerald import OUTDOORS, caps, current, shut_now
+    from .story_emerald import OUTDOORS, caps, current, flies, shut_now
     table, here = entry_plan.tm_table(st), st.map_name
     if not table or all(tm != "TM24" for tm, *_ in table) or st.story.get("tm_bolt") or NAME in L.GAVE_UP:
         return False
     if here.startswith(NEAR):
         return True
     stage = current(st)[1]
-    if stage and "Feather" in st.badges and any(mv.id == 19 for m in st.party for mv in m.moves):
+    if stage and flies(st):
         return "_" not in here or here in OUTDOORS                # 어디서든 날아갔다가 날아서 돌아온다
     if stage is None or stage.key not in WHEN:
         return False

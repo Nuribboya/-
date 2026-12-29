@@ -10,7 +10,7 @@ import re
 from functools import lru_cache
 from typing import Callable, NamedTuple
 
-from . import entry_plan, lessons_emerald, puzzles_emerald, world
+from . import entry_plan, lessons_emerald, puzzles_emerald, raisers_emerald, world
 from .pathing import STEP
 from .rom import R
 
@@ -62,6 +62,7 @@ MART_ITEMS = {
         "SUPER REPEL", "X SPEED"],
     "LilycoveCity_DepartmentStore_2F": ["POKE BALL", "GREAT BALL", "ULTRA BALL", "ESCAPE ROPE", "FULL HEAL", "ANTIDOTE",
         "PARLYZ HEAL", "BURN HEAL", "ICE HEAL", "AWAKENING", "FLUFFY TAIL"],
+    "LilycoveCity_DepartmentStore_3F": ["X SPEED", "X SPECIAL", "X ATTACK", "X DEFEND", "DIRE HIT", "GUARD SPEC.", "X ACCURACY"],
     "LilycoveCity_DepartmentStore_4F": ["TM38", "TM25", "TM14", "TM15"],
     "MauvilleCity_Mart": ["POKE BALL", "GREAT BALL", "SUPER POTION", "ANTIDOTE", "PARLYZ HEAL", "AWAKENING", "X SPEED", "X ATTACK",
         "X DEFEND", "GUARD SPEC.", "DIRE HIT", "X ACCURACY"],
@@ -81,6 +82,7 @@ MART_ITEMS = {
 }
 # 점원이 'shop clerk' 그림이 아닌 상점: 자리로 부른다 (pret map.json)
 MART_CLERK = {"LilycoveCity_DepartmentStore_2F": "person at x=7, y=6", "LilycoveCity_DepartmentStore_4F": "person at x=7, y=6",
+              "LilycoveCity_DepartmentStore_3F": "person at x=10, y=2",
               "LavaridgeTown_HerbShop": "person at x=3, y=2"}
 MART_SECOND = {"LilycoveCity_DepartmentStore_2F": (
     ["POTION", "SUPER POTION", "HYPER POTION", "MAX POTION", "REVIVE", "REPEL", "SUPER REPEL", "MAX REPEL"], "person at x=10, y=6")}
@@ -340,6 +342,11 @@ def heading(st) -> set:
 OUTDOORS = ("SkyPillar_Top", "SkyPillar_Outside")
 
 
+def flies(st) -> bool:
+    """공중날기를 쓸 수 있는 팀인지"""
+    return "Feather" in st.badges and any(mv.id == 19 for m in st.party for mv in m.moves)
+
+
 def fly_to(st) -> str:
     """걸어가는 것보다 훨씬 빠른, 가 본 마을. 없으면 ''. 피드백 08:21 (game4): 공중날기를 아는 파비코가 있는데 송화산에서 굴뚝산까지 걸어갔다.
     내리는 곳은 포켓몬센터 앞이라, 센터 문에서 나온 것과 같은 자리에서 길을 잰다"""
@@ -419,7 +426,7 @@ def shop(st) -> tuple[str, int] | None:
         return None
     if mart == LEAGUE_HALL:                      # 가진 돈을 기력의조각과 고급상처약에 나눈다 (지면 돈의 절반을 잃으니 남기지 않는다)
         from .guide import league_shop
-        return league_shop(st, mart)
+        return None if raisers_emerald.line(st, way) else league_shop(st, mart)          # 다른 마을에서 살 것이 있으면 그 돈은 남긴다
     stock, money = [*MART_ITEMS[mart], *MART_SECOND.get(mart, ([], ""))[0]], st.money - 300
     left = len([f for f in (*entry_plan.missing(st), *entry_plan.helpers_missing(st))])
     want = []
@@ -437,6 +444,7 @@ def shop(st) -> tuple[str, int] | None:
     heals = HEALS[:1] if stage is not None and stage.key in ("juan", "league") and HEALS[0] in stock and st.money >= 12000 else HEALS
     if (n := bag_count(st, heals)) < goal * (1 if boss_town else 0.6):
         want.append((next((h for h in heals if h in stock and PRICES[h] * 2 <= money), ""), goal - n))
+    want += [(item, n) for item, n in raisers_emerald.wanted(st).items() if item in stock]
     for item, n in want:
         if item and (n := min(n, money // PRICES[item])) > 0:
             return item, n
@@ -595,7 +603,7 @@ def now_line(stage_key: str, st) -> str:
         return f"{road} If you lose, you come back to this town."
     if line := _shop_line(st):
         return line
-    if line := lessons_emerald.line(st, way):
+    if line := lessons_emerald.line(st, way) or raisers_emerald.line(st, way):
         return line
     if stage.key == "league" and (line := _league_line(st)):
         return line

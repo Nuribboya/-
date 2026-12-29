@@ -16010,7 +16010,7 @@ def favor(where, game=3, key="waterfall", hp=100, fly=33, bag=(), **story):
 def test_emerald_fetches_thunderbolt_when_the_detour_is_short():
     """썬더볼트의 큰 전기 기술은 번개뿐이다 (다섯 방 모의전 12 -> 78%): 암페어의 부탁을 언제 하러 가는지"""
     out = _as_emerald(HOENN_TEAM + _FAVOR + """
-print([E.due(favor(w)) for w in ("Route131", "PacifidlogTown", "SootopolisCity")], E.due(favor("SootopolisCity", key="league")))
+print([E.due(favor(w)) for w in ("Route131", "PacifidlogTown", "Route128", "SootopolisCity")], E.due(favor("SootopolisCity", key="league")))
 print([E.due(favor("Route131", game=g, fly=19)) for g in (1, 2, 4)], [E.due(favor(w, 2, fly=19)) for w in ("SootopolisCity", "SootopolisCity_Mart", "SkyPillar_Top")])
 print(E.due(favor("Route131", tm_bolt=True)), E.due(favor("Route131", key="tate")))
 now = lambda *a, **kw: s.now_line("waterfall", favor(*a, **kw))
@@ -16022,11 +16022,40 @@ print(now("NewMauville_Inside", plant_key=True, new_mauville=2, bag=[("ESCAPE RO
 print(now("MauvilleCity", plant_key=True, new_mauville=2))
 L.GAVE_UP.add("bolt"); print(E.due(favor("Route131")), E.due(favor("MauvilleCity"))); L.GAVE_UP.clear()
 """)
-    assert out[:3] == ["[True, True, False] True", "[False, True, False] [True, False, True]", "False False"], out[:3]
+    assert out[:3] == ["[True, True, True, False] True", "[False, True, False] [True, False, True]", "False False"], out[:3]
     assert "THUNDERBOLT" in out[3] and "go_to Route132" in out[3] and "on the way to MauvilleCity" in out[3], out[3]
     assert "person at x=29, y=9" in out[4] and "needs a favor" in out[4] and "go_to Route110" in out[5], out[4:6]
     assert "BASEMENT KEY" in out[6] and "go_to NewMauville_Inside" in out[7] and "colored buttons" in out[8], out[6:9]
     assert "ESCAPE ROPE" in out[9] and "go_to NewMauville_Entrance" in out[10] and "gives TM24" in out[11] and out[12] == "False False", out[9:]
+
+
+def test_emerald_buys_what_raises_stats_before_the_league():
+    """X 도구는 리그 상점에 없다: 지나가는 상점에서, 아단 뒤에는 찾아가서. 아단에게 쓸 약값과 리그의 약값은 남긴다"""
+    out = _as_emerald(HOENN_TEAM + _FAVOR + """
+from pokemon_ai import raisers_emerald as X, guide
+L.GAVE_UP.add("bolt")
+def at(where, game, money, key="league", bag=(), fly=33, **kw):
+    x = favor(where, game, key, fly=fly, bag=bag, **kw); x.money = money
+    x.party[1].moves += mv(127); x.badges.append("Rain")
+    return x
+full = [("HYPER POTION", 16)]
+print([X.wanted(at("Route131", g, 50000, "waterfall", full, fly)) for g, fly in ((1, 33), (2, 19), (3, 33), (4, 19))])
+print(X.wanted(at("Route131", 1, 24000, "waterfall")), X.wanted(at("Route131", 4, 9000)), X.wanted(at("Route131", 4, 6000)), X.wanted(at("Route131", 4, 90000, "tate")))
+print(X.wanted(at("Route131", 4, 90000, bag=[("X ATTACK", 14)])), X.wanted(at("Route131", 4, 90000, bag=[("X ATTACK", 3)], fly=19)))
+now = lambda key, *a, **kw: s.now_line(key, at(*a, key=key, **kw))
+print(now("juan", "SootopolisCity", 1, 68000)); print(now("juan", "SootopolisCity", 1, 50000, bag=full)); print(now("juan", "SootopolisCity_Mart", 1, 50000, bag=full))
+some = full + [("X ATTACK", 14)]
+print(now("league", "SootopolisCity", 1, 40000, bag=some)); print("X SPECIAL" in now("juan", "SootopolisCity", 1, 40000, bag=some))
+print(now("waterfall", "LilycoveCity", 3, 40000, bag=some)); print(now("waterfall", "LilycoveCity_DepartmentStore_3F", 3, 40000, bag=some))
+hall = "EverGrandeCity_PokemonLeague_1F"
+print(now("league", hall, 4, 40000, fly=19, league_seen=True)); print("FULL HEAL" in now("league", hall, 1, 40000, league_seen=True), X.line(at("EverGrandeCity_Hall2", 4, 40000, fly=19), s.way) == "")
+""")
+    assert out[0] == "[{'X ATTACK': 14, 'X SPECIAL': 16}, {'X ATTACK': 5, 'X SPECIAL': 5}, {'X ATTACK': 2, 'X SPECIAL': 13}, {'X ATTACK': 14}]", out[0]
+    assert out[1:3] == ["{'X ATTACK': 9} {'X ATTACK': 7} {} {}", "{} {'X ATTACK': 11}"], out[1:3]
+    assert "item HYPER POTION and quantity 16" in out[3] and out[4] == "go_to SootopolisCity_Mart first and use buy with item X ATTACK and quantity 14.", out[3:5]
+    assert out[5] == "use buy with item X ATTACK and quantity 14, then go on." and "X SPECIAL" in out[6] and "LilycoveCity_DepartmentStore_3F" in out[6] and out[7] == "False", out[5:8]
+    assert "go_to LilycoveCity_DepartmentStore_1F" in out[8] and out[9] == "use buy with item X SPECIAL and quantity 13, then go on.", out[8:10]
+    assert "get X ATTACK" in out[10] and "FULL HEAL" not in out[10] and out[11] == "True True", out[10:]
 
 
 def test_emerald_steps_on_the_buttons_of_new_mauville():
@@ -16688,7 +16717,7 @@ print(s.current(juan(up))[1].key, s.shop(juan(up)), s.shop(juan(up, bag={"Items"
                    "go_to SkyPillar_2F at x=10, y=1. (on the way to SkyPillar_Top)",
                    "your team is hurt, heal first: go_to SkyPillar_Outside at x=6, y=13. (on the way to PacifidlogTown_PokemonCenter_1F)",
                    "go_to SkyPillar_4F at x=7, y=1. (on the way to SkyPillar_Top) | your team is hurt, heal first:",
-                   "juan ('HYPER POTION', 16) None ('HYPER POTION', 3) True"], out
+                   "juan ('HYPER POTION', 16) ('X ATTACK', 25) ('HYPER POTION', 3) True"], out
 
 
 def test_vital_throw_never_misses():
