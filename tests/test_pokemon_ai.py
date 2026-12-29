@@ -17350,3 +17350,19 @@ print(lead((51, 55, 50)), lead((51, 56, 50)), lead((56, 57, 58)), lead((51, 55, 
     assert out[3] == "('Earning money and EXP for the Elite Four (trainer at x=6, y=', [3, 'person at x=6, y=15'])" and out[4] == "('', [])", out[3:5]
     assert out[5] == "'' False True" and out[6] == "''", out[5:7]
     assert out[7] == "[True, True, True, False] [(6, 15)]" and out[8] == "True False True False", out[7:]
+
+
+def test_emerald_spends_league_items_only_on_the_three_fighters():
+    """피드백 20:35: 사천왕 방 사이의 약이 길 여는 도우미 (Lv5~21) 에게도 쓰일 수 있었다. 모의전에서 가장 많이 깬 기준은 세 마리만, HP 가
+    90% 아래일 때 (게임1 55%, 게임2 58%, 게임3 70%, 게임4 61%; 절반 아래일 때만 채우면 44~60%)"""
+    out = _as_emerald(HOENN_TEAM + _FAVOR + _LEAGUE + """
+used = []; a.do_use_item = lambda item, i, k=None: used.append((item, i)) or "ok"
+def patch(hp=(150, 150, 150, 20), status=("", "", "", ""), bag=(("HYPER POTION", 9), ("REVIVE", 9), ("FULL HEAL", 1))):
+    t = due("EverGrandeCity_Hall2", lv=(58, 58, 58), bag=list(bag)); used.clear()
+    for m, h, c in zip(t.party, hp, status): m.hp, m.status = h, c
+    a._field_patch_up(t); return list(used)
+print(patch((150, 140, 150, 20)), patch((150, 130, 150, 20)), patch((150, 150, 150, 1)), patch((150, 150, 150, 0)), patch((150, 0, 150, 0)))
+print(patch(status=("", "", "PAR", "")), patch(status=("", "", "", "PAR")))
+""")
+    assert out[0] == "[] [('HYPER POTION', 1)] [] [] [('REVIVE', 1)]", out[0]
+    assert out[1] == "[('FULL HEAL', 2)] []", out[1]

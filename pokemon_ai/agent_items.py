@@ -473,8 +473,9 @@ class ItemsMixin:
                 break
         if left >= before:
             fails[key(idx)] = fails.get(key(idx), 0) + 1
+            seen = f"{self._menu_shown()}, cursor {self.mem.u8(self.G_PARTY_MENU + 9)}, wanted {pos}"        # 피드백 20:35 (game4): 원인을 알 수 있게
             self._back_out()
-            return f"Tried {name} on the fainted {mon.species} but it was NOT used. Pressed B to go back."
+            return f"Tried {name} on the fainted {mon.species} but it was NOT used [{seen}]. Pressed B to go back."
         return (f"League battle: {mon.species} Lv{mon.level} had fainted, so {name} brought it back "
                 f"(your {me.species} has {me.hp}/{me.max_hp} HP). Press A to read the text.")
 
@@ -620,7 +621,9 @@ class ItemsMixin:
             return ""
         bag = {n: q for n, q in st.bag.get("Items", []) if q > 0}
         fails = self.__dict__.setdefault("_use_fails", {})
-        party = list(enumerate(st.party))
+        # 에메랄드의 세 마리 팀: 길 여는 도우미에게는 쓰지 않고, HP 가 90% 아래일 때만 채운다 (모의전: 이때가 가장 많이 깬다. 다 채우면 약이 모자란다)
+        three = self._league_three(st)
+        party = [(i, m) for i, m in enumerate(st.party) if not three or entry_plan.line_of(m.species_id) in entry_plan.WANT]
         revs = bag.get("MAX REVIVE", 0) + bag.get("REVIVE", 0)
         alone = sum(m.hp > 0 for m in st.party) < 2          # 센 포켓몬이 쓰러졌을 때 대신 나가 줄 한 마리는 있어야 살릴 수 있다
         for rev in ("MAX REVIVE", "REVIVE"):
@@ -632,16 +635,16 @@ class ItemsMixin:
                         return (f"Before the next battle: {m.species} has fainted, so {rev} was used: "
                                 + self.do_use_item(rev, i))
         # 피드백(3회차 game4): 거북왕이 마비된 채 시바에게 감 -> 상태 이상은 제일 센 포켓몬만 고친다 (약이 두 개뿐이라)
-        i, m = max(party, key=lambda im: im[1].level, default=(0, None))
-        cure = next((c for c in CURES.get((m.status or "")[:3], ()) if bag.get(c) and fails.get((c, i), 0) < 2), "") if m else ""
-        if cure and m.hp:
-            return f"Before the next battle: {m.species} has a status problem ({m.status}), so {cure} was used: " + self.do_use_item(cure, i)
+        for i, m in sorted(party, key=lambda im: -im[1].level)[:3 if three else 1]:
+            cure = next((c for c in CURES.get((m.status or "")[:3], ()) if bag.get(c) and fails.get((c, i), 0) < 2), "")
+            if cure and m.hp:
+                return f"Before the next battle: {m.species} has a status problem ({m.status}), so {cure} was used: " + self.do_use_item(cure, i)
         pots = sorted((n for n in bag if n in HEAL_HP and n not in ("ORAN BERRY", "BERRY JUICE")), key=HEAL_HP.get)
         # 사용자 요청: 사천왕 방이 끝날 때마다 가능한 한 모두 풀피로 (전엔 절반 아래만). 레벨 높은 포켓몬부터, 깎인 만큼을
         # 채우는 가장 작은 약 (없으면 가장 센 약). 한 번에 하나 쓰고, go_to 마다 다시 불려 다 찰 때까지 반복
         strong = sum(q for n, q in bag.items() if HEAL_HP.get(n, 0) >= 200)
         for i, m in sorted(party, key=lambda im: -im[1].level):
-            if 0 < m.hp < m.max_hp:
+            if 0 < m.hp < m.max_hp * (0.9 if three else 1):
                 if self._league_weak(st, m) and strong <= self.LEAGUE_KEEP:
                     continue
                 miss = m.max_hp - m.hp
