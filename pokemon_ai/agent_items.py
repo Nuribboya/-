@@ -206,6 +206,10 @@ class ItemsMixin:
         revive = self._league_revive(st) or self._league_pp(st)
         if revive:
             return revive
+        double = "double" in (getattr(st, "battle_kind", "") or "")
+        if double and self._double_busy():
+            return self._fight_double(st)
+        st, seat = self._patient(st)
         me = st.battle_player
         if me is not None and me.hp == 0 and any(m.hp > 0 for m in st.party):
             # 피드백(game2 STUCK): 라이벌전에서 ZAPDOS 가 쓰러진 채 'heal POTION' 6번 (기절한 포켓몬엔 못 씀)
@@ -252,11 +256,13 @@ class ItemsMixin:
         self._last_heal = (foe_key, me.species_id, me.hp) if me is not None else None
         i, name, before = self._pick_healer(healers, item, me)
         hp0 = me.hp if me else 0
+        if double and "move" in (self._ctrl_screen(0), self._ctrl_screen(2)):
+            self.bridge.press("B", hold=6, wait=20)      # 기술 목록 -> 행동 메뉴 (2:2 의 _battle_menu_reset 은 B 를 안 누른다)
         self._open_bag_item("Items", i, len(items))
         # 피드백(game3, 독수): 'heal BEST' 세 번에 SUPER POTION 이 하나도 안 줄고 전멸. 가방에서 연 파티 화면은 커서를 지난번
         # 자리에 남겨서 (keepCursorPos) 체력이 가득하거나 쓰러진 다른 포켓몬에게 씀 -> 첫 칸으로 맞춘 뒤 고른다
         self._party_open(wait=True)
-        self._party_cursor_fix(0)
+        self._party_cursor_fix(seat)
         self.bridge.press("A", hold=6, wait=60)          # 파티 화면: 첫 칸 = 지금 싸우는 포켓몬
         # 피드백(game2 STUCK): FRLG 는 파티 화면을 닫고 '아이템 사용 연출' 뒤에야 HP/가방이 바뀐다
         #   (pret party_menu.c Task_DoUseItemAnim -> CB2_UseItem -> ItemUseCB_MedicineStep)
@@ -268,7 +274,8 @@ class ItemsMixin:
             self.bridge.wait(30)
             after = self.mem.state()
             left = next((q for n, q in after.bag.get("Items", []) if n == name), 0)
-            hp1 = after.battle_player.hp if after.battle_player else hp0
+            now = after.battle_partner if seat else after.battle_player
+            hp1 = now.hp if now else hp0
             if left < before or hp1 > hp0:
                 break
         if left >= before and hp1 <= hp0:

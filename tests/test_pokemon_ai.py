@@ -11994,6 +11994,29 @@ def test_heal_skips_items_that_would_do_nothing(tmp_path, monkeypatch):
     assert heal("BEST", 60, "PSN", {"Items": [("AWAKENING", 1)]})[1] == []
 
 
+def test_double_battle_heals_the_hurt_side_and_never_during_text(tmp_path, monkeypatch):
+    """피드백 09:12 (에메랄드 game3): 2:2 의 글이 나오는 중에 가방을 열려다 'SUPER POTION was NOT used'. 오른쪽이 더 다쳐도 왼쪽만 고쳤다"""
+    def heal(left, right, screens):
+        me, partner = _mon(8, 40, [44], hp=left, max_hp=100), _mon(5, 40, [44], hp=right, max_hp=100)
+        st = _battle_state([me, partner], enemy=_mon(69, 40, [22]), bag={"Items": [("SUPER POTION", 2)]})
+        st.battle_player, st.battle_partner, st.battle_kind = me, partner, "trainer battle, double"
+        agent, _ = _scripted_agent(tmp_path, monkeypatch, [st])
+        did = []
+        monkeypatch.setattr(agent, "_ctrl_screen", lambda b: screens[b // 2])
+        monkeypatch.setattr(agent, "_open_bag_item", lambda *a: did.append("bag"))
+        monkeypatch.setattr(agent, "_party_open", lambda **k: True)
+        monkeypatch.setattr(agent, "_party_cursor_fix", lambda slot, **k: did.append(slot))
+        monkeypatch.setattr(agent, "_fight_double", lambda s: "TEXT")
+        monkeypatch.setattr(agent, "do_fight", lambda m: "FIGHT")
+        agent._potion_wasted = lambda s: False
+        return agent.do_heal("SUPER POTION"), did
+    assert heal(30, 90, ("busy", "busy")) == ("TEXT", []) and heal(30, 90, ("target", "busy")) == ("TEXT", [])
+    assert heal(30, 90, ("action", "busy"))[1] == ["bag", 0]
+    assert heal(90, 30, ("action", "busy"))[1] == ["bag", 1] and heal(90, 30, ("busy", "move"))[1] == ["bag", 1]
+    assert heal(90, 0, ("action", "busy"))[1] == ["bag", 0] and heal(0, 30, ("busy", "action"))[1] == ["bag", 1]
+    assert heal(100, 100, ("action", "busy")) == ("A healing item would do nothing now, so you fight this turn: FIGHT", [])
+
+
 def test_route_10_center_becomes_the_wake_up_point_before_rock_tunnel():
     """피드백(3회차 game2): 돌산터널에서 전멸하고 갈색시티에서 깨어났다"""
     from pokemon_ai import guide

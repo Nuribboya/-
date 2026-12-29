@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import copy
+
 from .agent_common import *  # noqa: F401,F403
 from .rom import R
 
@@ -114,11 +116,13 @@ class FightMixin:
                 return done
             if partner is not None and partner.hp > 0 and me and me.hp == 0:
                 return self._fight_double(st)      # 2:2: 남은 한 마리로 싸운다
+            if self._double_busy():
+                return self._fight_double(st)      # 글이 나오는 중: 가방을 열지 않고 넘긴다
         if me and me.hp == 0 and any(m.hp > 0 for m in st.party):
             # 피드백(game4 STUCK): 싸우던 포켓몬이 기절(HP 0) -> 게임은 '다음 포켓몬 고르기' 화면인데 'fight LEECH LIFE'
             # 만 수십 번. 기술은 고를 수 없으니 살아 있는 포켓몬으로 바꾼다
             return "Your Pokemon fainted, so a move cannot be used: " + self.do_switch("BEST")
-        return self._battle_heal(st) or (self._fight_double(st) if double else "")
+        return self._battle_heal(self._patient(st)[0]) or (self._fight_double(st) if double else "")
 
     # ---- 기술 고르기: (끝난 일, 기술 칸, 덧붙일 말) ----
     def _pick_move(self, st, moves, scores, slot, any_move: bool) -> tuple:
@@ -358,6 +362,22 @@ class FightMixin:
                                  253, 254, 256, 257, 258, 266, 267, 268, 270, 273, 274, 275, 277, 278, 284, 286, 287,
                                  288, 289, 293, 294, 298, 300, 303, 304, 312, 314, 322, 323, 330, 334, 336, 339, 346,
                                  347, 349])
+
+    def _double_busy(self) -> bool:
+        """2:2 에서 행동이나 기술을 고르는 메뉴가 아직 없는지. 피드백 09:12 (game3, 123번도로): 글이 나오는 중에 가방을 열려다 실패했다"""
+        scr = {self._ctrl_screen(b) for b in (0, 2)}
+        return scr != {None} and not scr & {"action", "move"}
+
+    def _patient(self, st) -> tuple:
+        """약을 줄 쪽이 앞에 온 (상태, 파티 화면의 칸). 2:2 에서 오른쪽 포켓몬이 더 다쳤으면 둘을 바꿔 본다: 전에는 왼쪽만 고쳤다.
+        파티 화면의 앞 두 칸은 왼쪽, 오른쪽 차례 (pret party_menu.c BufferBattlePartyOrderBySide)"""
+        me, partner = st.battle_player, getattr(st, "battle_partner", None)
+        if "double" not in (getattr(st, "battle_kind", "") or "") or not me or partner is None or partner.hp <= 0 \
+                or 0 < me.hp and me.hp * partner.max_hp <= partner.hp * me.max_hp:
+            return st, 0
+        st = copy.copy(st)
+        st.battle_player, st.battle_partner = partner, me
+        return st, 1
 
     def _double_replace(self, st) -> str:
         """피드백(game3): 2:2 에서 ZUBAT 이 쓰러진 뒤 'LAPRAS -> SURF' 만 반복 -> 게임은 '다음 포켓몬 고르기' 파티 화면.
