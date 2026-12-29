@@ -378,6 +378,8 @@ def _play_runs(args, bridge, make_agent) -> bool:
         agent = make_agent()  # 판마다 새로 만든다: 새 판 번호, 지난 판 일지/조언을 다시 읽음
         agent.update_watcher = watcher
         if _cleared(agent, bridge):
+            if args.keep_going and _rest(agent):
+                continue
             break
         try:
             agent.run(max_actions=args.max_actions)
@@ -414,10 +416,12 @@ def _play_runs(args, bridge, make_agent) -> bool:
                 restart = True
                 break
             continue
+        if _cleared(agent, bridge, show=True):       # 새 버전 확인보다 먼저: 다시 켜지는 사이에 전당 화면이 지나가지 않게
+            if _rest(agent):
+                continue
+            break
         if watcher is not None and watcher.newer():  # 판 사이에도 한 번 확인
             restart = True
-            break
-        if _cleared(agent, bridge):
             break
         print("\n=== 다음 판으로 이어서 계속합니다 (--keep-going) ===")
     print(f"토큰 사용량: {agent.usage}")
@@ -462,21 +466,46 @@ def main(argv: list[str] | None = None) -> int:
 
 
 CRASH_WAIT = 30  # 초
+# 전당 화면이 끝까지 나오는 시간 (프레임). 클리어 표시는 이 화면이 시작될 때 켜진다 (pret post_battle_event_funcs.c GameClear). hall_of_fame.c:
+# 저장, 포켓몬 여섯 마리를 200씩, 색종이 400, 주인공 190 -> 'LEAGUE CHAMPION! CONGRATULATIONS!' 에서 A 를 누를 때까지 기다린다
+HALL_FRAMES = 2700
+REST_LOOK = 60   # 초: 쉬는 판을 다시 보는 간격
 
 
-def _cleared(agent, bridge) -> bool:
-    """사용자: 클리어된 판은 일시정지하고 나머지 위주로 -> 전당 등록이 끝난 판이면 에뮬레이터에서 이 판을 멈추고 AI 를 끝낸다
-    (다시 켜도 클리어한 판은 바로 멈추고 끝남: 다른 판들이 로컬 모델을 나눠 쓰므로 더 빨라진다)"""
+def _rest(agent) -> bool:
+    """클리어한 판은 프로그램을 끝내지 않고 쉰다: 끝내면 한 창 실행 (autostart.OneWindow) 이 1분마다 다시 켜서 판 번호만 늘어난다.
+    처음부터 다시 하거나 다른 세이브로 바꾸면 True (이어서 한다), Ctrl+C 면 False"""
+    import time
+    try:
+        while True:
+            time.sleep(REST_LOOK)
+            try:
+                if not agent.mem.state().game_clear:
+                    return True
+            except Exception:            # 에뮬레이터를 껐다: 다시 켜질 때까지 기다린다 (bridge 가 다시 붙는다)
+                pass
+    except KeyboardInterrupt:
+        return False
+
+
+def _cleared(agent, bridge, show: bool = False) -> bool:
+    """사용자: 클리어된 판은 일시정지하고 나머지 위주로 -> 전당 등록이 끝난 판이면 에뮬레이터에서 이 판을 멈추고 AI 는 쉰다
+    (다시 켜도 클리어한 판은 바로 멈춤: 다른 판들이 로컬 모델을 나눠 쓰므로 더 빨라진다). show = 방금 이겼으니 전당 화면을 다 보여 주고 멈춘다"""
     try:
         if not agent.mem.state().game_clear:
             return False
     except Exception:
         return False
     try:
+        for _ in range(HALL_FRAMES // 60 if show else 0):
+            bridge.wait(60)
+    except Exception as e:
+        print(f"[전당 화면] {type(e).__name__}: {e}")
+    try:
         did = bridge.pause_game()
     except Exception as e:
         did = f"pause failed: {e}"
-    print(f"\n*** 게임 클리어: 이 판은 멈추고 AI 를 끝냅니다 ({did}) ***")
+    print(f"\n*** 게임 클리어: 이 판은 멈추고 AI 는 쉽니다 ({did}) ***")
     try:   # 피드백 표에 'closed or crashed' 대신 '클리어' 로 보이게 (박동 스레드도 멈춤)
         from . import feedback
         from .agent import Agent

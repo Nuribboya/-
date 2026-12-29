@@ -8716,11 +8716,49 @@ def test_cleared_game_is_paused_in_gbaemu_and_its_ai_ends(tmp_path, monkeypatch)
     out = winkeys.pause_gbaemu(8890, 7, title, [("post", press)])
     assert pressed == [] and state["paused"][3] and "already" in out, out      # 다시 눌러 풀지 않는다
     calls = []
-    bridge = SimpleNamespace(pause_game=lambda: calls.append(1) or "game 3 paused")
+    bridge = SimpleNamespace(pause_game=lambda: calls.append(1) or "game 3 paused", wait=calls.append)
     agent = SimpleNamespace(mem=SimpleNamespace(state=lambda: SimpleNamespace(game_clear=True)))
     assert _cleared(agent, bridge) and calls == [1]
+    # 방금 이겼으면 전당 화면 (포켓몬 여섯 마리와 'LEAGUE CHAMPION!') 이 끝까지 방송에 나간 뒤에 멈춘다. 버튼은 누르지 않는다
+    calls.clear()
+    assert _cleared(agent, bridge, show=True) and calls[-1] == 1 and 2100 <= sum(calls[:-1]) <= 3600
+    calls.clear()
     agent = SimpleNamespace(mem=SimpleNamespace(state=lambda: SimpleNamespace(game_clear=False)))
-    assert not _cleared(agent, bridge) and calls == [1]
+    assert not _cleared(agent, bridge, show=True) and not calls
+
+
+def test_a_cleared_game_rests_without_starting_over(monkeypatch):
+    """한 창 실행은 끝난 AI 를 1분마다 다시 켠다 -> 클리어한 판은 끝나지 않고 쉰다. 처음부터 다시 하면 이어서 한다"""
+    import time as clock
+    from types import SimpleNamespace as N
+    from pokemon_ai import __main__ as m, feedback, updater
+    w = N(clear=False, naps=0, runs=[], log=[], gone=False)
+
+    def nap(seconds):
+        w.naps += 1
+        w.gone = w.naps == 2                                         # 에뮬레이터를 잠깐 껐다 켰다
+        if w.naps == 4:
+            w.clear = False                                          # 새 게임을 시작했다
+        if w.naps == 7:
+            raise KeyboardInterrupt
+
+    def state():
+        if w.gone:
+            raise OSError("closed")
+        return N(game_clear=w.clear)
+
+    def made():
+        w.runs.append("made")
+        return N(mem=N(state=state), run=lambda max_actions=0: setattr(w, "clear", True) or w.runs.append("cleared"), finish_run=lambda: None,
+                 usage="", workdir=Path("x") / "game2")
+    monkeypatch.setattr(clock, "sleep", nap)
+    monkeypatch.setattr(updater, "Watcher", lambda: N(newer=lambda: False))
+    monkeypatch.setattr(feedback, "write_beat", lambda root, game, **d: w.log.append((game, d["cleared"])))
+    bridge = N(wait=lambda n: None, pause_game=lambda: w.log.append("pause") or "paused")
+    args = N(auto_update=True, max_actions=0, keep_going=True, workdir="x", save_slot=1)
+    assert m._play_runs(args, bridge, made) is False
+    assert w.runs == ["made", "cleared", "made", "cleared"] and w.naps == 7
+    assert w.log == ["pause", ("game2", True)] * 2
 
 
 def test_play_time_timer_in_caption(tmp_path, monkeypatch):
@@ -9699,7 +9737,7 @@ def test_keep_going_reports_a_closed_emulator_only_once(tmp_path, monkeypatch):
     monkeypatch.setattr(pm, "MGBABridge", Down)
     monkeypatch.setattr(pm, "check_rom", lambda b: True)
     monkeypatch.setattr(pm, "CRASH_WAIT", 0)
-    monkeypatch.setattr(pm, "_cleared", lambda a, b: False)
+    monkeypatch.setattr(pm, "_cleared", lambda a, b, **k: False)
     monkeypatch.setattr(agent_mod, "Agent", FakeAgent)
     monkeypatch.setattr(feedback, "record", lambda root, kind, game, **d: kinds.append(d["error"]))
     pm.main(["play", "--keep-going", "--workdir", str(tmp_path / "game1")])
@@ -15963,7 +16001,7 @@ def test_a_crash_takes_a_waiting_fix_at_once(monkeypatch):
         runs.append(1)
         raise RuntimeError("boom")
     monkeypatch.setattr(updater, "Watcher", lambda: N(newer=lambda: len(runs) >= 2))
-    monkeypatch.setattr(m, "_cleared", lambda a, b: False)
+    monkeypatch.setattr(m, "_cleared", lambda a, b, **k: False)
     monkeypatch.setattr(m, "_record_crash", lambda args, e: None)
     monkeypatch.setattr(m, "_wait_after_crash", lambda times: True)
     monkeypatch.setattr(feedback, "emulator_back", lambda root: None)
