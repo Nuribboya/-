@@ -342,7 +342,9 @@ class FightMixin:
         n = n + 1 if rep == (name, now) else 1
         self._fight_rep = ((name, now), n)
         # 마비/잠듦으로 턴을 쉰 건 기술 탓이 아니다
-        if now and n >= 2 and not _lost_turn(me):
+        # 피드백 17:01 (game1, 은송전): FACADE PP 16 그대로 두 번 -> 'did nothing' 으로 더 약한 SMELLINGSALT. 상대가 먼저 움직이는 동안
+        # 읽었을 뿐, 그 뒤에 나갔다 (PP 15). PP 가 그대로면 아직 안 나간 것이니 세 번 이어질 때만 (PP 0 은 두 번)
+        if now and n >= (2 if "PP 0)" in now else 3) and not _lost_turn(me):
             self._fight_ban = (name,)
         elif getattr(self, "_fight_ban", None) and self._fight_ban[0] != name:
             self._fight_ban = None

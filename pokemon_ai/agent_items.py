@@ -233,6 +233,10 @@ class ItemsMixin:
             if not healers or asked and not fixes and me.hp > me.max_hp * 0.5:
                 self._skip_battle_heal = True      # 피드백(에메랄드 game4): fight 가 다시 heal 을 불러 여덟 번 되돌았다
                 return f"{asked or 'A healing item'} would do nothing now, so you fight this turn: " + self.do_fight("BEST")
+        if me is not None and foe is not None and me.hp > 0 and not (me.status or "") and self._potion_wasted(st):
+            self._skip_battle_heal = True          # 피드백 17:01 (game1, 은송전): 한 대에 91 을 맞는 하리뭉을 1 -> 51 로 고쳤다
+            return (f"A potion would not save your {me.species} from {foe.species}'s next hit, so it is kept and you fight: "
+                    + self.do_fight("BEST"))
         foe_key = (foe.species_id, foe.max_hp) if foe else None
         if foe_key in self.__dict__.get("_bag_failed", set()):
             return ("The bag did not open right twice against this foe, so you fight this turn: "

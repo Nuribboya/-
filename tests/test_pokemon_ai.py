@@ -6360,7 +6360,7 @@ def test_fight_drops_a_move_that_did_nothing_and_dream_eater_needs_sleep(tmp_pat
     h.moves[1] = fr.Move(85, "THUNDERBOLT", 15, 95, "ELECTR", 100)     # 다른 공격기가 있으면 그쪽으로
     agent, _ = _scripted_agent(tmp_path, monkeypatch, [st])
     outs = []
-    for _ in range(3):
+    for _ in range(4):                   # 세 번 이어서 PP 까지 그대로면 네 번째에는 바꾼다
         agent._fight_sig = None
         outs.append(agent.execute("fight", {"move": "NIGHT SHADE"}))
     assert any("did nothing the last times" in o for o in outs), outs
@@ -15397,8 +15397,8 @@ def test_a_turn_lost_to_confusion_is_not_the_moves_fault():
     for state, banned in (({}, True), ({"confused": True}, False), ({"attracted": True}, False), ({"status": "PAR"}, False)):
         a = object.__new__(agent.Agent)
         me = N(**{"status": "", "confused": False, "attracted": False, **state})
-        a._note_repeats(me, "VITAL THROW", "same")
-        a._note_repeats(me, "VITAL THROW", "same")
+        for _ in range(3):
+            a._note_repeats(me, "VITAL THROW", "same")
         assert bool(getattr(a, "_fight_ban", None)) is banned, state
 
 
@@ -15486,3 +15486,27 @@ def test_a_crash_takes_a_waiting_fix_at_once(monkeypatch):
         a._guard_evolution(bridge)
     bridge.press("B")
     assert bridge.press.plain is plain and pressed == ["B"]
+
+
+def test_a_slow_turn_is_not_a_useless_move_and_the_potion_is_kept():
+    from types import SimpleNamespace as N
+    from pokemon_ai.agent import Agent
+    a, me = object.__new__(Agent), N(status="", volatile=0)
+    slow = " Now: your HARIYAMA HP 92/149 (FACADE PP 16), foe ALTARIA HP 67/102."
+    a._note_repeats(me, "FACADE", slow)
+    a._note_repeats(me, "FACADE", slow)
+    assert getattr(a, "_fight_ban", None) is None
+    a._note_repeats(me, "FACADE", slow)
+    assert a._fight_ban == ("FACADE",)
+    b = object.__new__(Agent)
+    for _ in range(2):
+        b._note_repeats(me, "DREAM EATER", " Now: your HAUNTER HP 9/50 (DREAM EATER PP 0), foe X HP 5/9.")
+    assert b._fight_ban == ("DREAM EATER",)
+    c = object.__new__(Agent)
+    st = N(in_battle=True, party=[N(hp=1)], bag={"Items": [("SUPER POTION", 3)]}, battle_kind="trainer",
+           battle_player=N(hp=1, max_hp=149, level=35, status="", species="HARIYAMA", species_id=1),
+           battle_enemy=N(hp=36, max_hp=102, level=33, species="ALTARIA", species_id=2))
+    c._settled, c._foe_down, c._safari_run, c._league_revive, c._league_pp = (lambda: st), *([lambda s: ""] * 4)
+    c._potion_wasted, c.do_fight = (lambda s: True), lambda m: "FOUGHT"
+    out = c.do_heal("SUPER POTION")
+    assert out.endswith("FOUGHT") and "kept" in out and c._skip_battle_heal
