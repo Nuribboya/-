@@ -15838,3 +15838,37 @@ m = st("MagmaHideout_2F_1R", party=[mon("BLAZIKEN", 46, 140, 140, 317), mon("VIB
 print(a._trainee_slot(m))
 """)
     assert out == ["False True True True True", "0"], out
+
+
+def test_emerald_rides_the_panels_to_the_boss_room():
+    """피드백 12:08 (game1/4 STUCK): 지하 2층의 첫 방에서 '간부에게 가라' 만 40번. 이동 바닥을 타고 다섯 방을 지나야 한다"""
+    out = _as_emerald(HOENN_TEAM + """
+late = {**done, "petalburg_gym": 9, "jagged": 2, "groudon": True, "harbor": True}
+where, spot, seen = "AquaHideout_B2F", (18, 1), []
+for _ in range(9):
+    exits, rows = world.world()[where]
+    near = [f"EXIT (door/stairs/mat) at x={x.x}, y={x.y} -> Map ({x.to}; " + ("walk: DOWN 1" if str(i) in map(str, rows[spot]) else "no walkable path from here") + ")" for i, x in enumerate(exits)]
+    line = s.now_line("submarine", st(where, x=spot[0], y=spot[1], story=late, nearby=near))
+    if "Matt" in line: break
+    x, y = map(int, __import__("re").search(r"at x=(\\d+), y=(\\d+)", line).groups())
+    hop = next(e2 for e2 in exits if (e2.x, e2.y) == (x, y)); seen.append((x, y)); where, spot = hop.to, (hop.land_x, hop.land_y)
+print(seen, where, spot, "Matt" in line)
+""")
+    assert out == ["[(31, 8), (3, 3), (12, 1), (8, 8)] AquaHideout_B2F (31, 17) True"], out
+
+
+def test_emerald_saves_pp_on_the_way_to_maxie():
+    out = _as_emerald(HOENN_TEAM + """
+entry_plan.WANT = e.PLANS[2]
+foe = N(species="GEODUDE", species_id=74, level=29, hp=60, max_hp=60)
+def meet(where, lead, lv=39):
+    team = [mon("BLAZIKEN", 47, 140, 140, 7), mon("VIBRAVA", lv, 98, 98, 225), mon("MANECTRIC", 40, 112, 112, 209)]
+    return st(where, party=team, in_battle=True, battle_kind="wild", battle_player=team[lead], battle_enemy=foe, story={**done, "petalburg_gym": 9, "jagged": 2})
+a._want_catch = a._trapped = a._vr_strong_lead = a._just_switched_in = lambda *x: False
+a._trainees, a._run_from = lambda *x: [], lambda f: "ran"
+def told(*k):
+    a._hideout_ran = None
+    return str(a._wild_plan(meet(*k), [], [])[0]).endswith("ran")
+print(told("MagmaHideout_2F_1R", 0), told("MagmaHideout_2F_1R", 1), told("MagmaHideout_2F_1R", 0, 30), told("Route121", 0))
+""")
+    assert out == ["True False False False"], out

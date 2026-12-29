@@ -549,6 +549,12 @@ class BattleMixin:
             ran = self._run_from(foe)
             if ran:
                 return f"Saving HP and PP for the way through to Indigo Plateau, so away from this wild {foe.species}: " + ran, None
+        if (st.map_name.startswith("MagmaHideout") and me.level == max(m.level for m in st.party) and not entry_plan.drill(st, "groudon")
+                and not self._trapped(st) and getattr(self, "_hideout_ran", None) != key):
+            # 피드백 12:08 (game2): 마적에게 가는 네 층의 야생과 다 싸우다 번치코의 오버히트와 불꽃펀치가 둘 다 0 이 돼 3층에서 되돌아갔다
+            self._hideout_ran = key
+            if ran := self._run_from(foe):
+                return f"Saving PP for Maxie, so away from this wild {foe.species}: " + ran, None
         top = max(m.level for m in st.party)
         if me.level <= top - self.TRAIN_GAP and me.hp < me.max_hp * 0.35 and not self._trapped(st):
             strong = next((m for m in st.party if m.level == top and m.hp > 0), None)

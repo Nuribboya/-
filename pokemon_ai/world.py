@@ -58,12 +58,12 @@ def route(here: str, dest, caps=(), open_exits=None, avoid=(), game: str = "", s
     return None if found is None else found[1]
 
 
-def trip(here: str, dest, caps=(), open_exits=None, avoid=(), game: str = "", shut=lambda e: False) -> tuple[int, list[Exit]] | None:
+def trip(here: str, dest, caps=(), open_exits=None, avoid=(), game: str = "", shut=lambda e: False, last: Exit | None = None) -> tuple[int, list[Exit]] | None:
     """(걸음 수, 지나갈 출구들). here 에서 dest (맵 이름, 또는 여러 개 중 아무거나) 까지 지나갈 출구들. 이미 있으면 [], 길이 없으면 None.
     open_exits: 지금 걸어서 닿는 출구 자리 {(x, y): 걸음 수}. 모르면 (None) 이 맵의 모든 출구를 닿는 것으로 본다.
-    shut: 지금 이야기에서는 아직 못 쓰는 출구인지"""
+    shut: 지금 이야기에서는 아직 못 쓰는 출구인지. last: 맵 대신 이 출구에 닿을 때까지 (벽으로 나뉜 방의 표시)"""
     w, goals, have = world(game), {dest} if isinstance(dest, str) else set(dest), mask(caps)
-    if here in goals:
+    if here in goals and last is None:
         return 0, []
     if here not in w:
         return None
@@ -77,7 +77,7 @@ def trip(here: str, dest, caps=(), open_exits=None, avoid=(), game: str = "", sh
             n += 1
     while heap:
         cost, _, e, path = heapq.heappop(heap)
-        if e.to in goals:
+        if e == last if last else e.to in goals:
             return cost, list(path)
         spot = (e.to, e.land_x, e.land_y)
         if spot in best or e.to not in w:

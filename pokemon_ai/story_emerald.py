@@ -248,6 +248,25 @@ def way(st, goals, rides: bool = True, skip=lambda e: False) -> str:
     return ""
 
 
+# 벽으로 나뉜 맵에서 보스가 있는 방: 그 방에만 있는 출구. 피드백 12:08 (game1/4 STUCK): 아지트 지하 2층은 방이 다섯이고 이동 바닥으로만
+# 이어지는데, 첫 방에서 '간부에게 가라' 고만 해서 40번을 불렀다
+ROOM = {"submarine": ("AquaHideout_B2F", (32, 20))}
+
+
+def _room_way(st, stage) -> str:
+    """그 방까지 가는 다음 한 걸음. 이미 그 방이면 할 일"""
+    name, spot = ROOM[stage.key]
+    last = next(e for e in world.world()[name][0] if (e.x, e.y) == spot)
+    seen = _open_exits(st)
+    for exits in (seen,) if st.map_name == name else (seen, None):
+        if r := world.trip(st.map_name, name, caps(st), exits, shut=shut_now(st), last=last):
+            path = r[1]
+            if path[0] == last:
+                return stage.here
+            return world.line(path[0], st.map_name) + f" (on the way to {name})"
+    return ""
+
+
 def shut_now(st, rides: bool = True, skip=lambda e: False) -> Callable:
     """지금 이야기에서는 아직 못 쓰는 출구인지 묻는 함수"""
     def shut(e) -> bool:
@@ -497,6 +516,8 @@ def now_line(stage_key: str, st) -> str:
     if stage.key == "weather" and here in stage.at and any("at x=4, y=6 " in n for n in getattr(st, "nearby", None) or ()):
         # 피드백 16:24 (game2 STUCK): 'Shelly' 와 'scientist' 는 목록에 없는 이름이라 40번 동안 제자리였다 (안내의 첫 go_to 는 아직 없는 사람)
         return "go_to Team Aqua member at x=4, y=6 (Shelly, their leader) and press A to battle. Then the scientist thanks you."
+    if stage.key in ROOM and (line := _room_way(st, stage)):
+        return line
     if here in stage.at:
         return stage.here
     return way(st, set(stage.at))
