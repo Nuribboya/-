@@ -88,6 +88,9 @@ ADDRESSES = {
     "CB2_RELEARN": (None, 0x0816082C),  # CB2_MoveRelearnerMain: 기술 가르치기의 목록 화면
     "RELEARN": (None, 0x0203BC34),  # sMoveRelearnerStruct (포인터): +0 상태 번호
     "RELEARN_MENU": (None, 0x0203BC38),  # sMoveRelearnerMenuState: 스크롤, 줄 (u16 둘)
+    "CB2_HALL_LOAD": (0x080F1EFC, 0x08173694),  # CB2_DoHallOfFameScreen: 전당 화면을 여는 중
+    "CB2_HALL": (0x080F1DC0, 0x08173560),  # 전당 화면 (CB2_HofIdle / CB2_HallOfFame)
+    "TASK_HALL_END": (0x080F2804, 0x08174028),  # Task_Hof_ExitOnKeyPressed: 'LEAGUE CHAMPION!' 에서 A 를 기다린다
     "TASK_PC_MENU": (0x0808C39C, 0x080C7268),
     "TASK_SHOP_MENU": (None, 0x080DFB88),  # 점원의 BUY / SELL / QUIT 가 떠 있다 (pret shop.c Task_ShopMenu)
     "TASK_BAG_LIST": (None, 0x081ABD28),  # 가방에서 물건을 고르는 중 (item_menu.c Task_BagMenu_HandleInput)

@@ -512,10 +512,11 @@ class TutorMixin:
         if st.map_name in self.STEVEN:
             return f" {done}." if (done := self._steven_scene(st)) else ""
         here = stage is not None and (st.map_name in stage.at or stage.key == "league" and st.map_name in (*LEAGUE_ROOMS, LEAGUE_HALL))
-        if st.in_battle or not here or stage.key in self.ASKS:
+        hall = lambda now: now.map_name.endswith("_HallOfFame")          # 여기서 A 는 전당 화면을 닫는다 -> agent_events._hall_of_fame 이 B 로
+        if st.in_battle or not here or stage.key in self.ASKS or hall(st):
             return ""
         in_battle = lambda: self.mem.state().in_battle
-        self._press_while_not(lambda: not self.mem.u8(R.FIELD_LOCKED) or in_battle(), ("A",), 200)
+        self._press_while_not(lambda: not self.mem.u8(R.FIELD_LOCKED) or (now := self.mem.state()).in_battle or hall(now), ("A",), 200)
         return " Pressed A through the scene: " + ("the BATTLE started, use fight." if in_battle() else
                                                      "it still goes on." if self.mem.u8(R.FIELD_LOCKED) else "it is over.")
 

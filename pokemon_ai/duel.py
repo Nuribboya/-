@@ -936,7 +936,7 @@ _SELF = {*_WEATHER, *_SCREEN, *_UP, "REST", "RESTORE_HP", "SOFTBOILED", "MOONLIG
 
 
 SAVE = .012                           # 약값 $1000 을 아끼는 것의 값 (이긴 판 = .6)
-LAST = .003                           # 마지막 방에서의 값 (이긴 판 = 1): 약 넷을 남기는 것과 이길 확률 1.5% 를 같게 친다
+LAST = .001                           # 마지막 방에서의 값 (이긴 판 = 1): 약 넷을 남기는 것과 이길 확률 0.5% 를 같게 친다
 
 
 def stock(b: Duel) -> float:
@@ -1002,7 +1002,7 @@ def think(b: Duel, seconds: float = 1.5, last: bool = True, seed=None, rounds: i
     mode = max((0, 1), key=lambda m: sum(v for v, _ in runs[m]))
     base, mine = rule[mode], runs[mode]
     live = {m: [] for m in moves if m != base}
-    if last and sum(w for _, w in mine) == FIRST and sum(v for v, _ in mine) >= .99 * FIRST:     # 약도 거의 안 쓰고 다 이긴다
+    if last and sum(w for _, w in mine) == FIRST and sum(v for v, _ in mine) >= (1 - 3 * LAST) * FIRST:     # 약도 거의 안 쓰고 다 이긴다
         live = {}
     done = {}
     while live and clock() < until and (not rounds or max(len(g) for g in live.values()) < rounds):

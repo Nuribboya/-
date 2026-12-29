@@ -1594,6 +1594,14 @@ def test_a_frozen_game_is_restarted_but_a_waiting_one_is_not(tmp_path):
     assert "do_fight" in (fb.fdir(tmp_path) / "queue.jsonl").read_text(encoding="utf-8")
     old = fb.Medic(tmp_path, kill=killed.append)                    # 박동이 끊긴 프로세스는 건드리지 않는다 (pid 가 남의 것일 수 있다)
     assert [old.look(now + 1000 + s) for s in range(0, 200, 15)] == [[]] * 14 and len(killed) == 1
+    # 클리어하고 쉬는 판: 새 버전을 안 보던 옛 AI 만 한 번. 번호가 남의 것이 됐으면 그대로 둔다
+    killed.clear()
+    for g, extra in (("game1", {}), ("game2", {"version": "abc"}), ("game3", {}), ("game4", {})):
+        fb.write_beat(tmp_path, g, cleared=True, doing="paused", **extra)
+    (fb.fdir(tmp_path) / "beat_game4.json").unlink()
+    medic = fb.Medic(tmp_path, kill=killed.append, ours=lambda pid, game: game == "game1")
+    assert medic.look(now + 9000) == ["game1"] and medic.look(now + 9015) == [] and killed == [os.getpid()]
+    assert not fb._our_ai(os.getpid(), "game1")
 
 
 def test_heartbeat_tells_where_the_main_work_stopped(tmp_path, monkeypatch):
@@ -2417,7 +2425,7 @@ def test_watcher_restarts_running_ai_with_new_code(tmp_path, monkeypatch):
     hits = len(gh.hits)
     assert w2.newer() and len(gh.hits) == hits
 
-    # 돌아가는 AI: 행동 중에 새 버전을 알면 판을 정리하고 같은 옵션으로 다시 실행
+    # 돌아가는 AI: 행동 중에 새 버전을 알면 판을 정리하고 '새 코드로 다시 켜 달라' 고 끝난다 (__main__._watch_over 가 받아서 다시 켠다)
     monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
     import pokemon_ai.__main__ as pm
     mem, sb1 = build_world()
@@ -2427,12 +2435,8 @@ def test_watcher_restarts_running_ai_with_new_code(tmp_path, monkeypatch):
     monkeypatch.setattr(pm, "check_rom", lambda b: True)
     (pkg / "VERSION").write_text(gh.sha + "\n")
     monkeypatch.setattr(up, "CHECK_EVERY", 0)
-    calls = []
     closed = []
     bridge.close = lambda: closed.append(True)
-    import subprocess
-    # 새 프로세스를 띄울 때 이전 연결은 이미 닫혀 있어야 한다 (에뮬레이터는 포트당 AI 하나만 받음)
-    monkeypatch.setattr(subprocess, "call", lambda cmd: calls.append((cmd, bool(closed))) or 0)
     real_watcher = up.Watcher
     monkeypatch.setattr(up, "Watcher", lambda: real_watcher(every=0))
     fake = FakeOllama([walk_reply("LEFT", 1)] * 3)
@@ -2440,10 +2444,9 @@ def test_watcher_restarts_running_ai_with_new_code(tmp_path, monkeypatch):
             "--ollama-url", fake.url, "--local-only", "--max-actions", "50", "--keep-going", "--auto-update"]
     gh.sha = "d" * 40  # 플레이 중에 새 버전이 올라옴
     up.CACHE_FILE.unlink(missing_ok=True)
-    assert pm.main(argv) == 0
-    assert calls and calls[0][0][-len(argv):] == argv and calls[0][0][1:3] == ["-m", "pokemon_ai"]
-    assert calls[0][1], "재시작 전에 에뮬레이터 연결을 놓아야 함"
-    assert up.local_version() == gh.sha  # 다시 시작하기 전에 새 버전을 받아 둠
+    assert pm.main(argv) == pm.RESTART
+    assert closed, "재시작 전에 에뮬레이터 연결을 놓아야 함 (에뮬레이터는 포트당 AI 하나만 받음)"
+    assert pm.main(["update"]) == 0 and up.local_version() == gh.sha
     assert list((tmp_path / "run" / "game1" / "journal").glob("run_001_*.md"))  # 판 일지는 썼다
 
 
@@ -8696,7 +8699,7 @@ def test_no_second_switch_right_after_a_switch_in(tmp_path, monkeypatch):
 
 def test_cleared_game_is_paused_in_gbaemu_and_its_ai_ends(tmp_path, monkeypatch):
     """사용자: 클리어된 판은 일시정지하고 나머지 위주로 -> 그 판만 숫자+P, 이미 멈췄으면 그대로. AI 는 끝낸다"""
-    from pokemon_ai import winkeys
+    from pokemon_ai import rom, winkeys
     from pokemon_ai.__main__ import _cleared
     monkeypatch.setattr(winkeys.tempfile, "gettempdir", lambda: str(tmp_path))
     state = {"focus": 1, "paused": {}}
@@ -8715,16 +8718,28 @@ def test_cleared_game_is_paused_in_gbaemu_and_its_ai_ends(tmp_path, monkeypatch)
     pressed.clear()
     out = winkeys.pause_gbaemu(8890, 7, title, [("post", press)])
     assert pressed == [] and state["paused"][3] and "already" in out, out      # 다시 눌러 풀지 않는다
-    calls = []
-    bridge = SimpleNamespace(pause_game=lambda: calls.append(1) or "game 3 paused", wait=calls.append)
+    calls, ends, screen = [], [2100], [rom.R.CB2_HALL_LOAD]
+
+    def tasks(addr, n):        # 전당 화면의 일은 하나. 2100 프레임 뒤에 마지막 쪽 (A 를 기다린다)
+        func = rom.R.TASK_HALL_END if sum(calls) >= ends[0] else rom.R.TASK_PC_MENU
+        return bytes(0x28) + (func | 1).to_bytes(4, "little") + b"\1" + bytes(0x28 * 15 - 5)
+    bridge = SimpleNamespace(pause_game=lambda: calls.append("pause") or "game 3 paused", read=tasks, u32=lambda a: screen[0] | 1,
+                             wait=lambda n: calls.append(n) or screen.__setitem__(0, rom.R.CB2_HALL))
     agent = SimpleNamespace(mem=SimpleNamespace(state=lambda: SimpleNamespace(game_clear=True)))
-    assert _cleared(agent, bridge) and calls == [1]
-    # 방금 이겼으면 전당 화면 (포켓몬 여섯 마리와 'LEAGUE CHAMPION!') 이 끝까지 방송에 나간 뒤에 멈춘다. 버튼은 누르지 않는다
-    calls.clear()
-    assert _cleared(agent, bridge, show=True) and calls[-1] == 1 and 2100 <= sum(calls[:-1]) <= 3600
+    # 방금 이겼으면 전당 화면 (포켓몬 여섯 마리와 'LEAGUE CHAMPION!') 이 끝까지 방송에 나간 뒤에 멈춘다. 버튼은 누르지 않는다 (press 가 없다)
+    assert _cleared(agent, bridge) and calls.pop() == "pause" and sum(calls) == 2100
+    # 피드백 22:56 (game2, 3): 옛 버전이 화면 중간에 멈춘 판도 다시 켜지면 마지막 쪽까지. 이미 마지막 쪽이면 바로
+    del calls[10:]
+    assert _cleared(agent, bridge) and calls.pop() == "pause" and sum(calls) == 2100
+    assert _cleared(agent, bridge) and calls.pop() == "pause" and sum(calls) == 2100
+    # 끝이 안 보여도 언젠가는 멈춘다. 전당 화면이 아니면 (엔딩을 보고 이어서 하던 판) 바로 멈춘다
+    calls.clear(); ends[0] = 10 ** 9
+    assert _cleared(agent, bridge) and calls.pop() == "pause" and sum(calls) == 3600
+    calls.clear(); screen[0] = rom.R.CB2_BAG
+    assert _cleared(agent, bridge) and calls == ["pause"]
     calls.clear()
     agent = SimpleNamespace(mem=SimpleNamespace(state=lambda: SimpleNamespace(game_clear=False)))
-    assert not _cleared(agent, bridge, show=True) and not calls
+    assert not _cleared(agent, bridge) and not calls
 
 
 def test_a_cleared_game_rests_without_starting_over(monkeypatch):
@@ -8752,13 +8767,17 @@ def test_a_cleared_game_rests_without_starting_over(monkeypatch):
         return N(mem=N(state=state), run=lambda max_actions=0: setattr(w, "clear", True) or w.runs.append("cleared"), finish_run=lambda: None,
                  usage="", workdir=Path("x") / "game2")
     monkeypatch.setattr(clock, "sleep", nap)
-    monkeypatch.setattr(updater, "Watcher", lambda: N(newer=lambda: False))
-    monkeypatch.setattr(feedback, "write_beat", lambda root, game, **d: w.log.append((game, d["cleared"])))
-    bridge = N(wait=lambda n: None, pause_game=lambda: w.log.append("pause") or "paused")
+    fresh = N(due=lambda: True, newer=lambda: False)
+    monkeypatch.setattr(updater, "Watcher", lambda: fresh)
+    monkeypatch.setattr(feedback, "write_beat", lambda root, game, **d: w.log.append((game, d["cleared"], "version" in d)))
+    bridge = N(wait=lambda n: None, u32=lambda a: 0, pause_game=lambda: w.log.append("pause") or "paused")
     args = N(auto_update=True, max_actions=0, keep_going=True, workdir="x", save_slot=1)
     assert m._play_runs(args, bridge, made) is False
     assert w.runs == ["made", "cleared", "made", "cleared"] and w.naps == 7
-    assert w.log == ["pause", ("game2", True)] * 2
+    assert w.log == ["pause", ("game2", True, True)] * 2
+    # 쉬는 동안에도 새 버전은 받는다 (다음에 할 일이 생기면 다시 켜지 않아도 되게)
+    w.clear, w.naps, fresh.newer = True, 10, lambda: w.naps == 12
+    assert m._play_runs(args, bridge, made) is True and w.naps == 12 and w.runs[-1] == "made"
 
 
 def test_play_time_timer_in_caption(tmp_path, monkeypatch):
@@ -9677,20 +9696,43 @@ def test_every_gym_and_mart_has_a_way_out():
     assert "WEST" in guide.now_line("surge", st)
 
 
-def test_heartbeat_stops_when_restarting_for_an_update(tmp_path, monkeypatch):
-    """피드백: 업데이트 전 프로세스가 새 프로세스를 기다리는 동안 옛 '하는 일' 을 계속 써서 'stuck for 314 min'"""
+def test_updates_do_not_pile_up_programs(tmp_path, monkeypatch):
+    """업데이트할 때마다 일하던 프로세스가 새 프로세스를 띄워 놓고 기다려서, 하루에 AI 마다 45겹이 메모리에 남았다
+    -> 일하는 프로세스는 번호 75 로 끝나고, 가벼운 프로세스 하나가 새 코드로 다시 띄운다"""
     import subprocess
-    import pokemon_ai.__main__ as main_mod
-    from pokemon_ai import updater
-    from pokemon_ai.agent import Agent
-    a, _ = _scripted_agent(tmp_path, monkeypatch, [_overworld([_mon(3, 5, [33])])])
-    a.set_doing("old")
-    assert Agent._beat_owner.get(a.workdir.name) is a
-    monkeypatch.setattr(updater, "update", lambda *x, **k: None)
-    seen = []
-    monkeypatch.setattr(subprocess, "call", lambda cmd: seen.append(dict(Agent._beat_owner)) or 0)
-    assert main_mod.restart_with_new_code(["play"]) == 0
-    assert seen == [{}]
+    import sys
+    import pokemon_ai.__main__ as pm
+    from pokemon_ai import feedback, show
+    assert pm.RESTART == show.RESTART == feedback.RESTART
+    ends, log, alive = [75, 75, 3], [], []
+
+    class Worker:
+        def __init__(self, cmd, env):
+            alive.append(self); log.append((cmd[1:], env[pm.CHILD], len(alive)))
+        def wait(self, timeout=None):
+            alive.remove(self); return ends.pop(0)
+    monkeypatch.setattr(subprocess, "Popen", Worker)
+    monkeypatch.setattr(subprocess, "call", lambda cmd: log.append((cmd[1:], len(alive))))
+    assert pm._watch_over(["play", "--workdir", "x"]) == 3
+    work, get = (["-m", "pokemon_ai", "play", "--workdir", "x"], "1", 1), (["-m", "pokemon_ai", "update"], 0)
+    assert log == [work, get, work, get, work]                       # 받는 동안에는 일하는 프로세스가 없고, 언제나 하나뿐이다
+    # Ctrl+C: 일하던 쪽이 저장하고 끝날 때까지 기다린다
+    class Busy(Worker):
+        def wait(self, timeout=None):
+            if timeout is None:
+                raise KeyboardInterrupt
+            return 0
+    monkeypatch.setattr(subprocess, "Popen", Busy)
+    assert pm._watch_over(["play"]) == 0
+    monkeypatch.undo()
+    # 진짜로 켜 본다: 예전 버전이 띄운 것이면 한 번 끝나고 (쌓인 것이 닫힌다), 다음부터는 일한다 (토큰이 없어 1 로 끝난다)
+    def run(**env):
+        base = {k: v for k, v in os.environ.items() if k not in ("PYTHONUNBUFFERED", "POKEMON_AI_WINDOW", pm.CHILD)}
+        r = subprocess.run([sys.executable, "-m", "pokemon_ai", "feedback", "--root", str(tmp_path / env.pop("at", "run"))], cwd=Path(pm.__file__).parents[1],
+                           env={**base, "PYTHONIOENCODING": "utf-8", **env}, capture_output=True, encoding="utf-8")
+        return r.returncode, "예전 버전이 남긴" in r.stdout, "피드백 설정이 없습니다" in r.stdout
+    assert run(PYTHONUNBUFFERED="1") == (0, True, False)
+    assert run(PYTHONUNBUFFERED="1") == run() == run(PYTHONUNBUFFERED="1", POKEMON_AI_WINDOW="1", at="other") == (1, False, True)
 
 
 def test_emulator_down_is_reported_once_until_it_is_back(tmp_path, monkeypatch):
@@ -17293,6 +17335,27 @@ def due(where, game=4, lv=(52, 50, 45), money=100, bag=(), seen=True, x=0, y=0, 
     return t
 now = lambda *k, **kw: s.now_line("league", due(*k, **kw))
 """
+
+
+def test_after_the_champion_the_scene_is_read_before_the_bag_is_opened():
+    """피드백 22:56 (game2, 3): 윤진을 이긴 뒤 'go_to Wallace' 마다 가방을 열어 약을 쓰려다 실패했다. 글부터 넘기고, 전당에 들어서면
+    A 를 멈춘다 (전당 화면의 A 는 엔딩으로 넘어가는 버튼)"""
+    out = _as_emerald(HOENN_TEAM + _FAVOR + _LEAGUE + """
+room = "EverGrandeCity_ChampionsRoom"
+keys, now, lock = [], [due(room, lv=(58, 58, 58))], [True]
+def press(k, hold=6, wait=0):
+    keys.append(k)
+    if len(keys) == 5: now[0] = due("EverGrandeCity_HallOfFame", lv=(58, 58, 58))
+a.bridge = N(press=press, wait=lambda n: None)
+a.mem = N(state=lambda: now[0], u8=lambda x: int(lock[0]), u32=lambda x: 1)
+a._viewer_center = lambda t: t; a._field_patch_up = lambda st: keys.append("BAG") or "used a potion"
+print(a._go_to_errands("Wallace"), keys)
+print(repr(a._hear_scene()), len(keys))
+now[0], lock[0] = due(room, lv=(58, 58, 58)), False
+print(a._go_to_errands("Wallace"), keys[5:])
+""")
+    assert out == ["('A scene was still going on. Pressed A through the scene: it still goes on.', 'Wallace') ['A', 'A', 'A', 'A', 'A']", "'' 5",
+                   "('used a potion', 'Wallace') ['BAG']"], out
 
 
 def test_emerald_trains_beside_the_league_before_the_elite_four():

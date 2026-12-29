@@ -151,16 +151,13 @@ def cmd_feedback(args, argv) -> int:
         feedback.setup(Path(args.root))
         return 0
     from .updater import Watcher
-    rc = feedback.run_poster(Path(args.root), watcher=Watcher())
-    # 피드백 창도 새 코드로 다시 시작 (예전 코드로 계속 돌지 않게)
-    return restart_with_new_code(argv) if rc == feedback.RESTART else rc
+    return feedback.run_poster(Path(args.root), watcher=Watcher())
 
 
 def cmd_show(args, argv) -> int:
     from . import show
     from .updater import Watcher
-    rc = show.run(Path(args.root), args.screen_port, watcher=Watcher())
-    return restart_with_new_code(argv) if rc == show.RESTART else rc
+    return show.run(Path(args.root), args.screen_port, watcher=Watcher())
 
 
 def cmd_voice(args, argv) -> int:
@@ -334,15 +331,12 @@ def cmd_play(args, argv) -> int:
         return 1
     from .feedback import emulator_back
     emulator_back(Path(args.workdir).resolve().parent)  # 여기까지 왔으면 에뮬레이터에 연결된 상태
-    if _play_runs(args, bridge, make_agent):
-        # 에뮬레이터는 포트마다 AI 하나만 받는다. 이전 프로세스가 연결을 쥔 채로 새 프로세스를 띄우면
-        # 새 AI 는 영영 응답을 못 받아 "AI not connected" 가 된다 -> 먼저 연결을 놓는다.
-        try:
-            bridge.close()
-        except Exception:
-            pass
-        return restart_with_new_code(argv)
-    return 0
+    restart = _play_runs(args, bridge, make_agent)
+    try:                    # 에뮬레이터는 포트마다 AI 하나만 받는다: 새 AI 가 바로 붙을 수 있게 연결을 놓는다
+        bridge.close()
+    except Exception:
+        pass
+    return RESTART if restart else 0
 
 
 def _agent_maker(args, bridge):
@@ -373,13 +367,18 @@ def _play_runs(args, bridge, make_agent) -> bool:
     watcher = Watcher() if args.auto_update else None
     restart = False
     crash_times: list[float] = []
+
+    def rested(agent) -> str:
+        """클리어한 판이면 멈추고 쉬었다가 까닭을 돌려준다 (_rest). 아직 하는 판이면 빈 글"""
+        return "" if not _cleared(agent, bridge) else _rest(agent, watcher) if args.keep_going else "stop"
     while True:
         crashed = interrupted = False
         agent = make_agent()  # 판마다 새로 만든다: 새 판 번호, 지난 판 일지/조언을 다시 읽음
         agent.update_watcher = watcher
-        if _cleared(agent, bridge):
-            if args.keep_going and _rest(agent):
+        if why := rested(agent):
+            if why == "again":
                 continue
+            restart = why == "update"
             break
         try:
             agent.run(max_actions=args.max_actions)
@@ -416,9 +415,10 @@ def _play_runs(args, bridge, make_agent) -> bool:
                 restart = True
                 break
             continue
-        if _cleared(agent, bridge, show=True):       # 새 버전 확인보다 먼저: 다시 켜지는 사이에 전당 화면이 지나가지 않게
-            if _rest(agent):
+        if why := rested(agent):                     # 새 버전 확인보다 먼저: 이긴 판은 전당 화면부터 보여 준다
+            if why == "again":
                 continue
+            restart = why == "update"
             break
         if watcher is not None and watcher.newer():  # 판 사이에도 한 번 확인
             restart = True
@@ -466,38 +466,51 @@ def main(argv: list[str] | None = None) -> int:
 
 
 CRASH_WAIT = 30  # 초
-# 전당 화면이 끝까지 나오는 시간 (프레임). 클리어 표시는 이 화면이 시작될 때 켜진다 (pret post_battle_event_funcs.c GameClear). hall_of_fame.c:
+# 전당 화면은 길어도 이 안에 (프레임) 끝난다. 클리어 표시는 이 화면이 시작될 때 켜진다 (pret post_battle_event_funcs.c GameClear). hall_of_fame.c:
 # 저장, 포켓몬 여섯 마리를 200씩, 색종이 400, 주인공 190 -> 'LEAGUE CHAMPION! CONGRATULATIONS!' 에서 A 를 누를 때까지 기다린다
-HALL_FRAMES = 2700
+HALL_FRAMES = 3600
 REST_LOOK = 60   # 초: 쉬는 판을 다시 보는 간격
 
 
-def _rest(agent) -> bool:
+def _rest(agent, watcher=None) -> str:
     """클리어한 판은 프로그램을 끝내지 않고 쉰다: 끝내면 한 창 실행 (autostart.OneWindow) 이 1분마다 다시 켜서 판 번호만 늘어난다.
-    처음부터 다시 하거나 다른 세이브로 바꾸면 True (이어서 한다), Ctrl+C 면 False"""
+    'again' = 처음부터 다시 하거나 다른 세이브로 바꿨다 (이어서 한다), 'update' = 새 버전이 왔다, 'stop' = Ctrl+C"""
     import time
     try:
         while True:
             time.sleep(REST_LOOK)
+            if watcher is not None and watcher.due() and watcher.newer():
+                return "update"
             try:
                 if not agent.mem.state().game_clear:
-                    return True
+                    return "again"
             except Exception:            # 에뮬레이터를 껐다: 다시 켜질 때까지 기다린다 (bridge 가 다시 붙는다)
                 pass
     except KeyboardInterrupt:
+        return "stop"
+
+
+def _hall_going(bridge) -> bool:
+    """전당 화면이 아직 마지막 쪽까지 안 갔는지"""
+    if bridge.u32(R.MAIN + 4) & ~1 not in (R.CB2_HALL_LOAD, R.CB2_HALL):
         return False
+    tasks = bridge.read(R.TASKS, 0x28 * 16)
+    return not any(tasks[k + 4] and int.from_bytes(tasks[k:k + 4], "little") & ~1 == R.TASK_HALL_END for k in range(0, len(tasks), 0x28))
 
 
-def _cleared(agent, bridge, show: bool = False) -> bool:
+def _cleared(agent, bridge) -> bool:
     """사용자: 클리어된 판은 일시정지하고 나머지 위주로 -> 전당 등록이 끝난 판이면 에뮬레이터에서 이 판을 멈추고 AI 는 쉰다
-    (다시 켜도 클리어한 판은 바로 멈춤: 다른 판들이 로컬 모델을 나눠 쓰므로 더 빨라진다). show = 방금 이겼으니 전당 화면을 다 보여 주고 멈춘다"""
+    (다시 켜도 클리어한 판은 바로 멈춤: 다른 판들이 로컬 모델을 나눠 쓰므로 더 빨라진다). 방금 이겼거나, 전당 화면 중간에 멈춰 있으면
+    (피드백 22:56: 게임2와 3 은 화면이 시작되자마자 멈췄다) 마지막 쪽까지 보여 주고 멈춘다. 버튼은 누르지 않는다"""
     try:
         if not agent.mem.state().game_clear:
             return False
     except Exception:
         return False
     try:
-        for _ in range(HALL_FRAMES // 60 if show else 0):
+        for _ in range(HALL_FRAMES // 60):
+            if not _hall_going(bridge):
+                break
             bridge.wait(60)
     except Exception as e:
         print(f"[전당 화면] {type(e).__name__}: {e}")
@@ -509,27 +522,63 @@ def _cleared(agent, bridge, show: bool = False) -> bool:
     try:   # 피드백 표에 'closed or crashed' 대신 '클리어' 로 보이게 (박동 스레드도 멈춤)
         from . import feedback
         from .agent import Agent
+        from .updater import local_version
         Agent._beat_owner.pop(agent.workdir.name, None)
-        feedback.write_beat(agent.workdir.parent, agent.workdir.name, cleared=True, doing=did)
+        feedback.write_beat(agent.workdir.parent, agent.workdir.name, cleared=True, doing=did, version=local_version())
     except Exception:
         pass
     return True
 
 
-def restart_with_new_code(argv: list[str] | None) -> int:
-    """새 버전을 받아(다른 AI 가 이미 받았으면 그대로) 같은 옵션으로 다시 실행한다."""
+# ---- 스스로 새 코드로 바꾸는 프로그램들 ----
+RESTART = 75                 # 이 번호로 끝나면 '새 버전으로 다시 켜 달라' (show.RESTART, feedback.RESTART 와 같다)
+WATCHED = ("play", "show", "feedback")
+CHILD = "POKEMON_AI_CHILD"   # 일하는 프로세스라는 표시
+
+
+def _watch_over(argv: list[str]) -> int:
+    """일은 따로 띄운 프로세스가 하고, 이쪽은 (가볍게) 지켜보다가 새 버전이 오면 받아서 다시 띄운다.
+    예전에는 일하던 프로세스가 새 프로세스를 띄워 놓고 끝나기를 기다렸다. 2026-12-29 하루에 AI 마다 45번 업데이트: 70MB 짜리가 45겹 쌓였다"""
     import subprocess
-    from .updater import update
-    try:   # 피드백: 'stuck for 314 min while: go to Route24'. 이 프로세스는 새 프로세스가 끝날 때까지 기다리는데, 박동 스레드가
-        from .agent import Agent       # 계속 돌며 업데이트 전의 '하는 일' 로 덮어씀 -> 멈춘다
-        Agent._beat_owner.clear()
-    except Exception:
-        pass
-    update()
-    args = list(argv) if argv is not None else sys.argv[1:]
-    print("[업데이트] 새 코드로 다시 시작합니다...\n")
-    return subprocess.call([sys.executable, "-m", "pokemon_ai"] + args)
+    me = [sys.executable, "-m", "pokemon_ai"]
+    while True:
+        p = subprocess.Popen([*me, *argv], env={**os.environ, CHILD: "1"})
+        try:
+            rc = p.wait()
+        except KeyboardInterrupt:            # 창에서 Ctrl+C: 일하는 쪽도 같이 받았다. 저장하고 일지를 쓸 때까지 기다린다
+            try:
+                return p.wait(timeout=30)
+            except (KeyboardInterrupt, subprocess.TimeoutExpired):
+                p.kill()
+                return 1
+        if rc != RESTART:
+            return rc
+        subprocess.call([*me, "update"])     # 다른 AI 가 이미 받았으면 그대로
+        print("[업데이트] 새 코드로 다시 시작합니다...\n", flush=True)
+
+
+def _stacked(args) -> bool:
+    """예전 버전이 띄운 프로세스면 한 번만 True: 끝내면 겹겹이 기다리던 것이 모두 닫히고, 한 창 실행 (OneWindow) 이 1분 뒤 새로 켠다.
+    창을 따로 연 실행이나 새 버전의 한 창 실행 (POKEMON_AI_WINDOW) 이 켠 것이면 그냥 일한다"""
+    if os.environ.get("POKEMON_AI_WINDOW") or os.environ.get("PYTHONUNBUFFERED") != "1" or sys.stdout and sys.stdout.isatty():
+        return False
+    home = Path(args.workdir if args.cmd == "play" else args.root).resolve()
+    root, name = (home.parent, home.name) if args.cmd == "play" else (home, args.cmd)
+    try:
+        (root / "feedback").mkdir(parents=True, exist_ok=True)
+        open(root / "feedback" / f"unstacked_{name}", "x").close()
+    except OSError:                          # 이미 했다 (또는 적을 수 없다)
+        return False
+    print("[업데이트] 예전 버전이 남긴 프로그램을 닫습니다. 1분 뒤 저절로 다시 켜집니다.", flush=True)
+    return True
+
+
+def start() -> int:
+    args = build_parser().parse_args()
+    if args.cmd not in WATCHED or os.environ.get(CHILD):
+        return main()
+    return 0 if _stacked(args) else _watch_over(sys.argv[1:])
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    sys.exit(start())

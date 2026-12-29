@@ -694,6 +694,10 @@ class WalkMixin:
                 # 나무 앞에선 CUT 이 있어야 하니 먼저 가방에서 가르친다
                 return "Nobody knows CUT yet, so CUT was taught first: " + self.do_teach_cut("BEST"), target
             target = self._planned_tree(target)
+        if R.name == "emerald" and in_league(here := self.mem.state().map_name) and (heard := self._hear_scene()):
+            # 피드백 22:56 (game2, 3): 윤진을 이긴 뒤의 장면에서 약을 쓰려고 가방을 세 번 열었다 -> 글부터 넘긴다
+            if self.mem.u8(R.FIELD_LOCKED) or self.mem.state().map_name != here:
+                return "A scene was still going on." + heard, target
         target = self._train_first(self._viewer_center(target))
         shop = self._league_shop_first(target)
         if shop:
