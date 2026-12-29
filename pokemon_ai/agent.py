@@ -267,6 +267,7 @@ class Agent(WalkMixin, CavesMixin, FightMixin, BattleMixin, ItemsMixin, MovesMix
         from . import feedback
         from .guide import current
         _, stage = current(state)
+        self._drop_errand()                          # 꼭 필요하지 않은 심부름을 하다 막혔으면 그만둔다
         tried = self.learn.tile_notes(state).splitlines()[1:]
         recent = list(getattr(self, "recent", None) or self.learn.progress.recent)[-8:]
         feedback.record(self.workdir.parent, "stuck", self.workdir.name,

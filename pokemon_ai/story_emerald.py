@@ -25,6 +25,7 @@ STORY_FLAGS = {
     "orb": 0x0D4, "exp_share": 0x110, "groudon": 0x06F, "harbor": 0x061, "submarine": 0x070, "space": 0x075, "kyogre": 0x081,
     # 리그 건물: 문지기가 비켜 섰다 (FLAG_ENTERED_ELITE_FOUR), 한 번 들어와 봤다 (FLAG_LANDMARK_POKEMON_LEAGUE)
     "e4_open": 0x107, "league_seen": 0x8B4,
+    "store_rival": 0x3CB,             # 바닷가 도시 백화점 문 앞의 라이벌이 떠났다 (FLAG_HIDE_LILYCOVE_CITY_RIVAL)
     "stairs_free": 0xBF, "to_cave": 0x133, "met_archie": 0x134, "met_maxie": 0x135, "teams_left": 0x9E,
     **lessons_emerald.STORY_FLAGS, "e4_sidney": 0x4FB, "e4_phoebe": 0x4FC, "e4_glacia": 0x4FD, "e4_drake": 0x4FE,
     # SYSTEM_FLAGS 0x860 + 0xF~: 가 본 마을 = 공중날기로 갈 수 있는 곳
@@ -271,6 +272,12 @@ RIDE_NEEDS = {"DEWFORD": "pokenav", "PETALBURG": "pokenav", "SLATEPORT": "letter
 BED = "Route119_WeatherInstitute_1F"      # 침대 (0~1, 2~3) 를 조사하면 공짜로 모두 회복한다 (pret scripts.inc: 조건 없음)
 
 
+# 사람이 문 바로 앞을 막은 출구: (지금 맵, 갈 맵) -> (비켜 선 플래그, 할 일). 피드백 18:37~19:56 (game1/2 STUCK): X 도구를 사러 간 두 판이
+# 백화점 문 (27,6) 앞에 선 라이벌에게 막혀 90분 동안 같은 go_to 만 했다 (pret LilycoveCity_EventScript_Rival: 이겨야 날아간다)
+GUARDED = {("LilycoveCity", "LilycoveCity_DepartmentStore_1F"):
+           ("store_rival", "your rival stands in front of the door: go_to your rival at x=27, y=7 and press A, say YES and win the battle.")}
+
+
 def way(st, goals, rides: bool = True, skip=lambda e: False) -> str:
     """목표 맵으로 가는 다음 한 걸음. 기술이 없어서 못 가면 무엇이 필요한지. rides=False: 배는 타지 않는다"""
     shut = shut_now(st, rides, skip)
@@ -278,6 +285,9 @@ def way(st, goals, rides: bool = True, skip=lambda e: False) -> str:
     for exits in (seen, None) if seen is not None else (None,):
         r = world.route(st.map_name, goals, have, exits, shut=shut)
         if r:
+            gone, what = GUARDED.get((st.map_name, r[0].to), ("", ""))
+            if gone and st.story.get(gone) is False:
+                return what
             return world.line(r[0], st.map_name) + (f" (on the way to {r[-1].to})" if len(r) > 1 else "")
     if world.route(st.map_name, goals, world.CAPS, shut=shut):
         need = next((c for c in HM if c not in have and world.route(st.map_name, goals, [*have, c], shut=shut)), "")
@@ -567,6 +577,21 @@ STEP_ON = {"groudon": ("JaggedPass", ((13, 15), (14, 15), (21, 15), (21, 20), (2
            "space": ("MossdeepCity", ((42, 21), (41, 22), (41, 23), (41, 24), (40, 25), (40, 26))),
            "harbor": ("SlateportCity_Harbor", ((8, 13), (8, 12))), "rayquaza": ("SkyPillar_Top", ((14, 9),)),
            "kyogre": ("SeafloorCavern_Room9", ((17, 42),))}         # 가이오가 앞: 아강이 뒤에서 나타난다 (그 전에는 목록에 없다)
+
+
+def drop_errand(st) -> str:
+    """오래 막혔을 때: 지금 안내가 꼭 필요하지는 않은 심부름 (기술머신, X 도구) 이면 켜져 있는 동안 그만두고 이야기로 돌아간다. 그만둔 이름"""
+    stage, off = current(st)[1], lessons_emerald.GAVE_UP
+    if stage is None or st.in_battle:
+        return ""
+    line = now_line(stage.key, st)
+    for name in ("bolt", raisers_emerald.NAME, lessons_emerald.TUTOR, *(house for house, *_ in lessons_emerald.GIFTS.values())):
+        if name not in off:
+            off.add(name)
+            if now_line(stage.key, st) != line:
+                return name
+            off.discard(name)
+    return ""
 
 
 def now_line(stage_key: str, st) -> str:

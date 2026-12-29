@@ -688,7 +688,7 @@ class ItemsMixin:
         if "double" in (getattr(st, "battle_kind", "") or ""):
             return ""
         me = st.battle_player
-        if me is None or me.hp == 0:
+        if me is None or me.hp == 0 or any(getattr(mv, "barred", "") for mv in me.moves):      # 묶여서 0 으로 적힌 것은 약으로 안 풀린다
             return ""
         need = self._pp_need(me, low=False)
         if not need:

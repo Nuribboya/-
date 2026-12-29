@@ -7,7 +7,9 @@
 from __future__ import annotations
 
 from . import entry_plan
+from . import lessons_emerald as L
 
+NAME = "raisers"                                # 못 사러 가면 L.GAVE_UP 에 적는 이름
 STORE = "LilycoveCity_DepartmentStore_3F"       # 둘 다 파는 곳
 JUAN_HEALS = 16                                 # 아단에게 쓸 고급상처약 값은 남긴다
 
@@ -38,7 +40,7 @@ def line(st, way) -> str:
     from .story_emerald import MART_ITEMS, current, flies
     here, stage = st.map_name, current(st)[1]
     near = here == "LilycoveCity" or here.startswith("LilycoveCity_Dep")          # 걸어서 지나가는 길이면 단계를 가리지 않고
-    if stage is None or in_league(here) or not near and (stage.key != "league" or st.story.get("league_seen") and not flies(st)):
+    if stage is None or NAME in L.GAVE_UP or in_league(here) or not near and (stage.key != "league" or st.story.get("league_seen") and not flies(st)):
         return ""
     for item in wanted(st):
         marts = {m for m, stock in MART_ITEMS.items() if item in stock} - MART_GAVE_UP

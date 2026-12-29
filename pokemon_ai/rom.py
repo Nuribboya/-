@@ -42,6 +42,7 @@ ADDRESSES = {
     "BATTLE_TYPE_FLAGS": (0x02022B4C, 0x02022FEC),
     "BATTLE_MONS": (0x02023BE4, 0x02024084),
     "LAST_MOVES": (0x02023D98, 0x02024248),       # u16[4]: 자리마다 마지막으로 쓴 기술
+    "DISABLE_STRUCTS": (0x02023E0C, 0x020242BC),  # struct DisableStruct[4], 0x1C 바이트씩: 사슬묶기, 앙코르, 도발
     "BATTLE_WEATHER": (0x02023F1C, 0x020243CC),  # u16
     "SIDE_STATUSES": (0x02023DDE, 0x0202428E),  # u16 두 개: 우리, 상대
     "BATTLE_SCRIPT": (0x02023D74, 0x02024214),

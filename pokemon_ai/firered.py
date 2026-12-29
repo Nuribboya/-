@@ -263,6 +263,7 @@ class Move:
     power: int = 0
     type: str = ""
     accuracy: int = 100   # 0 = 반드시 맞음 (pret gBattleMoves.accuracy)
+    barred: str = ""      # 배틀 중 이번 턴에 고를 수 없는 까닭 (TORMENT 등). 그동안 pp 는 0 으로 적는다
 
 
 @dataclass
@@ -770,12 +771,12 @@ class FireRedMemory:
         if flags & BATTLE_TYPE_DOUBLE:
             try:
                 more = self.r.read(G_BATTLE_MONS + BATTLE_MON_SIZE * 2, BATTLE_MON_SIZE * 2)
-                st.battle_partner = self.decode_battle_mon(more[:BATTLE_MON_SIZE])
+                st.battle_partner = self._bar_moves(self.decode_battle_mon(more[:BATTLE_MON_SIZE]), 2, more)
                 st.battle_enemy2 = self.decode_battle_mon(more[BATTLE_MON_SIZE:])
             except Exception:
                 pass
         mons = self.r.read(G_BATTLE_MONS, BATTLE_MON_SIZE * 2)
-        st.battle_player = self.decode_battle_mon(mons[:BATTLE_MON_SIZE])
+        st.battle_player = self._bar_moves(self.decode_battle_mon(mons[:BATTLE_MON_SIZE]), 0, mons)
         st.battle_enemy = self.decode_battle_mon(mons[BATTLE_MON_SIZE:])
         if not light:
             self._read_field(st)
@@ -794,6 +795,23 @@ class FireRedMemory:
                 st.foe_left = (sum(hp > 0 for hp, _ in foes), len(foes))
             elif foes:
                 st.foe_shiny = is_shiny(*struct.unpack_from("<II", raw, 0))
+
+    def _bar_moves(self, mon, battler: int, raw: bytes):
+        """게임이 '쓸 수 없다' 며 되돌려 보낼 기술 (pret battle_util.c CheckMoveLimitations): 사슬묶기, 트집, 도발, 앙코르.
+        이번 턴에는 PP 0 처럼 다룬다. 피드백 12/29 19:36 (game4 STUCK, 혁진): 다탱구의 트집에 걸린 대짱이가 방금 쓴 돌진만 100번을 골랐다"""
+        try:
+            d = self.r.read(R.DISABLE_STRUCTS + 0x1C * battler, 0x1C)
+            last = struct.unpack("<H", self.r.read(R.LAST_MOVES + 2 * battler, 2))[0]
+        except Exception:
+            return mon
+        disabled, encored = struct.unpack_from("<HH", d, 4)
+        torment, encore, taunt = raw[0x53] & 0x80, d[0x0E] & 15, d[0x13] & 15          # STATUS2_TORMENT = 1 << 31
+        for mv in mon.moves if mon else ():
+            mv.barred = ("DISABLE" if mv.id == disabled else "TORMENT" if torment and mv.id == last
+                         else "TAUNT" if taunt and not mv.power else "ENCORE" if encore and mv.id != encored else "")
+            if mv.barred:
+                mv.pp = 0
+        return mon
 
     def bag(self, sb1: int, key: int) -> dict[str, list[tuple[str, int]]]:
         """가방 (pret include/global.h SaveBlock1: 주머니별 ItemSlot{u16 itemId, u16 quantity^encryptionKey})"""

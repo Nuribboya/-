@@ -8223,6 +8223,52 @@ def test_explosion_is_not_the_best_move_while_healthy():
 
 
 
+def test_moves_the_game_refuses_are_not_chosen(tmp_path, monkeypatch):
+    """피드백 12/29 19:36~19:56 (game4 STUCK, 혁진): 트집과 혼란에 걸린 대짱이가 방금 쓴 돌진만 100번 넘게 골라 30분 동안 한 턴도 안 갔다"""
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "test")
+    from types import SimpleNamespace as N
+    from pokemon_ai.agent import Agent
+    from pokemon_ai.rom import R
+    mem, sb1 = build_world()
+    agent = Agent(FakeBridge(mem, sb1), workdir=tmp_path)
+    raw = bytearray(fr.BATTLE_MON_SIZE)
+    struct.pack_into("<H", raw, 0, 9)
+    struct.pack_into("<4H", raw, 0x0C, 36, 91, 45, 57)                       # TAKE DOWN, DIG, GROWL, SURF
+    raw[0x24:0x28] = bytes([14, 10, 40, 11])
+
+    def barred(torment=False, last=36, disabled=0, encored=0, encore=0, taunt=0, battler=0):
+        d = bytearray(0x1C)
+        struct.pack_into("<HH", d, 4, disabled, encored)
+        d[0x0E], d[0x13], raw[0x53] = encore, taunt, 0x80 if torment else 0
+        at = {R.DISABLE_STRUCTS + 0x1C * battler: bytes(d), R.LAST_MOVES + 2 * battler: struct.pack("<H", last)}
+        real = agent.mem.r
+        agent.mem.r = N(read=lambda a, n: at[a] if a in at else real.read(a, n))
+        mon = agent.mem._bar_moves(agent.mem.decode_battle_mon(bytes(raw)), battler, bytes(raw))
+        agent.mem.r = real
+        return [m.barred for m in mon.moves], [m.pp for m in mon.moves]
+    assert barred() == ([""] * 4, [14, 10, 40, 11])
+    assert barred(torment=True) == (["TORMENT", "", "", ""], [0, 10, 40, 11])
+    assert barred(torment=True, last=91, battler=2)[0] == ["", "TORMENT", "", ""]
+    assert barred(disabled=57)[0] == ["", "", "", "DISABLE"]
+    assert barred(encored=91, encore=3)[0] == ["ENCORE", "", "ENCORE", "ENCORE"]
+    assert barred(taunt=2)[1][2] == 0 and barred(encored=91)[0] == [""] * 4 and agent.mem._bar_moves(None, 0, bytes(raw)) is None
+
+    mon = _mon(9, 50, [36, 91, 57], hp=126, max_hp=179)
+    mon.moves[0].barred, mon.moves[0].pp = "TORMENT", 0
+    slot, note = agent._usable_move(mon.moves, [(-1, 0, "TAKE DOWN"), (30, 1, "DIG"), (50, 2, "SURF")], 0, "")
+    assert slot == 2 and "cannot be used right now (TORMENT)" in note
+    st = _overworld([mon], map_name="PokemonLeague_LoreleisRoom", bag={"Items": [("MAX ELIXIR", 1)]})
+    st.in_battle, st.battle_kind, st.battle_player = True, "trainer", mon
+    for mv in mon.moves[1:]:
+        mv.pp = 0
+    assert agent._league_pp(st) == ""                                        # 묶인 기술 때문에 PP 약을 쓰지 않는다
+    # 혼란이라도 네 번이나 똑같으면 기술 탓이다
+    me, agent._fight_slot = _mon(9, 50, [36, 91, 57], hp=126, max_hp=179), 0
+    me.confused, agent._fail_streak = True, 0
+    picks = [agent._after_no_change(me, me.moves, [(60, 0, "TAKE DOWN"), (30, 1, "DIG"), (50, 2, "SURF")], 0, "", False)[0] for _ in range(5)]
+    assert picks == [0, 0, 0, 2, 2]
+
+
 def test_wild_battle_at_low_hp_is_left_not_fought_to_the_end(tmp_path, monkeypatch):
     """피드백(game1, 무인발전소): 혼란에 걸린 VENUSAUR 가 야생 MAGNEMITE 앞에서 HP 41 -> 25 -> 8 이 될 때까지 싸움"""
     monkeypatch.setenv("ANTHROPIC_API_KEY", "test")
@@ -16050,6 +16096,43 @@ print(visit()); print(visit(met_maxie=True)[1], visit(teams_left=True)[1], visit
 """)
     assert out[0] == "('Maxie and Archie left, and Wallace gave HM07 WATERFALL', [(33, 35), (34, 35), (31, 33)])", out
     assert out[1] == "[(34, 35), (31, 33)] [(31, 33)] ('', []) [] [] ('', 10)", out
+
+
+def test_emerald_beats_the_rival_who_blocks_the_store_door():
+    """피드백 12/29 18:37~19:56 (game1/2 STUCK): 백화점 문 앞에 라이벌이 서 있는데 90분 동안 문으로만 가려 했다"""
+    out = _as_emerald(HOENN_TEAM + _FAVOR + """
+from pokemon_ai import raisers_emerald as RR
+ready = dict(hm_waterfall=True, tm_brick=True, tm_quake=True, tm_bolt=True, store_rival=False)
+def shopper(where="LilycoveCity", **kw):
+    w = favor(where, 1, "league", bag=[("X ATTACK", 14)], **{**ready, **kw}); w.money = 60000
+    w.party[1].moves += mv(127); w.badges.append("Rain"); return w
+w = shopper(); print(s.now_line("league", w)); print(s.heading(w))
+print(s.now_line("league", shopper(store_rival=True)))
+text = "RIGHT NOW (LilycoveCity): " + s.now_line("league", w)
+a._find_route = lambda t: (t, [1] if t == "your rival at x=27, y=7" else None)
+print(a._guide_target(text), any(b in "your rival at x=27, y=7" for b in a.BOSSES))
+# 문 앞의 사람: 보고서에 적힌 그대로의 목록
+near = ["person at x=22, y=16 (5 LEFT, 1 DOWN; to talk: LEFT 5, then face DOWN and press A)",
+        "your rival at x=27, y=7 (8 UP; to talk: RIGHT 4, UP 7, LEFT 4, then face UP and press A)",
+        "EXIT (door/stairs/mat) at x=27, y=6 -> LilycoveCity_DepartmentStore_1F (9 UP; no walkable path from here)",
+        "EXIT (door/stairs/mat) at x=12, y=14 -> LilycoveCity_House4 (15 LEFT, 1 UP; walk: LEFT 15, UP 1)"]
+w.nearby, went = near, []
+a.mem, a.go_and_act = N(state=lambda: w, routes={}), lambda t: went.append(t) or "talked"
+door = "LilycoveCity_DepartmentStore_1F at x=27, y=6"
+print([a._door_guard(door)[:40] for _ in range(4)], went[:1], repr(a._door_guard("LilycoveCity_House4 at x=12, y=14")))
+# 그래도 길이 없으면 다섯 번 만에 심부름을 그만두고 이야기로 돌아간다
+said = [a._no_route(door) for _ in range(6)]
+print(["dropped for now" in x for x in said], sorted(L.GAVE_UP), "X SPECIAL" in s.now_line("league", w), s.now_line("league", w)[-46:])
+print(repr(s.drop_errand(w)))
+w2 = shopper("Route121"); print(repr(s.now_line("league", w2)[:30]))
+""")
+    assert out[0] == ("get X SPECIAL for the Elite Four (it raises a stat in battle): your rival stands in front of the door: "
+                      "go_to your rival at x=27, y=7 and press A, say YES and win the battle."), out
+    assert out[1] == "set()" and "go_to LilycoveCity_DepartmentStore_1F at x=27, y=6." in out[2], out
+    assert out[3] == "your rival at x=27, y=7 True", out
+    assert out[4].count("(your rival stands right in front of") == 3 and "['your rival at x=27, y=7'] ''" in out[4], out
+    assert out[5].startswith("[False, False, False, False, True, False] ['raisers'] False ") and "EverGrandeCity_ChampionsRoom" in out[5], out
+    assert out[6] == "''" and "X SPECIAL" not in out[7], out
 
 
 def test_emerald_buys_what_raises_stats_before_the_league():

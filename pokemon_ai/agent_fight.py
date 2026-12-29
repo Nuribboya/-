@@ -229,8 +229,9 @@ class FightMixin:
             left = [x for x in scores if moves[x[1]].pp > 0]
             usable = [i for i, m in enumerate(moves) if m.pp > 0]
             if usable:
-                old, slot = moves[slot].name, (max(left)[1] if left and max(left)[0] > 0 else usable[0])
-                note = f" ({old} has no PP left, so {moves[slot].name} was used instead)"
+                old, slot = moves[slot], (max(left)[1] if left and max(left)[0] > 0 else usable[0])
+                why = f"cannot be used right now ({old.barred})" if getattr(old, "barred", "") else "has no PP left"
+                note = f" ({old.name} {why}, so {moves[slot].name} was used instead)"
         ban = getattr(self, "_fight_ban", None)
         if ban and moves and slot < len(moves) and moves[slot].name == ban[0]:
             # 피드백(game3 STUCK): HAUNTER 가 PP 0 인 DREAM EATER 를 6번 (결과도 HP 도 그대로). 아무 일도 안 일어난
@@ -303,7 +304,9 @@ class FightMixin:
         self._fail_streak = self.__dict__.get("_fail_streak", 0) + 1
         # 기술 탓이 아닌 경우. skipped = 지난번엔 기술을 고르지도 않았다 (피드백 game1: 파티 화면을 B 로 닫은 직후
         # 'DRILL PECK did not work' 로 SHOCK WAVE). 상태 이상 (피드백 game2: 마비로 쉰 턴에 EMBER 를 METAL CLAW 로)
-        if last != slot or skipped or charge or _lost_turn(me):
+        # 정말로 턴을 쉬었으면 두세 번 안에 HP 나 PP 가 달라진다. 넷이나 똑같으면 게임이 그 기술을 받아 주지 않는 것이다
+        # (피드백 19:36 game4 STUCK: 혼란 상태라 100번 넘게 '턴을 쉰 것' 으로 봤다)
+        if last != slot or skipped or charge or _lost_turn(me) and self._fail_streak < 4:
             return slot, note
         old = moves[slot].name if slot < len(moves) else ""
         if self._fail_streak >= 2 and (hit or (alt and not any(x[0] > 0 for x in scores))):

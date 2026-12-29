@@ -819,8 +819,40 @@ class WalkMixin:
             return target, key, None, ""
         return (alias, *self._find_route(alias), f"('{target}' is not on this map, so went to {alias} as the plan says) ")
 
+    def _door_guard(self, target: str) -> str:
+        """가려는 문 바로 앞에 사람이 서 있어 길이 없으면 먼저 말을 건다 (한 사람에게 세 번까지): 싸워 이기거나 이야기를 들으면 비켜 선다.
+        피드백 18:37~19:56 (에메랄드 game1/2 STUCK): 백화점 문 (27,6) 앞 (27,7) 에 라이벌이 서 있는데 90분 동안 문으로만 가려 했다"""
+        near = getattr(self.mem.state(), "nearby", None) or []
+        dest = target.split(" at x=")[0].strip().lower()
+        door = next((n for n in near if f"-> {dest} " in n.lower() and "no walkable path" in n), "")
+        m = re.search(r" at x=(\d+)(?:\.\.(\d+))?, y=(\d+)", door)
+        for n in near if m else ():
+            p = re.match(r"(.+?) at x=(\d+), y=(\d+) \(.*to talk: ", n)
+            if not p or not int(m[1]) <= int(p[2]) <= int(m[2] or m[1]) or int(p[3]) != int(m[3]) + 1:
+                continue
+            who, talks = f"{p[1]} at x={p[2]}, y={p[3]}", self.__dict__.setdefault("_guard_talks", {})
+            if talks.get(who, 0) < 3:
+                talks[who] = talks.get(who, 0) + 1
+                return f"({p[1]} stands right in front of that door, so talked to them first) " + self.go_and_act(who)
+        return ""
+
+    def _drop_errand(self) -> str:
+        """갈 길이 없는 심부름은 그만두고 이야기로 돌아간다 (에메랄드). 그만뒀으면 그 말"""
+        if R.name != "emerald":
+            return ""
+        from . import story_emerald
+        try:
+            name = story_emerald.drop_errand(self.mem.state())
+        except Exception:
+            return ""
+        return f" That errand ({name}) is dropped for now: go on with the story." if name else ""
+
     def _no_route(self, target: str) -> str:
         """길이 없을 때의 답: 어떤 목표가 있는지, 먼저 어디로 나가야 하는지"""
+        if talked := self._door_guard(target):
+            return talked
+        self._dead_ends = self.__dict__.get("_dead_ends", 0) + 1
+        dropped = self._drop_errand() if self._dead_ends % 5 == 0 else ""
         routes = getattr(self.mem, "routes", {}) or {}
         names = ", ".join(sorted(routes)[:12])
         # 피드백: 체육관 안에서 'go_to PokemonCenter' 40번. 다른 맵에 있는 곳이면 먼저 이 건물을 나가야 한다
@@ -837,7 +869,7 @@ class WalkMixin:
                     else " [exit not in Nearby]")
         except Exception:
             pass
-        return f"go_to: no route{seen} to '{target}' from here.{hint} Known targets: {names or 'none'}"
+        return f"go_to: no route{seen} to '{target}' from here.{dropped or hint} Known targets: {names or 'none'}"
 
     # ---- go_to: 걷기 ----
     FIELD_LOCKED = R.FIELD_LOCKED        # pret script.c sLockFieldControls: 문, 계단, 배틀 시작 연출, 대사 중이면 1
