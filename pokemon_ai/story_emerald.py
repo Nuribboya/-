@@ -267,7 +267,10 @@ def shop(st) -> tuple[str, int] | None:
         want.append((next((b for b in ("POKE BALL", "GREAT BALL") if b in stock), ""), 4 * left - n))
     # 피드백(game4, 110번도로 라이벌): 고급상처약 3개를 다 쓰고 지면서 $7242 의 절반을 잃었다 -> 돈이 있으면 약으로 바꿔 둔다
     goal = 10 if "PokemonLeague" in mart else 5 if st.money < 4000 else 8
-    if (n := bag_count(st, HEALS)) < goal * 0.6:
+    # 관장이 있는 마을에서는 가득 채운다. 모의전 (종길, 늪짱이 Lv35 팀): 약 3개 79%, 6개 98%
+    stage = current(st)[1]
+    boss_town = stage is not None and stage.key in entry_plan.FLOORS and stage.at[0].split("_")[0] == here.split("_")[0]
+    if (n := bag_count(st, HEALS)) < goal * (1 if boss_town else 0.6):
         want.append((next((h for h in HEALS if h in stock and PRICES[h] * 2 <= money), ""), goal - n))
     for item, n in want:
         if item and (n := min(n, money // PRICES[item])) > 0:

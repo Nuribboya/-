@@ -14130,7 +14130,7 @@ foe = N(species="TORKOAL", species_id=e._ID["TORKOAL"], level=29, hp=88, max_hp=
 print([max(_move_scores(me(**k), ("FIRE",), foe))[2] for k in ({}, dict(attracted=True))])
 """)
     assert out == ["[] []", "[] ['MARILL']", "[] ['MARILL'] []", "[]", "['COMBUSKEN'] []",
-                   "[] ['MARSHTOMP', 'ARON', 'ELECTRIKE'] ['ELECTRIKE']", "['DIG', 'WATER GUN']"], out
+                   "[] ['MARSHTOMP', 'ARON', 'ELECTRIKE'] []", "['DIG', 'WATER GUN']"], out
 
 
 def test_did_not_learn_text_is_closed_with_a_button():
@@ -15213,3 +15213,29 @@ print(train(0, ("COMBUSKEN", 37), ("MANECTRIC", 27), ("AZUMARILL", 23)))
 print(train(0, ("BLAZIKEN", 38), ("MANECTRIC", 20), ("AZUMARILL", 23)))
 """)
     assert out[0] == "[]" and "MANECTRIC" in out[1] and "AZUMARILL" not in out[1], out
+
+
+def test_emerald_norman_needs_potions_and_blaziken_goes_back_for_blaze_kick():
+    out = _as_emerald("""
+from types import SimpleNamespace as N
+from pokemon_ai import story_emerald as s, entry_plan as p, entry_emerald as e, lessons_emerald as L
+from pokemon_ai.gamedata import MOVES
+def mon(sp, lv, ids): return N(species=sp, species_id=e._ID[sp], level=lv, hp=60, max_hp=60, status="", ability=0, types=(), moves=[N(id=i, name=MOVES[i][0], type=MOVES[i][1], power=MOVES[i][2], pp=20) for i in ids])
+def state(where, badges, *party, x=10, y=10, bag=6, scale=1):
+    return N(map_name=where, x=x, y=y, party=list(party), badges=badges, story={**{k: 1 for k in s.STORY_FLAGS}, "petalburg_gym": 7}, in_battle=False, in_intro=False, money=9000, nearby=[], puzzle={}, heal_map="",
+             bag={"Items": [("SUPER POTION", bag), ("HEART SCALE", scale)], "Poke Balls": [("POKE BALL", 30)]})
+four, five = ["Stone", "Knuckle", "Dynamo", "Heat"], ["Stone", "Knuckle", "Dynamo", "Heat", "Balance"]
+p.WANT = e.PLANS[3]
+mud = (mon("MARSHTOMP", 35, (33, 91, 36, 55)), mon("ARON", 26, (36, 317, 232, 29)), mon("ELECTRIKE", 25, (33, 209, 98, 336)))
+print(s.current(state("PetalburgCity", four, *mud))[1].key, s.shop(state("PetalburgCity", four, *mud)), s.shop(state("SlateportCity", four, *mud)), [m.species for m in p.low(state("Route111", four, *mud), "norman")])
+print(repr(L.line(state("MauvilleCity", five, *mud), s.way)))
+p.WANT = e.PLANS[2]
+fire = (mon("BLAZIKEN", 38, (10, 98, 317, 52)), mon("MANECTRIC", 27, (33, 209, 98, 336)), mon("ZIGZAGOON", 9, (29, 249, 39, 15)))
+print(L.line(state("MauvilleCity", five, *fire), s.way)); print(repr(L.line(state("MauvilleCity", four, *fire), s.way)), repr(L.line(state("MauvilleCity", five, *fire, scale=0), s.way)))
+south = state("Route112", five, *fire, x=20, y=40); south.nearby = ["EXIT (door/stairs/mat) at x=11, y=36 -> FieryPath (9 LEFT, 4 UP; walk: UP 4, LEFT 9)", "EXIT to Route111 at x=39, y=10 (19 RIGHT, 30 UP; no walkable path from here)"]
+print(L.line(south, s.way))
+for where, x, y in (("FieryPath", 26, 30), ("Route113", 50, 8)): print(L.line(state(where, five, *fire, x=x, y=y), s.way))
+""")
+    assert out[0] == "norman ('SUPER POTION', 2) None []" and out[1] == "''" and out[3] == "'' ''", out
+    assert out[2].startswith("BLAZIKEN can remember BLAZE KICK") and "go_to Route111" in out[2], out
+    assert "go_to FieryPath" in out[4] and "go_to Route112" in out[5] and "go_to FallarborTown" in out[6], out

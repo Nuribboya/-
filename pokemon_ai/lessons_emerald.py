@@ -17,6 +17,10 @@ STORY_FLAGS = {"tm_dig": 0x105, "tm_brick": 0x79}
 GIFTS = {"Route114": ("Route114_FossilManiacsHouse", (3, 2), "tm_dig", "TM28 DIG"),
          "SootopolisCity": ("SootopolisCity_House1", (2, 4), "tm_brick", "TM31 BRICK BREAK")}
 WORTH = 40                       # 기술 가치가 이만큼 올라야 들른다 (두번치기 85, 머드숏 48)
+# 종길을 이기고 보라시티로 돌아왔을 때 폭풍마을까지 (왕복 14개 맵) 일부러 다녀올 만한 이득. 피드백 12/29 (game2): 민지에게 지다가 Lv38 에
+# 진화한 번치코가 Lv36 의 브레이즈킥 (55) 을 놓쳐 Lv42 까지 불꽃세례뿐이다. 머드숏 (45) 과 손바닥치기 (47) 는 지나가는 길에만
+DETOUR = 50
+DETOUR_FROM = {"MauvilleCity", "Route111", "Route112", "FieryPath", "Route113"}
 GAVE_UP: set = set()             # 세 번 해도 안 된 것: 자리나 집 이름 (agent_tutor 가 채운다)
 
 
@@ -55,6 +59,10 @@ def line(st, way) -> str:
             return f"go_to person at x={TUTOR_AT[0]}, y={TUTOR_AT[1]} and press A: he teaches a forgotten move for a HEART SCALE."
         if road := way(st, {TUTOR}):
             return f"the move tutor lives here: {road}"
+    if here in DETOUR_FROM and "Balance" in (getattr(st, "badges", None) or []) and TUTOR not in GAVE_UP and scales(st) \
+            and (todo := lessons(st)) and todo[0][0] >= DETOUR and (road := way(st, {TUTOR})) and " needs " not in road:
+        from .gamedata import MOVES
+        return f"{st.party[todo[0][1]].species} can remember {MOVES[todo[0][2]][0]} at the move tutor in Fallarbor Town: {road}"
     for outside, (house, (x, y), flag, what) in GIFTS.items():
         if here not in (outside, house) or house in GAVE_UP or st.story.get(flag):
             continue
