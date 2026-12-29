@@ -23,6 +23,9 @@ PLANS = {i + 1: tuple(F[n] for n in team.split()) for i, team in enumerate((
 HELPERS = {F["LINOONE"]: ("CUT", "ROCK SMASH"), F["AZUMARILL"]: ("SURF", "STRENGTH", "DIVE", "WATERFALL")}
 HM_JOBS = {mv: frozenset(LINES[fam]) for fam, moves in HELPERS.items() for mv in moves}
 # 공중날기는 도우미가 못 배운다: 있으면 싸우는 쪽이 (플라이곤/파비코리)
+# 도우미가 이미 배웠어도 함께 배울 싸우는 쪽 (비전머신은 없어지지 않는다). 피드백 12/29 15:32 (game3/4): 대짱이 Lv36 의 물 기술이 물대포
+# (40) 뿐인데 파도타기 (95, 자속) 는 마릴 Lv5 만 배웠다. 대짱이가 스스로 배우는 더 센 물 기술은 Lv46 (진화 후) 부터
+HM_POWER = {"SURF": frozenset(LINES[F["SWAMPERT"]])}
 HM_JOBS["FLY"] = frozenset((*LINES[F["FLYGON"]][2:], *LINES[F["ALTARIA"]]))
 
 # 맵 -> (계열들, 단계들, 걸을 줄, 이만큼 돌아도 없으면 그만둠). 모두 이야기가 지나가는 길 위에 있다

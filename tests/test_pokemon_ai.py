@@ -15304,3 +15304,27 @@ print(tunnel({(23, 4): ["UP"]}, wild=True)[0]); print(tunnel({(23, 4): ["UP"]}, 
 """)
     assert out == ["(' The Nurse healed your whole team.', 9) ('', 0)", "('broke the rock between the two people', (23, 4), 'RIGHT', 0)", "((25, 5), 'LEFT')",
                    "broke the rock between the two people, and a wild Pokemon was under it", "True True None"], out
+
+
+def test_emerald_swampert_also_learns_surf():
+    out = _as_emerald("""
+from types import SimpleNamespace as N
+from pokemon_ai import agent
+from pokemon_ai.entry_emerald import LINES, F
+from pokemon_ai.gamedata import MOVES, SPECIES
+def mv(i): n, t, p, a, pp, e = MOVES[i]; return N(id=i, name=n, type=t, power=p, pp=pp)
+def mon(sid, lv, *ids): return N(species_id=sid, species=SPECIES[sid][0], nickname="", level=lv, moves=[mv(i) for i in ids], hp=50, max_hp=50, pstats=(90, 80, 60, 80, 80))
+swamp, marill = LINES[F["SWAMPERT"]], LINES[F["AZUMARILL"]]
+a = object.__new__(agent.Agent)
+def go(*party, bag=("HM03",)):
+    st = N(party=list(party), bag={"TMs & HMs": [(b, 1) for b in bag]}, badges=["Stone"], story={}, in_battle=False, map_name="Route117")
+    want = a._hm_to_teach(st)
+    if want: hm, mid, slot, drop = a._teach_plan(st, want, "BEST"); return want, slot, party[slot].moves[drop].name if drop is not None else None
+    return want
+for sid in swamp[1:]:
+    big = mon(sid, 36, 33, 91, 36, 55)
+    print(go(big, mon(marill[0], 8, 33, 111)), go(big, mon(marill[0], 8, 57)), go(mon(sid, 36, 33, 91, 36, 57), mon(marill[0], 8, 57)) == "", go(big, bag=()) == "", go(big))
+print(go(mon(LINES[F["AGGRON"]][0], 28, 33), mon(marill[0], 8, 57)) == "")
+""")
+    line = "('SURF', 1, None) ('SURF', 0, 'WATER GUN') True True ('SURF', 0, 'WATER GUN')"
+    assert out == [line, line, "True"], out

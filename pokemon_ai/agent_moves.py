@@ -182,6 +182,15 @@ class MovesMixin:
         열림. pret start_menu.c SetUpStartMenu_SafariZone: 사파리존은 맨 위에 RETIRE 가 있어 한 칸씩 밀린다"""
         return row + str(getattr(st, "map_name", "")).startswith("SafariZone_")
 
+    def _hm_fighter(self, st, move: str):
+        """비전기술을 공격기로 배울 싸우는 포켓몬의 칸 (에메랄드 entry_emerald.HM_POWER), 없으면 None. 도우미가 먼저 배운다"""
+        jobs = self.HM_JOBS.get(move, ())
+        mid = self.HMS[move][1]
+        knows = lambda m: any(x.id == mid for x in m.moves)
+        if any(m.species_id in jobs for m in st.party) and not any(knows(m) for m in st.party):
+            return None
+        return next((i for i, m in enumerate(st.party) if m.species_id in self.HM_POWER.get(move, ()) and not knows(m)), None)
+
     def _hm_to_teach(self, st) -> str:
         """가방에 있는데 아무도 모르는 SURF / STRENGTH (배울 수 있는 포켓몬이 있을 때). 13단계 이후 파도타기/괴력이 길에
         필요하다 (pret: 홍련섬은 물길, 챔피언로드는 바위 밀기)"""
@@ -189,7 +198,8 @@ class MovesMixin:
         if R.name == "emerald":
             return next((mv for mv, (hm, mid) in self.HMS.items() if hm in tms and mv in self.HM_JOBS
                          and not any(x.id == mid for m in st.party for x in m.moves)
-                         and any(m.species_id in self.HM_JOBS[mv] for m in st.party)), "")
+                         and any(m.species_id in self.HM_JOBS[mv] for m in st.party)), "") \
+                or next((mv for mv, who in self.HM_POWER.items() if self.HMS[mv][0] in tms and self._hm_fighter(st, mv) is not None), "")
         for move, (hm, mid), species in (("SURF", self.HMS["SURF"], self.SURF_SPECIES),
                                          ("STRENGTH", self.HMS["STRENGTH"], self.STRENGTH_SPECIES),
                                          ("FLY", self.HMS["FLY"], self.FLY_SPECIES),
@@ -346,7 +356,7 @@ class MovesMixin:
                      "THUNDERBOLT": {145}, "THUNDER": {145}, "ICE BEAM": {131}, "BLIZZARD": {131, 9}}
     if R.name == "emerald":
         # 비전기술은 도우미에게만 (entry_emerald.HELPERS): 싸우는 3마리의 기술 칸을 아낀다
-        from .entry_emerald import HM_JOBS
+        from .entry_emerald import HM_JOBS, HM_POWER
         HMS = {"CUT": ("HM01", 15), "ROCK SMASH": ("HM06", 249), "SURF": ("HM03", 57), "STRENGTH": ("HM04", 70),
                "DIVE": ("HM08", 291), "WATERFALL": ("HM07", 127), "FLY": ("HM02", 19)}
         TEACH_SPECIES = {**TEACH_SPECIES, **HM_JOBS}
@@ -388,6 +398,8 @@ class MovesMixin:
 
     def _teach_who(self, st, move: str, forget: str) -> int:
         """배울 포켓몬의 파티 칸. forget 에 포켓몬 이름을 적었으면 그 포켓몬"""
+        if R.name == "emerald" and move in self.HM_POWER and (slot := self._hm_fighter(st, move)) is not None:
+            return slot
         cands = [(i, m) for i, m in enumerate(st.party) if m.species_id in self.TEACH_SPECIES[move]]
         if not cands:
             raise ValueError(f"none of your Pokemon can learn {move}")
