@@ -11,6 +11,7 @@ from functools import lru_cache
 from typing import Callable, NamedTuple
 
 from . import entry_plan, lessons_emerald, puzzles_emerald, world
+from .pathing import STEP
 from .rom import R
 
 BADGE_NAMES = ["Stone", "Knuckle", "Dynamo", "Heat", "Balance", "Feather", "Mind", "Rain"]
@@ -22,7 +23,7 @@ STORY_FLAGS = {
     "shipyard": 0x094, "goods_given": 0x095, "wally": 0x0BE, "hm_cut": 0x089, "hm_smash": 0x06B, "hm_strength": 0x06A, "hm_surf": 0x07A, "hm_fly": 0x06E,
     "hm_dive": 0x07B, "hm_waterfall": 0x138, "meteor": 0x0CF, "chimney": 0x08B, "goggles": 0x0DD, "castform": 0x097, "scope": 0x11D, "kecleon_fled": 0x127,
     "orb": 0x0D4, "exp_share": 0x110, "groudon": 0x06F, "harbor": 0x061, "submarine": 0x070, "space": 0x075, "kyogre": 0x081,
-    "stairs_free": 0xBF, "to_cave": 0x133,
+    "stairs_free": 0xBF, "to_cave": 0x133, "met_archie": 0x134, "met_maxie": 0x135, "teams_left": 0x9E,
     **lessons_emerald.STORY_FLAGS, "e4_sidney": 0x4FB, "e4_phoebe": 0x4FC, "e4_glacia": 0x4FD, "e4_drake": 0x4FE,
     # SYSTEM_FLAGS 0x860 + 0xF~: 가 본 마을 = 공중날기로 갈 수 있는 곳
     **{f"map_{town}": 0x86F + i for i, town in enumerate((
@@ -213,10 +214,26 @@ def current(st) -> tuple[int, Stage | None]:
 _HAND = ("dive", "emerge", "ride", "hole")          # Nearby 목록의 출구가 아닌 것
 
 
-def sea_spots(here: str, reach) -> set | None:
-    """다이빙하거나 올라올 수 있는 자리 중 지금 헤엄쳐 닿는 곳. 피드백 15:17 (game3 STUCK, 127번수로 바닷속): 골짜기가 벽으로 갈라져
-    있는데 모두 닿는 것으로 보고, 갈 수 없는 자리에서 올라오라고 했다"""
-    return None if reach is None else {(e.x, e.y) for e in world.world().get(here, ([], {}))[0] if e.how in ("dive", "emerge")} & set(reach)
+_SPOTS = ("dive", "emerge", "hole")
+
+
+def sea_spots(here: str, reach, at: tuple = ()) -> set | None:
+    """다이빙하거나 올라올 수 있는 자리, 밟으면 떨어지는 금 간 바닥 중 지금 닿는 곳 (다른 금 간 바닥을 밟고 가야 하는 것은 뺀다).
+    피드백 15:17 (game3 STUCK, 127번수로 바닷속): 골짜기가 벽으로 갈라져 있는데 모두 닿는 것으로 보고, 갈 수 없는 자리에서 올라오라고 했다"""
+    if reach is None:
+        return None
+    exits = [e for e in world.world().get(here, ([], {}))[0] if e.how in _SPOTS and (e.x, e.y) in reach]
+    holes = {(e.x, e.y) for e in exits if e.how == "hole"}
+
+    def clean(xy: tuple) -> bool:
+        x, y = at or xy
+        for d in reach[xy][:-1]:
+            dx, dy = STEP.get(d.rpartition("_")[2], (0, 0))
+            x, y = x + dx, y + dy
+            if (x, y) in holes:
+                return False
+        return True
+    return {(e.x, e.y) for e in exits if e.how != "hole" or clean((e.x, e.y))}
 
 
 def _open_exits(st) -> dict | None:
@@ -232,7 +249,7 @@ def _open_exits(st) -> dict | None:
     if not out and not sea:
         return None
     return {**out, **{(e.x, e.y): 0 for e in exits if e.how.startswith(_HAND)
-                      and (sea is None or e.how not in ("dive", "emerge") or (e.x, e.y) in sea)}}
+                      and (sea is None or e.how not in _SPOTS or (e.x, e.y) in sea)}}
 
 
 # 배와 케이블카는 이야기가 거기까지 가야 탈 수 있다 (pret: 브리니는 데봉 사장을 만난 뒤에야 집에 있고, 잿빛시티 행은 편지를 전한 뒤,
@@ -313,10 +330,14 @@ def heading(st) -> set:
     return {found[1]} if found and found[1] in world.world() else set()
 
 
+# 이름에 '_' 가 있어도 하늘이 보여서 날 수 있는 곳 (pret map.json MAP_TYPE_ROUTE)
+OUTDOORS = ("SkyPillar_Top", "SkyPillar_Outside")
+
+
 def fly_to(st) -> str:
     """걸어가는 것보다 훨씬 빠른, 가 본 마을. 없으면 ''. 피드백 08:21 (game4): 공중날기를 아는 파비코가 있는데 송화산에서 굴뚝산까지 걸어갔다.
     내리는 곳은 포켓몬센터 앞이라, 센터 문에서 나온 것과 같은 자리에서 길을 잰다"""
-    if "_" in st.map_name or "Feather" not in st.badges or not (goals := heading(st)):
+    if "_" in st.map_name and st.map_name not in OUTDOORS or "Feather" not in st.badges or not (goals := heading(st)):
         return ""
     have, shut = caps(st), shut_now(st)
     steps = lambda here, to, exits=None: (world.trip(here, to, have, exits, shut=shut) or (9999,))[0]
@@ -534,6 +555,12 @@ def now_line(stage_key: str, st) -> str:
     # 루네시티: 성호에게 말을 걸어야 각성의 사당 앞을 막은 노인이 비켜 선다
     if stage.key == "origin" and here == "SootopolisCity" and not st.story.get("to_cave"):
         return "go_to Steven at x=20, y=36 and press A: he leads you to the Cave of Origin."
+    # 레쿠쟈가 다녀간 뒤: 마적과 아강이 둘 다 떠나야 윤진이 폭포오르기를 준다 (pret SootopolisCity_EventScript_MaxieArchieLeave)
+    if stage.key == "waterfall" and here == "SootopolisCity" and not st.story.get("teams_left"):
+        who = "Archie" if st.story.get("met_maxie") else "Maxie"
+        return f"go_to {who} (in front of the Gym) and press A: he has something to say. Then Wallace gives you HM07."
+    if stage.key == "juan" and here == puzzles_emerald.ICE_GYM:          # 얼음은 agent_tutor._ice_floor 가 건넌다
+        return "go_to Juan and press A. He uses Water types: Electric and Grass moves are strong."
     if stage.key == "space" and st.map_name in stage.at and st.story.get("space_center", 0) >= 2:
         return "the three Team Magma members are beaten: go_to Steven and press A to battle Maxie at his side."
     if stage.key in ROOM and (line := _room_way(st, stage)):

@@ -708,7 +708,7 @@ class FireRedMemory:
                 st.facing, st.nearby = self.surroundings(group, num, x, y)
                 if R.name == "emerald":
                     st.puzzle["edges"] = set(getattr(self, "edge_spots", ()))
-                    st.puzzle["sea"] = story_emerald.sea_spots(st.map_name, getattr(self, "reach", None))
+                    st.puzzle["sea"] = story_emerald.sea_spots(st.map_name, getattr(self, "reach", None), (x, y))
                     st.puzzle["strength"] = story_emerald.strength_on(self, sb1)
                 if R.name == "emerald" and st.map_name == "FortreeCity_Gym":
                     st.puzzle["gates_shut"] = not {(15, 3), (14, 2), (16, 2)} & {(x, y), *(getattr(self, "reach", None) or {})}

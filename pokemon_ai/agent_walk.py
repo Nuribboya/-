@@ -84,7 +84,7 @@ class WalkMixin:
 
     # 화살표 바닥(MB_SPIN_*)이나 물살(MB_*_CURRENT)이 있는 맵 (pret map.bin 전부를 훑음). 밟으면 여러 칸 미끄러진다
     SPIN_MAPS = frozenset({"RocketHideout_B2F", "RocketHideout_B3F", "ViridianCity_Gym", "SeafoamIslands_B3F", "SeafoamIslands_B4F",
-                           "SeafloorCavern_Room6", "SeafloorCavern_Room7", "Route132", "Route133", "Route134"})
+                           "SeafloorCavern_Room6", "SeafloorCavern_Room7", "Route132", "Route133", "Route134", "SootopolisCity_Gym_B1F"})
 
     def _spin_map(self) -> bool:
         try:

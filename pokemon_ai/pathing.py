@@ -35,6 +35,8 @@ MB_STOP_SPINNING = 0x58
 # 칸마다 적힌 방향으로 밀려가다가 잔잔한 칸에 닿거나 앞이 막히면 선다. 피드백 15:07 (에메랄드 game3): 이걸 모르고
 # 해저동굴 물살 방을 곧장 가로지르는 길을 짜서 20분 넘게 밀려나기만 했다
 MB_CURRENT = {0x50: (1, 0), 0x51: (-1, 0), 0x52: (0, -1), 0x53: (0, 1)}
+if R.name == "emerald":                 # MB_SLIDE_*: 이 게임에서는 루네시티 체육관의 얼음 계단뿐 (남쪽으로 미끄러진다)
+    MB_CURRENT |= {0x44: (1, 0), 0x45: (-1, 0), 0x46: (0, -1), 0x47: (0, 1)}
 
 ARROW_WARPS, STEP_WARPS = R.TILE_ARROW_WARPS, R.TILE_STEP_WARPS
 # pret metatile_behaviors.h MB_IMPASSABLE_* -> 그 칸의 막힌 면 (event_object_movement.c IsMetatileDirectionallyImpassable:

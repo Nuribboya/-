@@ -252,6 +252,99 @@ class TutorMixin:
         tries["dive " + st.map_name] = tries.get("dive " + st.map_name, 0) + 1
         return ""
 
+    def _drop_through(self, st) -> str:
+        """안내의 다음 길이 금 간 바닥이면 그 칸을 밟아 아래층으로 떨어진다 (하늘기둥 4층: 한 번 떨어져야 가운데 계단에 닿는다)"""
+        from . import guide, world
+        holes = [e for e in world.world().get(st.map_name, ([], {}))[0] if e.how == "hole"]
+        tries = self.__dict__.setdefault("_step_tries", {})
+        if st.in_battle or not holes or tries.get("hole " + st.map_name, 0) >= 5:
+            return ""
+        _i, stage = guide.current(st)
+        line = guide.now_line(stage.key, st) if stage else ""
+        spot = next((e for e in holes if world.line(e) in line), None)
+        if spot is None:
+            return ""
+        self._walk_reach((spot.x, spot.y))
+        for _ in range(20):
+            if self._here() != st.map_name:
+                self.bridge.wait(60)
+                return f"stepped on the cracked floor and fell to {self._here()}"
+            if self.mem.state().in_battle:                  # 가는 길에 야생을 만난 것은 실패로 세지 않는다
+                return ""
+            self.bridge.wait(20)
+        tries["hole " + st.map_name] = tries.get("hole " + st.map_name, 0) + 1
+        return ""
+
+    def _tell_wallace(self, st) -> str:
+        """각성의 사당: 윤진이 레쿠쟈가 있는 곳을 묻는다. 답은 셋째 (SKY PILLAR), 첫째와 둘째를 고르면 다시 묻기만 한다
+        (pret CaveOfOrigin_B1F_EventScript_WheresRayquaza)"""
+        tries = self.__dict__.setdefault("_step_tries", {})
+        told = lambda: self._story_var("sootopolis") >= 3
+        if st.map_name != "CaveOfOrigin_B1F" or st.in_battle or told() or tries.get("wallace", 0) >= 5:
+            return ""
+        locked = lambda: bool(self.mem.u8(R.FIELD_LOCKED))
+        if not locked():
+            self.do_go_to("Wallace")
+            self.bridge.wait(20)
+            if not locked():
+                self.bridge.press("A", hold=6, wait=30)
+        for _ in range(150):
+            if told() and not locked():
+                return "told Wallace where Rayquaza sleeps: the SKY PILLAR"
+            if not locked():
+                break
+            self.bridge.press(self._choice_key(2), hold=6, wait=30)
+        tries["wallace"] = tries.get("wallace", 0) + 1
+        return ""
+
+    def _ice_floor(self, st) -> str:
+        """루네시티 체육관: 방마다 얇은 얼음을 한 번씩 모두 밟는다 (puzzles_emerald.ice_way). 한 걸음마다 자리를 보고, 어긋났으면 다시 푼다"""
+        from . import guide
+        from . import puzzles_emerald as P
+        tries = self.__dict__.setdefault("_step_tries", {})
+        if st.map_name != P.ICE_GYM or st.in_battle or "Rain" in st.badges or tries.get("ice", 0) >= 8 or guide._hurt(st):
+            return ""
+        spot, steps, fell = lambda: tuple(self._position()[2:]), 0, False
+        for _ in range(40):
+            self.mem.state()                                    # 밟은 칸은 금이 가 있다: 지금 바닥을 다시 읽는다
+            grid, blocked = (getattr(self.mem, "floor", None) or (None, None))[:2]
+            way = P.ice_way(grid, at := spot(), blocked) if grid else []
+            if way is None:                                     # 다 밟을 수 없게 됐으면 금 간 칸을 밟고 떨어져 처음부터 (다시 들어오면 새 얼음)
+                way = [d for d, (dx, dy) in STEP.items() if grid.inside(at[0] + dx, at[1] + dy)
+                       and grid.behavior(at[0] + dx, at[1] + dy) == P.CRACKED_ICE][:1]
+            if not way:
+                break
+            for d in way:
+                at = (at[0] + STEP[d][0], at[1] + STEP[d][1])
+                if not self._ice_step(d, at):
+                    break
+                steps += 1
+            for _k in range(12):                                # 마지막 칸을 밟으면 계단이 나타난다. 떨어지면 맵이 바뀐다
+                self.bridge.wait(10)
+                fell = self._here() != P.ICE_GYM
+                if fell or not self.mem.u8(R.FIELD_LOCKED) and _k > 4:
+                    break
+            if fell:
+                break
+        if fell or not steps:
+            tries["ice"] = tries.get("ice", 0) + 1
+        if not steps:
+            return ""
+        return "fell through the ice of the Gym: go back up and try again" if fell else "stepped on every ice tile of the Gym once and opened the stairs to Juan"
+
+    def _ice_step(self, d: str, want: tuple) -> bool:
+        """꼭 한 칸만 걷는다: 먼저 그쪽을 보고 (짧게 누르면 돌아보기만 한다), 걷는 동안 손을 뗀다. want 칸에 섰는지"""
+        spot = lambda: tuple(self._position()[2:])
+        before = spot()
+        for _ in range(4):
+            if self._facing() != d:
+                self.bridge.press(d, hold=2, wait=14)
+            self.bridge.press(d, hold=6, wait=18)
+            if spot() != before:
+                break
+            self.bridge.wait(20)
+        return spot() == want
+
     # 금탄터널의 연인 사이의 바위: 설 칸 -> 바위 쪽 (pret RusturfTunnel map.json: 바위 (24,4) 와 (24,5), 남자 (23,5), 여자 (25,4))
     TUNNEL_ROCKS = {(23, 4): "RIGHT", (25, 5): "LEFT"}
 
@@ -300,10 +393,12 @@ class TutorMixin:
         return f"({mon.species} Lv{mon.level} was put second for double battles) " if ok else ""
 
     STEVEN = {"MossdeepCity_SpaceCenter_2F": ("space", "dive"), "MossdeepCity_StevensHouse": ("dive", "kyogre"),
-              "SootopolisCity": ("origin",)}
+              # 아강을 이긴 뒤부터 레쿠쟈가 다녀갈 때까지: 저절로 시작되는 긴 장면들 (pret data/maps/*/scripts.inc OnFrame)
+              "SeafloorCavern_Room9": ("kyogre", "origin"), "Route128": ("origin",), "SkyPillar_Outside": ("rayquaza",),
+              "SkyPillar_Top": ("rayquaza", "waterfall"), "SootopolisCity": ("origin", "rayquaza", "waterfall", "juan")}
 
     def _steven_scene(self, st) -> str:
-        """우주센터 2층, 성호의 집, 루네시티: 들어가면 저절로 시작되고 배틀 셋을 거쳐 이어지는 장면. 배틀이 시작되거나 끝날 때까지 넘긴다"""
+        """우주센터 2층, 성호의 집, 128번수로, 하늘기둥, 루네시티: 들어가면 저절로 시작되고 배틀 셋을 거쳐 이어지는 장면. 배틀이 시작되거나 끝날 때까지 넘긴다"""
         from .story_emerald import current
         stage = current(st)[1]
         if st.in_battle or not stage or stage.key not in self.STEVEN.get(st.map_name, ()) or not (self._choosing() or self._held()):

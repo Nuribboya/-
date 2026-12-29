@@ -16167,6 +16167,102 @@ print(s.sea_spots("Underwater_Route127", {(29, 60): [], (3, 3): []}), s.sea_spot
     assert out[4] == "{(29, 60)} set() None", out
 
 
+def test_ice_gym_is_crossed_by_stepping_on_every_tile_once():
+    """루네시티 체육관: 얇은 얼음을 모두 한 번씩 밟아야 계단이 열리고, 두 번 밟으면 떨어진다 (pret SootopolisGymIcePerStepCallback)"""
+    out = _as_emerald(HOENN_TEAM + """
+from pokemon_ai import puzzles_emerald as P
+rows = ["#####", "#...#", "##s##", "##s##", "##oo#", "##oo#", "##s##", "##s##", "#oo##", "#oo##", "##.##", "#...#"]
+KIND = {"#": (0, 1), ".": (0, 0), "o": (P.THIN_ICE, 0), "s": (P.SHUT_STAIRS, 0), "x": (P.CRACKED_ICE, 0), "O": (0, 0)}
+IDS = {c: i + 1 for i, c in enumerate(KIND)}
+def ground(): return MapGrid(5, 12, [IDS[c] | (0x400 if KIND[c][1] else 0) for r in G.map for c in r], {i: KIND[c][0] for c, i in IDS.items()})
+G = N(map=[], at=(2, 11), face="DOWN", where=P.ICE_GYM, slip=True, keys=0)
+def fresh(): G.map, G.at, G.where = [list(r) for r in rows], (2, 11), P.ICE_GYM
+def tread(d):
+    x, y = G.at[0] + STEP[d][0], G.at[1] + STEP[d][1]
+    c = G.map[y][x]
+    if c == "#" or c == "s": return
+    G.at = (x, y)
+    if c == "x": G.where = "SootopolisCity_Gym_B1F"
+    if c == "o":
+        G.map[y][x] = "x"
+        for top, bottom in ((6, 9), (2, 5)):
+            if not any("o" in r for r in G.map[top + 2:bottom + 1]): G.map[top][2] = G.map[top + 1][2] = "O"
+def press(k, hold=6, wait=0):
+    G.keys += 1
+    if k in STEP and k != G.face: G.face = k; return      # 짧게 누르면 돌아보기만 한다
+    if k in STEP: tread(k)
+    if k in STEP and G.slip and G.at == (2, 9): G.slip = False; tread(k)      # 한 번은 두 칸을 갔다
+def state():
+    a.mem.floor = (ground(), set(), set(), 3)
+    return st(G.where, x=G.at[0], y=G.at[1], badges=["Mind"])
+a.bridge, a.mem = N(press=press, wait=lambda n: None), N(state=state, u8=lambda x: 0)
+a._position, a._facing, a._here = lambda: (0, 0, *G.at), lambda: G.face, lambda: G.where
+fresh()
+print("".join(d[0] for d in P.ice_way(ground(), G.at)), a._ice_floor(state()), G.where, G.at)
+print(repr(a._ice_floor(state())), G.slip); fresh()
+print(a._ice_floor(state()), G.where, G.at, sum(r.count("x") for r in G.map), any("o" in r for r in G.map))
+print(repr(a._ice_floor(state())), (2, 1) in ground().routes(*G.at, set()), repr(a._ice_floor(st(P.ICE_GYM, badges=["Rain"]))))
+# 닫힌 계단은 밟아도 제자리로 미끄러져 내려온다: 길로 치지 않는다
+fresh(); print((2, 1) in ground().routes(2, 11, set()), P.ice_way(ground(), (2, 10), {(2, 9)}) is not None)
+""")
+    assert out == ["UULUR fell through the ice of the Gym: go back up and try again SootopolisCity_Gym_B1F (2, 9)", "'' False",
+                   "stepped on every ice tile of the Gym once and opened the stairs to Juan SootopolisCity_Gym_1F (2, 4) 8 False", "'' True ''",
+                   "False True"], out
+
+
+def test_wallace_is_told_where_rayquaza_sleeps():
+    """각성의 사당: 세 번째 답 (SKY PILLAR) 을 골라야 이야기가 넘어간다. 첫째와 둘째는 다시 묻기만 한다"""
+    out = _as_emerald(HOENN_TEAM + """
+G = N(lock=0, text=0, menu=False, cur=0, said=[], var=2)
+def press(k, hold=6, wait=0):
+    if G.menu:
+        if k == "DOWN": G.cur += 1
+        if k == "UP": G.cur -= 1
+        if k == "A": G.said.append(G.cur); G.menu, G.text = False, 1; G.var = 3 if G.cur == 2 else G.var
+    elif G.lock and k == "A":
+        G.text -= 1
+        if G.text <= 0: G.lock, G.menu = (0, False) if G.var == 3 else (1, True)
+def talk(who): G.lock, G.text = 1, 4; return "talked"
+tasks = lambda at, n: (int.to_bytes(R.TASK_MULTICHOICE | 1, 4, "little") + bytes([1 if G.menu else 0]) + bytes(0x23)).ljust(n, b"\\0")
+a.bridge, a.do_go_to = N(press=press, wait=lambda n: None), talk
+a.mem = N(u8=lambda at: G.cur if at == R.MENU + 2 else G.lock, r=N(read=tasks), state=lambda: None)
+a._story_var = lambda k: G.var
+print(a._tell_wallace(st("CaveOfOrigin_B1F")), G.said, G.cur)
+print(repr(a._tell_wallace(st("CaveOfOrigin_B1F"))), repr(a._tell_wallace(st("CaveOfOrigin_1F"))))
+""")
+    assert out == ["told Wallace where Rayquaza sleeps: the SKY PILLAR [2] 2", "'' ''"], out
+
+
+def test_sky_pillar_is_climbed_by_falling_once_and_left_by_air():
+    """하늘기둥: 4층에서 금 간 바닥으로 한 번 떨어져야 가운데 계단에 닿는다. 꼭대기에서는 날아서 돌아간다"""
+    out = _as_emerald(HOENN_TEAM + """
+story = {**done, "petalburg_gym": 9, "jagged": 2, **{k: True for k in ("groudon", "harbor", "submarine", "space", "hm_dive", "kyogre", "to_cave", "map_SootopolisCity", "map_MossdeepCity")}, "sootopolis": 4}
+B = ["Stone", "Knuckle", "Dynamo", "Heat", "Balance", "Feather", "Mind"]
+s.caps = lambda x: ["cut", "smash", "strength", "surf", "dive"]
+R4 = "SkyPillar_4F"
+reach = {(6, 4): ["LEFT"], (7, 4): ["LEFT", "RIGHT"], (9, 4): ["LEFT", "RIGHT", "RIGHT", "RIGHT"], (5, 4): []}
+print(s.sea_spots(R4, reach, (7, 4)), s.sea_spots(R4, {(6, 4): ["RIGHT"], (7, 4): ["RIGHT"] * 2, (9, 4): ["RIGHT"] * 4}, (5, 4)))
+near = ["EXIT (door/stairs/mat) at x=11, y=1 -> Map (SkyPillar_3F; walk: UP 1)", "EXIT (door/stairs/mat) at x=3, y=1 -> Map (SkyPillar_5F; no walkable path from here)", "EXIT (door/stairs/mat) at x=7, y=1 -> Map (SkyPillar_3F; no walkable path from here)"]
+floor4 = st(R4, x=11, y=2, badges=B, story=story, nearby=near, puzzle={"edges": set(), "sea": {(6, 4)}})
+line = s.now_line("rayquaza", floor4)
+print(line)
+G = N(where=R4, walked=[])
+def walk(t): G.walked.append(t); G.where = "SkyPillar_3F"; return True
+a.mem, a.bridge, a._walk_reach, a._here = N(state=lambda: st(G.where)), N(press=lambda *k, **q: None, wait=lambda n: None), walk, lambda: G.where
+print(a._drop_through(floor4), G.walked, repr(a._drop_through(st("Route101"))))
+top = lambda **k: st("SkyPillar_Top", badges=B, story={**story, "sootopolis": 5, **k})
+print(s.fly_to(top()), s.fly_to(st("SkyPillar_5F", badges=B, story={**story, "sootopolis": 5})) == "")
+city = lambda **k: st("SootopolisCity", badges=B, heal_map="SootopolisCity", bag={"Items": [("HYPER POTION", 12)]}, story={**story, "sootopolis": 5, **k})
+print([s.now_line("waterfall", city(**k))[:14] for k in ({}, {"met_maxie": True}, {"met_maxie": True, "met_archie": True, "teams_left": True})])
+print(s.now_line("juan", st("SootopolisCity_Gym_1F", badges=B, story={**story, "sootopolis": 5}))[:22], "|", s.now_line("juan", st("SootopolisCity_Gym_B1F", badges=B, story={**story, "sootopolis": 5})))
+""")
+    assert out[0] == "{(6, 4)} {(6, 4)}", out
+    assert out[1] == "go to x=6, y=4: the cracked floor breaks and you fall to SkyPillar_3F, which is the way. (on the way to SkyPillar_Top)", out
+    assert out[2] == "stepped on the cracked floor and fell to SkyPillar_3F [(6, 4)] ''" and out[3] == "SootopolisCity True", out
+    assert out[4] == "['go_to Maxie (i', 'go_to Archie (', 'go_to Wallace ']", out
+    assert out[5] == "go_to Juan and press A | go_to SootopolisCity_Gym_1F at x=11, y=22.", out
+
+
 def test_team_magma_leaves_the_road_to_the_space_center():
     """피드백 14:36 (game1 STUCK): 마그마단이 길을 막은 도시에서 게임코너만 드나들었다"""
     out = _as_emerald(HOENN_TEAM + """

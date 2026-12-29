@@ -4,6 +4,7 @@
 - 용암마을 (민지): 온천 구멍이 1층과 지하를 오간다 -> 민지까지 남은 구멍 수를 거꾸로 계산해 둔 표에서 가까운 것을 고른다
 - 검방울시티 (은송): 팔이 달린 회전문을 밀면 돈다. 벽에 걸리면 안 돈다 -> 문 여덟 개의 방향까지 넣어 길을 찾는다
 - 등화도시 (종길): 방의 트레이너를 이기면 다음 문이 열린다 -> 왼쪽 길 (세 명) 로 간다
+- 루네시티 (아단): 방의 얇은 얼음을 한 번씩 모두 밟아야 계단이 열리고, 두 번 밟으면 아래층으로 떨어진다 -> 한붓그리기로 푼다
 출처: pret/pokeemerald data/maps/*_Gym*/{map.json,scripts.inc}, src/field_specials.c MauvilleGym*, src/rotating_gate.c
 """
 
@@ -149,6 +150,71 @@ def routes(name: str, grid: MapGrid, sx: int, sy: int, blocked: set, start_z: in
         return fortree_routes(grid, sx, sy, blocked, start_z, gates)
     walk = mauville_routes if name == "MauvilleCity_Gym" else MapGrid.routes
     return walk(grid, sx, sy, blocked, start_z=start_z)
+
+
+# pret metatile_behavior.c / field_tasks.c SootopolisGymIcePerStepCallback. 안 열린 계단은 미끄러져 내려오는 칸 (MB_SLIDE_SOUTH) 이다
+ICE_GYM = "SootopolisCity_Gym_1F"
+THIN_ICE, CRACKED_ICE, SHUT_STAIRS = 0x26, 0x27, 0x47
+
+
+def ice_way(grid: MapGrid, at: tuple, blocked: frozenset | set = frozenset()) -> list | None:
+    """다음 방의 (얼음 위면 이 방의 남은) 얇은 얼음을 한 번씩 모두 밟고 닫힌 계단 아래에서 끝나는 걸음들.
+    더 밟을 얼음이 없으면 [], 한 번씩으로는 이제 다 밟을 수 없으면 None"""
+    thin = {(x, y) for y in range(grid.h) for x in range(grid.w) if grid.behavior(x, y) == THIN_ICE and not grid.solid(x, y)}
+    near = lambda xy: [(name, (xy[0] + dx, xy[1] + dy)) for name, dx, dy in STEPS if grid.inside(xy[0] + dx, xy[1] + dy)]
+    kind = lambda xy: grid.behavior(*xy)
+
+    def spread(start: tuple, ok) -> dict:
+        seen, q = {start: []}, deque([start])
+        while q:
+            cur = q.popleft()
+            for name, xy in near(cur):
+                if xy not in seen and ok(xy):
+                    seen[xy] = [*seen[cur], name]
+                    q.append(xy)
+        return seen
+    # 마루와 열린 계단으로 얼음 바로 앞까지 (얼음 위에 서 있으면 그 자리도 앞이다)
+    walk = spread(at, lambda xy: xy not in blocked and not grid.solid(*xy) and kind(xy) not in (THIN_ICE, CRACKED_ICE, SHUT_STAIRS))
+    stuck = kind(at) == CRACKED_ICE and bool(set(spread(at, lambda xy: kind(xy) in (THIN_ICE, CRACKED_ICE))) & thin)
+    for spot in ([at] if stuck else sorted(walk, key=lambda xy: len(walk[xy]))):
+        for name, first in near(spot):
+            if first not in thin:
+                continue
+            room = set(spread(first, lambda xy: xy in thin))
+            last = next((xy for xy in room if grid.inside(xy[0], xy[1] - 1) and kind((xy[0], xy[1] - 1)) == SHUT_STAIRS), None)
+            if last and (path := _one_stroke(room, first, last)) is not None:
+                return [*walk[spot], name, *path]
+            stuck = True
+    return None if stuck else []
+
+
+def _one_stroke(room: set, first: tuple, last: tuple) -> list | None:
+    """room 의 모든 칸을 한 번씩 지나 last 에서 끝나는 걸음 (한붓그리기). 끊기거나 막다른 칸이 둘이면 바로 돌아선다"""
+    links = {c: [(name, (c[0] + dx, c[1] + dy)) for name, dx, dy in STEPS if (c[0] + dx, c[1] + dy) in room] for c in room}
+    left = [200000]
+
+    def go(cur: tuple, rest: set) -> list | None:
+        if not rest:
+            return [] if cur == last else None
+        left[0] -= 1
+        if cur == last or left[0] < 0:
+            return None
+        seen, q = {cur}, [cur]
+        while q:                                    # 남은 칸이 모두 이어져 있는지
+            for _n, xy in links[q.pop()]:
+                if xy in rest and xy not in seen:
+                    seen.add(xy)
+                    q.append(xy)
+        if len(seen) <= len(rest):
+            return None
+        free = lambda c: sum(xy in rest or xy == cur for _n, xy in links[c])
+        if any(free(c) < 2 for c in rest if c != last):
+            return None
+        for name, xy in sorted(((n, c) for n, c in links[cur] if c in rest), key=lambda nc: free(nc[1])):
+            if (path := go(xy, rest - {xy})) is not None:
+                return [name, *path]
+        return None
+    return go(first, room - {first})
 
 
 # 민지에게 가까운 구멍부터 (남은 구멍 수). 바른 길: 1층 (8,9) (0,10) (2,3) (10,6), 지하 (0,17) (0,6) (7,2) (12,12)
