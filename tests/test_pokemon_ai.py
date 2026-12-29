@@ -3888,7 +3888,7 @@ print(first(1, "DrakesRoom", [sceptile(), hariyama(), aggron()]), first(1, "Cham
 # 돈은 약 셋에 조각 하나로
 buy = lambda money, **bag: guide.league_shop(N(money=money, party=[], bag={"Items": [(k.replace("_", " "), n) for k, n in bag.items()]}), "EverGrandeCity_PokemonLeague_1F")
 print(buy(51000, FULL_HEAL=2), buy(36000, FULL_HEAL=2, REVIVE=10), buy(3000, FULL_HEAL=2, REVIVE=3, HYPER_POTION=30))
-entry_plan.LEAGUE_FLOORS = floors                    # 아직 덜 컸으면 아끼고 바로 공격한다
+entry_plan.LEAGUE_FLOORS = dict.fromkeys(floors, 60)  # 아직 덜 컸으면 아끼고 바로 공격한다
 print(turns(2, 1, [sceptile(), hariyama(), aggron()], wailord(), X_SPECIAL=4)[1])
 """)
     assert out[0].startswith("['X SPECIAL', 'X SPECIAL', 'X SPECIAL', 'LEAF BLADE', 'LEAF BLADE'] ['B', 'B', 'B'] League battle: X SPECIAL raised your SCEPTILE's Special Attack (1 of 3)"), out[0]
@@ -17196,6 +17196,7 @@ def test_emerald_trains_beside_the_league_before_the_elite_four():
     """모의전: 12/29 의 레벨로는 사천왕을 한 번에 이길 확률이 0~10%. 챔피언로드의 리그 쪽 끝에서 기준 레벨까지 키우고, 그동안 약은 아낀다"""
     out = _as_emerald(HOENN_TEAM + _FAVOR + _LEAGUE + """
 print([sorted({entry_plan.floor_of(m, "league") for m in due(hall, g).party[:3]}) for g in (1, 2, 3, 4)])
+entry_plan.LEAGUE_FLOORS = {1: 55, 2: 56, 3: 56, 4: 58}          # 규칙은 이 수로 본다
 # 방 안에서는 끝까지 싸우고, 리그 건물에서는 회복 -> 약 사기 -> 훈련. 다 키우면 문지기
 print(now("EverGrandeCity_SidneysRoom")[:12], "|", now(hall, money=30000)[:12], "|", now(hall), "|", now(hall, lv=(58, 58, 58))[:27])
 # 처음에는 리그까지 먼저 (져도 거기서 깨어난다). 그 뒤에는 건물 앞에서 동굴로
@@ -17223,7 +17224,7 @@ def lost(lv):
     return guide.GYM_LOSSES.get("EliteFour", 0), entry_plan.floor_of(t.party[0], "league")
 print(lost((52, 50, 45)), lost((58, 58, 58)), lost((58, 58, 58)), lost((60, 60, 60)), lost((62, 62, 62)))
 """)
-    assert out[0] == "[[55], [55], [52], [58]]", out[0]
+    assert out[0] == "[[52], [55], [52], [53]]", out[0]
     assert out[1].startswith("go_to Sidney | use buy with | train AGGRON and SWAMPERT and ALTARIA Lv58 before the Elite Four: go_to EverGrandeCity at x=9, y=11."), out[1]
     assert out[1].endswith("| go_to person at x=9, y=2 (t"), out[1]
     assert "(on the way to EverGrandeCity_PokemonLeague_1F) | " in out[2] and "go_to EverGrandeCity_PokemonLeague_1F at x=18, y=5. | " in out[2] and out[2].endswith("go_to VictoryRoad_1F at x=18, y=27."), out[2]
@@ -17313,6 +17314,7 @@ print(entry_plan.note(there(hall))[-45:])
 def test_emerald_moves_the_exp_share_to_who_still_needs_it():
     """다 큰 포켓몬이 학습장치를 지니고 있으면 경험치의 절반이 버려진다. 골뱃에게 약한 하리뭉은 뒤에서 큰다"""
     out = _as_emerald(HOENN_TEAM + _FAVOR + _LEAGUE + """
+entry_plan.LEAGUE_FLOORS = dict.fromkeys(range(1, 5), 55)
 t = due(hall, 1, lv=(58, 45, 46)); t.party[0].item = 182                     # 나무킹은 다 컸다
 t.party[0].moves = mv(348, 15); t.party[1].moves = mv(91, 263)               # 풀베기와 구멍파기: 필드 기술 하나씩
 keys, screen, slot = [], ["the map"], [0]
@@ -17620,8 +17622,15 @@ print(b.iu, b.jf, [m.hp for m in b.team], [m.hp for m in b.foes], b.pots, b.revi
 print(b.u.status, b.u.tox, b.u.stages, sorted(b.u.v.items(), key=str), b.blocked(b.u, 1), b.blocked(b.u, 3), b.blocked(b.u, 0))
 print(b.f.status, b.f.slp, b.f.hold, sorted(b.f.v.items(), key=str))
 print(b.sky, b.sky_left, sorted(b.screen.items()), b.foe_items, b.foe_max, b.flags, b.plan, [s.name for s in b.f.c.skills], b.u.c.stats)
-g.seats = (9, 0); g.im.put(R.BATTLER_PARTY, struct.pack("<2H", 9, 0))
-print(a._think(g.state()), a._looks_ahead(g.state()), a._ahead_report())
+# 피드백 22:05 (game2): 포켓몬 화면이 열려 있으면 파티가 화면 순서라 적힌 자리와 다르다 -> 같은 포켓몬을 찾는다
+g.im.put(R.BATTLER_PARTY, struct.pack("<2H", 4, 0)); b = a._ahead_duel(g.state()); print(b.iu, b.jf, b.u.hp, b.f.hp)
+# 싸우는 포켓몬이 파티에 없으면 (읽는 사이에 바뀐 장면) 잠깐, 세 번 이어지면 오래 쉰다
+import time
+odd = g.state(); odd.party = odd.party[2:]; rest = []
+for _ in range(3):
+    a._ahead_off, a._ahead_scene = 0, None
+    print(a._think(odd), a._looks_ahead(odd), end=" "); rest.append(round(a._ahead_off - time.monotonic()))
+print(rest, a._ahead_report())
 """)
     assert out[0] == "1 1 [0, 90, 172, 33] [0, 77, 172] 7 4 2 {'X ATTACK': 4} 8", out[0]
     assert out[1] == ("PSN 6 [6, 8, 6, 8, 6, 6, 6, 5] [('conf', 3), ('disable', [3, 2]), ('landed', 1), ('last', 1), ('seen', {0, 1}), ('torment', 1)] "
@@ -17630,7 +17639,9 @@ print(a._think(g.state()), a._looks_ahead(g.state()), a._ahead_report())
     assert out[3] == ("rain 3 [((False, 'SIDE_STATUS_REFLECT'), 2), ((True, 'SIDE_STATUS_SAFEGUARD'), 4)] 1 2 "
                       "('AI_CheckBadMove', 'AI_TryToFaint', 'AI_CheckViability', 'AI_SetupFirstTurn') {0: ('X ATTACK', 1)} "
                       "['EARTHQUAKE', 'SURF', 'AMNESIA', 'HYPERBEAM'] (106, 129, 117, 106, 147)"), out[3]
-    assert out[4].startswith("None False  | look-ahead: 0 choices, 0 battles, 0 times not what the rule says, last failure ValueError: party places (9, 0)"), out[4]
+    assert out[4] == "1 1 90 77", out[4]
+    assert out[5].startswith("None False None False None False [20, 20, 600]  | look-ahead: 0 choices, 0 battles, 0 times not what the rule says, "
+                             "last failure ValueError: party places (4, 0) do not match the battle: ALTARIA and WHISCASH"), out[5]
 
 
 def test_look_ahead_presses_what_it_chose():

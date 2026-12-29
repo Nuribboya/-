@@ -21,7 +21,7 @@ SCREENS = ((1, 0, "SIDE_STATUS_REFLECT"), (2, 2, "SIDE_STATUS_LIGHTSCREEN"), (0x
 
 class AheadMixin:
     AHEAD_SECONDS = 1.5               # 한 번 고르는 데 쓸 시간. AI 모델의 답은 6~10초 걸린다
-    AHEAD_REST, AHEAD_PAUSE = 600, 20 # 계산이 실패하면, 눌러도 안 되면 이만큼 (초) 예전 규칙으로
+    AHEAD_REST, AHEAD_PAUSE = 600, 20 # 계산이 세 번 이어서 실패하면, 한 번 실패했거나 눌러도 안 되면 이만큼 (초) 예전 규칙으로
 
     def _looks_ahead(self, st) -> bool:
         """앞을 내다보고 고를 배틀인지"""
@@ -42,8 +42,13 @@ class AheadMixin:
         seats = struct.unpack("<2H", read(R.BATTLER_PARTY, 4))
         foes = [m for m in (self.mem.decode_party_mon(box[i:i + POKEMON_SIZE]) for i in range(0, len(box), POKEMON_SIZE)) if m]
         out = (st.battle_player, st.battle_enemy)
-        if seats[0] >= len(st.party) or seats[1] >= len(foes) or st.party[seats[0]].species_id != out[0].species_id or foes[seats[1]].species_id != out[1].species_id:
-            raise ValueError(f"party places {seats} do not match the battle")
+        # 피드백 22:05 (game2, 사천왕): 자리 (4, 4) 가 파티와 안 맞아 10분 동안 꺼졌다. 배틀 중 포켓몬 화면이 열려 있는 동안에는 게임이 파티를
+        # 화면 순서로 바꿔 놓는다 (pret UpdatePartyToBattleOrder: 싸우는 포켓몬이 첫 칸) -> 적힌 자리부터 보고, 아니면 같은 포켓몬을 찾는다
+        same = lambda m, x: (m.species_id, m.level) == (x.species_id, x.level)
+        found = [next((i for i in (s, *range(len(mons))) if i < len(mons) and same(mons[i], x)), None) for s, mons, x in zip(seats, (st.party, foes), out)]
+        if None in found:
+            raise ValueError(f"party places {seats} do not match the battle: {out[0].species} and {out[1].species}")
+        seats = tuple(found)
         history = self.mem.u32(self.mem.u32(R.BATTLE_RESOURCES) + 0x18)
         sides = []
         for k, mons in enumerate((st.party, foes)):
@@ -128,8 +133,10 @@ class AheadMixin:
             b = self._ahead_duel(st)
             t = D.think_send(b, kind, j, allowed, **how) if kind else D.think(b, **how)
             n["turns"], n["games"], n["changed"] = n["turns"] + 1, n["games"] + t.games, n["changed"] + (t.move != t.base)
-        except Exception as e:
-            t, self._ahead_off = None, time.monotonic() + self.AHEAD_REST
+            self._ahead_fails = 0
+        except Exception as e:                        # 장면이 바뀌는 순간일 수 있으니 잠깐 뒤에 다시. 세 번 이어서 안 되면 오래 쉰다
+            self._ahead_fails = self.__dict__.get("_ahead_fails", 0) + 1
+            t, self._ahead_off = None, time.monotonic() + (self.AHEAD_REST if self._ahead_fails >= 3 else self.AHEAD_PAUSE)
             n["failed"] = f"{type(e).__name__}: {e}"[:160]
         if t and t.games and getattr(self, "workdir", None):      # 방송 화면이 "WIN CHANCE 61%" 로 보여 준다 (show_story.Track.status)
             put_json(self.workdir / ODDS, {"t": time.time(), "trainer": st.foe_trainer, "win": round(t.wins, 3)})
