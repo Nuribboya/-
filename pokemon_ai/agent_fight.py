@@ -48,7 +48,9 @@ class FightMixin:
                              "questions or text use press_buttons (A = yes/next, B = no).")
         from .advisor import _move_scores, types_of
         scores = _move_scores(me, types_of(foe), foe) if me and foe else []
-        done, slot, note = self._pick_move(st, moves, scores, slot, any_move)
+        raising = self.__dict__.pop("_raise_slot", None)
+        done, slot, note = (self._pick_move(st, moves, scores, slot, any_move) if raising is None
+                            else ("", raising, " (raising its power before it attacks)"))
         if done:
             return done
         slot, note = self._usable_move(moves, scores, slot, note)
@@ -110,6 +112,10 @@ class FightMixin:
         done = self._double_wait(st)
         if done:
             return done
+        if self._league_three(st):               # 모의전과 같은 차례: 살리기 -> 능력 올리기 -> 나머지
+            done = self._league_revive(st) or self._power_up(st)
+            if done or self._raise_slot is not None:
+                return done
         done = self._switch_plan(st) or self._league_revive(st) or self._league_pp(st)
         if done:
             return done
@@ -755,6 +761,9 @@ class FightMixin:
         if able and self._helper_stays(st):
             return (f"Not switching: {me.species} was trained for this Gym and hits {foe.species} super effectively, so it "
                     "keeps fighting: " + self.do_fight("BEST")), pokemon
+        if able and self._keeps_power(st):
+            return (f"Not switching: {me.species} has raised its power and would lose it, so it keeps fighting: "
+                    + self.do_fight("BEST")), pokemon
         better = better_switch(st, self._learned_factor(st)) if st.in_battle else None
         if better:
             if plain(better[0].species) not in plain(pokemon):

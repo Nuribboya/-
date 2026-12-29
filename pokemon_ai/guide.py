@@ -2605,9 +2605,11 @@ def league_shop(st, mart: str = "IndigoPlateau_PokemonCenter_1F"):
     rp, pp = PRICES["REVIVE"], PRICES[potion]
     revs = bag_count(st, ("REVIVE", "MAX REVIVE"))
     pots = bag_count(st, STRONG_POTIONS)
+    # 에메랄드의 세 마리 팀: 약 셋에 조각 하나. 모의전 (Lv56, 같은 돈으로 다섯 방): 1:1 이면 게임마다 15~48%, 3:1 이면 53~78%
+    share = 3 if R.name == "emerald" and mart in LEAGUE_MARTS else 1
     buy_r = buy_p = 0
     while True:
-        if revs + buy_r <= pots + buy_p and money >= rp:
+        if (revs + buy_r) * share <= pots + buy_p and money >= rp:
             buy_r, money = buy_r + 1, money - rp
         elif money >= pp:
             buy_p, money = buy_p + 1, money - pp

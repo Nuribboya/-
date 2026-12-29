@@ -3792,6 +3792,112 @@ print(a._hall_of_fame(end), keys)
     assert out[9] == "(Read Wallace's text: the Hall of Fame!)  ['B', 'B', 'B', 'B', 'B']", out[9]
 
 
+def test_hoenn_league_raises_power_before_it_attacks():
+    """사천왕 모의전의 규칙을 그대로: 살리기 -> 정해 둔 능력 올리기 (한 대를 버틸 때만, 아니면 약부터) -> 공격. 올린 뒤에는 바꾸지 않는다"""
+    out = _as_emerald(HOENN_TEAM + """
+import copy
+from pokemon_ai import advisor, firered as fr, guide
+from pokemon_ai.gamedata import MOVES, SPECIES
+move, kind = {v[0]: k for k, v in MOVES.items()}, {v[0]: k for k, v in SPECIES.items()}
+def real(name, lv, moves, stats, hp, ability, now=None):
+    known = [fr.Move(id=move[m], name=m, pp=MOVES[move[m]][4], power=MOVES[move[m]][2], type=MOVES[move[m]][1], accuracy=MOVES[move[m]][3]) for m in moves]
+    return fr.Mon(species_id=kind[name], species=name, nickname="", level=lv, hp=hp if now is None else now, max_hp=hp, status="", moves=known,
+                  types=list(SPECIES[kind[name]][1]), stats=stats, stages=(6,) * 8, ability=ability)
+sceptile = lambda now=None: real("SCEPTILE", 56, ["LEAF BLADE", "SLAM", "PURSUIT", "QUICK ATTACK"], (117, 94, 156, 139, 117), 161, 65, now)
+hariyama = lambda now=None: real("HARIYAMA", 55, ["DIG", "FACADE", "BRICK BREAK", "ROCK TOMB"], (156, 89, 77, 66, 89), 244, 47, now)
+aggron = lambda now=None: real("AGGRON", 54, ["IRON TAIL", "HEADBUTT", "TAKE DOWN", "ROCK TOMB"], (145, 223, 77, 89, 89), 161, 5, now)
+swampert = lambda now=None: real("SWAMPERT", 56, ["SURF", "EARTHQUAKE", "MUDDY WATER", "TAKE DOWN"], (145, 122, 89, 117, 122), 194, 67, now)
+altaria = lambda now=None: real("ALTARIA", 54, ["DRAGON DANCE", "AERIAL ACE", "TAKE DOWN", "FLY"], (100, 122, 111, 100, 139), 166, 30, now)
+wailord = lambda: real("WAILORD", 57, ["RAIN DANCE", "WATER SPOUT", "DOUBLE EDGE", "BLIZZARD"], (125, 73, 91, 125, 73), 278, 41)
+milotic = lambda: real("MILOTIC", 58, ["RECOVER", "SURF", "ICE BEAM", "TOXIC"], (92, 114, 116, 138, 167), 196, 63)
+whiscash = lambda: real("WHISCASH", 56, ["EARTHQUAKE", "SURF", "AMNESIA", "HYPER BEAM"], (109, 104, 89, 107, 101), 206, 12)
+ludicolo = lambda: real("LUDICOLO", 56, ["GIGA DRAIN", "SURF", "LEECH SEED", "DOUBLE TEAM"], (100, 100, 100, 123, 134), 172, 33)
+STAT = {"X SPECIAL": 4, "X ATTACK": 1}
+class Room:
+    def __init__(self, game, party, foe, room="ChampionsRoom", left=6, **bag):
+        entry_plan.WANT = entry_plan.SMALL[game]
+        self.party, self.me, self.foe, self.left, self.bag, self.open, self.keys = party, party[0], foe, left, dict(bag), False, []
+        self.room = "EverGrandeCity_" + room
+        a.__dict__.clear()
+        a.actions, a.mem, a.bridge = 0, self, N(press=self.press, wait=lambda n: None, read=self.read)
+        a._battle_menu_reset, a._press_move, a._open_bag_item, a._bag_open = lambda: None, self.use, self.pick, lambda: self.open
+        a.do_heal, a._note_repeats, a._after_move = self.heal, lambda *k: None, lambda *k: ""
+        a._league_revive = lambda s: ""
+    def state(self):
+        return st(self.room, party=copy.deepcopy(self.party), in_battle=True, battle_kind="trainer", foe_trainer=335, battle_player=copy.deepcopy(self.me), battle_enemy=copy.deepcopy(self.foe),
+                  bag={"Items": [(k.replace("_", " "), n) for k, n in self.bag.items() if n]}, badges=[])
+    def read(self, at, n):
+        raw = bytearray(n)
+        for i in range(self.left): raw[i * 100 + 0x56] = 9
+        return bytes(raw)
+    def u32(self, at): return 0
+    def u8(self, at): return 0
+    def press(self, key, hold=6, wait=0): self.keys.append(key); self.open = False
+    def pick(self, pocket, index, count):
+        name = self.state().bag["Items"][index][0]
+        self.bag[name.replace(" ", "_")] -= 1; self.open = True
+        stages = list(self.me.stages); stages[STAT[name]] += 1; self.me.stages = tuple(stages)
+        self.log(name)
+    def use(self, slot, wait):
+        self.me.moves[slot].pp -= 1; self.log(self.me.moves[slot].name)
+        if self.me.moves[slot].name == "DRAGON DANCE": self.me.stages = tuple(n + (k in (1, 3)) for k, n in enumerate(self.me.stages))
+    def heal(self, item): self.me.hp = self.me.max_hp; self.log("potion"); return "ok"
+    def log(self, what): self.did.append(what)
+    did = None
+def turns(n, *k, **bag):
+    g = Room(*k, **bag); g.did = []
+    said = [a.do_fight("BEST") for _ in range(n)]
+    return g, g.did, said
+# 게임1, 윤진: 특수공격을 세 번 올리고 공격한다. 도구가 없으면 바로 공격
+g, did, said = turns(5, 1, [sceptile(), hariyama(), aggron()], wailord(), X_SPECIAL=4)
+print(did, g.keys, said[0][:76])
+print(turns(2, 1, [sceptile(), hariyama(), aggron()], wailord())[1], turns(2, 1, [sceptile(), hariyama(), aggron()], wailord(), "SidneysRoom", X_SPECIAL=4)[1])
+# 한 대에 쓰러질 HP 면 약부터. 마지막 상대를 이번에 쓰러뜨릴 수 있으면 올리지 않는다
+print(turns(3, 1, [sceptile(60), hariyama(), aggron()], wailord(), X_SPECIAL=4, HYPER_POTION=9)[1])
+low = wailord(); low.hp = 40
+print(turns(1, 1, [sceptile(), hariyama(), aggron()], low, left=1, X_SPECIAL=4)[1], turns(1, 1, [sceptile(), hariyama(), aggron()], low, left=2, X_SPECIAL=4)[1])
+# 올린 뒤에는 상성이 나빠도 바꾸지 않는다 (세 번 안에 쓰러뜨릴 때만)
+g, _, _ = turns(0, 1, [sceptile(90), hariyama(), aggron()], milotic())
+g.me.stages = (6, 6, 6, 6, 9, 6, 6, 6)
+print(a._keeps_power(g.state()), a._switch_plan(g.state()), a._keeps_power(g.state(), ludicolo()), a._second_guess_switch(g.state(), "AGGRON")[0][:62])
+# 게임4: 다음 상대가 약하게 때리면 파비코리가 공짜로 들어와 용의춤을 다섯 번 춘다
+g, did, said = turns(6, 4, [altaria(), swampert(), aggron()], whiscash(), X_ATTACK=3)
+print(did, said[0][:60])
+g, _, _ = turns(0, 4, [swampert(), altaria(), aggron()], whiscash())
+who = lambda foe: getattr(a._dancer(g.state(), foe), "species", None)
+print(who(whiscash()), who(milotic()), who(wailord()))
+a._next_foe, a._party_open, a._shown_slot, a._party_cursor_fix, g.u8 = whiscash, lambda wait=False: True, lambda m, i: i, lambda *k, **q: None, lambda at: 1
+print([getattr(x, "species", x) for x in a._change_for_free(g.state())], g.keys)
+g.me.stages = (6, 8, 6, 6, 6, 6, 6, 6); print(who(whiscash()), a._change_for_free(g.state()))
+# 모델이 멀쩡할 때 약을 고르면 싸운다. 능력을 올리려고 쓰는 약은 그대로 쓴다
+g, did, _ = turns(0, 4, [swampert(150), altaria(), aggron()], whiscash(), "PhoebesRoom", HYPER_POTION=9)
+del a.do_heal
+print(a.do_heal("BEST")[:86], g.did, a._battle_heal(g.state()) == "")
+# 방마다 정해 둔 포켓몬이 맨 앞
+lead = []
+a._open_party_slot = lambda s, i: lead.append(s.party[i].species)
+a._menu_shown, a._tap, a._viewer_lead, a._second_seat = lambda: "the map", lambda *k: None, lambda s, i, x: i, lambda s: ""
+def first(game, room, party):
+    entry_plan.WANT = entry_plan.SMALL[game]; lead.clear(); here = st("EverGrandeCity_Hall4", party=party, badges=["x"] * 8); a.mem = N(state=lambda: here)
+    a._ensure_trainee_lead(True, f"EverGrandeCity_{room} at x=5, y=1"); a.__dict__.pop("_lead_retry_at", None)
+    return lead[0] if lead else party[0].species
+print(first(1, "DrakesRoom", [sceptile(), hariyama(), aggron()]), first(1, "ChampionsRoom", [hariyama(), sceptile(), aggron()]),
+      first(4, "GlaciasRoom", [altaria(), swampert(), aggron()]), first(4, "GlaciasRoom", [altaria(), swampert(0), aggron()]))
+# 돈은 약 셋에 조각 하나로
+buy = lambda money, **bag: guide.league_shop(N(money=money, bag={"Items": [(k.replace("_", " "), n) for k, n in bag.items()]}), "EverGrandeCity_PokemonLeague_1F")
+print(buy(51000, FULL_HEAL=2), buy(36000, FULL_HEAL=2, REVIVE=10), buy(3000, FULL_HEAL=2, REVIVE=3, HYPER_POTION=30))
+""")
+    assert out[0].startswith("['X SPECIAL', 'X SPECIAL', 'X SPECIAL', 'LEAF BLADE', 'LEAF BLADE'] ['B', 'B', 'B'] League battle: X SPECIAL raised your SCEPTILE's Special Attack (1 of 3)"), out[0]
+    assert out[1] == "['LEAF BLADE', 'LEAF BLADE'] ['LEAF BLADE', 'LEAF BLADE']" and out[2] == "['potion', 'X SPECIAL', 'X SPECIAL']", out[1:3]
+    assert out[3] == "['LEAF BLADE'] ['X SPECIAL']", out[3]
+    assert out[4] == "True None True Not switching: SCEPTILE has raised its power and would lose it", out[4]
+    assert out[5] == "['DRAGON DANCE', 'DRAGON DANCE', 'DRAGON DANCE', 'DRAGON DANCE', 'DRAGON DANCE', 'AERIAL ACE'] FIGHT -> DRAGON DANCE (move 1) (raising its power before it ", out[5]
+    assert out[6:9] == ["ALTARIA None None", "['ALTARIA', 'WHISCASH', 'free'] ['A', 'A', 'A']", "None None"], out[6:9]
+    assert out[9] == "Your SWAMPERT still has 150/194 HP, so the potion is saved and you fight: FIGHT -> SUR ['SURF'] True", out[9]
+    assert out[10] == "HARIYAMA SCEPTILE SWAMPERT AGGRON", out[10]
+    assert out[11] == "('REVIVE', 10) ('HYPER POTION', 30) ('REVIVE', 2)", out[11]
+
+
 def test_only_maps_with_sliding_tiles_are_walked_one_step_at_a_time():
     """지도의 물살과 화살표 칸은 SPIN_MAPS 에 적힌 맵에만 있다: 길 표에서 한쪽으로만 가는 물길 (132~134번수로) 도 그대로"""
     out = _as_emerald("""

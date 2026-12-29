@@ -211,6 +211,12 @@ class ItemsMixin:
             return self._double_wait(st) or self._fight_double(st)
         st, seat = self._patient(st)
         me = st.battle_player
+        # 사천왕전의 약은 모의전처럼 반 아래로 떨어졌거나 다음 한 대에 쓰러질 때만 (방 다섯을 이 가방 하나로 이겨야 한다)
+        asked = not self.__dict__.pop("_drink_now", False)
+        if (asked and self._league_three(st) and me is not None and me.hp >= me.max_hp * 0.6 and not me.status
+                and not self._next_hit_kills(st)):
+            self._skip_battle_heal = True
+            return f"Your {me.species} still has {me.hp}/{me.max_hp} HP, so the potion is saved and you fight: " + self.do_fight("BEST")
         if me is not None and me.hp == 0 and any(m.hp > 0 for m in st.party):
             # 피드백(game2 STUCK): 라이벌전에서 ZAPDOS 가 쓰러진 채 'heal POTION' 6번 (기절한 포켓몬엔 못 씀)
             return "Your Pokemon fainted, so it cannot be healed now: " + self.do_switch("BEST")
@@ -424,7 +430,8 @@ class ItemsMixin:
         revs = [(i, n, q) for i, (n, q) in enumerate(items) if n in ("MAX REVIVE", "REVIVE") and q > 0]
         if not revs or len(st.party) < 2:
             return ""
-        top = sorted((m.level for m in st.party), reverse=True)[:2]
+        # 에메랄드의 세 마리 팀은 셋 다 살린다 (모의전도 그랬다)
+        top = sorted((m.level for m in st.party), reverse=True)[:3 if self._league_three(st) else 2]
         same = [i for i, m in enumerate(st.party) if m.species_id == me.species_id and m.level == me.level]
         active = next((i for i in same if st.party[i].hp == me.hp), same[0] if same else 0)
         fails, foe = self.__dict__.setdefault("_use_fails", {}), getattr(st.battle_enemy, "species_id", 0)

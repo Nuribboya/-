@@ -107,6 +107,18 @@ DRILLS = {
 AVOID = {"MagmaHideout": (F["MANECTRIC"], F["ALTARIA"], F["FLYGON"])}
 # 2:2 관장: 앞의 두 마리 (첫 계열이 맨 앞, 둘째 칸은 있는 쪽부터). 모의전: 대짱이 Lv46 뒤에 파비코리 87%, 보스로라 64% / 하리뭉을 맨 앞에 두면 0%
 SEATS = {"tate": ((F["SCEPTILE"], F["SWAMPERT"], F["BLAZIKEN"]), (F["HARIYAMA"], F["ALTARIA"], F["FLYGON"], F["MANECTRIC"], F["AGGRON"]))}
+# 사천왕과 챔피언: (팀, 방) -> (맨 앞에 설 계열, {계열: (올릴 것, 몇 번)}). X 도구는 한 턴에 한 단계, 용의춤은 공격과 스피드를 함께 올린다.
+# 모의전 (상대의 기술 선택까지 pret 그대로, 셋 다 Lv56, 방마다 60~120번) 으로 고른 표. 다섯 방을 이어서 이긴 비율:
+# 게임1 3% -> 55%, 게임2 23% -> 60%, 게임3 6% -> 72%, 게임4 5% -> 60%. 적지 않은 방은 올리지 않아도 90% 넘게 이긴다
+LEAGUE_PLAN = {(team, room): (F[first], {F[who]: (what, times)}) for team, room, first, who, what, times in (
+    (1, "PhoebesRoom", "SCEPTILE", "SCEPTILE", "X SPECIAL", 1), (1, "GlaciasRoom", "HARIYAMA", "HARIYAMA", "X ATTACK", 1),
+    (1, "DrakesRoom", "HARIYAMA", "HARIYAMA", "X ATTACK", 3), (1, "ChampionsRoom", "SCEPTILE", "SCEPTILE", "X SPECIAL", 3),
+    (2, "PhoebesRoom", "MANECTRIC", "MANECTRIC", "X SPECIAL", 1), (2, "DrakesRoom", "FLYGON", "FLYGON", "X ATTACK", 1),
+    (2, "ChampionsRoom", "MANECTRIC", "MANECTRIC", "X SPECIAL", 1),
+    (3, "PhoebesRoom", "SWAMPERT", "SWAMPERT", "X ATTACK", 1), (3, "DrakesRoom", "SWAMPERT", "SWAMPERT", "X SPECIAL", 3),
+    (3, "ChampionsRoom", "MANECTRIC", "MANECTRIC", "X SPECIAL", 1),
+    (4, "PhoebesRoom", "SWAMPERT", "SWAMPERT", "X ATTACK", 1), (4, "GlaciasRoom", "SWAMPERT", "SWAMPERT", "X ATTACK", 3),
+    (4, "DrakesRoom", "SWAMPERT", "SWAMPERT", "X ATTACK", 3), (4, "ChampionsRoom", "SWAMPERT", "ALTARIA", "DRAGON DANCE", 5))}
 # 한 번 쓰면 없어지는 기술머신의 임자: 썬더볼트는 Lv45 까지 스파크뿐이고 (암페어의 SHOCK WAVE), 플라이곤은 모래지옥 말고 땅 기술을
 # 스스로 못 배운다 (114번도로의 DIG). 값 = (계열, 쓸 종, 기술 번호, 잡는 곳)
 TM_FOR = {"TM34": (F["MANECTRIC"], LINES[F["MANECTRIC"]], 351, "Route110"), "TM28": (F["FLYGON"], LINES[F["FLYGON"]], 91, "Route111")}

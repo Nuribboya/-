@@ -266,7 +266,7 @@ class BattleMixin:
         - matchup: 트레이너 배틀에서 누가 봐도 불리한 대면이면 (advisor.better_switch) 바꾼다"""
         me, foe = getattr(st, "battle_player", None), getattr(st, "battle_enemy", None)
         kind = getattr(st, "battle_kind", "") or ""
-        if not me or not foe or me.hp == 0 or foe.hp == 0 or not st.party or "double" in kind or self._trapped(st) or self._helper_stays(st):
+        if not me or not foe or me.hp == 0 or foe.hp == 0 or not st.party or "double" in kind or self._trapped(st) or self._helper_stays(st) or self._keeps_power(st):
             return None
         if "matchup" in kinds and "trainer" in kind:
             done = self._foe_asleep_swap(st, me, foe)
@@ -373,9 +373,12 @@ class BattleMixin:
         me, foe = st.battle_player, self._next_foe()
         if not me or me.hp == 0 or foe is None:
             return None
+        dancer = self._dancer(st, foe)
+        if dancer is None and self._keeps_power(st, foe) or dancer is not None and (dancer.species_id, dancer.level) == (me.species_id, me.level):
+            return None
         book = getattr(self, "bossbook", None) if in_league(st.map_name) else None
-        better = free_switch(st.party, me, foe, (lambda m: book.foe_factor(foe.species, m.species)) if book else None,
-                             self._viewer_benched)
+        better = (dancer,) if dancer else free_switch(
+            st.party, me, foe, (lambda m: book.foe_factor(foe.species, m.species)) if book else None, self._viewer_benched)
         mon, why = (better[0], "free") if better else (self._share_next(st, me, foe), "share")
         if mon is None:
             return None
@@ -464,6 +467,9 @@ class BattleMixin:
             # 마릴리 먼저 93% -> 이 관장 때문에 키운 도우미를 앞세운다
             helper = lambda m: 1.0 if entry_plan.line_of(m.species_id) in entry_plan.SUPPORT_NOW and super_eff(m) else 0.0
             seat = entry_plan.seat(st, self._stage_key(st), 0) if entry_plan.SEATS else None
+            if room and entry_plan.LEAGUE_PLAN:             # 모의전에서 그 방의 맨 앞에 세운 포켓몬
+                first = (self._room_plan(room) or (0,))[0]
+                seat = next((i for i, m in alive if entry_plan.line_of(m.species_id) == first), seat)
             slot = seat if seat is not None else max(strong, key=lambda im: (self._matchup(im[1], gtypes) + learned(im[1]) + hpf(im[1]) + helper(im[1]),
                                                im[1].level, -im[0]))[0] if strong else None
         else:
@@ -1022,7 +1028,9 @@ class BattleMixin:
         # 남기고, 상대 마지막 GROWLITHE 39/87 앞에서 짐 -> 살아 있는 포켓몬 중에서 가장 세면 쓴다
         # 피드백 14:26 (game1, 풍과 란): 뒤에 나무킹 Lv46 이 있어 앞의 하리뭉과 보스로라는 약 8개를 하나도 못 받고 쓰러졌다.
         # 2:2 관장전은 키우는 셋이 모두 버텨야 이긴다 (모의전: 약 없이 72%, 4개면 85%)
-        pair = "partner" in (st.battle_kind or "") or "double" in (st.battle_kind or "") and boss_battle(st) and entry_plan.small() and entry_plan.line_of(me.species_id) in entry_plan.WANT
+        # 사천왕도 셋이 함께 버텨야 이긴다 (모의전은 누구에게나 약을 썼다)
+        pair = "partner" in (st.battle_kind or "") or ("double" in (st.battle_kind or "") and boss_battle(st) and entry_plan.small()
+                                                       or self._league_three(st)) and entry_plan.line_of(me.species_id) in entry_plan.WANT
         if me.level < max((m.level for m in st.party if m.hp > 0), default=0) and not pair and not self._best_here(st) or not (
                 sick or any(n in HEAL_HP and q for n, q in st.bag.get("Items", []))):      # 열매 주머니의 ORAN BERRY 는 못 꺼낸다
             return ""
@@ -1036,7 +1044,7 @@ class BattleMixin:
         if foe and (foe.species_id, foe.max_hp) in self.__dict__.get("_bag_failed", set()):
             return ""             # 이 상대 앞에서 가방이 두 번 안 열림 -> 이 상대와는 그냥 싸운다
         used = getattr(self, "_battle_heals", 0)
-        if used >= self.BATTLE_HEAL_MAX:
+        if used >= (self.LEAGUE_HEALS if self._league_three(st) else self.BATTLE_HEAL_MAX):
             return ""
         self._battle_heals = used + 1
         why = f"has a status problem ({me.status})" if sick else f"HP is low ({me.hp}/{me.max_hp})"
