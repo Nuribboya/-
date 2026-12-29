@@ -13,7 +13,7 @@
 from __future__ import annotations
 
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from PIL import Image, ImageDraw
 
@@ -22,7 +22,7 @@ from .show_art import BOTS, CARD, LINE, NAVY, PANEL, RED, SOFT, WHITE, YELLOW, f
 from .rom import R
 from .show_canvas import Alerts
 from .show_panels import cut, fit, hp_color, paste, pixel_box, put, slant, text_w, wrap
-from .show_story import KINDS, Track, goal, leader, nice_name, notes
+from .show_story import KINDS, Track, champions, goal, leader, nice_name, notes
 from .show_web import PageCanvas
 
 W, H = 1080, 1920
@@ -60,8 +60,10 @@ def one_line(parts) -> str:
 def mission(k: Track) -> Head:
     """주인공이 지금 무엇을 하려는지 한마디"""
     st, me = k.st, k.name
+    if k.record and not k.boss:
+        return Head(f"{me} BEAT THE GAME!", f"Champion after {k.record}", game=k.i)
     if k.paused:
-        return Head(f"{me} BEAT THE GAME!", "It is resting now.", game=k.i) if st and st.game_clear else Head(f"{me} IS PAUSED", game=k.i)
+        return Head(f"{me} IS PAUSED", game=k.i)
     if st is None or st.in_intro:
         return Head(f"{me} STARTS A NEW GAME", "No human is playing.", game=k.i)
     if k.boss:
@@ -291,7 +293,10 @@ class Tall:
             self.telling, self.turn_at = False, t + HERO_SECONDS
         self._games(hero, moved, ms, t)
         self._race(t)
-        c.image("head", (h := self._headline(t, meter)), lambda: head(h), 0, HEAD_Y, 5)
+        h, n = self._headline(t, meter), len(self.d.tracks)
+        if len(champions(self.d.tracks)) == n > 1 and h.top == Head.top:
+            h = replace(h, top=f"ALL {n} AIs BEAT POKÉMON {R.title.upper()}")
+        c.image("head", h, lambda: head(h), 0, HEAD_Y, 5)
         self._mind(self.d.tracks[hero], t, leader(self.d.tracks) == hero)
         c.flush()
 

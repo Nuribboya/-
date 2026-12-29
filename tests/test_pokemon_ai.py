@@ -10453,6 +10453,48 @@ def test_screen_camera_goes_where_the_action_is(tmp_path):
     assert stuck[third] < 0.25 * 1800                                    # 싸움 도중에 막힌 게임이 화면을 독차지하지 않는다
 
 
+def test_screen_shows_the_final_result_when_games_are_beaten(tmp_path):
+    from pokemon_ai import show_story as ss, show_tall as tall
+    store = ss.Store(tmp_path)
+    ks = [ss.Track(i, store) for i in range(4)]
+    text = lambda pages: " ".join(p.title + " " + " ".join(p.lines) for p in pages)
+    clocks = ["81:16:40", "79:58:28", "80:07:48", "81:32:10"]
+
+    def beat(i):
+        st = _snap("IndigoPlateau_Exterior", _TURBO, 8, clear=True)
+        st.play_time = clocks[i]
+        _feed(ks[i], st)
+        ks[i].on, ks[i].paused = False, True
+    for k in ks:
+        k.on = True
+        _feed(k, _snap("Route6", _TURBO, 8))
+    ks[0].gyms = {"CeruleanCity_Gym": 7}
+    assert ks[1].record == "" and ss.champions(ks) == []
+    for i in (1, 0, 2):
+        beat(i)
+    now = ss.notes(ks, store, 0, True, None, 1)
+    assert now[0].title == "TURBO WON THE RACE!" and "GLITCH still fights" in now[0].lines[1]
+    assert now[1].lines == ["1. TURBO 79H 58M    2. SAGE 80H 07M", "3. SCOUT 81H 16M"]
+    assert "LEADS" not in text(now) and "TELL TURBO" not in text(now) and "0-7" not in text(now)     # 다 깬 게임의 옛 이야기는 안 한다
+    assert ss.leader(ks) == 1 and ss.titles(ks, store)[0].startswith("TURBO Beat Pokémon FireRed in 79h 58m!")
+    assert ks[1].status() == ("CHAMPION AFTER 79H 58M", True) and ks[1].note() == ("CHAMPION! 79H 58M", True) and ks[1].face(99) == "happy"
+    assert tall.mission(ks[1]) == tall.Head("TURBO BEAT THE GAME!", "Champion after 79H 58M", game=1)
+    beat(3)
+    done = ss.notes(ks, store, 0, False, None, 1)
+    assert done[0].title == "ALL 4 AIs BEAT FIRERED!" and done[1].title == "FINAL RESULT" and "4. GLITCH 81H 32M" in done[1].lines[1]
+    assert "WHO WINS" not in text(done) and "All 4 AIs Beat" in ss.titles(ks, store)[0]
+    cam = ss.Camera(4)
+    seen = [cam.choose(ks, t) for t in range(0, 200, 5)]
+    assert set(seen) == {0, 1, 2, 3} and sum(x != y for x, y in zip(seen, seen[1:])) == 4                  # 챔피언들을 40초씩 차례로
+    assert cam.choose(ks, 201, forced=2) == 2
+    later = _snap("Route6", _TURBO, 8, clear=True)
+    later.play_time = "95:00:00"
+    _feed(ks[1], later)
+    assert ks[1].record == "79H 58M"                                         # 이어서 놀아도 깬 기록은 그대로
+    _feed(ks[1], _snap("Route6", _TURBO, 1))
+    assert ks[1].record == "" and "1" not in ss.Store(tmp_path).d["clear"]   # 새 회차면 지운다
+
+
 def test_screen_notes_only_promise_what_works(tmp_path):
     from pokemon_ai import show_story as ss
     from pokemon_ai.viewer_requests import parse_request

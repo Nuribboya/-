@@ -190,7 +190,8 @@ class Store:
     def __init__(self, root: Path):
         self.path = Path(root) / "show" / "state.json"
         # start: 게임마다, 이 화면이 처음 봤을 때의 배지 수 (-1 = 새 게임부터 봤다). base: 그때 이미 적혀 있던 체육관 패배 횟수
-        self.d = {"news": [], "losses": {}, "wins": {}, "chat": [0, 0], "start": {}, "base": {}}
+        # clear: 게임마다 깬 시각 (게임 시계). 그 뒤에 이어서 놀아도 기록은 그대로다
+        self.d = {"news": [], "losses": {}, "wins": {}, "chat": [0, 0], "start": {}, "base": {}, "clear": {}}
         try:
             self.d.update(json.loads(self.path.read_text(encoding="utf-8")))
         except (OSError, ValueError):
@@ -222,6 +223,16 @@ class Store:
         elif g not in self.d["start"]:
             self.d["start"][g] = len(st.badges)
             self.save()
+
+    def finish(self, game: int, st) -> None:
+        g, done = str(game), self.d["clear"]
+        if st.game_clear and st.play_time and g not in done:
+            done[g] = st.play_time
+        elif not st.game_clear and g in done:                # 새 회차
+            del done[g]
+        else:
+            return
+        self.save()
 
     def sure(self, game: int, kind: str) -> bool:
         """이 보스와 몇 번 싸웠는지 정말 아는지. 판 중간부터 봤으면 그전에 라이벌이나 로켓단에게 졌는지 알 수 없다.
@@ -320,10 +331,20 @@ class Track:
         except Exception:
             return float(self.badges)
 
+    @property
+    def record(self) -> str:
+        """깬 게임의 기록 '79H 58M'. 아직이면 빈 글"""
+        if not (self.st and self.st.game_clear):
+            return ""
+        h, m = (self.store.d["clear"].get(str(self.i)) or self.st.play_time or "0:00").split(":")[:2]
+        return f"{int(h)}H {m}M"
+
     def face(self, t: float) -> str:
         if t < self.face_until:
             return self.mood
         st = self.st
+        if self.record and not self.boss:
+            return "happy"
         if self.boss:
             return "fight"
         if st and st.party and not st.in_intro and sum(m.hp for m in st.party) <= 0.2 * sum(m.max_hp for m in st.party):
@@ -335,6 +356,8 @@ class Track:
         st = self.st
         if st is None or st.in_intro:
             return "STARTING A NEW GAME", False
+        if self.record and not self.boss:
+            return f"CHAMPION AFTER {self.record}", True
         if self.boss:
             left = ""
             if st.foe_left and st.foe_left[1]:
@@ -358,8 +381,10 @@ class Track:
 
     def note(self) -> tuple[str, bool]:
         """작은 화면 이름표의 한마디"""
+        if self.record and not self.boss:
+            return f"CHAMPION! {self.record}", True
         if self.paused:
-            return ("GAME BEATEN!", True) if self.st and self.st.game_clear else ("PAUSED", False)
+            return "PAUSED", False
         if not self.on:
             return "AI OFFLINE", False
         if self.boss:
@@ -390,6 +415,7 @@ class Track:
         if not steady:                       # 한 번만 보인 값은 화면 전환 중의 엉터리일 수 있다: 두 번 연달아 같을 때만 사건으로
             return []
         self.store.meet(self.i, st, self.gyms)
+        self.store.finish(self.i, st)
         out = self._watch(st, t)
         for e in out:
             if e.kind != "catch":
@@ -487,8 +513,15 @@ class Track:
                       f"{me} won with {ev['hp']} HP left")]
 
 
+def champions(tracks: list[Track]) -> list[Track]:
+    """깬 게임들. 빨리 깬 순서"""
+    return sorted((k for k in tracks if k.record), key=lambda k: ([int(n) for n in re.findall(r"\d+", k.record)], k.i))
+
+
 def leader(tracks: list[Track]) -> int | None:
     """단독 선두 게임 (0부터). 같거나 아직 시작 전이면 None"""
+    if done := champions(tracks):
+        return done[0].i
     order = sorted(((round(k.progress, 2), k.i) for k in tracks), reverse=True)
     if not order or order[0][0] <= 0 or (len(order) > 1 and order[0][0] == order[1][0]):
         return None
@@ -539,6 +572,10 @@ class Camera:
     def choose(self, tracks: list[Track], t: float, forced: int | None = None) -> int:
         """forced: 사람이 고정했거나(C 키) 채팅이 고른 게임"""
         self.seen = [t - 60 if s is None else s for s in self.seen]
+        if forced is None and self.game >= 0 and all(k.paused and k.record for k in tracks):
+            if t - self.since >= self.HOLD:              # 모두 깼다: 챔피언들을 차례로 보여 준다
+                self.game, self.since = (self.game + 1) % len(tracks), t
+            return self.game
         heats = [self.heat(k, t) for k in tracks]
         best = max(range(len(tracks)), key=lambda i: (heats[i], -i))
         cur = self.game
@@ -585,6 +622,8 @@ def nemesis(tracks: list[Track], store: Store) -> tuple[Track, str, int] | None:
     from .highlights import LEADERS
     best = None
     for k in tracks:
+        if k.record:
+            continue
         won = {LEADERS.get(b) for b in (k.st.badges if k.st else [])}
         names = {g.split(":", 1)[1] for g in store.d["losses"] if g.startswith(f"{k.i}:")} | set(GYM_OF)
         for name in names - won:
@@ -625,8 +664,21 @@ def notes(tracks: list[Track], store: Store, now: float, chat: bool, tips: tuple
     """오른쪽 아래 칸에 돌아가며 나올 내용. now = 벽시계(초). tips = (이번 달 합계, 마지막 후원, 문구) 또는 None"""
     out = [Note(f"{len(tracks)} AIs RACE TO BEAT {R.title.upper()}" if len(tracks) > 1 else f"AN AI PLAYS {R.title.upper()}",
                 ["No human is playing.", "Who becomes Champion first?" if len(tracks) > 1 else "Can it become Champion?"], ("trophy",))]
-    top = leader(tracks)
-    if top is not None and len(tracks) > 1:
+    top, done = leader(tracks), champions(tracks)
+    if done:
+        ranks = [f"{n}. {k.name} {k.record}" for n, k in enumerate(done, 1)]
+        if len(done) < len(tracks):
+            still = [k.name for k in tracks if not k.record]
+            out = [Note(f"{done[0].name} WON THE RACE!", [f"Champion after {done[0].record}.",
+                                                         f"{' and '.join(still[-2:])} still {'fights' if len(still) == 1 else 'fight'} for the title"],
+                        ("trophy",))]
+        else:
+            out = [Note(f"ALL {len(tracks)} AIs BEAT {R.title.upper()}!" if len(tracks) > 1 else f"THE AI BEAT {R.title.upper()}!",
+                        ["No human played.", f"{done[0].name} was the fastest."] if len(tracks) > 1 else ["No human played.", f"It took {done[0].record}."],
+                        ("trophy",))]
+        if len(tracks) > 1:
+            out.append(Note("FINAL RESULT" if len(done) == len(tracks) else "RESULT SO FAR", ["    ".join(ranks[:2]), "    ".join(ranks[2:4])]))
+    elif top is not None and len(tracks) > 1:
         k = tracks[top]
         second = max((x for x in tracks if x.i != top), key=lambda x: x.progress)
         gap = k.badges - second.badges
@@ -639,11 +691,11 @@ def notes(tracks: list[Track], store: Store, now: float, chat: bool, tips: tuple
         out.append(Note(f"{k.name} vs {nice_name(boss)}: 0-{n}", [f"{n} losses so far.", "Can it ever win?"], ("robot", k.i, "dizzy")))
     if chat:
         out.append(Note("PICK THE CAMERA!", ["Type 1, 2, 3 or 4 in chat.", "The big screen follows your votes."]))
-        ask = examples(tracks[hero])
+        ask = [] if tracks[hero].record else examples(tracks[hero])
         if ask:
             out.append(Note(f"TELL {tracks[hero].name} WHAT TO DO", [f"Type: {ask[0]}"] + [f"or: {a}" for a in ask[1:]],
                             ("robot", hero, "normal")))
-    elif len(tracks) > 1:
+    elif len(tracks) > 1 and not done:
         out.append(Note("WHO WINS THE RACE?", ["  ".join(f"{k.i + 1} {k.name}" for k in tracks), "Tell us in the chat!"]))
     recent = [n for n in store.d["news"] if now - n["t"] < 6 * 3600]
     if recent:
@@ -677,6 +729,12 @@ def titles(tracks: list[Track], store: Store, chat: bool = False) -> list[str]:
     """지금 이야기로 만든 유튜브 제목 후보 (100자 안). 앞쪽 40자에 사건이 오게. chat = 채팅 투표가 켜져 있는지"""
     out, n = [], len(tracks)
     tail = f"{n} AIs Race Pokémon {R.title} 🔴 LIVE"
+    if done := champions(tracks):
+        first, took = done[0], done[0].record.lower()
+        out = [f"{first.name} Beat Pokémon {R.title} in {took}! 🏆 {tail}", f"An AI Beat Pokémon {R.title} With No Human Help 🏆 {tail}"]
+        if len(done) == n > 1:
+            out = [f"All {n} AIs Beat Pokémon {R.title}! 🏆 Fastest: {took} 🔴 LIVE", f"{n} AIs, {n} Champions 🏆 Pokémon {R.title} Beaten Without a Human 🔴 LIVE"]
+        return [x[:100] for x in out]
     foe = nemesis(tracks, store)
     if foe:
         k, boss, lost = foe
