@@ -15678,6 +15678,39 @@ print(a.do_fly("LavaridgeTown"), keys == [2, "A", "DOWN", "A"] + ["UP"] * 15 + [
                    "Flew to LavaridgeTown |  | ['LavaridgeTown'] True", "Flew to LavaridgeTown with SWABLU's FLY. True"], out
 
 
+def test_twelve_boulders_of_the_last_cavern_room_are_solved_once():
+    """해저동굴에서 아강에게 가는 마지막 방: 전에는 바위 배치 4000개를 보다 포기해, 네 판 모두 여기서 막힐 뻔했다"""
+    out = _as_emerald("""
+from pokemon_ai import boulders_hoenn as b
+from pokemon_ai.pathing import MapGrid, STEP
+rows = ["#########", "####.####", "###...###", "##OO.OO##", "##.OOO.##", "##O...O##", "##.OOO.##", "##.....##", "##.....##", "##.###.##", "##.....##", "##..@..##", "#########"]
+g = MapGrid(9, 13, [(3 << 12) | (0x400 if c == "#" else 0) for r in rows for c in r], {})
+find = lambda ch: [(x, y) for y, r in enumerate(rows) for x, c in enumerate(r) if c == ch]
+rocks, at, goal, looked = frozenset(find("O")), find("@")[0], (4, 1), []
+real = b._Room.look
+b._Room.look = lambda self, *a: looked.append(1) or real(self, *a)
+print(len(rocks), goal in g.routes(*at, rocks, start_z=3))
+n = 0
+while (plan := b.solve(g, at, rocks, {goal}, set(), 3)):
+    n += 1
+    if n == 1: first = len(looked)
+    (x, y), d = plan[0]
+    dx, dy = STEP[d]
+    assert (x, y) in g.routes(*at, rocks, start_z=3) and (x + dx, y + dy) in rocks
+    rocks, at = (rocks - {(x + dx, y + dy)}) | {(x + 2 * dx, y + 2 * dy)}, (x, y)
+print(n, plan, goal in g.routes(*at, rocks, start_z=3), first > 4000, len(looked) - first)
+# 밀리지 않은 바위는 적어 둔 답을 되풀이하지 않고 새로 푼다
+rocks, at = frozenset({(3, 7), (4, 7), (5, 7), (2, 7), (6, 7)}), (4, 8)
+one = b.solve(g, at, rocks, {goal}, set(), 3)
+(x, y), d = one[0]; dx, dy = STEP[d]
+after = (rocks - {(x + dx, y + dy)}) | {(x + 2 * dx, y + 2 * dy)}
+looked.clear(); same = b.solve(g, (x, y), after, {goal}, set(), 3); quick = len(looked)
+again = b.solve(g, (x, y), after, {goal}, set(), 3)
+print(quick, len(looked) > 3, same == one[1:], len(again) == len(same))
+""")
+    assert out == ["12 False", "9 [] True True 9", "1 True True True"], out
+
+
 def test_emerald_boulders_are_pushed_until_the_way_is_open():
     """마그마단 아지트 1층의 입구 모양: 바위 셋이 막아 걸어서 닿는 출구는 들어온 문뿐이다"""
     out = _as_emerald(HOENN_TEAM + """
@@ -15717,10 +15750,15 @@ a._walk_reach = lambda t: seen.append(t) or True
 a.mem = N(reach={(14, 15): []}, state=lambda: st("JaggedPass"), u8=lambda x: 0)
 a.bridge = N(press=push, wait=lambda n: None)
 print([a._step_on(st("JaggedPass", story={**done, "petalburg_gym": 9, "jagged": k})) for k in (0, 2, 1)], seen)
+# 해저동굴 끝: 아강은 가이오가 앞까지 가야 나타난다
+seen.clear(); a.mem.reach = {(17, 42): [], (5, 4): []}
+stage, s.current = s.current, lambda x: (0, N(key="kyogre"))
+print(a._step_on(st("SeafloorCavern_Room8")), a._step_on(st("SeafloorCavern_Room9")), seen)
+s.current = stage
 """)
     assert out == ["[((5, 3), 'LEFT'), ((4, 1), 'RIGHT'), ((5, 1), 'RIGHT')] [] None",
                    "pushed 3 boulder(s) with STRENGTH to open the way 1 True | True", "True JaggedPass",
-                   "(pushed 2, so did not go back out)  pushed 2", "['', '', ''] [(14, 15)]"], out
+                   "(pushed 2, so did not go back out)  pushed 2", "['', '', ''] [(14, 15)]", "  [(17, 42)]"], out
 
 
 def test_emerald_low_pp_means_the_same_inside_and_outside_the_hideout():
