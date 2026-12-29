@@ -95,6 +95,8 @@ def build_parser() -> argparse.ArgumentParser:
     au.add_argument("--many-windows", action="store_true", help="예전처럼 AI 마다 창을 따로 연다 (기본: 창 하나)")
     au.add_argument("play_args", nargs=argparse.REMAINDER, help="-- 뒤에 각 AI 의 play 옵션 추가")
     sub.add_parser("update", help="GitHub 에서 새 버전을 받아 pokemon_ai 폴더에 적용")
+    nr = sub.add_parser("new-run", help="지금 판들을 보관하고 처음부터 (NEW_RUN_EMERALD.bat)")
+    nr.add_argument("--root", default="pokemon_ai_run")
     fb = sub.add_parser("feedback", help="막힘/오류를 모아서 GitHub 피드백 스레드에 올림 (켜 두기)")
     fb.add_argument("--root", default="pokemon_ai_run")
     fb.add_argument("--setup", action="store_true", help="GitHub 토큰 저장")
@@ -169,6 +171,11 @@ def cmd_update(args, argv) -> int:
     from .updater import update
     update()
     return 0
+
+
+def cmd_new_run(args, argv) -> int:
+    from .new_run import run
+    return run(Path(args.root))
 
 
 def cmd_stats(args, argv) -> int:

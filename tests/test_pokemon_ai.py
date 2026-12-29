@@ -10453,6 +10453,52 @@ def test_screen_camera_goes_where_the_action_is(tmp_path):
     assert stuck[third] < 0.25 * 1800                                    # 싸움 도중에 막힌 게임이 화면을 독차지하지 않는다
 
 
+def test_new_run_puts_the_old_games_away(tmp_path):
+    """NEW_RUN_EMERALD.bat: 켜져 있으면 기다리고, 세이브와 기록만 보관하고, 교훈은 남기고, 실패하면 되돌린다"""
+    import textwrap
+    out = _as_emerald(textwrap.dedent("""
+    import json, os, shutil, sys, tempfile, time
+    from pathlib import Path
+    from pokemon_ai import autostart, new_run
+    root = Path(tempfile.mkdtemp()); home = root / "emerald"
+    def fill():
+        for n in ("emulator", "shared", "feedback", "game1", "game2", "game1_old"):
+            (home / n).mkdir(parents=True, exist_ok=True)
+        for n in ("emerald.gba", "emerald.sav", "emerald_2.sav", "emerald.resume.state", "gbaemu_session.txt"):
+            (home / "emulator" / n).write_text(n)
+        (home / "game1" / "hunts.json").write_text("{}"); (home / "shared" / "lessons.json").write_text("[]")
+    fill()
+    names = lambda p: sorted(x.name for x in p.iterdir())
+    before = names(home / "emulator")
+    print(new_run.run(root, ask=lambda q: "n"), names(home / "emulator") == before)
+    on = [True, True, False]
+    autostart.port_open = lambda port: on.pop(0) if on else False
+    beat = home / "feedback" / "beat_screen.json"; beat.write_text(json.dumps({"t": time.time()}))
+    naps = []
+    def nap(s):
+        naps.append(s)
+        if len(naps) == 4: beat.write_text(json.dumps({"t": time.time() - 80}))
+    print(new_run.run(root, ask=lambda q: " Y ", nap=nap), len(naps))
+    box = home / "old_runs" / "run1"
+    print(names(box), names(home / "emulator"), names(home))
+    print(new_run.run(root, ask=lambda q: 1 / 0))
+    fill(); real = shutil.move
+    def bad(a, b):
+        if a.endswith("game2"): raise PermissionError("in use")
+        return real(a, b)
+    shutil.move = bad
+    print(new_run.run(root, ask=lambda q: "y"), names(home / "emulator") == before, (home / "game1" / "hunts.json").exists(), names(home / "old_runs"))
+    shutil.move = real
+    print(new_run.run(root, ask=lambda q: "y"), names(home / "old_runs"))
+    """))
+    text = "\n".join(out)
+    assert "0 4" in text and "게임 창이 아직" in text and "검은 창이 아직" in text and "제자리" not in text
+    assert text.count("게임 창이 아직") == 1                                  # 기다리는 동안 같은 말을 되풀이하지 않는다
+    assert "1 True" in out
+    assert "['emerald.resume.state', 'emerald.sav', 'emerald_2.sav', 'game1', 'game2'] ['emerald.gba', 'gbaemu_session.txt'] ['emulator', 'feedback', 'game1_old', 'old_runs', 'shared']" in out
+    assert "1 True True ['run1']" in out and "0 ['run1', 'run2']" in out
+
+
 def test_screen_shows_the_final_result_when_games_are_beaten(tmp_path):
     from pokemon_ai import show_story as ss, show_tall as tall
     store = ss.Store(tmp_path)
