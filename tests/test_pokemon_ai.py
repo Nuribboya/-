@@ -15169,3 +15169,47 @@ def test_a_third_attack_is_taught_before_the_elite_four(tmp_path, monkeypatch):
     st.party = [_mon(3, 64, [15, 79, 75, 77], 189, 189)]
     st.party[0].moves[3] = _mon(3, 64, [73]).moves[0]
     assert spare_tm_plan(st)[4] == 3                                     # 수면가루가 아니라 씨뿌리기
+
+
+def test_a_trapped_pokemon_fights_instead_of_switching(tmp_path, monkeypatch, plan):
+    """피드백 12/29 (game3): 개미지옥 톱치 앞의 썬더라이 11/56 이 'switch MARSHTOMP' 만 되풀이"""
+    from pokemon_ai.advisor import trapped
+    weak, strong, foe = _mon(25, 25, [33], 11, 56), _mon(9, 34, [55], 105, 105), _mon(50, 20, [28], 40, 40)
+    weak.types, strong.types = ("Electric",), ("Water",)
+    st = _battle_state([weak, strong], "wild", active=weak, enemy=foe)
+    agent, _ = _scripted_agent(tmp_path, monkeypatch, [st])
+    fought = []
+    agent.do_fight = lambda move: fought.append(move) or "fought"
+    assert not trapped(weak, foe)
+    foe.ability = 71
+    assert trapped(weak, foe) and agent._run_from(foe) is None and agent._switch_plan(st) is None
+    assert agent.do_switch("WARTORTLE").endswith("fought") and fought == ["BEST"]
+    assert "comes back" not in str(agent._wild_plan(st, [(10, 0, "TACKLE")], weak.moves)[0])
+    bird = _mon(16, 20, [33], 40, 40)
+    bird.types = ("Normal", "Flying")
+    assert not trapped(bird, foe)
+    weak.hp = 0
+    assert not trapped(weak, foe)                                    # 쓰러지면 바꿀 수 있다
+    weak.hp, foe.ability, weak.held = 11, 0, True                    # 김밥말이, 검은눈빛
+    assert trapped(weak, foe)
+
+
+def test_emerald_only_the_pokemon_that_needs_levels_trains_before_a_gym():
+    """피드백 12/29 (game2): 영치코 Lv37 이 진화하려면 한 레벨이 필요한데 마릴리와 썬더볼트가 경험치를 나눠 가졌다"""
+    out = _as_emerald("""
+from types import SimpleNamespace as N
+from pokemon_ai import entry_plan as p, entry_emerald as e, guide
+from pokemon_ai.agent_battle import BattleMixin
+p.WANT = e.PLANS[2]; guide.GYM_LOSSES["LavaridgeTown_Gym_1F"] = 2
+class A(BattleMixin):
+    TRAIN_GAP, team = 3, "even"
+    def _stage_key(self, st): return "flannery"
+def mon(sp, lv): return N(species=sp, species_id=e._ID[sp], level=lv, hp=60, max_hp=60, status="", ability=0, types=("WATER",), moves=[N(id=33, name="TACKLE", power=35, pp=33, type="NORMAL")])
+def train(me, *team):
+    party = [mon(*t) for t in team]
+    st = N(map_name="JaggedPass", party=party, battle_player=party[me], badges=["Stone", "Dynamo"], story={"chimney": 1}, bag={}, money=0)
+    return [m.species for m in A()._trainees(st, N(level=21))]
+print(train(0, ("COMBUSKEN", 37), ("MANECTRIC", 27), ("AZUMARILL", 23)))
+print(train(0, ("BLAZIKEN", 38), ("MANECTRIC", 20), ("AZUMARILL", 23)))
+""")
+    assert out[0] == "[]" and "MANECTRIC" in out[1] and "AZUMARILL" not in out[1], out

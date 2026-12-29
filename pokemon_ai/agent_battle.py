@@ -112,6 +112,10 @@ class BattleMixin:
             if core is not None and (m.species_id, m.level) not in core:
                 continue   # 사용자: 센 3마리만 키우는 판
             out.append(m)
+        if entry_plan.DRILLS and entry_plan.drill(st, stage := self._stage_key(st)):
+            # 피드백 12/29 (game2): 번치코가 되려면 영치코가 레벨을 올려야 하는데, 야생마다 마릴리와 썬더볼트로 바꿔 경험치를 나눴다
+            low = [(m.species_id, m.level) for m in entry_plan.low(st, stage)]
+            out = [m for m in out if (m.species_id, m.level) in low] if not me or (me.species_id, me.level) not in low else []
         out = [m for m in out if entry_plan.line_of(m.species_id)] or out     # 추천 엔트리를 먼저 키운다
         # 피드백(game1): 사천왕 준비 중인데 배틀 안 훈련은 가장 낮은 VENONAT Lv29 를 내보냄 -> Lv50 4마리째가 될
         # 포켓몬 (Lv50 아래 가장 높은 쪽) 을 먼저
@@ -212,6 +216,11 @@ class BattleMixin:
         dfn = max((mult(t, mine) for t in ftypes), default=1.0) if mine else 1.0
         return off - dfn
 
+    @staticmethod
+    def _trapped(st) -> bool:
+        from .advisor import trapped
+        return trapped(getattr(st, "battle_player", None), getattr(st, "battle_enemy", None))
+
     def _just_switched_in(self, st) -> bool:
         """사용자: 3번을 냈다가 바로 4번을 내는 짓 왜 하냐 -> 교체해서(또는 쓰러져서) 들어온 포켓몬은 같은 상대 앞에서
         다시 바꾸지 않는다 (들어오자마자 또 바꾸면 한 턴을 버리고 공짜로 한 대 맞는다)"""
@@ -243,7 +252,7 @@ class BattleMixin:
         - matchup: 트레이너 배틀에서 누가 봐도 불리한 대면이면 (advisor.better_switch) 바꾼다"""
         me, foe = getattr(st, "battle_player", None), getattr(st, "battle_enemy", None)
         kind = getattr(st, "battle_kind", "") or ""
-        if not me or not foe or me.hp == 0 or foe.hp == 0 or not st.party or "double" in kind:
+        if not me or not foe or me.hp == 0 or foe.hp == 0 or not st.party or "double" in kind or self._trapped(st):
             return None
         if "matchup" in kinds and "trainer" in kind:
             done = self._foe_asleep_swap(st, me, foe)
@@ -525,14 +534,14 @@ class BattleMixin:
             if ran:
                 return f"Saving HP and PP for the way through to Indigo Plateau, so away from this wild {foe.species}: " + ran, None
         top = max(m.level for m in st.party)
-        if me.level <= top - self.TRAIN_GAP and me.hp < me.max_hp * 0.35:
+        if me.level <= top - self.TRAIN_GAP and me.hp < me.max_hp * 0.35 and not self._trapped(st):
             strong = next((m for m in st.party if m.level == top and m.hp > 0), None)
             if strong and getattr(self, "_train_back", None) != key:
                 self._train_back = key
                 return (f"{me.species} is training but its HP is low, so the strong {strong.species} comes back: "
                         + self.do_switch(f"{strong.species} Lv{strong.level}")), None
         if me.level >= top - 2 and getattr(self, "_train_key", None) != key and not self._vr_strong_lead(st) \
-                and not self._just_switched_in(st):      # 피드백(game3): 방금 들어온 SQUIRTLE 을 바로 RATTATA 로 또 바꿈
+                and not self._just_switched_in(st) and not self._trapped(st):      # 피드백(game3): 방금 들어온 SQUIRTLE 을 바로 RATTATA 로 또 바꿈
             t = self._trainees(st, foe)
             if t:
                 self._train_key = key
@@ -991,12 +1000,14 @@ class BattleMixin:
         ran = self._run_from(foe)
         if ran:
             return ran
-        return (f"RUN did not end this battle after {self._run_tries[self._run_key] - 1} tries, so fighting instead. "
+        return ("RUN cannot end this battle, so fighting instead. "
                 + self.do_fight("BEST"))
 
     def _run_from(self, foe) -> str | None:
         """도망을 고른다. 같은 상대 (HP 도 그대로) 에게 이미 3번 골랐는데 배틀이 그대로면 None: 도망이 안 되는 배틀로 보고
         싸운다. do_fight 쪽 (전설의 새) 에서는 do_run 말고 이걸 부른다 (서로 부르며 끝없이 돌았음: RecursionError)"""
+        if foe and self._trapped(self.mem.state()):
+            return None
         key = (foe.species_id, foe.level, foe.max_hp, foe.hp) if foe else None
         runs = getattr(self, "_run_tries", {}).get(key, 0) if key == getattr(self, "_run_key", None) else 0
         self._run_key, self._run_tries = key, {key: runs + 1}

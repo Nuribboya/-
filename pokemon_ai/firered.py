@@ -288,6 +288,7 @@ class Mon:
     weather: int = 0
     screens: int = 0
     attracted: bool = False  # 배틀 중에만: STATUS2_INFATUATION (16~19번 비트). 턴마다 절반은 움직이지 못한다
+    held: bool = False       # 배틀 중에만: STATUS2_WRAPPED (13~15번) 나 STATUS2_ESCAPE_PREVENTION (26번): 교체도 도망도 못 한다
     confused: bool = False   # 배틀 중에만: pret STATUS2_CONFUSION (BattlePokemon +0x50, 아래 3비트)
 
     def line(self) -> str:
@@ -536,7 +537,8 @@ class FireRedMemory:
             types=types,
             # pret struct BattlePokemon: +0x02 attack, defense, speed, spAttack, spDefense / +0x18 statStages[8] / +0x20 ability
             stats=struct.unpack_from("<5H", raw, 0x02), stages=tuple(raw[0x18:0x20]), ability=raw[0x20],
-            confused=bool(raw[0x50] & 7), attracted=bool(raw[0x52] & 0x0F), item=struct.unpack_from("<H", raw, 0x2E)[0],
+            confused=bool(raw[0x50] & 7), attracted=bool(raw[0x52] & 0x0F),
+            held=bool(raw[0x51] & 0xE0 or raw[0x53] & 0x04), item=struct.unpack_from("<H", raw, 0x2E)[0],
         )
 
     def var(self, sb1: int, var_id: int) -> int:

@@ -165,6 +165,19 @@ STAGE_RATIO = [(10, 40), (10, 35), (10, 30), (10, 25), (10, 20), (10, 15), (10, 
 ACC_RATIO = [(33, 100), (36, 100), (43, 100), (50, 100), (60, 100), (75, 100), (1, 1),
              (133, 100), (166, 100), (2, 1), (233, 100), (133, 50), (3, 1)]          # sAccuracyStageRatios
 ABILITY_LEVITATE, ABILITY_WONDER_GUARD = 26, 25
+SHADOW_TAG, MAGNET_PULL, ARENA_TRAP = 23, 42, 71
+
+
+def trapped(me, foe) -> bool:
+    """교체도 도망도 막힌 대면인지 (pret battle_main.c: B_ACTION_SWITCH 와 IsRunningFromBattleImpossible). 쓰러지면 바꿀 수 있다.
+    피드백 12/29 (game3): 개미지옥 톱치 앞에서 'switch MARSHTOMP' 만 되풀이했다 (막힌 교체는 턴도 쓰지 않는다)"""
+    if not me or not foe or not me.hp:
+        return False
+    his, types = getattr(foe, "ability", 0), {str(t).upper() for t in types_of(me)}
+    return bool(getattr(me, "held", False) or his == SHADOW_TAG or his == MAGNET_PULL and "STEEL" in types
+                or his == ARENA_TRAP and "FLYING" not in types and getattr(me, "ability", 0) != ABILITY_LEVITATE)
+
+
 FIXED = {"SONICBOOM": 20, "DRAGONRAGE": 40}           # _plain 이름
 LEVEL_DAMAGE = {"SEISMICTOSS", "NIGHTSHADE"}
 MULTI_HIT = {"DOUBLESLAP": 3, "COMET PUNCH": 3, "FURY ATTACK": 3, "PIN MISSILE": 3, "SPIKE CANNON": 3,

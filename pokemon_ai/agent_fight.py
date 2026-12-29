@@ -158,7 +158,7 @@ class FightMixin:
         others = [m for m in st.party if m.hp > 0 and not (m.species_id == me.species_id and m.level == me.level)]
         # 피드백(game2): 'You just switched ... no move that does damage ... sent out' 가 6번 -> 교체가 안 나가거나
         # 나온 포켓몬도 못 침. 같은 상대에게 이 자동 교체는 한 번만 하고, 그다음은 도망(야생)이나 _wear_down 으로
-        if key != getattr(self, "_no_dmg_key", None) and \
+        if key != getattr(self, "_no_dmg_key", None) and not self._trapped(st) and \
                 any(max((x[0] for x in _move_scores(m, ft)), default=0) > 0 for m in others):
             self._no_dmg_key = key
             self._no_dmg_switching = True
@@ -246,7 +246,7 @@ class FightMixin:
         """피드백(game3 STUCK, 칸나 방): 라프라스가 YAWN 으로 잠든 채 'fight ICE BEAM' 6번+ (상대 SLOWBRO 10/176).
         잠든 채 상태가 그대로면 깨어 있는 다른 포켓몬 (데미지 기술 있고 가장 높은 레벨) 으로 바꾼다"""
         me = st.battle_player
-        if not has_status(me, "SLP"):
+        if not has_status(me, "SLP") or self._trapped(st):
             return ""
         awake = [m for m in st.party if m.hp > 0 and not has_status(m, "SLP")
                  and not (m.species_id == me.species_id and m.level == me.level)
@@ -579,6 +579,8 @@ class FightMixin:
             return self._double_replace(st) or (
                 "In a double battle you do not switch; your Pokemon fight: " + self._fight_double(st))
         me, foe = st.battle_player, st.battle_enemy
+        if self._trapped(st):
+            return f"{foe.species} keeps {me.species} from switching out, so it fights: " + self.do_fight("BEST")
         same = [i for i, m in enumerate(st.party) if me and m.species_id == me.species_id and m.level == me.level]
         active = next((i for i in same if st.party[i].hp == me.hp), same[0] if same else 0)
         alive = [(i, m) for i, m in enumerate(st.party) if m.hp > 0 and not (same and i == active)]
