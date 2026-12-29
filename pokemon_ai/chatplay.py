@@ -161,6 +161,9 @@ class Ballot:
                                            "poll": {"id": self.poll, "yes": yes, "no": len(self.answers) - yes}})
 
 
+ODDS = "odds.json"         # AI 가 방송 화면에 알리는 것: 지금 배틀을 이길 확률
+
+
 def put_json(path: Path, data: dict) -> bool:
     """채팅 프로세스와 방송 화면이 주고받는 파일. 쓰다 만 것을 읽지 않게 바꿔치기로 쓴다"""
     for attempt in range(5):

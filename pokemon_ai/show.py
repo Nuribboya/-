@@ -16,7 +16,7 @@ import time
 from pathlib import Path
 
 from . import entry_plan, firered as fr, show_art as art, show_panels as panels
-from .chatplay import put_json
+from .chatplay import ODDS, put_json
 from .rom import R
 from .show_canvas import Alerts, Canvas
 from .show_music import Music
@@ -332,6 +332,10 @@ class Director:
             try:
                 d = json.loads((self.root / f"game{k.i + 1}" / "gym_losses.json").read_text(encoding="utf-8"))
                 k.gyms = d if isinstance(d, dict) else {}
+            except (OSError, ValueError):
+                pass
+            try:
+                k.odds = json.loads((self.root / f"game{k.i + 1}" / ODDS).read_text(encoding="utf-8"))
             except (OSError, ValueError):
                 pass
         from .costs import Ledger

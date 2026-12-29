@@ -9,6 +9,7 @@ from __future__ import annotations
 
 from . import entry_plan
 from .agent_common import *  # noqa: F401,F403
+from .chatplay import ODDS, put_json
 from .firered import BATTLE_MON_SIZE, G_BATTLE_MONS, G_ENEMY_PARTY, POKEMON_SIZE
 
 HOLDS = {142: "SITRUS", 141: "LUM", 134: "CHESTO", 200: "LEFTOVERS"}          # 배틀에서 스스로 쓰는 지닌 도구
@@ -130,6 +131,8 @@ class AheadMixin:
         except Exception as e:
             t, self._ahead_off = None, time.monotonic() + self.AHEAD_REST
             n["failed"] = f"{type(e).__name__}: {e}"[:160]
+        if t and t.games and getattr(self, "workdir", None):      # 방송 화면이 "WIN CHANCE 61%" 로 보여 준다 (show_story.Track.status)
+            put_json(self.workdir / ODDS, {"t": time.time(), "trainer": st.foe_trainer, "win": round(t.wins, 3)})
         self._ahead_scene, self._ahead_thought = scene, t
         return t
 

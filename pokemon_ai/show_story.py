@@ -296,6 +296,7 @@ class Track:
         self.asked = ""                            # 시청자 부탁에서 온 말풍선 (소리 내어 읽지 않는다)
         self.gyms: dict = {}                       # gym_losses.json
         self.plan: tuple = ((), {})                # 추천 엔트리 (entry_plan.peek)
+        self.odds: dict = {}                       # AI 가 남은 배틀을 여러 번 쳐 보고 적은 이길 확률 (agent_ahead)
         self.boss: Boss | None = None
         self.trainer, self.arena = 0, ""
         self.losses, self.wins, self.lost = 0, 0, False   # 지금 보스에게 (이 싸움 전까지) 진 / 이긴 횟수, 이번에 졌는지
@@ -339,10 +340,21 @@ class Track:
             if st.foe_left and st.foe_left[1]:
                 left = f"   {sum(m.hp > 0 for m in st.party)} VS {st.foe_left[0]} LEFT"
             count = f"   TRY {self.losses + self.wins + 1}" if self.sure else ""
+            if (win := self.win_chance()) is not None:
+                return f"BOSS: {self.boss.name}{left}   WIN CHANCE {win:.0%}", True
             return f"BOSS: {self.boss.name}{count}{left}", True
         if self.shiny:
             return "A SHINY POKÉMON!", True
         return "NEXT: " + goal(st, self.gyms, self.plan).upper(), False
+
+    def win_chance(self) -> float | None:
+        """지금 싸우는 보스를 이길 확률 (AI 가 2분 안에 계산한 것만)"""
+        o = self.odds if isinstance(self.odds, dict) else {}
+        try:
+            fresh = self.st.foe_trainer and o.get("trainer") == self.st.foe_trainer and time.time() - float(o["t"]) < 120
+            return min(1.0, max(0.0, float(o["win"]))) if fresh else None
+        except (KeyError, TypeError, ValueError):
+            return None
 
     def note(self) -> tuple[str, bool]:
         """작은 화면 이름표의 한마디"""
@@ -351,7 +363,8 @@ class Track:
         if not self.on:
             return "AI OFFLINE", False
         if self.boss:
-            return f"vs {self.boss.name}", True
+            win = self.win_chance()
+            return f"vs {self.boss.name}" + (f" {win:.0%}" if win is not None else ""), True
         if self.shiny:
             return "SHINY!", True
         return (place(self.st.map_name, short=True).upper(), False) if self.st and not self.st.in_intro else ("", False)

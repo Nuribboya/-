@@ -10187,6 +10187,12 @@ def test_screen_tells_the_story_of_a_boss(tmp_path):
     ev, = k.feed(fight, 2)
     assert (ev.kind, ev.title, ev.sub, ev.picture) == ("boss", "TURBO vs MISTY", "Try 8. 0 for 7 so far.", ("trainer", 415))
     assert k.status() == ("BOSS: MISTY   TRY 8   3 VS 2 LEFT", True) and k.note() == ("AI OFFLINE", False)
+    k.on, k.odds = True, {"t": time.time(), "trainer": 415, "win": .614}          # AI 가 남은 배틀을 쳐 보고 적은 확률
+    assert k.status() == ("BOSS: MISTY   3 VS 2 LEFT   WIN CHANCE 61%", True) and k.note() == ("vs MISTY 61%", True)
+    for old in ({"t": time.time() - 200, "trainer": 415, "win": .6}, {"t": time.time(), "trainer": 414, "win": .6}, {"t": "x", "trainer": 415}, [], None):
+        k.odds = old
+        assert k.status()[0] == "BOSS: MISTY   TRY 8   3 VS 2 LEFT" and k.note()[0] == "vs MISTY"
+    k.on = False
     ev, = _feed(k, _snap("CeruleanCity_Gym", _KO, trainer=415, foes=_MISTY), 3)
     assert (ev.kind, ev.title) == ("loss", "MISTY WINS!") and "0 for 8" in ev.sub
     assert _feed(k, _snap("CeruleanCity_PokemonCenter_1F", _TURBO), 5) == []      # 져서 끝난 싸움을 이겼다고 하지 않는다
@@ -17698,6 +17704,11 @@ print(pick([now(SWAMPERT, 30)], [now(WHISCASH, 150)], [("HYPER POTION", 9)]))
 print(pick([now(SWAMPERT, 30)], [now(WHISCASH, 20)], [("HYPER POTION", 9)]))
 print(pick([AGGRON, SWAMPERT, ALTARIA], [now(LUDICOLO, 0), WHISCASH], [], kind="next", j=1))
 print(pick([now(SWAMPERT, 0), AGGRON, ALTARIA], [WHISCASH], [("HYPER POTION", 3)], kind="send"))
+# 방송 화면에 이길 확률을 적어 둔다
+import json, pathlib, tempfile, time
+g = Arena([now(SWAMPERT, 30)], [now(WHISCASH, 150)], (0, 0), "ChampionsRoom", bag=[("HYPER POTION", 9)], items=(0, 0, 0, 0)); enter(g)
+a.AHEAD_SECONDS, a.workdir = .2, pathlib.Path(tempfile.mkdtemp()); a.__dict__.pop("_ahead_scene", None)
+a._think(g.state()); odds = json.loads((a.workdir / "odds.json").read_text()); print(odds["trainer"] == g.state().foe_trainer, odds["win"], abs(time.time() - odds["t"]) < 9)
 """)
     assert out[0] == "(('potion',), 1.0, ('potion',))" and out[1].startswith("(('move', ") and ", 1.0, " in out[1], out[:2]
-    assert out[2] == "(('next', 1, 1), 1.0, ('next', 1, 1))" and out[3].startswith("(('send', 2), "), out[2:]
+    assert out[2] == "(('next', 1, 1), 1.0, ('next', 1, 1))" and out[3].startswith("(('send', 2), ") and out[4] == "True 1.0 True", out[2:]
