@@ -15902,10 +15902,35 @@ entry_plan.hunted = lambda w, k: counted.append(k)
 a.workdir = None; a._stage_key = lambda s: "tate"
 def lap(out):
     a._grass_train = lambda *k, **kw: out
-    a._drill_job(st("Route121", x=70, y=10, party=[mon("SWAMPERT", 47, 160, 160, 57), mon("SWABLU", 33, 70, 70, 19)]))
+    a._drill_lap(st("Route121", x=70, y=10, party=[mon("SWAMPERT", 47, 160, 160, 57), mon("SWABLU", 33, 70, 70, 19)]))
 for _ in range(9): lap("LEFT 5 in the tall grass.")
 dry = len(counted)
 for _ in range(4): lap("A wild Pokemon appeared: fight it")
 print(dry, len(counted) - dry, [entry_plan.floor_of(mon(n, 33, 70, 70, 19), "tate") for n in ("SWABLU", "ARON")])
 """)
     assert out == ["3 4 [37, 42]"], out
+
+
+def test_training_battles_are_fought_through_without_asking():
+    """피드백 13:19: 훈련 중의 뻔한 야생 배틀에도 턴마다 모델에게 물었다"""
+    out = _as_emerald(HOENN_TEAM + """
+entry_plan.WANT = e.PLANS[4]; entry_plan.HUNTS.clear(); entry_plan.hunted = lambda w, k: None
+team = [mon("SWABLU", 33, 70, 75, 19), mon("SWAMPERT", 47, 160, 160, 57)]
+foe = N(species="SHUPPET", species_id=1, level=26, hp=60, max_hp=60)
+def run(turns, hurt=0, kind="wild"):
+    log = []; now = {"fight": False, "left": 0}
+    a.mem = N(state=lambda: st("Route121", x=70, y=10, party=team, in_battle=now["fight"], battle_kind=kind, battle_player=team[0], battle_enemy=foe))
+    team[0].hp = 70
+    def lap(s):
+        log.append("lap"); now.update(fight=True, left=turns); return "A wild Pokemon appeared: fight it, then go_to again."
+    def fight(m):
+        log.append("hit"); now["left"] -= 1; team[0].hp -= hurt
+        if now["left"] <= 0: now["fight"] = False
+        return "FIGHT."
+    a._drill_lap, a.do_fight, a.bridge, a._finish_evolution = lap, fight, N(wait=lambda n: None), lambda: ""
+    a._drill_job(a.mem.state())
+    return "".join(x[0] for x in log)
+print(run(2), run(1), run(9), run(9, 20), run(2, 0, "trainer"))
+entry_plan.WANT = (); print(run(1))
+""")
+    assert out == ["lhhlhh lhlh lhhhhhh lhh l", "l"], out

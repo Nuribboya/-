@@ -64,6 +64,42 @@ class CavesMixin:
         return ""
 
     def _drill_job(self, st) -> str:
+        """훈련 한 바퀴. 뻔한 야생 배틀은 모델에게 턴마다 묻지 않고 이어서 하고, 이기면 한 바퀴 더 (두 판까지).
+        피드백 13:19: 배틀 한 번에 게임 시간 2분 40초, 그중 절반 가까이가 답을 기다리는 시간이었다"""
+        out = self._drill_lap(st)
+        for i in range(2):
+            if not entry_plan.small() or "wild Pokemon appeared" not in out[-90:]:
+                break
+            fought = self._drill_battle()
+            if fought:
+                out = out.removesuffix(" fight it, then go_to again.") + fought
+            st = self.mem.state()
+            if i or st.in_battle or not fought:
+                break
+            self.bridge.wait(60)
+            self._finish_evolution()                    # 배틀 바로 뒤에 시작하는 진화를 걷기로 건드리지 않는다
+            st = self.mem.state()
+            again = self._drill_lap(st)
+            if not again:
+                break
+            out += " " + again
+        return out
+
+    def _drill_battle(self) -> str:
+        """훈련 배틀을 끝까지 (여섯 턴까지). 야생이 아니거나, 앞의 포켓몬이 절반 아래거나, 바뀌었으면 모델에게 돌려준다"""
+        said, first = [], None
+        for _ in range(6):
+            st = self.mem.state()
+            if not st.in_battle:
+                break
+            me = st.battle_player
+            if "wild" not in (st.battle_kind or "") or not me or me.hp < me.max_hp * 0.5 or first not in (None, me.species_id):
+                break
+            first = me.species_id
+            said.append(self.do_fight("BEST"))
+        return " " + " ".join(said) if said else ""
+
+    def _drill_lap(self, st) -> str:
         """관장 전 훈련 (entry_plan.DRILLS). 피드백(에메랄드 game2): 아차모 Lv13 으로 바로 원규에게 가고 있었다"""
         from .guide import _hurt
         stage = self._stage_key(st)
