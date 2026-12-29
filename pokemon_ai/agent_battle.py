@@ -180,8 +180,12 @@ class BattleMixin:
                 return max(((i, m) for i, m in enumerate(party) if m.hp > 0 and entry_plan.line_of(m.species_id)),
                            key=lambda im: im[1].level, default=(None,))[0]
             return None
+        bad = entry_plan.AVOID.get(st.map_name.split("_")[0], ()) if entry_plan.AVOID else ()
+        if bad and all(entry_plan.line_of(m.species_id) in bad for _, m in cands):
+            return max(((i, m) for i, m in enumerate(party) if m.hp > 0), key=lambda im: im[1].level, default=(None,))[0]
         if entry_plan.WANT:              # 추천 엔트리: 가장 뒤처진 포켓몬부터 (높은 쪽부터 키우면 나머지는 그대로 남는다)
-            return min(cands, key=lambda im: (not any(mv.power for mv in im[1].moves), im[1].level))[0]
+            return min(cands, key=lambda im: (not any(mv.power for mv in im[1].moves), entry_plan.line_of(im[1].species_id) in bad,
+                                              getattr(im[1], "item", 0) == entry_plan.EXP_SHARE, im[1].level))[0]
         try:
             from .advisor import mult, next_gym, types_of
             gym = next_gym(st)

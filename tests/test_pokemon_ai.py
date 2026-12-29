@@ -15750,7 +15750,17 @@ entry_plan.HUNTS["drill groudon"] = 7
 print(entry_plan.note(t).split("Lv45, ")[1])
 t.party[2].item = 0
 print(a._trainee_slot(t))
+# 훈련이 끝나고 마적에게 가는 길: 아지트에서는 썬더볼트를 앞에 세우지 않고, 밖에서는 학습장치를 지닌 쪽을 뒤에 둔다
+entry_plan.WANT = e.PLANS[3]
+t.party[1], t.party[2] = mon("AGGRON", 38, 90, 90, 33), mon("MANECTRIC", 34, 90, 90, 209)
+t.party[0].species = "SWAMPERT"; a._core = lambda x: None
+lead = lambda where: (setattr(t, "map_name", where), a._trainee_slot(t))[1]
+print(lead("MagmaHideout_2F_1R"), lead("Route121"))
+t.party[2].item = 182
+print(lead("Route121"))
+t.party[2].item, t.party[1].level = 0, 43
+print(lead("MagmaHideout_2F_1R"), lead("Route121"))
 """)
     assert out[0].startswith("expshare | go_to person at x=17, y=5") and out[1:3] == ["True", "groudon"], out
     assert out[3] == "gave the EXP. SHARE to SWABLU: it gets half of the EXP from every battle [2, 1] ['A', 'DOWN', 'DOWN', 'DOWN', 'A', 'A'] | ''", out
-    assert out[4:] == ["1", "hunts drill groudon 7/60, EXP. SHARE: SWABLU", "2"], out
+    assert out[4:] == ["1", "hunts drill groudon 7/60, EXP. SHARE: SWABLU", "2", "1 2", "1", "0 2"], out

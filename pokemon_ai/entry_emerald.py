@@ -91,6 +91,8 @@ DRILLS = {
     "groudon": ("MagmaHideout_1F", _row(8, 12, 32) + _row(14, 22, 10), 60),
     "tate": ("Route121", _row(66, 71, 9), 150),                  # Lv26~28 (평균 340), 해안시티로 떠나는 마을의 센터 바로 옆
 }
+# 이 맵들에서는 맨 앞에 세우지 않는 계열. 피드백 10:32 (game2/3): 마적에게 가는 길에도 썬더볼트가 앞에 서서 데구리에게 쓰러지고 되돌아갔다
+AVOID = {"MagmaHideout": (F["MANECTRIC"], F["ALTARIA"])}
 # 2:2 관장: 앞의 두 마리 (첫 계열이 맨 앞, 둘째 칸은 있는 쪽부터). 모의전: 대짱이 Lv46 뒤에 파비코리 87%, 보스로라 64% / 하리뭉을 맨 앞에 두면 0%
 SEATS = {"tate": ((F["SCEPTILE"], F["SWAMPERT"], F["BLAZIKEN"]), (F["HARIYAMA"], F["ALTARIA"], F["FLYGON"], F["MANECTRIC"], F["AGGRON"]))}
 # 한 번 쓰면 없어지는 기술머신의 임자: 썬더볼트는 Lv45 까지 스파크뿐이고 (암페어의 SHOCK WAVE), 플라이곤은 모래지옥 말고 땅 기술을

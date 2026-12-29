@@ -40,6 +40,7 @@ SMALL = {1: (1, GROWLITHE, MANKEY),
 # 관장에게 가기 전에 셋 모두 넘길 레벨 (단계 이름 -> 레벨). 3회차가 그때까지 모은 경험치를 셋으로 나눈 만큼이라 무리한 훈련이 아니다
 FLOORS = {"surge": 20, "erika": 26, "koga": 33}
 EXP_SHARE = 182                                    # 도구 번호 (두 게임이 같다)
+AVOID: dict = {}
 SEATS: dict = {}                                   # 에메랄드의 2:2 관장
 DRILL, DRILL_MAX = "Route7", 25       # 민화 전: 7번도로 풀숲 (Lv17~22) 을 이만큼까지만 돈다
 MARK = "entry_plan.on"                # 내용이 'small' 이면 SMALL, 아니면 PLANS (3회차에 시작한 판)
@@ -68,7 +69,7 @@ SUPPORT_NOW: tuple = ()    # 지금 함께 키우는 도우미 (supporting 이 �
 HELPERS: dict = {}         # 계열 -> 맡을 비전기술. 잡기만 하고 키우지 않는다 (에메랄드)
 NEW_GAME = ("PalletTown",)
 if R.name == "emerald":
-    from .entry_emerald import DRILLS, EVOLVES_AT, FLOORS, FLOORS_FOR, HELPERS, LINES, NAMES, NEW_GAME, PLANS, SEATS, SPOTS, SUPPORT  # noqa: F811
+    from .entry_emerald import AVOID, DRILLS, EVOLVES_AT, FLOORS, FLOORS_FOR, HELPERS, LINES, NAMES, NEW_GAME, PLANS, SEATS, SPOTS, SUPPORT  # noqa: F811
     from .entry_emerald import TM_FOR as _TM_HOENN
     SMALL, DRILL = PLANS, ""
 
