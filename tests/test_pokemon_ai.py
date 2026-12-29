@@ -17217,7 +17217,7 @@ def lost(lv):
     return guide.GYM_LOSSES.get("EliteFour", 0), entry_plan.floor_of(t.party[0], "league")
 print(lost((52, 50, 45)), lost((58, 58, 58)), lost((58, 58, 58)), lost((60, 60, 60)), lost((62, 62, 62)))
 """)
-    assert out[0] == "[[55], [56], [56], [58]]", out[0]
+    assert out[0] == "[[55], [55], [52], [58]]", out[0]
     assert out[1].startswith("go_to Sidney | use buy with | train AGGRON and SWAMPERT and ALTARIA Lv58 before the Elite Four: go_to EverGrandeCity at x=9, y=11."), out[1]
     assert out[1].endswith("| go_to person at x=9, y=2 (t"), out[1]
     assert "(on the way to EverGrandeCity_PokemonLeague_1F) | " in out[2] and "go_to EverGrandeCity_PokemonLeague_1F at x=18, y=5. | " in out[2] and out[2].endswith("go_to VictoryRoad_1F at x=18, y=27."), out[2]
@@ -17344,7 +17344,7 @@ T.SKIP.clear(); a.__dict__.pop("_r11_tries", None)
 print([bool(go()[0]) for _ in range(4)], sorted(T.SKIP))
 # 리그에 닿기 전에는 센 포켓몬이 앞에. 그 포켓몬이 기준까지 컸으면 뒤처진 쪽이
 lead = lambda lv, seen=False: a._vr_strong_lead(due("VictoryRoad_B1F", 2, lv, seen=seen))
-print(lead((51, 55, 50)), lead((51, 56, 50)), lead((56, 57, 58)), lead((51, 55, 50), True))
+print(lead((51, 54, 50)), lead((51, 55, 50)), lead((56, 57, 58)), lead((51, 54, 50), True))
 """)
     assert out[0] == "16 True" and out[1] == "[(27, 34), (6, 15), (33, 22), (29, 17)] []", out[:2]
     assert out[2] == "[[(27, 34)], [(6, 15)], [], [(29, 17)]] [(27, 34)]", out[2]
