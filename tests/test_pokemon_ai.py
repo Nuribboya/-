@@ -15239,3 +15239,32 @@ for where, x, y in (("FieryPath", 26, 30), ("Route113", 50, 8)): print(L.line(st
     assert out[0] == "norman ('SUPER POTION', 2) None []" and out[1] == "''" and out[3] == "'' ''", out
     assert out[2].startswith("BLAZIKEN can remember BLAZE KICK") and "go_to Route111" in out[2], out
     assert "go_to FieryPath" in out[4] and "go_to Route112" in out[5] and "go_to FallarborTown" in out[6], out
+
+
+def test_emerald_the_helper_stays_in_against_flannery_and_burns_are_healed():
+    """피드백 14:36 (game1): 마릴리 47/64 로 시작해 첫 턴에 화상 입은 하리뭉으로 바꾸고 졌다"""
+    out = _as_emerald("""
+from types import SimpleNamespace as N
+from pokemon_ai import story_emerald as s, entry_plan as p, entry_emerald as e, puzzles_emerald as z, agent
+from pokemon_ai.gamedata import MOVES
+def mon(sp, lv, ids, hp=60, status="", types=("NORMAL",)): return N(species=sp, species_id=e._ID[sp], level=lv, hp=hp, max_hp=60, status=status, ability=0, types=types, moves=[N(id=i, name=MOVES[i][0], type=MOVES[i][1], power=MOVES[i][2], pp=20) for i in ids])
+p.WANT, p.SUPPORT_NOW = e.PLANS[1], {e.F["AZUMARILL"]}
+up = "LavaridgeTown_Gym_1F"
+team = [mon("AZUMARILL", 18, (33, 55), hp=44), mon("HARIYAMA", 31, (91, 252), status="BRN"), mon("GROVYLE", 26, (71, 98)), mon("ARON", 27, (36, 29))]
+def state(where=up, x=12, y=12, items=(("SUPER POTION", 6),), **kw):
+    return N(**{**dict(map_name=where, x=x, y=y, party=team, badges=["Stone", "Dynamo"], story={**{k: 0 for k in s.STORY_FLAGS}, "pokedex": 1, "starter": 1, "meteor": 1, "chimney": 1, "petalburg_gym": 2}, in_battle=False, in_intro=False,
+             bag={"Items": list(items), "Poke Balls": [("POKE BALL", 30)]}, money=500, puzzle={}, heal_map="LavaridgeTown", nearby=["EXIT (door/stairs/mat) at x=13, y=18 -> LavaridgeTown (no walkable path from here)", "EXIT (door/stairs/mat) at x=10, y=6 -> LavaridgeTown_Gym_B1F (walk: UP 1)"]), **kw})
+print(z.burned(state()), z.burned(state(items=(("BURN HEAL", 1),))), "leave the Gym" in s.now_line("flannery", state()), "PokemonCenter" in s.now_line("flannery", state("LavaridgeTown", 9, 8, nearby=[])))
+a = object.__new__(agent.Agent); a.do_use_item = lambda item, i: f"{item} {team[i].species}"
+print(a._dungeon_patch_up(state())[-26:])
+fight = lambda foe, me=0, where=up: N(map_name=where, party=team, battle_player=team[me], battle_enemy=foe, battle_kind="trainer", foe_trainer=0, in_battle=True)
+numel, other = mon("NUMEL", 24, (33,), types=("FIRE", "GROUND")), mon("MARSHTOMP", 24, (33,), types=("WATER", "GROUND"))
+print(a._helper_stays(fight(numel)), a._helper_stays(fight(other)), a._helper_stays(fight(numel, 1)), a._helper_stays(fight(numel, where="Route112")), a._switch_plan(fight(numel)))
+a.do_fight = lambda move: "fought"
+a._just_switched_in = lambda st: False
+print(a._second_guess_switch(fight(numel), "HARIYAMA")[0][-6:])
+p.WANT = e.PLANS[2]; print(p.floor_of(N(species_id=e._ID["TRAPINCH"], level=21), "norman"))
+""")
+    assert out == ["True False True True", out[1],
+                   "True False False False None", "fought", "0"], out
+    assert out[1].endswith("SUPER POTION AZUMARILL"), out

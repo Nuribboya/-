@@ -553,6 +553,8 @@ class ItemsMixin:
         # 민지 체육관 안쪽: 다시 나와 회복하면 미로를 또 지나야 하니, 약으로 넉넉히 채우고 간다
         from .puzzles_emerald import in_springs
         heal_at = 0.75 if in_springs(st) else self.DUNGEON_HEAL_AT
+        if in_springs(st):       # 피드백 14:36 (game1): 앞장설 마릴리가 47/64 인 채 민지에게 갔다 (레벨이 높은 둘만 채웠다)
+            best += [im for im in enumerate(st.party) if im not in best and entry_plan.line_of(im[1].species_id) in entry_plan.SUPPORT_NOW]
         for k, (i, m) in enumerate(best):
             if m.hp == 0 and k == 0:                        # 기력의조각은 제일 센 포켓몬에게만
                 item = next((n for n in ("REVIVE", "MAX REVIVE") if bag.get(n) and fails.get((n, i), 0) < 2), None)

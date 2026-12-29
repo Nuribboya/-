@@ -629,6 +629,9 @@ class FightMixin:
         if able and self._just_switched_in(st):
             return (f"Not switching: {me.species} just came in against {foe.species}; switching "
                     "again would waste the turn and take a free hit, so it fights: " + self.do_fight("BEST")), pokemon
+        if able and self._helper_stays(st):
+            return (f"Not switching: {me.species} was trained for this Gym and hits {foe.species} super effectively, so it "
+                    "keeps fighting: " + self.do_fight("BEST")), pokemon
         better = better_switch(st, self._learned_factor(st)) if st.in_battle else None
         if better:
             if plain(better[0].species) not in plain(pokemon):

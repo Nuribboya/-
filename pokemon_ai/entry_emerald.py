@@ -55,7 +55,8 @@ FLOORS_FOR = {("roxanne", F["BLAZIKEN"]): 16, ("roxanne", F["AZUMARILL"]): 12, (
               ("flannery", F["SCEPTILE"]): 25,
               # 종길 모의전 (1500판, 약 8개): 늪짱이 Lv34 + Lv25 둘 97%, 번치코 Lv38 + Lv26 97%, 하리뭉 Lv30 + Lv26 둘 100%
               # 약 6개면 늪짱이 Lv35 + Lv26 + 썬더라이 Lv25 98%, 3개면 79%, 없으면 29%: 레벨 하나보다 약이 중요하다 (story_emerald.shop)
-              ("norman", F["MANECTRIC"]): 25, ("norman", F["AGGRON"]): 26, ("norman", F["ALTARIA"]): 20, ("norman", F["SCEPTILE"]): 26}
+              ("norman", F["MANECTRIC"]): 25, ("norman", F["AGGRON"]): 26, ("norman", F["ALTARIA"]): 20, ("norman", F["SCEPTILE"]): 26,
+              ("norman", F["FLYGON"]): 0}          # 막 잡은 톱치 Lv21 없이도 번치코 Lv38 팀이 98%: 사막에서 7레벨을 올리고 가지 않는다
 # 진화할 레벨을 넘겼는데 그 배틀을 져서 진화하지 못한 스타팅 (3세대는 이긴 배틀에서 레벨이 올라야 진화한다)
 EVOLVES_AT = {_ID["COMBUSKEN"]: 36, _ID["MARSHTOMP"]: 36, _ID["GROVYLE"]: 36}
 # 스타팅이 불리한 관장 앞에서만 함께 키우는 도우미: (스타팅 계열, 배지) -> (계열, 이 이야기 뒤부터). 모의전 (원규, 4000판): 영치코 Lv20 혼자 9%,

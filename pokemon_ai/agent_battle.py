@@ -221,6 +221,15 @@ class BattleMixin:
         from .advisor import trapped
         return trapped(getattr(st, "battle_player", None), getattr(st, "battle_enemy", None))
 
+    @staticmethod
+    def _helper_stays(st) -> bool:
+        """이 관장 때문에 키운 도우미는 효과가 굉장한 기술이 있는 동안 남는다. 피드백 14:36 (game1, 민지): 마릴리 Lv18 의 물대포는 둔타의 HP 를
+        한 번에 3/4 깎는데, 첫 턴에 하리뭉으로 바꿔 구멍파기로 오래 끌었다. 모의전은 마릴리가 쓰러질 때까지 싸우는 것으로 78~90%"""
+        from .advisor import mult, types_of
+        me, foe = getattr(st, "battle_player", None), getattr(st, "battle_enemy", None)
+        return bool(me and foe and me.hp and entry_plan.line_of(me.species_id) in entry_plan.SUPPORT_NOW and boss_battle(st)
+                    and any(mv.power and mv.pp > 0 and mv.type and mult(mv.type, types_of(foe)) >= 2 for mv in me.moves))
+
     def _just_switched_in(self, st) -> bool:
         """사용자: 3번을 냈다가 바로 4번을 내는 짓 왜 하냐 -> 교체해서(또는 쓰러져서) 들어온 포켓몬은 같은 상대 앞에서
         다시 바꾸지 않는다 (들어오자마자 또 바꾸면 한 턴을 버리고 공짜로 한 대 맞는다)"""
@@ -252,7 +261,7 @@ class BattleMixin:
         - matchup: 트레이너 배틀에서 누가 봐도 불리한 대면이면 (advisor.better_switch) 바꾼다"""
         me, foe = getattr(st, "battle_player", None), getattr(st, "battle_enemy", None)
         kind = getattr(st, "battle_kind", "") or ""
-        if not me or not foe or me.hp == 0 or foe.hp == 0 or not st.party or "double" in kind or self._trapped(st):
+        if not me or not foe or me.hp == 0 or foe.hp == 0 or not st.party or "double" in kind or self._trapped(st) or self._helper_stays(st):
             return None
         if "matchup" in kinds and "trainer" in kind:
             done = self._foe_asleep_swap(st, me, foe)

@@ -356,7 +356,7 @@ def now_line(stage_key: str, st) -> str:
     from .guide import _hurt
     stage = next(s for s in STAGES if s.key == stage_key)
     here = st.map_name
-    hurt = bool(_hurt(st)) or tired(st, stage) or scratched(st, stage)
+    hurt = bool(_hurt(st)) or tired(st, stage) or scratched(st, stage) or stage.key == "flannery" and puzzles_emerald.burned(st)
     if stage.key in ("norman", "flannery", "winona") and (line := puzzles_emerald.line(
             st, stage.key, hurt or stage.key == "flannery" and bool(entry_plan.drill(st, stage.key)))):       # 더 키워야 하면 미로에서도 나온다
         return line

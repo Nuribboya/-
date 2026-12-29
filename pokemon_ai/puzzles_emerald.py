@@ -176,6 +176,14 @@ def in_springs(st) -> bool:
     return st.map_name in HOLES and (not _exit_open(st, 13, 18) or _by_flannery(st))
 
 
+def burned(st) -> bool:
+    """용암마을에서: 가장 센 포켓몬이 화상 (물리 데미지 절반) 인데 고칠 약이 없다. 피드백 14:36 (game1): 미로의 트레이너에게 화상을 입은
+    하리뭉이 둔타 하나를 거의 못 이겼다. 이긴 트레이너는 다시 싸우지 않으니 나가서 회복하고 온다"""
+    from .advisor import CURES, bag_count
+    top = max((m for m in st.party if m.hp > 0), key=lambda m: m.level, default=None)
+    return bool(st.map_name.startswith("LavaridgeTown") and top and (top.status or "").startswith("BRN") and not bag_count(st, CURES["BRN"]))
+
+
 def _lavaridge(st, hurt: bool = False) -> str:
     """민지까지 걸어갈 수 있으면 '' (단계 설명이 민지에게 가라고 한다). hurt: 나가는 길, 문이 보이면 ''"""
     from .guide import _exit_open
