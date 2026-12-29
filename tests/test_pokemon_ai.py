@@ -4570,6 +4570,30 @@ def test_surf_routes_enter_water_only_with_surf_and_land_on_height_3():
     assert g.routes(1, 0, set())[(2, 0)] == ["RIGHT"]
 
 
+def test_emerald_surfs_under_the_bridges():
+    """뉴보라 입구 (110번도로 35,24) 는 자전거도로 밑의 물길로만 간다. 다리 칸을 땅으로 보아 길이 없다고 했다 (pret IsElevationMismatchAt)"""
+    out = _as_emerald("""
+from pokemon_ai.pathing import MapGrid
+land, water, under, deck, road = 3 << 12 | 1, 1 << 12 | 2, 15 << 12 | 3, 4 << 12 | 3, 4 << 12 | 1
+beh = {1: 0, 2: 0x15, 3: 0x70}
+g = MapGrid(6, 1, [land, water, under, under, water, land], beh)
+print((5, 0) in g.routes(0, 0, set()))
+g.can_surf = True
+print(g.routes(0, 0, set())[(5, 0)])
+g.can_surf = False
+print(g.routes(2, 0, set(), start_z=1).get((5, 0)))
+# 다리 위 (높이 4) 를 걷는 사람은 물로 내려가지 않고, 물에서는 다리 위로 못 올라간다
+up = MapGrid(4, 1, [road, deck, deck, road], beh)
+print(up.routes(0, 0, set()).get((3, 0)))
+side = MapGrid(3, 1, [water, deck, road], beh); side.can_surf = True
+print(side.routes(0, 0, set()).get((1, 0)))
+from pokemon_ai import world
+print(world.trip("MauvilleCity", "NewMauville_Entrance", {"surf"}, None)[0], world.trip("MauvilleCity", "NewMauville_Entrance", {"cut"}, None))
+""")
+    assert out == ["False", "['SURF_RIGHT', 'RIGHT', 'RIGHT', 'RIGHT', 'RIGHT']", "['RIGHT', 'RIGHT', 'RIGHT']",
+                   "['RIGHT', 'RIGHT', 'RIGHT']", "None", "64 None"], out
+
+
 def test_silph_7f_gives_lapras_before_leaving():
     from pokemon_ai import guide
     class S:
@@ -14608,6 +14632,24 @@ p.WANT = e.PLANS[3]; print(p.floor_of(mon("MARSHTOMP", 24, 1, 1), "wattson"))
     assert out == ["True False False True", "28", "[24, 24, 21]", "21"], out
 
 
+def test_emerald_leader_battles_heal_each_of_the_three():
+    """아단 모의전: 약을 제일 센 포켓몬에게만 8개까지 쓰면 35%, 셋 모두에게 16개까지면 94%"""
+    out = _as_emerald("""
+from types import SimpleNamespace as N
+from pokemon_ai import agent, entry_emerald as e, entry_plan as p
+def mon(sp, lv, hp, top): return N(species=sp, species_id=e._ID[sp], level=lv, hp=hp, max_hp=top, status="", moves=[N(id=337, name="DRAGON CLAW", type="DRAGON", power=80, pp=15, max_pp=15)], ability=0, types=("DRAGON",))
+p.WANT = e.PLANS[4]
+def heals(where, sp, trainer=0, n=40):
+    me, big = mon(sp, 42, 40, 119), mon("SWAMPERT", 48, 150, 150)
+    a = object.__new__(agent.Agent); a.do_heal = lambda w: "healed"; a._potion_wasted = lambda st: False
+    foe = N(species="KINGDRA", species_id=1, level=46, hp=130, max_hp=130, status="", moves=[])
+    st = N(map_name=where, battle_player=me, battle_enemy=foe, party=[big, me], battle_kind="trainer", bag={"Items": [("HYPER POTION", 16)]}, foe_trainer=trainer)
+    return sum(bool(a._battle_heal(st)) for _ in range(n))
+print(heals("SootopolisCity_Gym_1F", "ALTARIA"), heals("SootopolisCity_Gym_1F", "ZIGZAGOON"), heals("Route110", "ALTARIA"))
+""")
+    assert out == ["30 0 0"], out
+
+
 def test_emerald_story_scenes_are_read_to_the_end():
     """피드백(game1, 해양박물관): 'go_to Captain Stern' 한 번에 글 한 장씩 넘겨 장면 하나에 30분"""
     out = _as_emerald("""
@@ -16446,7 +16488,7 @@ fresh(); print((2, 1) in ground().routes(2, 11, set()), P.ice_way(ground(), (2, 
 
 
 def test_sky_pillar_trains_the_team_for_juan():
-    """아단 모의전: 대짱이 48 + 보스로라 45 + 파비코리 38 은 22%, 53 + 47 + 44 는 90% -> 어차피 지나가는 하늘기둥 1층에서 키운다"""
+    """아단 모의전: 지금 레벨로도 HYPER POTION 을 16개 사 가면 94% 넘게 이긴다 -> 아주 뒤처졌을 때만 어차피 지나가는 하늘기둥 1층에서 키운다"""
     out = _as_emerald(HOENN_TEAM + """
 entry_plan.WANT = entry_plan.SMALL[4]
 B = ["Stone", "Knuckle", "Dynamo", "Heat", "Balance", "Feather", "Mind"]
@@ -16454,7 +16496,7 @@ story = {**done, "petalburg_gym": 9, "jagged": 2, "sootopolis": 4, "space_center
 def at(where, *lv, hp=150, items=5, **k):
     team = [mon(n, l, hp if i == 0 else 100, 150 if i == 0 else 100, 57, 89) for i, (n, l) in enumerate(zip(("SWAMPERT", "AGGRON", "ALTARIA"), lv))]
     return st(where, party=team, **{**dict(badges=B, story=story, money=82000, bag={"Items": [("SUPER POTION", items)]}), **k})
-low, up = (48, 45, 39), (53, 47, 44)
+low, up = (45, 43, 39), (48, 48, 42)
 print(s.current(at("SkyPillar_1F", *low))[1].key, "|", s.now_line("rayquaza", at("SkyPillar_1F", *low)))
 print(s.now_line("rayquaza", at("SkyPillar_Outside", *low)))
 print(s.now_line("rayquaza", at("SkyPillar_1F", *up)))
@@ -16465,14 +16507,14 @@ few = at("SkyPillar_1F", *low); few.party[0].moves[0].pp = 4
 print(s.now_line("rayquaza", tired), "|", s.now_line("rayquaza", few)[:30])
 rain = {**story, "sootopolis": 6, "hm_waterfall": True, "teams_left": True}
 juan = lambda lv, **k: at("SootopolisCity", *lv, story=rain, **k)
-print(s.current(juan(up))[1].key, s.shop(juan(up)), s.shop(juan(up, bag={"Items": [("HYPER POTION", 8)]})), s.shop(juan(up, money=5000)), entry_plan.drill(juan(up), "juan") == ())
+print(s.current(juan(up))[1].key, s.shop(juan(up)), s.shop(juan(up, bag={"Items": [("HYPER POTION", 16)]})), s.shop(juan(up, money=5000)), entry_plan.drill(juan(up), "juan") == ())
 """)
-    assert out == ["rayquaza | train SWAMPERT and AGGRON and ALTARIA Lv53 before Juan's Gym: fight what appears. Use go_to SkyPillar_2F at x=10, y=1. (on the way to SkyPillar_Top)",
-                   "train SWAMPERT and AGGRON and ALTARIA Lv53 before Juan's Gym: go_to SkyPillar_1F at x=14, y=5.",
+    assert out == ["rayquaza | train SWAMPERT and AGGRON and ALTARIA Lv47 before Juan's Gym: fight what appears. Use go_to SkyPillar_2F at x=10, y=1. (on the way to SkyPillar_Top)",
+                   "train SWAMPERT and AGGRON and ALTARIA Lv47 before Juan's Gym: go_to SkyPillar_1F at x=14, y=5.",
                    "go_to SkyPillar_2F at x=10, y=1. (on the way to SkyPillar_Top)",
                    "your team is hurt, heal first: go_to SkyPillar_Outside at x=6, y=13. (on the way to PacifidlogTown_PokemonCenter_1F)",
                    "go_to SkyPillar_4F at x=7, y=1. (on the way to SkyPillar_Top) | your team is hurt, heal first:",
-                   "juan ('HYPER POTION', 8) None ('HYPER POTION', 3) True"], out
+                   "juan ('HYPER POTION', 16) None ('HYPER POTION', 3) True"], out
 
 
 def test_vital_throw_never_misses():

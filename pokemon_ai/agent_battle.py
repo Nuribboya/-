@@ -1028,9 +1028,9 @@ class BattleMixin:
         # 남기고, 상대 마지막 GROWLITHE 39/87 앞에서 짐 -> 살아 있는 포켓몬 중에서 가장 세면 쓴다
         # 피드백 14:26 (game1, 풍과 란): 뒤에 나무킹 Lv46 이 있어 앞의 하리뭉과 보스로라는 약 8개를 하나도 못 받고 쓰러졌다.
         # 2:2 관장전은 키우는 셋이 모두 버텨야 이긴다 (모의전: 약 없이 72%, 4개면 85%)
-        # 사천왕도 셋이 함께 버텨야 이긴다 (모의전은 누구에게나 약을 썼다)
-        pair = "partner" in (st.battle_kind or "") or ("double" in (st.battle_kind or "") and boss_battle(st) and entry_plan.small()
-                                                       or self._league_three(st)) and entry_plan.line_of(me.species_id) in entry_plan.WANT
+        # 1:1 관장과 사천왕도 셋이 함께 버텨야 이긴다 (모의전은 누구에게나, 가진 만큼 약을 썼다. 아단: 8개까지 35%, 16개까지 94%)
+        three = R.name == "emerald" and entry_plan.small() and boss_battle(st)
+        pair = "partner" in (st.battle_kind or "") or three and entry_plan.line_of(me.species_id) in entry_plan.WANT
         if me.level < max((m.level for m in st.party if m.hp > 0), default=0) and not pair and not self._best_here(st) or not (
                 sick or any(n in HEAL_HP and q for n, q in st.bag.get("Items", []))):      # 열매 주머니의 ORAN BERRY 는 못 꺼낸다
             return ""
@@ -1044,7 +1044,7 @@ class BattleMixin:
         if foe and (foe.species_id, foe.max_hp) in self.__dict__.get("_bag_failed", set()):
             return ""             # 이 상대 앞에서 가방이 두 번 안 열림 -> 이 상대와는 그냥 싸운다
         used = getattr(self, "_battle_heals", 0)
-        if used >= (self.LEAGUE_HEALS if self._league_three(st) else self.BATTLE_HEAL_MAX):
+        if used >= (self.LEAGUE_HEALS if three else self.BATTLE_HEAL_MAX):
             return ""
         self._battle_heals = used + 1
         why = f"has a status problem ({me.status})" if sick else f"HP is low ({me.hp}/{me.max_hp})"

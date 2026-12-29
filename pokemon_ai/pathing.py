@@ -42,6 +42,10 @@ if R.name == "emerald":                 # MB_SLIDE_*: 이 게임에서는 루네
 MB_WATERFALL = 0x13
 MB_CURRENT[MB_WATERFALL] = (0, 1)
 
+# 물 위에 놓인 다리 (pret MB_BRIDGE_OVER_OCEAN, _POND_MED, _POND_HIGH): 칸의 높이가 1 이거나 15 (여러 층) 면 파도타기로 밑을 지난다
+# (IsElevationMismatchAt). 이걸 몰라 110번도로 자전거도로 밑에 있는 뉴보라 입구까지 길이 없다고 했다
+BRIDGES = frozenset({0x70, 0x72, 0x73}) if R.name == "emerald" else frozenset()
+
 ARROW_WARPS, STEP_WARPS = R.TILE_ARROW_WARPS, R.TILE_STEP_WARPS
 # pret metatile_behaviors.h MB_IMPASSABLE_* -> 그 칸의 막힌 면 (event_object_movement.c IsMetatileDirectionallyImpassable:
 # 지금 칸의 나가는 면, 또는 들어갈 칸의 들어오는 면이 막혀 있으면 못 감). 피드백: 달맞이산 B2F 14번째 줄은 전부
@@ -205,6 +209,11 @@ class MapGrid:
             r = nxt
         return None
 
+    def afloat(self, x: int, y: int, z: int) -> bool:
+        """(x,y) 에 높이 z 로 있으면 물 위인가: 물 칸이거나, 다리 밑을 지나는 중 (높이 1)"""
+        b = self.behavior(x, y)
+        return b in WATER or z == 1 and b in BRIDGES
+
     def _step1(self, x: int, y: int, z: int, dx: int, dy: int, blocked: set) -> tuple[int, int, int] | None:
         nx, ny = x + dx, y + dy
         if not self.inside(nx, ny) or (nx, ny) in blocked:
@@ -226,12 +235,14 @@ class MapGrid:
             return None
         # pret field_player_avatar.c: 물 위(파도타기 중)에서는 물로만 가고, 높이 3 인 땅으로만 내린다 (CanStopSurfing).
         # 땅에서 물로는 SURF 가 있을 때 높이 3 에서만 (IsPlayerFacingSurfableFishableWater). 물 칸 높이는 1
-        on_water = self.behavior(x, y) in WATER
+        on_water = self.afloat(x, y, z)
         if b in WATER:
             if on_water:
                 return nx, ny, 1
             return (nx, ny, 1) if self.can_surf and z == 3 else None
         if on_water:
+            if b in BRIDGES and self.elevation(nx, ny) in (1, 15):
+                return nx, ny, 1
             return (nx, ny, 3) if self.elevation(nx, ny) == 3 else None
         t = self.elevation(nx, ny)
         if z not in (0, 15) and t not in (0, 15) and t != z:  # 높이가 다르면 못 감 (다리/절벽)
@@ -262,7 +273,7 @@ class MapGrid:
                 nxt = self.step(*cur, dx, dy, blocked)
                 if nxt and nxt not in prev:
                     # 땅 -> 물 한 걸음은 'SURF_<방향>': go_to 가 물을 보고 A, YES 로 파도타기를 시작한다
-                    surf = (self.behavior(nxt[0], nxt[1]) in WATER and self.behavior(cur[0], cur[1]) not in WATER)
+                    surf = self.behavior(nxt[0], nxt[1]) in WATER and not self.afloat(*cur)
                     prev[nxt] = (cur, "SURF_" + name if surf else "FALLS_" + name if self.falls(*cur[:2], dx, dy)
                                  else "CLEAR_" + name if nxt[:2] in self.walls else name)
                     q.append(nxt)

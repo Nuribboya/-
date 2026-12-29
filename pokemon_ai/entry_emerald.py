@@ -69,12 +69,13 @@ FLOORS_FOR = {("roxanne", F["BLAZIKEN"]): 16, ("roxanne", F["AZUMARILL"]): 12, (
               # 파비코도 바위 기술에 약해 한 시간 반 동안 그대로였다 (피드백 10:02 game4)
               ("groudon", F["MANECTRIC"]): 0, ("groudon", F["ALTARIA"]): 0,
               ("tate", F["SCEPTILE"]): 45, ("tate", F["ALTARIA"]): 37, ("tate", F["SWAMPERT"]): 46, ("tate", F["BLAZIKEN"]): 49, ("tate", F["FLYGON"]): 46, ("tate", F["MANECTRIC"]): 44,
-              # 아단 모의전 (1:1, 250판, HYPER POTION 8개, 상대의 기술 선택은 pret battle_ai_scripts.s 그대로). 킹드라가 고비:
-              # 나무킹 50 + 43 둘 47%, 52 + 47 + 46 이면 92% / 대짱이 48 + 보스로라 45 + 파비코리 38 22%, 52 + 46 + 43 76%, 53 + 47 + 44 90% / 대짱이 47 + 썬더볼트 46 + 42 52%, 52 + 48 + 46 88%
-              ("rayquaza", F["SCEPTILE"]): 52, ("rayquaza", F["HARIYAMA"]): 47, ("rayquaza", F["AGGRON"]): 47, ("rayquaza", F["SWAMPERT"]): 53,
-              ("rayquaza", F["MANECTRIC"]): 48, ("rayquaza", F["ALTARIA"]): 44, ("rayquaza", F["BLAZIKEN"]): 50, ("rayquaza", F["FLYGON"]): 48,
-              ("juan", F["SCEPTILE"]): 50, ("juan", F["SWAMPERT"]): 51, ("juan", F["BLAZIKEN"]): 48, ("juan", F["MANECTRIC"]): 46,
-              ("juan", F["AGGRON"]): 45, ("juan", F["ALTARIA"]): 42, ("juan", F["HARIYAMA"]): 45, ("juan", F["FLYGON"]): 46,
+              # 아단 모의전 (1:1, 200판, 상대의 기술 선택은 pret battle_ai_scripts.s 그대로). 킹드라가 잠자기로 오래 버텨서 레벨보다 약의 개수가 정한다.
+              # 피드백 17:13: 하늘기둥에서 40분에 8~16번 싸우며 (센터가 멀다) 두 마리씩 더 키우고 있었는데, 그때 레벨로도 HYPER POTION 16개면
+              # 나무킹 53 + 44 + 45 100% / 번치코 51 + 썬더볼트 51 + 플라이곤 48 98% / 대짱이 47 + 썬더볼트 49 + 보스로라 45 100% /
+              # 대짱이 48 + 보스로라 48 + 파비코리 42 94% (8개면 96%, 86%, 76%, 35%). 남은 약은 사천왕에게 쓴다 (story_emerald.shop)
+              **{(stage, F[who]): lv for stage in ("rayquaza", "juan") for who, lv in (
+                  ("SCEPTILE", 50), ("HARIYAMA", 42), ("AGGRON", 44), ("SWAMPERT", 47), ("ALTARIA", 40), ("MANECTRIC", 48),
+                  ("BLAZIKEN", 50), ("FLYGON", 46))},
               ("norman", F["FLYGON"]): 0}          # 막 잡은 톱치 Lv21 없이도 번치코 Lv38 팀이 98%: 사막에서 7레벨을 올리고 가지 않는다
 # 진화할 레벨을 넘겼는데 그 배틀을 져서 진화하지 못한 스타팅 (3세대는 이긴 배틀에서 레벨이 올라야 진화한다)
 EVOLVES_AT = {_ID["COMBUSKEN"]: 36, _ID["MARSHTOMP"]: 36, _ID["GROVYLE"]: 36}
