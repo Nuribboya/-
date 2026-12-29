@@ -90,14 +90,14 @@ NEW_GAME = entry_plan.NEW_GAME
 if R.name == "emerald":
     _LEGS = (("starter", "rival103", "pokedex", "dad", "roxanne"), ("cut", "goods", "goods_back", "pokenav", "letter", "shipyard", "goods_given", "rival110", "wally", "wattson"),
              ("smash", "meteor", "chimney", "flannery"), ("brawly",), ("norman",),
-             ("surf", "strength", "weather", "fly", "scope", "winona"), ("orb", "groudon", "harbor", "submarine", "tate"),
+             ("surf", "strength", "weather", "fly", "scope", "winona"), ("orb", "expshare", "groudon", "harbor", "submarine", "tate"),
              ("space", "dive", "kyogre", "origin", "rayquaza", "waterfall", "juan"))
     GOALS = {"starter": "Pick a starter", "rival103": "Beat the rival", "pokedex": "Get the Pokédex", "dad": "Meet Dad in Petalburg",
              "cut": "Get Cut", "goods": "Chase Team Aqua", "goods_back": "Return the Devon Goods", "pokenav": "Meet Mr. Stone",
              "letter": "Find Steven", "shipyard": "Visit the shipyard", "goods_given": "Meet Captain Stern", "rival110": "Beat the rival again", "wally": "Battle Wally", "smash": "Get Rock Smash",
              "meteor": "Reach Meteor Falls", "chimney": "Stop Team Magma", "surf": "Get Surf", "strength": "Get Strength",
              "weather": "Save the Weather Institute", "fly": "Get Fly", "scope": "Get the Devon Scope", "orb": "Climb Mt. Pyre",
-             "groudon": "Raid the Magma Hideout", "harbor": "Meet Captain Stern", "submarine": "Raid the Aqua Hideout",
+             "expshare": "Get the Exp. Share", "groudon": "Raid the Magma Hideout", "harbor": "Meet Captain Stern", "submarine": "Raid the Aqua Hideout",
              "space": "Defend the Space Center", "dive": "Get Dive", "kyogre": "Stop Archie", "origin": "Find Wallace",
              "rayquaza": "Wake Rayquaza", "waterfall": "Get Waterfall", "tate": "Beat Tate and Liza", "league": "Become Champion",
              **{k: f"Beat {k.title()}" for k in ("roxanne", "brawly", "wattson", "flannery", "norman", "winona", "juan")}}

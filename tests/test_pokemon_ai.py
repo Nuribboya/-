@@ -13096,7 +13096,7 @@ for st in s.STAGES:
     have += [st.key] if st.key in s.HM else []
 print(len(s.STAGES), len(have), world.route("MauvilleCity", "LavaridgeTown"), len(world.route("MauvilleCity", "LavaridgeTown", ["smash"])))
 """)
-    assert out == ["40 6 None 8"], out
+    assert out == ["41 6 None 8"], out
 
 
 def test_emerald_goal_text_says_where_to_go_next():
@@ -15564,7 +15564,7 @@ entry_plan.WANT = e.PLANS[4]
 mv = lambda *ids: [N(id=i, name=str(i), type="NORMAL", power=60, pp=30, max_pp=35) for i in ids]
 def mon(sp, lv, hp, top, *m): return N(species=sp, species_id=e._ID[sp], level=lv, hp=hp, max_hp=top, moves=mv(*m), status="", ability=0)
 done = {k: True for k in """starter rival103 pokedex hm_cut goods_found goods_back pokenav letter shipyard goods_given hm_smash meteor chimney goggles wally
-    hm_strength hm_surf castform hm_fly scope kecleon_fled orb map_LavaridgeTown map_MauvilleCity map_FortreeCity map_RustboroCity""".split()}
+    hm_strength hm_surf castform hm_fly scope kecleon_fled orb exp_share map_LavaridgeTown map_MauvilleCity map_FortreeCity map_RustboroCity""".split()}
 def st(where, hp=100, fly=19, **kw):
     return N(**{**dict(map_name=where, x=0, y=0, party=[mon("SWAMPERT", 41, hp, 120, 57), mon("ARON", 41, 60, 60, 33), mon("SWABLU", 41, 70, 70, fly), mon("MARILL", 8, 20, 20, 70)],
         badges=["Stone", "Knuckle", "Dynamo", "Heat", "Balance", "Feather"], story={**done, "petalburg_gym": 9, "jagged": 1}, in_battle=False, in_intro=False,
@@ -15713,8 +15713,42 @@ print(a.go_and_act("JaggedPass"), trained)
 electric.party[2].level = 40
 print(a.go_and_act("JaggedPass"))
 """)
-    assert out[0].startswith("train ARON and SWABLU Lv37 before this boss: fight what appears"), out
-    assert out[1].startswith("train ARON and SWABLU Lv37 before this boss: go_to MagmaHideout_"), out
+    assert out[0].startswith("train ARON Lv37 before this boss: fight what appears"), out
+    assert out[1].startswith("train ARON Lv37 before this boss: go_to MagmaHideout_"), out
     assert "train" not in out[2] and out[3] == "SWAMPERT and ARON and SWABLU Lv46 True", out
     assert "go_to Route121" in out[4] and out[5:7] == ["0 3 None", "2"], out
     assert out[7:] == ["ARON Lv37 | SWAMPERT and ARON and MANECTRIC Lv46", "Training ['MagmaHideout_1F']", "walked out"], out
+
+
+def test_emerald_gets_and_uses_the_exp_share():
+    """피드백 10:02 (game4): 한 시간 반 훈련에 대짱이만 올랐다. 데봉 사장의 학습장치를 가장 낮은 포켓몬이 지니고, 앞자리는 다른 포켓몬이"""
+    out = _as_emerald(HOENN_TEAM + """
+del done["exp_share"]
+print(s.current(st("LavaridgeTown"))[1].key, "|", s.now_line("expshare", st("RustboroCity_DevonCorp_3F")))
+print(all(s.now_line("expshare", st(w)).startswith("go_to ") for w in ("MagmaHideout_1F", "MagmaHideout_3F_1R", "LavaridgeTown", "RustboroCity", "Route116")))
+held = lambda x: x.map_name and s.current(x)[1].key
+print(held(st("LavaridgeTown", story={**done, "petalburg_gym": 9, "jagged": 1, "exp_share": True})))
+t = st("RustboroCity", bag={"Items": [("SUPER POTION", 2), ("EXP. SHARE", 1)]})
+for m, lv in zip(t.party, (43, 31, 30, 8)): m.level, m.item = lv, 0
+t.party[2].moves = mv(19, 33, 263, 47)                    # 공중날기: 필드 기술 하나
+keys, screen, at = [], ["the map"], [0, 0]
+def tap(k, wait=0):
+    keys.append(k)
+    if screen[0] == "bag" and k == "A": t.party[2].item, screen[0] = 182, "party"; t.bag = {"Items": [("SUPER POTION", 2)]}
+    elif screen[0] == "give" and k == "A": screen[0] = "bag"
+    elif screen[0] == "party" and k == "A" and not t.party[2].item: screen[0] = "give" if keys.count("DOWN") >= 3 else "party"
+a._open_party_slot = lambda x, slot: (at.__setitem__(0, slot), screen.__setitem__(0, "party"))
+a._menu_shown, a._tap = lambda: screen[0], tap
+a._bag_open, a._aim_bag = lambda: screen[0] == "bag", lambda pocket, i: at.__setitem__(1, i) or True
+a.bridge, a.mem = N(wait=lambda n: None), N(u8=lambda x: 0, state=lambda: t)
+print(a._hold_share(t), at, keys[:6], "|", repr(a._hold_share(t)))
+# 훈련: 학습장치를 지닌 파비코 Lv30 은 뒤에 두고 가보리 Lv31 이 맨 앞에
+entry_plan.HUNTS.clear(); e.FLOORS_FOR.pop(("groudon", e.F["ALTARIA"]), None)
+t.map_name, t.story = "MagmaHideout_1F", {**done, "petalburg_gym": 9, "jagged": 1, "exp_share": True}
+print(a._trainee_slot(t))
+t.party[2].item = 0
+print(a._trainee_slot(t))
+""")
+    assert out[0].startswith("expshare | go_to person at x=17, y=5") and out[1:3] == ["True", "groudon"], out
+    assert out[3] == "gave the EXP. SHARE to SWABLU: it gets half of the EXP from every battle [2, 1] ['A', 'DOWN', 'DOWN', 'DOWN', 'A', 'A'] | ''", out
+    assert out[4:] == ["1", "2"], out

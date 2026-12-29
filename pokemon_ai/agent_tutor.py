@@ -80,6 +80,38 @@ class TutorMixin:
         self.bridge.wait(60)
         return "met Captain Stern and followed him into the harbor" if inside() else ""
 
+    def _hold_share(self, st) -> str:
+        """가방의 학습장치를 3마리 중 가장 낮은 포켓몬에게 지니게 한다 (START -> POKeMON -> 그 포켓몬 -> ITEM -> GIVE -> 가방)"""
+        from . import entry_plan as p
+        tries = self.__dict__.setdefault("_step_tries", {})
+        items = [n for n, q in (getattr(st, "bag", None) or {}).get("Items", []) if q]
+        if "EXP. SHARE" not in items or not p.small() or tries.get("share", 0) >= 3 or self.mem.u8(R.FIELD_LOCKED):
+            return ""
+        slot, mon = min(((i, m) for i, m in enumerate(st.party) if p.line_of(m.species_id) in p.WANT), key=lambda im: im[1].level, default=(0, None))
+        if mon is None:
+            return ""
+        tries["share"] = tries.get("share", 0) + 1
+        self._open_party_slot(st, slot)
+        why = self._menu_shown()
+        if why != "the map":
+            self._tap("A", 40)
+            for _ in range(2 + sum(1 for mv in mon.moves if mv.id in self.FIELD_MOVE_IDS)):      # SUMMARY, 필드 기술, SWITCH 다음이 ITEM
+                self._tap("DOWN", 8)
+            self._tap("A", 40)                                  # GIVE / TAKE / CANCEL
+            self._tap("A", 60)
+            for _ in range(10):
+                if self._bag_open():
+                    break
+                self.bridge.wait(20)
+            if self._bag_open() and self._aim_bag(self.BAG_POCKET_INDEX["Items"], items.index("EXP. SHARE")):
+                self._tap("A", 180)                             # 파티 화면으로 돌아와 '... was given the EXP. SHARE to hold'
+                self._tap("A", 60)                              # 다른 것을 지니고 있었으면 '바꿀까?' 에 YES
+        for _ in range(6):
+            self._tap("B", 40)
+        now = self.mem.state().party
+        ok = len(now) > slot and now[slot].item == p.EXP_SHARE
+        return f"gave the EXP. SHARE to {mon.species}: it gets half of the EXP from every battle" if ok else ""
+
     def _mossdeep_gym(self, st) -> str:
         """해안시티 체육관의 색 스위치 (mossdeep_emerald). 다치거나 배지를 받았으면 나가는 길로"""
         from . import guide

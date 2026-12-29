@@ -21,7 +21,7 @@ STORY_FLAGS = {
     "starter": 0x860, "pokedex": 0x861, "rival103": 0x082, "goods_found": 0x08F, "goods_back": 0x090, "pokenav": 0x0BC, "letter": 0x0BD,
     "shipyard": 0x094, "goods_given": 0x095, "wally": 0x0BE, "hm_cut": 0x089, "hm_smash": 0x06B, "hm_strength": 0x06A, "hm_surf": 0x07A, "hm_fly": 0x06E,
     "hm_dive": 0x07B, "hm_waterfall": 0x138, "meteor": 0x0CF, "chimney": 0x08B, "goggles": 0x0DD, "castform": 0x097, "scope": 0x11D, "kecleon_fled": 0x127,
-    "orb": 0x0D4, "groudon": 0x06F, "harbor": 0x061, "submarine": 0x070, "space": 0x075, "kyogre": 0x081,
+    "orb": 0x0D4, "exp_share": 0x110, "groudon": 0x06F, "harbor": 0x061, "submarine": 0x070, "space": 0x075, "kyogre": 0x081,
     **lessons_emerald.STORY_FLAGS, "e4_sidney": 0x4FB, "e4_phoebe": 0x4FC, "e4_glacia": 0x4FD, "e4_drake": 0x4FE,
     # SYSTEM_FLAGS 0x860 + 0xF~: 가 본 마을 = 공중날기로 갈 수 있는 곳
     **{f"map_{town}": 0x86F + i for i, town in enumerate((
@@ -166,6 +166,10 @@ STAGES: list[Stage] = [
     Stage("winona", "Beat Winona (Fortree City)", _badge("Feather"), ("FortreeCity_Gym",),
           "go_to Winona and press A (go_to turns the gates in the right order). She uses Flying types: Electric, Ice and Rock moves are strong.", 33),
     Stage("orb", "Climb Mt. Pyre", _f("orb"), ("MtPyre_Summit",), "beat the Team Aqua members, then go_to person at x=23, y=5 (the old lady).", 32),
+    # 성호에게 편지를 전하고 돌아가면 데봉 사장이 학습장치를 준다. 세 마리를 45 가까이 키우는 동안 (entry_emerald.DRILLS) 경험치 절반이 뒤의
+    # 한 마리에게 그냥 간다. 피드백 10:02 (game4): 한 시간 반 훈련에 대짱이만 1레벨 오르고 가보리와 파비코는 그대로였다
+    Stage("expshare", "Get the Exp. Share from Mr. Stone (Rustboro City)", _f("exp_share"), ("RustboroCity_DevonCorp_3F",),
+          "go_to person at x=17, y=5 (Mr. Stone, the president) and press A to get the EXP. SHARE."),
     Stage("groudon", "Stop Maxie in the Magma Hideout", _f("groudon"), ("MagmaHideout_4F",), "go_to Maxie and beat him.", 39),
     Stage("harbor", "Meet Captain Stern in Slateport Harbor", _f("harbor"), ("SlateportCity_Harbor",),
           "go in from the city after the interview scene in front of the harbor and watch Team Aqua steal the submarine."),
