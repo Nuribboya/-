@@ -16026,3 +16026,28 @@ print(repr(a._dive_through(now())))
 """)
     assert out[0].startswith("used DIVE to go down into the sea: Underwater_Route128 [") and out[0].endswith("['A', 'A', 'A']"), out
     assert out[1] == "used DIVE to come up to the surface: Route128 ['B', 'A', 'A']" and out[2] == "''", out
+
+
+def test_team_magma_leaves_the_road_to_the_space_center():
+    """피드백 14:36 (game1 STUCK): 마그마단이 길을 막은 도시에서 게임코너만 드나들었다"""
+    out = _as_emerald(HOENN_TEAM + """
+from pokemon_ai import world
+story = {**done, "petalburg_gym": 9, "jagged": 1, "groudon": True, "harbor": True, "submarine": True, "mossdeep": 1}
+B = ["Stone", "Knuckle", "Dynamo", "Heat", "Balance", "Feather", "Mind"]
+city = st("MossdeepCity", x=36, y=25, story=story, badges=B)
+print(s.current(city)[1].key)
+seen = {(e.x, e.y): 0 for e in world.world()["MossdeepCity"][0] if e.to not in ("MossdeepCity_SpaceCenter_1F", "MossdeepCity_House2", "MossdeepCity_House3") and e.how == "step"}
+print(world.trip("MossdeepCity", "MossdeepCity_SpaceCenter_1F", ["surf"], seen, avoid=[e.to for e in world.world()["MossdeepCity"][0] if e.how.startswith("edge")]))
+walked, G = [], N(lock=0)
+a._walk_reach = lambda t: walked.append(t) or setattr(G, "lock", 1) or True
+a.bridge = N(press=lambda *k, **q: setattr(G, "lock", 0), wait=lambda n: None)
+a.mem = N(state=lambda: city, reach={(41, 24): ["RIGHT"]}, u8=lambda x: G.lock)
+a.__dict__.pop("_step_tries", None)
+print(a._step_on(city), walked)
+city.story["mossdeep"] = 2
+print(repr(a._step_on(city)), walked)
+print(s.now_line("space", st("MossdeepCity_SpaceCenter_1F", story=story, badges=B)))
+print(s.now_line("origin", st("SootopolisCity", story=story, badges=B)))
+""")
+    assert out[:4] == ["space", "None", "walked up and watched what happened [(41, 24)]", "'' [(41, 24)]"], out
+    assert "Team Magma member at x=13, y=2" in out[4] and "Steven at x=20, y=36" in out[5], out

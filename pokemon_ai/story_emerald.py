@@ -22,6 +22,7 @@ STORY_FLAGS = {
     "shipyard": 0x094, "goods_given": 0x095, "wally": 0x0BE, "hm_cut": 0x089, "hm_smash": 0x06B, "hm_strength": 0x06A, "hm_surf": 0x07A, "hm_fly": 0x06E,
     "hm_dive": 0x07B, "hm_waterfall": 0x138, "meteor": 0x0CF, "chimney": 0x08B, "goggles": 0x0DD, "castform": 0x097, "scope": 0x11D, "kecleon_fled": 0x127,
     "orb": 0x0D4, "exp_share": 0x110, "groudon": 0x06F, "harbor": 0x061, "submarine": 0x070, "space": 0x075, "kyogre": 0x081,
+    "stairs_free": 0xBF, "to_cave": 0x133,
     **lessons_emerald.STORY_FLAGS, "e4_sidney": 0x4FB, "e4_phoebe": 0x4FC, "e4_glacia": 0x4FD, "e4_drake": 0x4FE,
     # SYSTEM_FLAGS 0x860 + 0xF~: 가 본 마을 = 공중날기로 갈 수 있는 곳
     **{f"map_{town}": 0x86F + i for i, town in enumerate((
@@ -29,7 +30,7 @@ STORY_FLAGS = {
         "SlateportCity", "MauvilleCity", "RustboroCity", "FortreeCity", "LilycoveCity", "MossdeepCity", "SootopolisCity", "EverGrandeCity"))},
 }
 # 플래그가 아니라 숫자로 남는 것 (vars.h)
-VARS = {"petalburg_gym": 0x4085, "sootopolis": 0x405E, "elite4": 0x409C, "rustboro": 0x405A, "route110": 0x4069, "jagged": 0x40C8, "slateport": 0x4058, "space_center": 0x409F,
+VARS = {"petalburg_gym": 0x4085, "sootopolis": 0x405E, "elite4": 0x409C, "rustboro": 0x405A, "route110": 0x4069, "jagged": 0x40C8, "slateport": 0x4058, "space_center": 0x409F, "mossdeep": 0x405D,
         # 오프닝: 집 (트럭 1~2, 엄마 3, 시계 4~5, 텔레비전 6, 끝 7), 라이벌 (만남 3), 101번도로 (구해 줘 2), 연구소 (볼 고름 2)
         "intro": 0x4092, "town": 0x4050, "met_rival": 0x408D, "route101": 0x4060, "lab": 0x4084}
 
@@ -459,6 +460,8 @@ def strength_on(mem, sb1: int) -> bool:
 
 STEP_ON = {"groudon": ("JaggedPass", ((13, 15), (14, 15), (21, 15), (21, 20), (22, 20))),       # 마그마단 표식에 바위가 흔들려 입구가 열린다
            "meteor": ("MeteorFalls_1F_1R", ((14, 18),)), "fly": ("Route119", ((25, 31), (26, 31))),
+           # 피드백 14:36 (game1 STUCK): 배지를 받으면 마그마단 다섯이 (44,23~26) (45,25) 를 막는다. 가까이 가야 우주센터로 들어간다
+           "space": ("MossdeepCity", ((42, 21), (41, 22), (41, 23), (41, 24), (40, 25), (40, 26))),
            "harbor": ("SlateportCity_Harbor", ((8, 13), (8, 12))), "rayquaza": ("SkyPillar_Top", ((14, 9),))}
 
 
@@ -516,6 +519,12 @@ def now_line(stage_key: str, st) -> str:
     if stage.key == "weather" and here in stage.at and any("at x=4, y=6 " in n for n in getattr(st, "nearby", None) or ()):
         # 피드백 16:24 (game2 STUCK): 'Shelly' 와 'scientist' 는 목록에 없는 이름이라 40번 동안 제자리였다 (안내의 첫 go_to 는 아직 없는 사람)
         return "go_to Team Aqua member at x=4, y=6 (Shelly, their leader) and press A to battle. Then the scientist thanks you."
+    # 우주센터 1층: 단원이 계단 (13,1) 바로 앞에 서 있고, 이기면 비켜 선다 (pret MossdeepCity_SpaceCenter_1F Grunt2)
+    if stage.key == "space" and here == "MossdeepCity_SpaceCenter_1F" and not st.story.get("stairs_free"):
+        return "a Team Magma member blocks the stairs: go_to Team Magma member at x=13, y=2, press A and battle."
+    # 루네시티: 성호에게 말을 걸어야 각성의 사당 앞을 막은 노인이 비켜 선다
+    if stage.key == "origin" and here == "SootopolisCity" and not st.story.get("to_cave"):
+        return "go_to Steven at x=20, y=36 and press A: he leads you to the Cave of Origin."
     if stage.key == "space" and st.map_name in stage.at and st.story.get("space_center", 0) >= 2:
         return "the three Team Magma members are beaten: go_to Steven and press A to battle Maxie at his side."
     if stage.key in ROOM and (line := _room_way(st, stage)):

@@ -208,6 +208,8 @@ class TutorMixin:
         tile = next((t for t in tiles if t in reach), None)
         if where == "JaggedPass" and st.story.get("jagged") != 1:
             return ""                                       # 2 = 입구가 이미 열렸다
+        if where == "MossdeepCity" and st.story.get("mossdeep") != 1:
+            return ""                                       # 2 = 마그마단이 우주센터로 들어갔다
         if st.map_name != where or tile is None or tries.get(where, 0) >= 5 or guide._hurt(st):
             return ""
         tries[where] = tries.get(where, 0) + 1
@@ -297,10 +299,11 @@ class TutorMixin:
         self._seat_fails = 0 if ok else self.__dict__.get("_seat_fails", 0) + 1
         return f"({mon.species} Lv{mon.level} was put second for double battles) " if ok else ""
 
-    STEVEN = {"MossdeepCity_SpaceCenter_2F": ("space", "dive"), "MossdeepCity_StevensHouse": ("dive", "kyogre")}
+    STEVEN = {"MossdeepCity_SpaceCenter_2F": ("space", "dive"), "MossdeepCity_StevensHouse": ("dive", "kyogre"),
+              "SootopolisCity": ("origin",)}
 
     def _steven_scene(self, st) -> str:
-        """우주센터 2층과 성호의 집: 들어가면 저절로 시작되고 배틀 셋을 거쳐 이어지는 장면. 배틀이 시작되거나 끝날 때까지 넘긴다"""
+        """우주센터 2층, 성호의 집, 루네시티: 들어가면 저절로 시작되고 배틀 셋을 거쳐 이어지는 장면. 배틀이 시작되거나 끝날 때까지 넘긴다"""
         from .story_emerald import current
         stage = current(st)[1]
         if st.in_battle or not stage or stage.key not in self.STEVEN.get(st.map_name, ()) or not (self._choosing() or self._held()):

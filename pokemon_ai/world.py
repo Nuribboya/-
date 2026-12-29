@@ -84,7 +84,12 @@ def trip(here: str, dest, caps=(), open_exits=None, avoid=(), game: str = "", sh
             continue
         best[spot] = cost
         exits, rows = w[e.to]
+        # 피드백 14:36 (game1 STUCK): 길이 막힌 도시에서 아무 집에나 들어갔다 나오면 지나갈 수 있다고 봤다 -> 닿는 문 앞으로
+        # 되돌아오면 지금 닿는 곳만 갈 수 있다
+        back = open_exits is not None and e.to == here and any(abs(x - e.land_x) + abs(y - e.land_y) <= 1 for x, y in open_exits)
         for i, d in _ways(rows, spot[1:], have):
+            if back and (exits[i].x, exits[i].y) not in open_exits:
+                continue
             if exits[i].to not in avoid and not shut(exits[i]):
                 n += 1
                 heapq.heappush(heap, (cost + d + WARP_COST, n, exits[i], path + (exits[i],)))
