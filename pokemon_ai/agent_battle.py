@@ -216,10 +216,9 @@ class BattleMixin:
         """상대 타입에 대한 상성 점수: 가장 센 공격기 배율 - 상대 타입에게 맞는 가장 큰 배율 (높을수록 좋음)"""
         if not ftypes:
             return 0.0
-        from .advisor import mult
-        mine = cls._types(m)
+        from .advisor import mult, taken
         off = max((mult(mv.type, ftypes) for mv in m.moves if mv.power and mv.pp > 0 and mv.type), default=0.0)
-        dfn = max((mult(t, mine) for t in ftypes), default=1.0) if mine else 1.0
+        dfn = max((taken(t, m) for t in ftypes), default=1.0)
         return off - dfn
 
     @staticmethod
@@ -231,10 +230,10 @@ class BattleMixin:
     def _helper_stays(st) -> bool:
         """이 관장 때문에 키운 도우미는 효과가 굉장한 기술이 있는 동안 남는다. 피드백 14:36 (game1, 민지): 마릴리 Lv18 의 물대포는 둔타의 HP 를
         한 번에 3/4 깎는데, 첫 턴에 하리뭉으로 바꿔 구멍파기로 오래 끌었다. 모의전은 마릴리가 쓰러질 때까지 싸우는 것으로 78~90%"""
-        from .advisor import mult, types_of
+        from .advisor import times
         me, foe = getattr(st, "battle_player", None), getattr(st, "battle_enemy", None)
         return bool(me and foe and me.hp and entry_plan.line_of(me.species_id) in entry_plan.SUPPORT_NOW and boss_battle(st)
-                    and any(mv.power and mv.pp > 0 and mv.type and mult(mv.type, types_of(foe)) >= 2 for mv in me.moves))
+                    and any(mv.power and mv.pp > 0 and mv.type and times(mv, foe) >= 2 for mv in me.moves))
 
     def _just_switched_in(self, st) -> bool:
         """사용자: 3번을 냈다가 바로 4번을 내는 짓 왜 하냐 -> 교체해서(또는 쓰러져서) 들어온 포켓몬은 같은 상대 앞에서

@@ -385,8 +385,9 @@ class Agent(WalkMixin, CavesMixin, FightMixin, BattleMixin, ItemsMixin, MovesMix
             if me and foe:
                 # 피드백(3회차 game1): 모델이 말한 RETURN 만 적혀, 라프라스 HP 가 왜 안 줄었는지 (수면가루?) 알 수 없었다
                 real = self.__dict__.get("_real_move")
-                line = (f"{f'use {real}' if real else self._doing[0][:24]}: {me.species.title()}{me.level} {me.hp}/{me.max_hp} vs "
-                        f"{foe.species.title()}{foe.level} {foe.hp}/{foe.max_hp}")
+                show = lambda *mons: " & ".join(f"{m.species.title()}{m.level} {m.hp}/{m.max_hp}" for m in mons if m is not None)
+                line = (f"{f'use {real}' if real else self._doing[0][:24]}: {show(me, getattr(st, 'battle_partner', None))} vs "
+                        f"{show(foe, getattr(st, 'battle_enemy2', None))}")
                 if not log or log[-1] != line:
                     log.append(line)
                 del log[:-90]        # 피드백(game4): 30줄이면 라이벌전 앞쪽 (가장 센 포켓몬이 쓰러진 때) 이 안 보임

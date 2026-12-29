@@ -13,7 +13,7 @@ honest(말, 상태, 행동):
 from __future__ import annotations
 
 import re
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 from .advisor import ABILITY_LEVITATE, ABILITY_WONDER_GUARD, GYMS, map_key, mult, types_of
 from .gamedata import MOVES, SPECIES
@@ -62,6 +62,7 @@ class Word:
 class Scene:
     me: Mon | None = None
     foe: Mon | None = None
+    beside: tuple = ()                             # 2:2: 우리 오른쪽, 상대 오른쪽
     party: dict = field(default_factory=dict)      # map_key(종류) -> Mon
     chosen: Hit | None = None                      # 이번에 고른 기술
     last: Mon | None = None                        # 앞 문장에서 말한 포켓몬
@@ -118,10 +119,13 @@ _ATTACKS = r"\s+(?:moves?|attacks?|power|coverage|STAB|hits?)\b"
 
 _OF_MON = re.compile(rf"\s+(?:pokemon|{_one_of(_MONS)})\b", re.I)
 _IS_MON = re.compile(rf"\b(?:foe|enemy|{_one_of(_MONS)}) is (?:an? )?(?:\w+ and )?$", re.I)
+_OWN_TYPES = re.compile(rf"\b(?:foe|enemy|{_one_of(_MONS)})['’]s?\s+$", re.I)
+_AS_ATTACK = re.compile(r"(?:\s+(?:combo|combination))?(?:\s+(?:is|are)(?:\s+(?:also|really|just))?(?:\s+(?:not|very|highly|super|doubly|extra|[24]x))*[ -]effective\b"
+                        r"|\s+(?:against|versus|vs)\b)", re.I)
 
 
 def _words(s: str, scene: Scene) -> list[Word]:
-    known = {map_key(h.name) for m in (scene.me, scene.foe) if m for h in m.moves}
+    known = {map_key(h.name) for m in (scene.me, scene.foe, *scene.beside) if m for h in m.moves}
     known |= {map_key(scene.chosen.name)} if scene.chosen else set()
     out = []
     for m in _NAMES.finditer(s):
@@ -129,7 +133,7 @@ def _words(s: str, scene: Scene) -> list[Word]:
         rest = s[m.end():]
         if kind == "mon":
             key = map_key(text)
-            mine = [x for x in (scene.foe, scene.me) if x and map_key(x.name) == key]
+            mine = [x for x in (scene.foe, scene.me, *scene.beside) if x and map_key(x.name) == key]
             value = mine[0] if mine else scene.party.get(key) or _MONS.get(key) or _LEADERS[key]
         elif kind == "hit":
             key = map_key(text)
@@ -161,6 +165,10 @@ def _attack(w: Word, s: str) -> list:
         return []
     tag = re.match(_KIND, s[w.end:])
     rest = s[w.end + (tag.end() if tag else 0):]
+    if tag and _AS_ATTACK.match(rest):
+        return [Mon("", w.value)]                         # 두 타입 가운데 하나만 통해도 맞는 말이다
+    if not tag and _OWN_TYPES.search(s[:w.start]) and not re.match(_ATTACKS, rest):
+        return []                                         # "against ARON's Steel/Rock": 공격이 아니라 아론의 타입
     if tag and not re.match(_ATTACKS + r"|\s+(?:damage|(?:dis)?advantage)\b", rest):
         return []
     if _OF_MON.match(rest) or (not tag and _IS_MON.search(s[:w.start])):
@@ -185,12 +193,16 @@ _CLAIM = re.compile(
     r"|weakness(?:es)?\b))"
     r"|(?P<edge>\b(?:type|typing|elemental) (?:dis)?advantage\b|\b(?:dis)?advantage (?=over\b|against\b)"
     r"|\b(?:good|great|perfect|favorable|ideal|bad|terrible|poor|awful) (?:type )?match-?up\b)"
+    r"|(?P<uses>\btak(?:e|es|ing) advantage of (?=(?:its|his|her|their|my|our|the)\s+(?:"
+    rf"{'|'.join(TYPES)})(?:(?:\s*/\s*|-)(?:{'|'.join(TYPES)}))?[- ]?(?:types?|typing)\b(?! weakness)))"
     r"|(?P<beats>\b(?:beats?|counters?|crush(?:es)?)\b)", re.I)
 _NOT = re.compile(r"\b(?:not|no|never|without|isn't|isnt|aren't|doesn't|don't|won't|wasn't|lacks?)(?:\s+(?:a|an|any|have|the|be|have a|"
                   r"even|really|just|deal|do))*\s+$", re.I)
 _SKIP = r"(?:\s*\b(?:the|my|your|our|his|her|their|its|this|that|these|those|a|an|any|all|both|other|foe'?s?|enemy|wild|rival'?s?|" \
         r"opposing|powerful|strong|same|own|big|level \d+|lv\.? ?\d+)\b)*\s*"
 _TURN = re.compile(r"\b(?:because|since|but|so|while|although)\b|[;:]\s|\s-+\s", re.I)
+_THAT_IS = re.compile(rf"{_KIND}(?:\s+(?:that|which|who)(?:['’]s|\s+is|\s+are)|,?\s+(?:is|are|and))?\s*", re.I)
+_CALLED = re.compile(r"(?:['’]s| is|,)?(?: also| actually)?(?: an?| the)?\s+", re.I)
 _LINK = re.compile(rf"(?:'s?)?s?(?:{_KIND})?(?:{_ATTACKS}|\s+pokemon\b)?(?:\s*(?:,|/|&)\s*(?:and\s+|or\s+)?|\s+(?:and|or)\s+)(?:both\s+)?", re.I)
 
 
@@ -247,6 +259,11 @@ class _Reader:
         if self.scene.me and re.search(r"\b(?:I'?m|I am|we'?re|we are|my (?:pokemon|team|lead)(?: is|'s)?)\s*$", self.s[:start], re.I):
             return self.scene.me
         ws = [w for w in self.words if w.end <= start and w not in but and (w.kind != "type" or not _attack(w, self.s))]
+        if ws and ws[-1].kind == "type" and _THAT_IS.fullmatch(self.s[ws[-1].end:start]):
+            kind = ws[-1].value                           # 'he's fighting a WATER/FLYING type that's weak to ...': 앞의 이름이 아니라 그 타입
+            named = [w.value for w in ws[-2:-1] if w.kind in ("mon", "foe") and w.value and _CALLED.fullmatch(self.s[w.end:ws[-1].start])]
+            same = [m for m in (*named, self.scene.foe, *self.scene.beside) if m and set(kind) <= set(m.types)]
+            return same[0] if same else Mon("", kind)
         mons = [w for w in ws if w.kind != "type"] or ws
         return _targets(mons[-1:])[0] if _targets(mons[-1:]) else self.scene.foe or self.scene.last
 
@@ -298,7 +315,7 @@ class _Reader:
                 if kind in ("super", "bad") else []       # 'a super effective Rock Throw'
             given = self._against(start if kind in ("strong", "fine", "none") else end, end)
             attacks = [h for w in direct for h in _attack(w, s)] or self._attacks(start, end, given)
-            if kind in ("strong", "fine") and not [h for _, h in self.hits]:
+            if kind in ("strong", "fine") and not [h for w, h in self.hits if w not in given]:
                 who = self._near(start, given)            # 'Geodude is strong against Charizard'
                 attacks = [who] if who and who is not self.scene.foe else attacks
             test = {"super": big, "strong": big, "fine": lambda x: x >= 1, "bad": lambda x: 0 < x < 1,
@@ -306,6 +323,10 @@ class _Reader:
             return self._holds(attacks, self._defenders(start, end, given), test, neg)
         if kind == "edge":
             return self._edge(text, start, end, neg)
+        if kind == "uses":                                # 'to take advantage of its Fire type against Psychic'
+            own = _list_at(self.words, s, end)
+            given = [w for w in self._against(end, end) if w not in own]
+            return self._holds([Mon("", w.value) for w in own[:1]], self._defenders(start, end, given), big, neg)
         return self._defence(kind, m, neg, big)
 
     def _edge(self, text: str, start: int, end: int, neg: bool) -> bool:
@@ -343,8 +364,9 @@ class _Reader:
                 return self._holds(attacks, named or [x for x in [self._near(start, given)] if x], test, neg)
             if not self.hits and not self.scene.foe:
                 return None                               # 'cover my weaknesses': 어떤 타입인지 말하지 않았다
-        if kind == "weak" and re.match(r"\s+(?:against|vs)", s[end:]):
-            subject = [w for w in self.words if w.end <= start]
+        subject = [w for w in self.words if w.end <= start]
+        if kind == "weak" and (re.match(r"\s+(?:against|vs)", s[end:]) or subject and subject[-1].kind == "hit"
+                               and re.fullmatch(r"\s+(?:is|are|was)(?:\s+(?:too|very|also|so))?\s+", s[subject[-1].end:start])):
             if subject and _attack(subject[-1], s) and _targets(given):     # 'Rock Throw is weak against Steel'
                 return self._holds(_attack(subject[-1], s), _targets(given), lambda x: x < 1, neg)
         if not attacks:
@@ -375,6 +397,10 @@ class _Reader:
         bad = []
         for m in _CLAIM.finditer(self.s):
             if self._true(m) is False:
+                if m.lastgroup == "uses":
+                    at = [w.end for w in _list_at(self.words, self.s, m.end()) + self._against(m.end(), m.end())]
+                    bad.append((m.start() + m.group(0).lower().index("adv"), max(at, default=m.end())))     # 'to take' 앞에서 자를 수 있게
+                    continue
                 to = re.match(r"\s*(?:to|against|by|vs\b\.?)?\s*", self.s[m.end():], re.I)
                 listed = _list_at(self.words, self.s, m.end() + to.end())      # 'weak to Water and Grass' 는 통째로 뺀다
                 bad.append((m.start(), max([m.end()] + [w.end for w in listed])))
@@ -464,6 +490,9 @@ def _mend(s: str, scene: Scene) -> str:
     """문장 하나를 고친다. 맞는 말이면 그대로, 고칠 수 없으면 빈 글"""
     for _ in range(5):
         spans = _Reader(s, scene).wrong()
+        if spans and scene.beside and scene.beside[1]:    # 2:2: 상대 둘 중 하나에게라도 맞는 말이면 둔다
+            other = _Reader(s, replace(scene, foe=scene.beside[1], beside=(scene.beside[0], scene.foe))).wrong()
+            spans = [x for x in spans if x in other]
         if not spans:
             return s
         if scene.chosen and scene.foe and times(scene.chosen, scene.foe) == 0:
@@ -520,7 +549,11 @@ def _mon(m) -> Mon | None:
 
 def _scene(state, action: tuple | None) -> Scene:
     fight = state is not None and getattr(state, "in_battle", False)
-    sc = Scene(me=_mon(state.battle_player) if fight else None, foe=_mon(state.battle_enemy) if fight else None,
+    foe, foe2 = (state.battle_enemy, getattr(state, "battle_enemy2", None)) if fight else (None, None)
+    if foe2 is not None and (foe2.hp <= 0 or foe is None or foe.hp <= 0):
+        foe, foe2 = (foe2, None) if foe2.hp > 0 else (foe, None)                 # 2:2: 쓰러진 상대는 이야기에서 뺀다
+    side = (_mon(getattr(state, "battle_partner", None)), _mon(foe2)) if foe2 is not None else ()
+    sc = Scene(me=_mon(state.battle_player) if fight else None, foe=_mon(foe), beside=side,
                party={map_key(m.species): _mon(m) for m in getattr(state, "party", None) or []})
     if fight and action and action[0] == "fight":
         sc.chosen = _HITS.get(map_key(str(action[1].get("move", ""))))

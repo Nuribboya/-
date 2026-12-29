@@ -32,6 +32,7 @@ ADDRESSES = {
     "MENU": (0x0203ADE4, 0x0203CD90),  # menu.c sMenu (cursorPos +2). 같은 이름이 여럿이라 크기 0xC 인 것
     "START_MENU_CURSOR": (0x020370F4, 0x0203760E),
     "PARTY_MENU": (0x0203B0A0, 0x0203CEC8),  # slotId +9
+    "TARGET_CURSOR": (0x03004FF4, 0x03005D74),  # gMultiUsePlayerCursor (u8): 2:2 에서 때릴 상대를 고르는 커서의 자리 번호
     "CHOSEN_ORDER": (None, 0x0203CEF8),  # gSelectedOrderFromParty: 함께 싸울 포켓몬 고르기 화면에서 고른 칸 + 1, 차례대로
     "BAG_STATE": (0x0203ACFC, 0x0203CE58),  # gBagMenuState / gBagPosition. 짜임은 BAG_LAYOUT
     "SHOP_ROW": (0x02039940, 0x02039F70),  # sShopData.selectedRow. 에메랄드는 포인터 (VIA 만큼 더한 곳)

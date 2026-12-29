@@ -2050,7 +2050,7 @@ def test_battle_advice_best_move_danger_switch_and_heal(tmp_path):
     _bag(mem, sb1, 0x310, [(13, 2)])  # POTION x2
     st = fr.FireRedMemory(mem).state()
     text = "\n".join(st.advice)
-    assert "SCRATCH = 0.5x weak" in text and "EMBER = 0.5x weak, same-type bonus" in text
+    assert "SCRATCH = 0.5x not very effective" in text and "EMBER = 0.5x not very effective, same-type bonus" in text
     assert "Danger: GEODUDE's ROCK/GROUND moves hit your CHARMANDER 2x" in text
     assert "use the heal tool (POTION)" in text  # HP 5/27
     assert "Advice (computed" in st.summary()
@@ -2761,7 +2761,7 @@ def test_damage_uses_the_real_gen3_formula_and_prefers_a_sure_knockout(tmp_path,
                                                                stats=(16, 15, 14, 17, 14)))
     st = fr.FireRedMemory(mem).state()
     text = "\n".join(st.advice)
-    assert "TACKLE = 1x, 6-8 damage" in text and "95% to hit" in text
+    assert "TACKLE = 1x normal damage, 6-8 damage" in text and "95% to hit" in text
     assert "EMBER = 2x super effective, same-type bonus, 20-24 damage" in text and "KNOCKS IT OUT" in text
     assert any(a.startswith("BEST MOVE: EMBER") for a in st.advice)
     bridge = FakeBridge(mem, sb1)
@@ -6912,7 +6912,9 @@ def test_tm_plan_gives_earthquake_to_the_pokemon_that_covers_the_league_best():
                     map_name="Route23")
     st.story.update({k: True for k in STORY_FLAGS})
     st.bag = {"TMs & HMs": [("HM01", 1), ("TM26", 1), ("TM04", 1)]}
-    gain, tm, mid, slot, drop, why = plan_tm(st)
+    # 팬텀 둘과 고우스트는 부유라 땅 기술이 안 통한다 (점검 12/29): 팀 점수는 5% 까지 안 오르지만, 사천왕만 남았으니 가르친다
+    assert plan_tm(st) is None
+    gain, tm, mid, slot, drop, why = plan_tm(st, spend=True)
     assert (tm, slot, MOVES[party[slot].moves[drop].id][0]) == ("TM26", 3, "MAGNITUDE"), why
     assert "Elite Four" in why
     # 변화기 TM (CALM MIND) 만 있으면 계획 없음
@@ -16051,3 +16053,222 @@ print(s.now_line("origin", st("SootopolisCity", story=story, badges=B)))
 """)
     assert out[:4] == ["space", "None", "walked up and watched what happened [(41, 24)]", "'' [(41, 24)]"], out
     assert "Team Magma member at x=13, y=2" in out[4] and "Steven at x=20, y=36" in out[5], out
+
+
+# ---- 상성 점검 12/29 (사용자: '상성 관련해서 오류가 많았던거같은데 한번 확인해줘라') ---------------------------
+def _duo(name, lv, moves, stats, hp, ability=0, full=0):
+    from pokemon_ai.gamedata import MOVES, SPECIES
+    move, kind = {v[0]: k for k, v in MOVES.items()}, {v[0]: k for k, v in SPECIES.items()}
+    known = [fr.Move(id=move[m], name=m, pp=MOVES[move[m]][4], power=MOVES[move[m]][2], type=MOVES[move[m]][1], accuracy=MOVES[move[m]][3]) for m in moves]
+    return fr.Mon(species_id=kind[name], species=name, nickname="", level=lv, hp=hp, max_hp=full or hp, status="", moves=known,
+                  types=list(SPECIES[kind[name]][1]), stats=stats, stages=(6,) * 8, ability=ability)
+
+
+def _mossdeep(one=112, two=117):
+    """풍과 란의 앞의 둘과 우리 넷 (능력치: 공격, 방어, 스피드, 특공, 특방)"""
+    return (_duo("CLAYDOL", 41, ["EARTHQUAKE", "ANCIENT POWER", "PSYCHIC"], (75, 103, 79, 75, 116), one, 26, 112),
+            _duo("XATU", 41, ["PSYCHIC"], (79, 75, 96, 95, 75), two, 28, 117),
+            {"SWAMPERT": _duo("SWAMPERT", 46, ["MUDDY WATER", "DIG", "TAKE DOWN", "SURF"], (113, 94, 66, 89, 94), 154, 67),
+             "MANECTRIC": _duo("MANECTRIC", 44, ["BITE", "SPARK", "QUICK ATTACK", "FACADE"], (81, 69, 109, 107, 69), 123, 9),
+             "AGGRON": _duo("AGGRON", 42, ["TAKE DOWN", "ROCK TOMB", "IRON TAIL", "HEADBUTT"], (110, 169, 58, 66, 66), 115, 5),
+             "ZIGZAGOON": _duo("ZIGZAGOON", 48, ["HEADBUTT"], (50, 55, 70, 45, 50), 120, 53)})
+
+
+class _DoubleMenu:
+    """pret battle_controller_player.c 흉내: 행동 -> 기술 -> (고를 상대가 있으면) 대상 -> 다음 포켓몬.
+    대상 커서는 왼쪽 상대 (1) 에서 시작하고, 쓰러졌으면 오른쪽 (3). LEFT/UP 은 sTargetIdentities 를 거꾸로 돈다: 1 -> 3 -> 2 -> 0"""
+    RING = (0, 2, 3, 1)
+
+    def __init__(self, agent, bridge, mine, foes, start=0):
+        from pokemon_ai.rom import R
+        self.mine, self.alive = mine, [b for b, m in ((0, mine[0]), (2, mine[1]), (1, foes[0]), (3, foes[1])) if m and m.hp > 0]
+        self.turns = [b for b in (0, 2) if b in self.alive and b >= start]
+        self.free, self.screen, self.slot, self.cur, self.chosen, self.text, self.b = agent.NO_TARGET_MOVES, "action", 0, 1, [], 0, 0
+        agent._ctrl_screen = lambda b: self.screen if self.turns and b == self.turns[0] else "busy"
+        agent.mem.u8 = lambda at: self.cur if at == R.TARGET_CURSOR else 0
+        real = bridge.press
+        bridge.press = lambda b, hold=6, wait=10: (real(b, hold, wait), self.push(b))[0]
+
+    def push(self, key):
+        self.b += key == "B"
+        if not self.turns:                       # 기술과 글이 나오는 중: 다 끝나면 다음 턴의 메뉴
+            self.text -= 1
+            self.turns = [b for b in (0, 2) if b in self.alive] if self.text == 0 else []
+        elif self.screen == "action":
+            self.screen, self.slot = ("move", 0) if key == "A" else (self.screen, 0)
+        elif self.screen == "move":
+            self.slot = {"UP": self.slot & 1, "DOWN": self.slot | 2, "LEFT": self.slot & 2, "RIGHT": self.slot | 1}.get(key, self.slot)
+            if key == "A":
+                self.cur = 1 if 1 in self.alive else 3
+                if self.mine[self.turns[0] // 2].moves[self.slot].id in self.free or len(self.alive) <= 2:
+                    self.done(None)
+                else:
+                    self.screen = "target"
+        elif key == "A":
+            self.done(self.cur)
+        elif key in ("LEFT", "UP"):
+            i = self.RING.index(self.cur)
+            self.cur = next(b for b in (self.RING[(i - k) % 4] for k in range(1, 5)) if b in self.alive and b != self.turns[0])
+
+    def done(self, target):
+        b = self.turns.pop(0)
+        self.chosen.append((self.mine[b // 2].species, self.mine[b // 2].moves[self.slot].name, target))
+        self.screen = "action"
+
+
+def test_double_battle_aims_each_move_at_the_right_foe(tmp_path, monkeypatch):
+    """풍과 란 (2:2): 전에는 둘 다 왼쪽 상대만 보고 골라 왼쪽만 때렸다. 네이티오에게 2배인 썬더볼트의 기술도 점토도리에게 갔다"""
+    def turn(names, one=112, two=117, start=0, screen=""):
+        claydol, xatu, team = _mossdeep(one, two)
+        mine = [team[n] for n in names]
+        st = _battle_state(mine, kind="trainer, double", enemy=claydol, map_name="MossdeepCity_Gym")
+        st.battle_partner, st.battle_enemy2 = mine[1], xatu
+        agent, bridge = _scripted_agent(tmp_path, monkeypatch, [st])
+        menu = _DoubleMenu(agent, bridge, mine, (claydol, xatu), start)
+        menu.screen, menu.slot = screen or menu.screen, 1 if screen else 0
+        return menu, agent._fight_double(st)
+    menu, out = turn(("SWAMPERT", "MANECTRIC"))
+    assert menu.chosen == [("SWAMPERT", "SURF", None), ("MANECTRIC", "SPARK", 3)], (menu.chosen, out)
+    assert "SWAMPERT -> SURF on both foes; MANECTRIC -> SPARK on XATU" in out, out
+    # 점토도리가 쓰러진 뒤에는 커서가 네이티오에서 시작한다: 돌리지 않는다
+    assert turn(("SWAMPERT", "MANECTRIC"), one=0)[0].chosen[1] == ("MANECTRIC", "SPARK", 3)
+    # 옆이 약을 써서 오른쪽 포켓몬만 고르는 턴
+    menu, out = turn(("SWAMPERT", "MANECTRIC"), start=2)
+    assert [c[0] for c in menu.chosen] == ["MANECTRIC"] and menu.chosen[0][2] == 3, (menu.chosen, out)
+    # 대상 화면에서 멈춰 있던 턴: 왼쪽으로 정하지 않고 맞춘다
+    menu, out = turn(("SWAMPERT", "MANECTRIC"), start=2, screen="target")
+    assert menu.chosen == [("MANECTRIC", "SPARK", 3)] and "target" in out, (menu.chosen, out)
+
+
+def test_double_battle_turn_takes_one_action(tmp_path, monkeypatch):
+    """전에는 왼쪽 기술, 오른쪽 기술, 글, 글로 한 턴에 AI 를 서너 번 불렀다"""
+    claydol, xatu, team = _mossdeep()
+    mine = [team["SWAMPERT"], team["MANECTRIC"]]
+    st = _battle_state(mine, kind="trainer, double", enemy=claydol, map_name="MossdeepCity_Gym")
+    st.battle_partner, st.battle_enemy2 = mine[1], xatu
+    agent, bridge = _scripted_agent(tmp_path, monkeypatch, [st])
+    menu = _DoubleMenu(agent, bridge, mine, (claydol, xatu))
+    first = agent.execute("fight", {"move": "SURF"})
+    assert [c[0] for c in menu.chosen] == ["SWAMPERT", "MANECTRIC"] and menu.b == 0, (menu.chosen, first)
+    menu.text = 30                                                       # 네 마리의 기술과 글
+    out = agent.execute("fight", {"move": "SURF"})
+    assert [c[0] for c in menu.chosen] == ["SWAMPERT", "MANECTRIC"] * 2 and menu.b >= 25, (menu.chosen, out)
+    assert "[SWAMPERT 154/154 and MANECTRIC 123/123 against CLAYDOL 112/112 and XATU 117/117]" in out, out
+    assert agent._real_move == "SURF on both foes + SPARK on XATU"
+    # 글이 나오는 동안 배틀이 끝났다
+    menu.text, menu.turns, over = 9, [], copy.copy(st)
+    over.in_battle, over.battle_player, over.battle_enemy = False, None, None
+    agent.mem.state = lambda: over if menu.text < 5 else st
+    assert agent.execute("fight", {"move": "SURF"}) == "The double battle is over."
+    # 끝나지 않는 글: 어디서 멈췄는지 적는다
+    menu.text, agent.mem.state = 9999, lambda: st
+    assert "no menu is open yet" in agent.execute("fight", {"move": "SURF"})
+
+
+def test_double_battle_counts_spread_moves_and_the_partner():
+    """pret CalculateBaseDamage: 상대 둘 다 맞는 기술은 절반. 지진은 절반이 아니고 옆의 우리 편도 맞는다"""
+    from pokemon_ai import advisor, pairs
+    from pokemon_ai.gamedata import MOVES
+    claydol, xatu, team = _mossdeep()
+    surf = team["SWAMPERT"].moves[3]
+    one, two = (advisor._damage(team["SWAMPERT"], claydol, surf, x) for x in (False, True))
+    assert 0.45 < two[1] / one[1] < 0.55, (one, two)
+    assert {MOVES[i][0] for i in advisor.HITS_BOTH} >= {"SURF", "MUDDY WATER", "ROCK SLIDE", "RAZOR LEAF", "HEAT WAVE"} and 89 not in advisor.HITS_BOTH
+
+    def first(mate):
+        quake = _duo("FLYGON", 46, ["EARTHQUAKE", "DRAGON BREATH"], (105, 85, 105, 85, 85), 150, 26)
+        foes = [_duo("MANECTRIC", 42, ["SPARK"], (80, 65, 105, 105, 65), 110, 9), _duo("MAGNETON", 42, ["SPARK"], (70, 95, 75, 115, 75), 100, 5)]
+        st = SimpleNamespace(battle_kind="trainer, double", battle_player=quake, battle_partner=mate, battle_enemy=foes[0], battle_enemy2=foes[1])
+        _, mon, slot, aim = pairs.plan(st)[0]
+        return mon.moves[slot].name, aim
+    assert first(_duo("ALTARIA", 44, ["TAKE DOWN"], (75, 85, 80, 75, 100), 130, 30)) == ("EARTHQUAKE", None)      # 비행: 지진이 안 통한다
+    weak = team["AGGRON"]
+    weak.hp = 60                                                       # 강철/바위: 지진이 4배라 우리 편이 쓰러진다
+    assert first(weak)[0] == "DRAGON BREATH"
+
+
+def test_double_battle_reserve_is_chosen_by_matchup():
+    """전에는 레벨이 가장 높은 포켓몬을 냈다 (이긴 배틀의 레벨이 같으면 쓰러질 포켓몬이 나왔다)"""
+    from pokemon_ai import pairs
+    claydol, xatu, team = _mossdeep()
+    order = sorted(team.values(), key=lambda m: pairs.reserve_cost(m, [claydol, xatu]))
+    assert order[0].species == "SWAMPERT" and order[-1].species == "ZIGZAGOON", [m.species for m in order]      # 지그제구리가 레벨은 가장 높다
+    team["SWAMPERT"].hp = 12                                                                                   # 피도 본다
+    assert min(team.values(), key=lambda m: pairs.reserve_cost(m, [claydol, xatu])).species != "SWAMPERT"
+    bare = [_mon(3, 61, [22]), _mon(41, 21, [141])]                    # 능력치를 못 읽으면 전처럼 레벨
+    assert min(bare, key=lambda m: pairs.reserve_cost(m, [claydol])).level == 61
+
+
+def test_huge_power_doubles_physical_moves():
+    """pret CalculateBaseDamage: ABILITY_HUGE_POWER / PURE_POWER 는 공격이 두 배. 마릴리의 물리 기술을 절반으로 세고 있었다"""
+    from pokemon_ai.advisor import _damage
+    foe = _duo("NUMEL", 24, ["EMBER"], (40, 30, 25, 40, 30), 60, 12)
+    plain, huge = (_duo("AZUMARILL", 25, ["STRENGTH", "WATER GUN"], (35, 50, 35, 35, 50), 90, a) for a in (47, 37))
+    assert 1.85 < _damage(huge, foe, huge.moves[0])[1] / _damage(plain, foe, plain.moves[0])[1] <= 2.05
+    assert _damage(huge, foe, huge.moves[1]) == _damage(plain, foe, plain.moves[1])
+
+
+def test_advice_counts_abilities_and_never_says_weak_for_a_resisted_move():
+    from pokemon_ai import advisor
+    lunatone = _duo("LUNATONE", 42, ["PSYCHIC"], (60, 70, 75, 95, 85), 110, 26)
+    vibrava = _duo("VIBRAVA", 44, ["DIG", "CRUNCH", "DRAGON BREATH", "TAKE DOWN"], (80, 60, 75, 60, 60), 95, 26)
+    st = _battle_state([vibrava], kind="trainer", enemy=lunatone)
+    text = " ".join(advisor.battle_tips(st))
+    assert "DIG = NO EFFECT" in text and "Do NOT use DIG" in text and "CRUNCH = 2x super effective" in text, text
+    assert "TAKE DOWN = 0.5x not very effective" in text and "0.5x weak" not in text
+    # 땅 타입 상대 앞의 부유는 위험하지 않다
+    claydol, xatu, team = _mossdeep()
+    assert advisor.taken("GROUND", vibrava) == 0 and advisor.taken("GROUND", team["MANECTRIC"]) == 2
+    st = _battle_state([team["SWAMPERT"], team["MANECTRIC"]], kind="trainer, double", enemy=claydol)
+    st.battle_partner, st.battle_enemy2 = team["MANECTRIC"], xatu
+    text = " ".join(advisor.battle_tips(st))
+    assert "PLAN: SWAMPERT uses SURF (2x super effective on CLAYDOL, 1x normal damage on XATU)" in text, text
+    assert "PLAN: MANECTRIC uses SPARK (2x super effective on XATU)" in text and "BEST MOVE" not in text, text
+
+
+def test_emerald_plans_moves_for_the_real_hoenn_league():
+    """기술 배치가 관동의 사천왕 (칸나, 시바 ...) 을 보고 정해졌다"""
+    out = _as_emerald("""
+from types import SimpleNamespace as N
+from pokemon_ai import advisor as A
+A.next_gym = lambda s: G
+for G in [("league", "x", (), ()), ("tate", "Tate and Liza", ("PSYCHC",), ()), ("juan", "Juan", ("WATER",), ())]:
+    who, foes = A.plan_foes(N(party=[]))
+    print(who, len(foes), *("/".join(f) for f in foes[:4]), sum(A.mult("GROUND", f) == 0 for f in foes), sum(A.mult("ELECTR", f) >= 2 for f in foes))
+""")
+    assert out == ["the Elite Four and the Champion 26 DARK GRASS/DARK GRASS/DARK WATER/DARK 4 8",
+                   "Tate and Liza 4 GROUND/PSYCHC/LEVITATE PSYCHC/FLYING ROCK/PSYCHC/LEVITATE ROCK/PSYCHC/LEVITATE 4 1",
+                   "Juan 5 WATER WATER/GROUND ICE/WATER WATER/DARK 0 3"], out
+
+
+def test_true_type_talk_of_the_broadcast_is_kept_and_hidden_wrong_talk_is_cut():
+    """점검 12/29: 방송에서 고친 289줄을 다시 읽었다. 맞는 말이 잘리고, 'advantage of its Fire type against Psychic' 같은 틀린 말이 남았다"""
+    out = _as_emerald("""
+import sys
+sys.path.insert(0, "tests")
+from test_pokemon_ai import _talk_battle as bat
+from types import SimpleNamespace as N
+from pokemon_ai.typetalk import honest
+sw, use = lambda p: ("switch", {"pokemon": p}), lambda m: ("fight", {"move": m})
+for said, st, act in (
+        ("GLITCH is laughing because ARON is hurt, but he's fighting a WATER/FLYING type that's weak to ROCK TOMB.", bat("ARON", ["ROCK TOMB"], "WINGULL"), use("ROCK TOMB")),
+        ("SWABLU can't beat a Fire-type, so I'll switch to MARSHTOMP who's strong against Fire!", bat("SWABLU", ["PECK"], "NUMEL", ["MARSHTOMP"]), sw("MARSHTOMP")),
+        ("SWAMPERT's Water/Ground type is super effective against GRAVELER.", bat("LAIRON", ["ROCK TOMB"], "GRAVELER", ["SWAMPERT"]), sw("SWAMPERT")),
+        ("MARSHTOMP's Water/Ground type combo is super effective against NUMEL.", bat("ELECTRIKE", ["SPARK"], "NUMEL", ["MARSHTOMP"]), sw("MARSHTOMP")),
+        ("Switch to COMBUSKEN to take advantage of its Fire type against Grass!", bat("ARON", ["ROCK TOMB"], "ROSELIA", ["COMBUSKEN"]), sw("COMBUSKEN")),
+        ("SWAMPERT's Water/Ground type is super effective against TROPIUS.", bat("LAIRON", ["ROCK TOMB"], "TROPIUS", ["SWAMPERT"]), sw("SWAMPERT")),
+        ("TURBO mode: switch to COMBUSKEN to take advantage of its Fire type against Psychic!", bat("ARON", ["ROCK TOMB"], "RALTS", ["COMBUSKEN"]), sw("COMBUSKEN")),
+        ("ARON needs care before the next fight. METAL CLAW is weak to Ground, but we fight on.", bat("ARON", ["METAL CLAW"], "NUMEL"), use("METAL CLAW"))):
+    now = honest(said, st, act)
+    print("kept" if now == said else now)
+# 2:2 는 상대가 둘이다
+two = bat("SWAMPERT", ["SURF"], "CLAYDOL", ["AGGRON"], 26)
+two.battle_enemy.hp, two.battle_enemy2, two.battle_partner = 9, bat("RALTS", [], "XATU").battle_enemy, bat("AGGRON", ["ROCK TOMB"], "XATU").battle_player
+two.battle_enemy2.hp = 9
+for said in ("Xatu is weak to Rock Tomb, so Aggron takes it.", "Surf is super effective here!", "Xatu is weak to Surf!"):
+    print("kept" if honest(said, two, use("SURF")) == said else "cut")
+two.battle_enemy2.hp = 0
+print("kept" if honest("Rock Tomb is super effective here!", two, use("ROCK TOMB")) == "Rock Tomb is super effective here!" else "cut")
+""")
+    assert out[:5] == ["kept"] * 5 and out[5:8] == ["Your turn, Swampert!", "TURBO mode: switch to COMBUSKEN!", "ARON needs care before the next fight."], out
+    assert out[8:] == ["kept", "kept", "cut", "cut"], out

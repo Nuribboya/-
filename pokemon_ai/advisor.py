@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import re
 
-from .gamedata import (ITEM_NAMES, LEARNSET, MOVES, SPECIES, TM_LEARN, TM_MOVE, TYPE_CHART, TYPE_ITEMS, TYPE_ORDER,
+from .gamedata import (ABILITIES, ITEM_NAMES, LEARNSET, MOVES, SPECIES, TM_LEARN, TM_MOVE, TYPE_CHART, TYPE_ITEMS, TYPE_ORDER,
                        WEIGHT, WILD)
 from .rom import R
 
@@ -87,7 +87,7 @@ RODS = ("OLD ROD", "GOOD ROD", "SUPER ROD")
 def mult(atk: str, defend) -> float:
     m = 1.0
     for d in defend:
-        m *= TYPE_CHART.get((atk, d), 1.0)
+        m *= 0.0 if atk == "GROUND" and d == "LEVITATE" else TYPE_CHART.get((atk, d), 1.0)       # LEVITATE: plan_foes 의 부유
     return m
 
 
@@ -98,11 +98,12 @@ def word(m: float) -> str:
         return "4x SUPER EFFECTIVE"
     if m >= 2:
         return "2x super effective"
+    # 점검 12/29: '0.5x weak' 를 작은 모델이 'weak to' (약점) 로 거꾸로 읽었다 -> 게임의 글과 같은 말로
     if m <= 0.25:
-        return "0.25x very weak"
+        return "0.25x barely hurts"
     if m < 1:
-        return "0.5x weak"
-    return "1x"
+        return "0.5x not very effective"
+    return "1x normal damage"
 
 
 def types_of(mon) -> tuple:
@@ -207,6 +208,10 @@ def real_stats(mon) -> tuple:
 IMMUNE = {("ELECTR", 10), ("WATER", 11), ("FIRE", 18), ("GROUND", ABILITY_LEVITATE)}
 PINCH = {("GRASS", 65), ("FIRE", 66), ("WATER", 67), ("BUG", 68)}      # OVERGROW, BLAZE, TORRENT, SWARM: HP 1/3 이하면 1.5배
 THICK_FAT, HUSTLE, GUTS, MARVEL_SCALE, CLOUD_NINE, AIR_LOCK = 47, 55, 62, 63, 13, 77
+HUGE_POWER, PURE_POWER, SOUNDPROOF = 37, 74, 43
+SOUNDS = {"SNORE", "UPROAR", "HYPERVOICE"}              # pret sSoundMovesTable 중 데미지를 주는 것
+# pret battle_moves.h MOVE_TARGET_BOTH 중 데미지를 주는 것: 2:2 에서 상대 둘이 서 있으면 데미지가 절반
+HITS_BOTH = frozenset((13, 51, 57, 59, 75, 129, 145, 157, 181, 196, 239, 257, 284, 304, 314, 323, 330))
 COMPOUND_EYES, SAND_VEIL = 14, 8
 RAIN, RAIN_NOW, SANDSTORM, SUN, HAIL = 0x07, 0x01, 0x18, 0x60, 0x80    # gBattleWeather
 CHOICE_BAND, LIGHT_BALL, THICK_CLUB = 186, 202, 224
@@ -241,13 +246,16 @@ def _powers(user, foe, mv) -> tuple:
     return p, p, p
 
 
-def _before_roll(user, foe, mv, power) -> int:
-    """pret CalculateBaseDamage + Cmd_typecalc 를 같은 순서와 같은 버림으로. 급소와 85~100% 난수는 빼고"""
+def _before_roll(user, foe, mv, power, two: bool = False) -> int:
+    """pret CalculateBaseDamage + Cmd_typecalc 를 같은 순서와 같은 버림으로. 급소와 85~100% 난수는 빼고.
+    two: 2:2 에서 맞는 쪽 둘이 다 서 있다"""
     us, fs = real_stats(user), real_stats(foe)
     st_u, st_f = user.stages or (6,) * 8, foe.stages or (6,) * 8
     mine, his = getattr(user, "ability", 0), getattr(foe, "ability", 0)
     phys = mv.type in PHYSICAL
     a, d = us[0 if phys else 3], fs[1 if phys else 4]
+    if phys and mine in (HUGE_POWER, PURE_POWER):          # 점검 12/29: 마릴리, 요가램 계열의 물리 기술을 절반으로 셌다
+        a *= 2
     badge_u, badge_f = getattr(user, "badges", ()), getattr(foe, "badges", ())
     if _BADGE_UP[0 if phys else 2] in badge_u:      # 배지는 우리 포켓몬만 10%
         a = a * 110 // 100
@@ -273,6 +281,8 @@ def _before_roll(user, foe, mv, power) -> int:
     if phys and "BRN" in (user.status or "") and mine != GUTS:
         base //= 2
     if getattr(foe, "screens", 0) & (1 if phys else 2):    # REFLECT / LIGHT SCREEN
+        base = 2 * (base // 3) if two else base // 2
+    if two and getattr(mv, "id", 0) in HITS_BOTH:
         base //= 2
     if phys:
         base = max(1, base)
@@ -348,16 +358,25 @@ def spare_slot(user, foe) -> int | None:
     return max((k for k in turns if turns[k] <= soon), key=lambda k: (user.moves[k].pp, -turns[k]))
 
 
-def _damage(user, foe, mv):
-    """(최소, 평균, 최대, 명중 확률) 또는 None"""
+def times(mv, foe) -> float:
+    """기술 하나가 이 상대에게 통하는 배율: 타입표에 특성 (부유, 축전, 저수, 타오르는불꽃, 방음, 불가사의부적) 까지. 효과가 정해진 기술은
+    1 이나 0 뿐이다 (게임도 '효과가 굉장했다' 를 띄우지 않는다). 점검 12/29: 조언의 글이 타입표만 봐서, 부유인 루나톤에게 땅 기술을 '2x' 로 적었다"""
+    name, his = _plain(mv.name), getattr(foe, "ability", 0)
+    if name == "STRUGGLE":
+        return 1.0
+    m = mult(mv.type, types_of(foe))
+    if (mv.type, his) in IMMUNE or his == ABILITY_WONDER_GUARD and m < 2 or his == SOUNDPROOF and name in SOUNDS:
+        return 0.0
+    return min(m, 1.0) if m and (name in FIXED or name in LEVEL_DAMAGE or name in ("PSYWAVE", "SUPERFANG")) else m
+
+
+def _damage(user, foe, mv, two: bool = False):
+    """(최소, 평균, 최대, 명중 확률) 또는 None. two: 2:2 에서 맞는 쪽 둘이 다 서 있다"""
     us, fs = real_stats(user), real_stats(foe)
     if not us or not fs or not us[0] or not fs[1]:
         return None
     hit, name = _hit_chance(user, foe, mv), _plain(mv.name)
-    m = mult(mv.type, types_of(foe)) if name != "STRUGGLE" else 1.0
-    his = getattr(foe, "ability", 0)
-    if name != "STRUGGLE" and ((mv.type, his) in IMMUNE or his == ABILITY_WONDER_GUARD and m < 2):
-        m = 0.0
+    m = times(mv, foe)
     same = lambda n: (n, n, n, hit)
     if m == 0 or name == "DREAMEATER" and "SLP" not in (foe.status or ""):       # 잠든 상대에게만 통한다
         return same(0)
@@ -369,7 +388,7 @@ def _damage(user, foe, mv):
         return max(1, user.level // 2), user.level, user.level * 3 // 2, hit
     if name == "SUPERFANG":
         return same(max(1, foe.hp // 2))
-    low, mid, high = (_before_roll(user, foe, mv, p) for p in _powers(user, foe, mv))
+    low, mid, high = (_before_roll(user, foe, mv, p, two) for p in _powers(user, foe, mv))
     few, usual, many = (2, 3, 5) if HITS.get(name) == 3 else (HITS.get(name, 1),) * 3
     return max(1, low * 85 // 100) * few, max(1.0, mid * 0.925) * usual, high * many, hit
 
@@ -399,7 +418,7 @@ def _move_scores(user, enemy_types, foe=None):
     for i, mv in enumerate(user.moves):
         if not mv.type:
             continue
-        m = mult(mv.type, enemy_types)
+        m = times(mv, foe) if foe is not None else mult(mv.type, enemy_types)
         stab = 1.5 if mv.type in utypes else 1.0
         dmg = damage(user, foe, mv) if foe is not None and mv.power else None
         if mv.pp == 0:
@@ -560,6 +579,11 @@ def battle_tips(state) -> list[str]:
     ft = types_of(foe)
     tips = []
     scores = _move_scores(me, ft, foe)
+    if "double" in (state.battle_kind or ""):
+        from . import pairs
+        two = pairs.tips(state)                    # 둘의 기술과 대상은 한꺼번에 정한다: 왼쪽 상대만 본 조언은 하지 않는다
+        if two:
+            return two + _care_tips(state, me)
     if scores:
         parts = [f"{name} = {desc}" for _, _, name, _, desc in scores]
         tips.append(f"Your moves vs {foe.species} <{'/'.join(ft)}>: " + "; ".join(parts))
@@ -571,7 +595,7 @@ def battle_tips(state) -> list[str]:
         if bad:
             tips.append("Do NOT use " + ", ".join(s[2] for s in bad) + ": it has no effect on this Pokemon.")
     # 상대 타입으로 내 포켓몬이 얼마나 위험한지 (상대는 보통 자기 타입 기술을 씀)
-    danger = max((mult(t, types_of(me)) for t in ft), default=1.0)
+    danger = max((taken(t, me) for t in ft), default=1.0)
     alive = [m for m in state.party if m.hp > 0 and m.species_id != me.species_id]
     # 사용자: 이길 수 있는 싸움에서 왜 교체하냐 -> 지금 포켓몬이 먼저 쓰러뜨리는 싸움이면 교체를 권하지 않는다
     # (예전엔 타입 배율 2배만 보고 권했고, 후보 점수(위력)와 지금 점수(데미지)의 단위도 달랐음)
@@ -598,7 +622,7 @@ def battle_tips(state) -> list[str]:
                 continue
             sc = _move_scores(m, ft)
             off = max((s[0] for s in sc), default=0)
-            risk = max((mult(t, types_of(m)) for t in ft), default=1.0)
+            risk = max((taken(t, m) for t in ft), default=1.0)
             if m.hp > m.max_hp * 0.4 and (risk < danger or off > (max(scores)[0] if scores else 0)):
                 better.append((off - risk * 20, m))
         if danger >= 2:
@@ -606,7 +630,24 @@ def battle_tips(state) -> list[str]:
         if better:
             m = max(better, key=lambda t: t[0])[1]
             tips.append(f"Consider switching to {m.species} Lv{m.level} (switch tool, target {m.species}).")
-    # 체력
+    tips += _care_tips(state, me)
+    # 잡기
+    if "wild" in state.battle_kind:
+        tips += catch_tips(state, foe)
+    me_party = next((m for m in state.party if m.species_id == me.species_id and m.level == me.level), None)
+    if me_party:  # 전투 중 레벨업으로 새 기술을 배울 수 있음
+        tips += learn_tips(state, [me_party], soon=0)
+    return tips
+
+
+def taken(kind: str, mon) -> float:
+    """상대 타입의 공격이 이 포켓몬에게 몇 배인지 (특성까지: 부유인 플라이곤에게 땅은 0 배)"""
+    return 0.0 if (kind, getattr(mon, "ability", 0)) in IMMUNE else mult(kind, types_of(mon))
+
+
+def _care_tips(state, me) -> list[str]:
+    """체력과 상태 이상"""
+    tips = []
     if me.max_hp and me.hp / me.max_hp < 0.3:
         heals = [n for pocket in state.bag.values() for (n, q) in pocket if n in HEAL_HP and q > 0]
         if heals:
@@ -617,12 +658,6 @@ def battle_tips(state) -> list[str]:
         have = [c for c in CURES[me.status[:3]] if bag_count(state, (c,))]
         if have:
             tips.append(f"Your {me.species} is {me.status}: {have[0]} in the BAG cures it (heal tool, {have[0]}).")
-    # 잡기
-    if "wild" in state.battle_kind:
-        tips += catch_tips(state, foe)
-    me_party = next((m for m in state.party if m.species_id == me.species_id and m.level == me.level), None)
-    if me_party:  # 전투 중 레벨업으로 새 기술을 배울 수 있음
-        tips += learn_tips(state, [me_party], soon=0)
     return tips
 
 
@@ -992,21 +1027,42 @@ CHAMPION_FOES = {
     "FIRE": [(18, 59), (65, 57), (112, 59), (130, 59), (59, 61), (3, 63)],
     "WATER": [(18, 59), (65, 57), (112, 59), (59, 59), (103, 61), (9, 63)],
 }
+# 에메랄드 (pret trainer_parties.h, 관장은 첫 도전). 점검 12/29: 사천왕 앞의 기술 배치를 관동의 칸나와 목호를 보고 정하고 있었다
+HOENN_FOES = {
+    "roxanne": ("GEODUDE", "GEODUDE", "NOSEPASS"), "brawly": ("MACHOP", "MEDITITE", "MAKUHITA"),
+    "wattson": ("VOLTORB", "ELECTRIKE", "MAGNETON", "MANECTRIC"), "flannery": ("NUMEL", "SLUGMA", "CAMERUPT", "TORKOAL"),
+    "norman": ("SPINDA", "VIGOROTH", "LINOONE", "SLAKING"), "winona": ("SWABLU", "TROPIUS", "PELIPPER", "SKARMORY", "ALTARIA"),
+    "tate": ("CLAYDOL", "XATU", "LUNATONE", "SOLROCK"), "juan": ("LUVDISC", "WHISCASH", "SEALEO", "CRAWDAUNT", "KINGDRA"),
+    "league": ("MIGHTYENA", "SHIFTRY", "CACTURNE", "CRAWDAUNT", "ABSOL",                                   # 혁진
+               "DUSCLOPS", "BANETTE", "SABLEYE", "BANETTE", "DUSCLOPS",                                    # 회연
+               "SEALEO", "GLALIE", "SEALEO", "GLALIE", "WALREIN",                                          # 미혜
+               "SHELGON", "ALTARIA", "KINGDRA", "FLYGON", "SALAMENCE",                                     # 권수
+               "WAILORD", "TENTACRUEL", "LUDICOLO", "WHISCASH", "GYARADOS", "MILOTIC"),                    # 윤진
+}
 PHYSICAL_TYPES = {"NORMAL", "FIGHT", "FLYING", "POISON", "GROUND", "ROCK", "BUG", "GHOST", "STEEL"}
 _BAD_EFFECTS = {"DREAM_EATER": 0.0, "EXPLOSION": 0.2, "RECHARGE": 0.6, "SKULL_BASH": 0.6, "SOLAR_BEAM": 0.6,
                 "RAZOR_WIND": 0.6, "SKY_ATTACK": 0.6, "FOCUS_PUNCH": 0.5, "SNORE": 0.0, "FALSE_SWIPE": 0.5,
                 "RECOIL": 0.9, "DOUBLE_EDGE": 0.9, "FUTURE_SIGHT": 0.5}
 
 
+def _defends(sid: int) -> tuple:
+    """맞는 쪽으로서의 타입. 특성이 부유뿐이면 땅 기술이 안 통한다 (mult 가 아는 'LEVITATE')"""
+    return tuple(SPECIES[sid][1]) + (("LEVITATE",) if ABILITIES.get(sid, (0,))[0] == ABILITY_LEVITATE else ())
+
+
 def plan_foes(state) -> tuple[str, list[tuple]]:
     """(설명, [상대 타입 튜플...]) : 앞으로 싸울 상대"""
     gym = next_gym(state)
+    if R.name == "emerald":
+        ids = {v[0]: k for k, v in SPECIES.items()}
+        key, who = (gym[0], gym[1]) if gym and gym[0] != "league" else ("league", "the Elite Four and the Champion")
+        return who, [_defends(ids[n]) for n in HOENN_FOES[key]]
     if gym and gym[0] != "league":
         return gym[1], [tuple(gym[2])] * 4
     starters = {t for m in getattr(state, "party", []) or [] if m.species_id in (1, 2, 3, 4, 5, 6, 7, 8, 9)
                 for t in SPECIES[m.species_id][1][:1]}
     champ = CHAMPION_FOES.get(next(iter(starters), "GRASS"), CHAMPION_FOES["GRASS"])
-    foes = [tuple(SPECIES[sid][1]) for sid, _ in LEAGUE_FOES + champ]
+    foes = [_defends(sid) for sid, _ in LEAGUE_FOES + champ]
     return "the Elite Four and the Champion", foes
 
 

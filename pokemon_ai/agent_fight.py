@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import copy
 
+from .advisor import HITS_BOTH
 from .agent_common import *  # noqa: F401,F403
+from .pairs import plan, reserve_cost
 from .rom import R
 
 
@@ -105,6 +107,9 @@ class FightMixin:
 
     def _before_move(self, st) -> str:
         """기술을 고르기 전에 할 일: 교체, 기력의조각, 쓰러진 자리 채우기, 회복, 2:2. 했으면 그 결과"""
+        done = self._double_wait(st)
+        if done:
+            return done
         done = self._switch_plan(st) or self._league_revive(st) or self._league_pp(st)
         if done:
             return done
@@ -371,6 +376,38 @@ class FightMixin:
                                  288, 289, 293, 294, 298, 300, 303, 304, 312, 314, 322, 323, 330, 334, 336, 339, 346,
                                  347, 349])
 
+    DOUBLE_LOOKS = 120          # 한 번 볼 때 24프레임: 네 마리의 기술과 글, 쓰러진 뒤의 경험치와 다음 상대까지 (게임 시간 48초)
+
+    def _double_wait(self, st) -> str:
+        """2:2: 글과 연출이 나오는 중이면 끝날 때까지 넘기고, 메뉴가 열리면 새로 읽은 상태로 이어서 고른다. 할 일이 없으면 ''.
+        전에는 글을 넘길 때마다 AI 를 불러 한 턴에 서너 번씩 생각했다 (점검 12/29, 풍과 란전: 왼쪽 기술, 오른쪽 기술, 글, 글)"""
+        if "double" not in (getattr(st, "battle_kind", "") or "") or self.__dict__.get("_dbl_waiting"):
+            return ""
+        seen, still = None, 0
+        for looks in range(self.DOUBLE_LOOKS):
+            scr = {self._ctrl_screen(b) for b in (0, 2)}
+            ours = st.party[:3] if "partner" in st.battle_kind else st.party        # 성호와 함께면 우리 셋이 쓰러지면 진다
+            if scr - {"busy", None} or scr == {None} or self._asked_to_learn() or ours and not any(m.hp > 0 for m in ours):
+                break
+            now = (self._script_at(), tuple(m.hp for m in st.party))
+            seen, still = now, still + 1 if now == seen else 0
+            if still % 10 == 9:                      # B 로 안 넘어가는 글
+                self.bridge.press("A", hold=6, wait=18)
+                st = self._glimpse()
+            else:
+                st = self._skim()
+            if not st.in_battle:
+                return "The double battle is over."
+        else:
+            return ""                                # 메뉴가 끝내 안 열렸다: 어디서 멈췄는지 적고 돌아간다 (_double_text)
+        if not looks:
+            return ""
+        self._dbl_waiting = True
+        try:
+            return self.do_fight("BEST")
+        finally:
+            self._dbl_waiting = False
+
     def _double_busy(self) -> bool:
         """2:2 에서 행동이나 기술을 고르는 메뉴가 아직 없는지. 피드백 09:12 (game3, 123번도로): 글이 나오는 중에 가방을 열려다 실패했다"""
         scr = {self._ctrl_screen(b) for b in (0, 2)}
@@ -415,7 +452,11 @@ class FightMixin:
         if getattr(self, "_double_rep_key", None) == key:
             return ""                      # 같은 상태에서 이미 해 봤으면 기술 고르기로
         self._double_rep_key = key
-        alive.sort(key=lambda km: (-km[1].level, -km[1].hp))
+        # 점검 12/29: 레벨만 보고 냈다 -> 남은 두 상대와의 상성과 남은 HP 를 본다 (못 읽으면 레벨)
+        foes = [f for f in (st.battle_enemy, getattr(st, "battle_enemy2", None)) if f is not None and f.hp > 0]
+        beside = next((m for m in (st.battle_player, getattr(st, "battle_partner", None)) if m is not None and m.hp > 0), None)
+        rank = lambda m: reserve_cost(m, foes, beside)
+        alive.sort(key=lambda km: rank(km[1]))
         k, mon = alive[(self.__dict__.get("_double_rep_try", 1) - 1) % len(alive)] if self.__dict__.get(
             "_double_rep_try") else alive[0]
         press = self._tap
@@ -439,7 +480,7 @@ class FightMixin:
                 # 파티 화면이 열려 있는 동안 gPlayerParty 는 배틀 순서 (pret UpdatePartyToBattleOrder) -> 그대로 읽어 고른다
                 bp = self.mem.state().party
                 # 함께 싸우는 배틀의 차례: 나온 우리 것, 성호 것, 우리 둘, 성호 둘 (pret BufferBattlePartyOrder)
-                slots = sorted((i for i in range(2, 4 if ally else len(bp)) if bp[i].hp > 0), key=lambda i: (-bp[i].level, i))
+                slots = sorted((i for i in range(2, 4 if ally else len(bp)) if bp[i].hp > 0), key=lambda i: (*rank(bp[i])[:3], i))
                 if slots:
                     target = slots[(max(self.__dict__.get("_double_rep_try", 1), 1) - 1) % len(slots)]
                     mon = bp[target]
@@ -537,16 +578,40 @@ class FightMixin:
         return (f"Double battle: no menu is open yet (battle text or animation: {scr[0]}/{scr[2]}{at}), "
                 "so A was pressed to advance the text.")
 
+    def _aim(self, b: int, aim, turn: bool) -> None:
+        """대상 고르기 (pret HandleInputChooseTarget): 커서는 왼쪽 상대에서 시작하고 (쓰러졌으면 오른쪽), LEFT 는 오른쪽 상대, 우리 오른쪽,
+        우리 왼쪽, 왼쪽 상대 차례로 돈다. 커서를 읽으며 맞춘다. 화면을 못 읽으면 (turn) 한 번만 돌린다"""
+        def at():
+            screen = self._ctrl_screen(b)
+            try:
+                return self.mem.u8(R.TARGET_CURSOR) if screen == "target" else screen
+            except Exception:
+                return None
+        for i in range(3 if aim is not None else 0):
+            now = at()
+            if now == aim or now is None and (i or not turn) or isinstance(now, str):      # 다른 화면이면 A 만 (전과 같다)
+                break
+            self.bridge.press("LEFT", hold=4, wait=12)
+        self.bridge.press("A", hold=6, wait=40)
+
+    def _menu_opens(self, b: int) -> bool:
+        """오른쪽 포켓몬의 행동 메뉴가 열릴 때까지 (길어야 2초쯤). 구멍파기 두 번째 턴처럼 메뉴가 안 열리는 때도 있다"""
+        for _ in range(12):
+            if self._ctrl_screen(b) in ("action", "move"):
+                return True
+            self.bridge.wait(8)
+        return False
+
     def _fight_double(self, st) -> str:
-        """2:2 배틀: 한 번에 우리 두 포켓몬의 기술을 차례로 고른다 (왼쪽 먼저). 대상이 필요한 기술은 A 로 기본 대상
-        (상대 왼쪽, 쓰러졌으면 오른쪽). B 는 앞 포켓몬의 선택을 취소하므로 누르지 않는다"""
+        """2:2 배틀: 한 번에 우리 두 포켓몬의 기술을 차례로 고른다 (왼쪽 먼저). 누구를 무엇으로 때릴지는 둘을 함께 보고 정한다
+        (pairs.plan). 점검 12/29: 전에는 둘 다 왼쪽 상대만 보고 골라 왼쪽만 때렸다. B 는 앞 포켓몬의 선택을 취소하므로 누르지 않는다"""
         from .advisor import _move_scores, types_of
         foes = [f for f in (st.battle_enemy, getattr(st, "battle_enemy2", None)) if f is not None and f.hp > 0]
         foe = foes[0] if foes else st.battle_enemy
         mate = getattr(st, "battle_partner", None)
-        ally = mate if "partner" in (st.battle_kind or "") and mate is not None and mate.hp > 0 else None      # 성호의 포켓몬은 스스로 싸운다
-        pairs = [(b, m) for b, m in ((0, st.battle_player), (2, None if "partner" in (st.battle_kind or "") else mate))
-                 if m is not None and m.hp > 0]
+        ally = mate if "partner" in (st.battle_kind or "") else None                 # 성호의 포켓몬은 스스로 싸운다
+        others = len(foes) - 1 + sum(m is not None and m.hp > 0 for m in (st.battle_player, mate))
+        pairs = [(b, m) for b, m in ((0, st.battle_player), (2, None if ally else mate)) if m is not None and m.hp > 0]
         # 피드백(game4 STUCK 24분, 챔피언로드 3F 2:2): 썬더 기절 + 니드퀸 기절, 데구리만 남음 -> 같은 버튼만 반복.
         # pret battle_controller_player.c: gBattlerControllerFuncs[배틀러] 로 지금 화면을 읽고 그에 맞게 누른다
         scr = {b: self._ctrl_screen(b) for b in (0, 2)}
@@ -560,8 +625,10 @@ class FightMixin:
             if "party" not in vals:
                 self._double_rep_try = 0
             if "target" in vals:
-                press("A", 40)
-                return "Double battle: the target screen was open, so A chose the default target. Press A to read the text."
+                b = next(b for b, v in scr.items() if v == "target")
+                aim = next((x[3] for x in plan(st) or () if x[0] == b), None)
+                self._aim(b, aim, False)
+                return "Double battle: the target screen was open, so the target was chosen. Press A to read the text."
             if "move" in vals:
                 press("B", 20)                 # 기술 화면 -> 행동 화면 (선택 취소 아님)
             elif "party" in vals:
@@ -584,27 +651,39 @@ class FightMixin:
                     press("A", 40)
                 return "Double battle did not change, so A was pressed 3 times to advance the text."
             press("B", 20)
-        mine = [m for _, m in pairs]
-        used = []
-        for me in mine:
+        used, two = [], len(foes) == 2
+        # 왼쪽이 기술을 고른 뒤에야 오른쪽 메뉴가 열린다 (pret HandleTurnActionSelectionState). 전에는 그때마다 AI 를 한 번 더 불렀다 -> 이어서 고른다
+        now = (*sig[:2], tuple(mv.pp for m in (st.battle_player, mate) if m for mv in m.moves))
+        first, late = pairs[0][0] == 0 if pairs else False, []
+        if [b for b, _ in pairs] == [0] and scr[0] is not None and ally is None and mate is not None and mate.hp > 0:
+            late = [(2, mate)]
+        # 둘을 함께 정한다. 왼쪽이 공격 말고 약을 쓴 턴이면 오른쪽만
+        joint = first or self.__dict__.get("_dbl_left") == now
+        self._dbl_left = now if first else None
+        best = {b: (slot, aim) for b, _, slot, aim in plan(st, None if joint else {b for b, _ in pairs}) or ()}
+        for b, me in pairs + late:
+            if (b, me) in late and not self._menu_opens(b):
+                break
             moves = me.moves
             if not moves:
                 continue
-            scores = _move_scores(me, types_of(foe), foe) if foe else []
-            live = [x for x in scores if moves[x[1]].pp > 0]
-            if live and max(live)[0] > 0:
-                slot = max(live)[1]
-            else:
-                slot = next((i for i, mv in enumerate(moves) if mv.pp > 0), 0)
+            slot, aim = best.get(b, (None, None))
+            if slot is None:                                     # 능력치를 못 읽었거나 통하는 기술이 없다
+                scores = _move_scores(me, types_of(foe), foe) if foe else []
+                live = [x for x in scores if moves[x[1]].pp > 0]
+                slot = max(live)[1] if live and max(live)[0] > 0 else next((i for i, mv in enumerate(moves) if mv.pp > 0), 0)
             self.bridge.press("UP", hold=4, wait=8)
             self.bridge.press("LEFT", hold=4, wait=8)
             self._press_move(slot, 40)
             # pret: 대상 화면은 '지금 포켓몬 말고 살아 있는 배틀 포켓몬 (우리 편 포함)' 이 2 이상일 때만
-            if moves[slot].id not in self.NO_TARGET_MOVES and len(foes) + len(mine) + (ally is not None) - 1 >= 2:
-                self.bridge.press("A", hold=6, wait=40)   # 대상 고르기: 기본 대상
-            used.append(f"{me.species} -> {moves[slot].name}")
+            if moves[slot].id not in self.NO_TARGET_MOVES and others >= 2:
+                self._aim(b, aim, two and aim == 3)
+            used.append(f"{me.species} -> {moves[slot].name}"
+                        + (f" on {foes[aim == 3].species}" if two and aim else " on both foes" if two and moves[slot].id in HITS_BOTH else ""))
+        self._real_move = " + ".join(x.split(" -> ")[1] for x in used)
+        shown = lambda *mons: " and ".join(f"{m.species} {m.hp}/{m.max_hp}" for m in mons if m is not None and m.hp > 0)       # 턴마다 달라지게
         return ("Double battle (two of your Pokemon fight at once): " + "; ".join(used or ["no move chosen"])
-                + ". Press A to read the battle text.")
+                + f" [{shown(st.battle_player, mate)} against {shown(*foes)}]. Press A to read the battle text.")
 
     def do_switch(self, pokemon: str, by_model: bool = False) -> str:
         st = self._settled()
@@ -620,7 +699,7 @@ class FightMixin:
         if "double" in (getattr(st, "battle_kind", "") or ""):
             # 피드백(game4 STUCK, 챔피언로드 3F 2:2): 썬더가 쓰러지고 남은 건 이미 나와 있는 데구리뿐인데 'switch GRAVELER'
             # 6번. 2:2 는 교체 대신 빈 자리를 채우거나 (_double_replace) 남은 포켓몬으로 싸운다
-            return self._double_replace(st) or (
+            return self._double_wait(st) or self._double_replace(st) or (
                 "In a double battle you do not switch; your Pokemon fight: " + self._fight_double(st))
         me, foe = st.battle_player, st.battle_enemy
         if self._trapped(st):
@@ -755,7 +834,7 @@ class FightMixin:
 
     def _fighter_score(self, st):
         """내보낼 포켓몬을 고르는 점수 함수 ((칸, 포켓몬) -> 클수록 좋음)"""
-        from .advisor import _move_scores, mult, switch_cost, types_of
+        from .advisor import _move_scores, switch_cost, taken, types_of
         me, foe = st.battle_player, st.battle_enemy
         ft = types_of(foe) if foe else ()
         entering = not (me and me.hp == 0)
@@ -765,7 +844,7 @@ class FightMixin:
         def rough(m) -> float:
             """능력치를 못 읽을 때: 기술 점수와 상성만으로"""
             off = max((s[0] for s in _move_scores(m, ft)), default=0)
-            risk = max((mult(t, types_of(m)) for t in ft), default=1.0)
+            risk = max((taken(t, m) for t in ft), default=1.0)
             frac = m.hp / max(m.max_hp, 1)
             # 사용자: 피통을 봐야 함 -> 상성 점수에 남은 HP 비율을 곱한다 (피가 1/4 이면 점수도 1/4)
             v = (off * frac if off > 0 else off) - risk * 20 * (2 - frac)

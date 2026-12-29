@@ -208,7 +208,7 @@ class ItemsMixin:
             return revive
         double = "double" in (getattr(st, "battle_kind", "") or "")
         if double and self._double_busy():
-            return self._fight_double(st)
+            return self._double_wait(st) or self._fight_double(st)
         st, seat = self._patient(st)
         me = st.battle_player
         if me is not None and me.hp == 0 and any(m.hp > 0 for m in st.party):
