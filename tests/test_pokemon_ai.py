@@ -15604,3 +15604,57 @@ print([a._step_on(st("JaggedPass", story={**done, "petalburg_gym": 9, "jagged": 
 """)
     assert out == ["[((5, 3), 'LEFT'), ((4, 1), 'RIGHT'), ((5, 1), 'RIGHT')] [] None",
                    "pushed 3 boulder(s) with STRENGTH to open the way 1 True | True", "True JaggedPass", "['', '', ''] [(14, 15)]"], out
+
+
+def test_mossdeep_gym_switches_are_solved():
+    """해안시티 체육관: 스위치를 밟을 때마다 석상 셋이 한 칸씩 돈다. 두 번 밟아야 길이 열린다 (pret rotating_tile_puzzle.c)"""
+    out = _as_emerald("""
+from types import SimpleNamespace as N
+from pokemon_ai import agent, guide, mossdeep_emerald as M, pathing, story_emerald as s
+from pokemon_ai.pathing import MapGrid, STEP
+v = {"#": 0x3400, ".": 0x3000, "v": 0x3251, "<": 0x3252, ">": 0x3250, "^": 0x3253}
+rows = ["#######", "#..v<.#", "##.>^##", "#######"]
+g = MapGrid(7, 4, [v[c] for r in rows for c in r], {})
+M.SWITCHES, M.PADS, M.OUT, M.LEADERS, M.DOORS = {(1, 1): 0}, {}, (0, 0), ((5, 1),), ((2, 2),)
+M.SPECIAL = {(1, 1), (0, 0)}
+rocks = frozenset({(3, 1), (4, 1)})
+print(sorted(M.turned(g, rocks, 0)), sorted(M.turned(g, rocks, 1)) == sorted(rocks))
+print(M.solve(g, (2, 1), rocks, {(5, 1)}), M.leg(g, (1, 1), rocks, (1, 1), set(), 3), M.solve(g, (2, 1), rocks | {(5, 1)}, {(6, 1)}))
+G = N(at=(2, 1), t=rocks, battle=False, badge=[])
+def state(): return N(map_name=M.GYM, x=G.at[0], y=G.at[1], in_battle=G.battle, badges=G.badge, in_intro=False)
+def walk(path):
+    for d in path:
+        G.at = (G.at[0] + STEP[d][0], G.at[1] + STEP[d][1])
+        if G.at in G.t: raise SystemExit("walked into a statue")
+        if G.at in M.SWITCHES: G.t = M.turned(g, G.t, 0)
+    return ""
+def press(b, hold=6, wait=0): G.battle = G.battle or b == "A" and G.at == (5, 1)
+a = object.__new__(agent.Agent)
+a._walk_path, a.bridge = walk, N(press=press, wait=lambda n: None)
+a.mem = N(state=state, template_spots=lambda: G.t, u8=lambda x: 0, r=None, _grid_cache={})
+pathing.MapGrid.read = classmethod(lambda c, *k: g)
+guide._hurt = lambda st: False
+print(a._mossdeep_gym(state()), G.at, G.battle)
+G.battle, G.at, G.badge = False, (2, 1), ["Mind"]
+print(a._mossdeep_gym(state()), G.at)
+# 잿빛시티 항구 문 앞의 스턴 선장
+where, talked = ["SlateportCity"], []
+a._talk_through = lambda spot: talked.append(spot) or where.__setitem__(0, "SlateportCity_Harbor")
+a._here = lambda: where[0]
+city = lambda k: N(map_name="SlateportCity", story={"slateport": k})
+print(repr(a._meet_stern(city(2))), a._meet_stern(city(1)), talked)
+""")
+    assert out == ["[(3, 1), (3, 2)] True", "[(1, 1), (1, 1), (5, 1)] ['RIGHT', 'LEFT'] None",
+                   "stepped through the colored switches and warp pads of the Gym (3 moves) and reached Tate and Liza (5, 1) True",
+                   "stepped through the colored switches and warp pads of the Gym (1 moves) (2, 2)",
+                   "'' met Captain Stern and followed him into the harbor [(28, 13)]"], out
+
+
+def test_emerald_does_not_swim_against_the_currents():
+    """132~134번수로는 서쪽으로 흐르는 물살이라 잿빛시티에서 동쪽으로 갈 수 없다 (지도 계산은 827걸음짜리 지름길로 보았다)"""
+    out = _as_emerald(HOENN_TEAM + """
+swim = st("SlateportCity")
+swim.party[1].moves += mv(249, 15)
+print(s.way(swim, {"LilycoveCity"}))
+""")
+    assert "Route110" in out[0] and "Lilycove" in out[0], out

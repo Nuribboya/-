@@ -599,6 +599,13 @@ class FireRedMemory:
                 out.append((x, y, dist, gfx_name(gfx)))
         return out
 
+    def template_spots(self) -> frozenset:
+        """이 맵에 있는 사람과 물건 모두의 지금 자리 (세이브의 objectEventTemplates: 장치가 움직인 자리도 여기 남는다)"""
+        events, sb1 = self.u32(G_MAP_HEADER + 4), self.u32(G_SAVE_BLOCK1_PTR)
+        count = self.u8(events) if is_rom(events) else 0
+        raw = self.r.read(sb1 + SB1_OBJ_TEMPLATES, 0x18 * min(count, 64)) if count else b""
+        return frozenset(struct.unpack_from("<hh", raw, j + 4) for j in range(0, len(raw), 0x18))
+
     def _step_warp_tiles(self, grid) -> set:
         events = self.u32(G_MAP_HEADER + 4)
         if not is_rom(events):

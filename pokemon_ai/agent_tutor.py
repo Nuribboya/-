@@ -7,6 +7,7 @@ from __future__ import annotations
 
 from . import lessons_emerald as L
 from .agent_common import *  # noqa: F401,F403
+from .firered import G_MAP_HEADER
 from .rom import R
 
 LIST_READY = (4, 6)              # MENU_STATE_IDLE_BATTLE_MODE / IDLE_CONTEST_MODE: 기술 목록에서 고르는 중
@@ -66,6 +67,63 @@ class TutorMixin:
         self._press_while_not(lambda: not self.mem.u8(R.FIELD_LOCKED), ("A",), 60)
         return "used the Devon Scope: the invisible Kecleon ran away and the bridge to the Gym is open" \
             if self.mem.state().story.get("kecleon_fled") else ""
+
+    def _meet_stern(self, st) -> str:
+        """잿빛시티 항구 문 (28,12) 앞에서 인터뷰 중인 스턴 선장 (28,13): 말을 걸면 함께 항구로 들어간다 (pret SlateportCity scripts.inc)"""
+        tries = self.__dict__.setdefault("_step_tries", {})
+        if st.map_name != "SlateportCity" or st.story.get("slateport") != 1 or tries.get("stern", 0) >= 5:
+            return ""
+        tries["stern"] = tries.get("stern", 0) + 1
+        self._talk_through((28, 13))
+        inside = lambda: self._here() == "SlateportCity_Harbor"
+        self._press_while_not(lambda: inside() or not self.mem.u8(R.FIELD_LOCKED), ("A",), 200)
+        self.bridge.wait(60)
+        return "met Captain Stern and followed him into the harbor" if inside() else ""
+
+    def _mossdeep_gym(self, st) -> str:
+        """해안시티 체육관의 색 스위치 (mossdeep_emerald). 다치거나 배지를 받았으면 나가는 길로"""
+        from . import guide
+        from . import mossdeep_emerald as M
+        from .pathing import MapGrid
+        tries = self.__dict__.setdefault("_step_tries", {})
+        if st.map_name != M.GYM or st.in_battle or tries.get("moss", 0) >= 6:
+            return ""
+        leave = bool(guide._hurt(st)) or "Mind" in st.badges
+        goals = {*M.DOORS, M.OUT} if leave else set(M.LEADERS)
+        plan, want, legs, still = None, None, 0, 0
+        while legs < 60 and still < 4 and not st.in_battle and st.map_name == M.GYM:
+            grid = MapGrid.read(self.mem.r, G_MAP_HEADER, self.mem._grid_cache)
+            now = ((st.x, st.y), self.mem.template_spots())
+            still = still + 1 if now == want else 0
+            if now[0] in goals:
+                break
+            if not plan or plan[0] != now:                      # 배틀로 끊겼거나 어긋났으면 지금 자리에서 다시 푼다
+                spots = M.solve(grid, *now, goals)
+                if not spots:
+                    break
+                plan = (now, spots)
+            spot, rest = plan[1][0], plan[1][1:]
+            if not (path := M.leg(grid, *now, spot, goals)):
+                break
+            want = now
+            self._walk_path(path)
+            self.bridge.wait(40)
+            for _ in range(30):                                 # 석상이 움직이는 동안, 발판이 옮겨 주는 동안
+                if not self.mem.u8(R.FIELD_LOCKED) or self.mem.state().in_battle:
+                    break
+                self.bridge.wait(20)
+            st, legs = self.mem.state(), legs + 1
+            after = M.turned(grid, now[1], M.SWITCHES[spot]) if spot in M.SWITCHES else now[1]
+            plan = ((M.PADS.get(spot, spot), after), rest) if rest else None
+        there = not st.in_battle and (st.x, st.y) in goals
+        if there and not leave:
+            self.bridge.press("UP", hold=6, wait=20)
+            self._press_while_not(lambda: self.mem.state().in_battle, ("A",), 40)
+        if not there and not st.in_battle and st.map_name == M.GYM:
+            tries["moss"] = tries.get("moss", 0) + 1
+        if not legs and not there:
+            return ""
+        return f"stepped through the colored switches and warp pads of the Gym ({legs} moves)" + (" and reached Tate and Liza" if there and not leave else "")
 
     def _fly_ahead(self, st) -> str:
         """먼 목적지는 가까운 마을까지 난다 (story_emerald.fly_to). 같은 마을로는 10분에 한 번만"""
