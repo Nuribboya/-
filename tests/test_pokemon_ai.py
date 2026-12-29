@@ -15892,3 +15892,20 @@ def run(at, walls):
 print(run((71, 9), {(70, 9), (72, 9)}), run((66, 9), {(70, 9)})[0], run((66, 9), set())[0], run((67, 9), {(68, 9), (66, 9), (67, 10)}))
 """)
     assert out == ["(1, (71, 10)) 24 40 (1, (67, 8))"], out
+
+
+def test_blocked_laps_hardly_count_as_training():
+    """피드백 12:49 (game1): 제자리에서 민 27바퀴가 모두 훈련으로 세어졌다. 파비코는 풍과 란 앞에서 Lv37 이면 된다"""
+    out = _as_emerald(HOENN_TEAM + """
+entry_plan.WANT = e.PLANS[4]; entry_plan.HUNTS.clear(); counted = []
+entry_plan.hunted = lambda w, k: counted.append(k)
+a.workdir = None; a._stage_key = lambda s: "tate"
+def lap(out):
+    a._grass_train = lambda *k, **kw: out
+    a._drill_job(st("Route121", x=70, y=10, party=[mon("SWAMPERT", 47, 160, 160, 57), mon("SWABLU", 33, 70, 70, 19)]))
+for _ in range(9): lap("LEFT 5 in the tall grass.")
+dry = len(counted)
+for _ in range(4): lap("A wild Pokemon appeared: fight it")
+print(dry, len(counted) - dry, [entry_plan.floor_of(mon(n, 33, 70, 70, 19), "tate") for n in ("SWABLU", "ARON")])
+""")
+    assert out == ["3 4 [37, 42]"], out

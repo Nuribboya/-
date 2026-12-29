@@ -72,7 +72,11 @@ class CavesMixin:
             return ""
         out = self._grass_train(st, spot[1], spot[0], lambda s: not entry_plan.drill(s, stage),
                                 lambda s: f"until {entry_plan.low_text(s, stage)}" if entry_plan.low(s, stage) else "done")
-        entry_plan.hunted(self.workdir, f"drill {stage}")       # 풀숲에 못 닿아도 센다: 끝없이 돌아오지 않게
+        # 풀숲에 못 닿아도 센다: 끝없이 돌아오지 않게. 배틀이 없던 바퀴는 세 번에 한 번만
+        # (피드백 12:49 game1: 트레이너에게 막혀 제자리에 있던 27바퀴가 다 훈련으로 세어졌다)
+        self._dry_laps = 0 if "wild Pokemon appeared" in out else getattr(self, "_dry_laps", 0) + 1
+        if not self._dry_laps or self._dry_laps % 3 == 1:
+            entry_plan.hunted(self.workdir, f"drill {stage}")
         return out
 
     def _hunt_job(self, st) -> str:
