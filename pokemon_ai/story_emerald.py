@@ -471,7 +471,7 @@ def now_line(stage_key: str, st) -> str:
         # 실제로 줄을 걷는 것은 agent_caves._hunt_job: go_to 를 부르면 먼저 풀숲을 돈다
         return f"{entry_plan.hunt_note(st)}. Use go_to {way(st, set(stage.at)).partition('go_to ')[2] or 'the next exit'}"
     if spot := entry_plan.drill(st, stage.key):
-        need = f"train {entry_plan.low_text(st, stage.key)} before this Gym"
+        need = f"train {entry_plan.low_text(st, stage.key)} before this {'boss' if stage.key == 'groudon' else 'Gym'}"
         if here == spot[0]:                       # 줄을 걷는 것은 agent_caves._drill_job
             return f"{need}: fight what appears. Use go_to {way(st, set(stage.at)).partition('go_to ')[2] or 'the next exit'}"
         # 산길의 풀숲은 턱 위라 아래쪽 (용암마을 쪽) 입구로 들어가면 못 닿는다: 케이블카로 올라가 위에서 내려온다

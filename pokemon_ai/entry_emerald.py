@@ -43,7 +43,7 @@ SPOTS = {
     "Route111": ((F["FLYGON"],), ("brawly", "norman"), _row(11, 17, 58), 40),                               # 35%, Lv19~21 (사막: 고고고글)
 }
 # 관장에게 가기 전에 3마리 모두 넘길 레벨 (단계 -> 레벨): 그 관장의 가장 높은 레벨에서 2~3 아래 (여러 마리로 싸우니까)
-FLOORS = {"roxanne": 14, "rival110": 0, "wattson": 21, "flannery": 26, "brawly": 28, "norman": 28, "winona": 31, "tate": 39, "juan": 43, "league": 56}
+FLOORS = {"roxanne": 14, "rival110": 0, "wattson": 21, "flannery": 26, "brawly": 28, "norman": 28, "winona": 31, "groudon": 37, "tate": 42, "juan": 43, "league": 56}
 # 상성이 나쁜 관장은 진화해서 (불꽃인 아차모는 원규의 바위에 반감: Lv16 영치코의 두번치기가 2배)
 FLOORS_FOR = {("roxanne", F["BLAZIKEN"]): 16, ("roxanne", F["AZUMARILL"]): 12, ("brawly", F["SCEPTILE"]): 29,      # 나무돌이는 Lv29 의 리프블레이드부터
               # 암페어 모의전 (고급상처약 4개): 나무돌이 팀 Lv20 28%, Lv24 57% / 영치코 Lv24 34%, Lv28 82% / 늪짱이는 Lv22 에 96%
@@ -62,6 +62,9 @@ FLOORS_FOR = {("roxanne", F["BLAZIKEN"]): 16, ("roxanne", F["AZUMARILL"]): 12, (
               # 은송 모의전 (800판, 약 4~8개): 늪짱이 계열 Lv38 + Lv30 둘 97%, 번치코 Lv43 71%, Lv45 100%, 나무돌이 팀 Lv33 46%, Lv35 68%
               ("winona", F["SWAMPERT"]): 38, ("winona", F["BLAZIKEN"]): 43, ("winona", F["MANECTRIC"]): 30, ("winona", F["AGGRON"]): 30,
               ("winona", F["ALTARIA"]): 25, ("winona", F["FLYGON"]): 30,
+              # 풍과 란 모의전 (2:2, 400판, 약 8개). 하나만 키우면 진다: 대짱이 Lv56 + Lv36 둘 67%, 번치코 Lv56 + Lv37 둘 4%
+              # 나무킹 Lv46 + Lv42 둘 84%, 대짱이 Lv46 + 파비코리 + 보스로라 Lv42 77%, + 썬더볼트 + 보스로라 Lv44 68%, 번치코 팀은 Lv45 셋 37%, Lv50 셋 81%
+              ("tate", F["SCEPTILE"]): 45, ("tate", F["SWAMPERT"]): 46, ("tate", F["BLAZIKEN"]): 49, ("tate", F["FLYGON"]): 46, ("tate", F["MANECTRIC"]): 44,
               ("norman", F["FLYGON"]): 0}          # 막 잡은 톱치 Lv21 없이도 번치코 Lv38 팀이 98%: 사막에서 7레벨을 올리고 가지 않는다
 # 진화할 레벨을 넘겼는데 그 배틀을 져서 진화하지 못한 스타팅 (3세대는 이긴 배틀에서 레벨이 올라야 진화한다)
 EVOLVES_AT = {_ID["COMBUSKEN"]: 36, _ID["MARSHTOMP"]: 36, _ID["GROVYLE"]: 36}
@@ -81,7 +84,12 @@ DRILLS = {
     "norman": ("Route111", _row(11, 17, 58), 50),                # Lv19~21, 플라이곤을 찾는 사막
     # 피드백 17:11 (game1): 은송에게 지고도 키울 곳이 없어 거의 같은 레벨로 다시 갔다 -> 바로 동쪽의 긴 풀숲 (Lv25~27)
     "winona": ("Route120", _row(23, 31, 7), 20),
+    # 풍과 란 전에 갈 수 있는 곳 중 경험치가 가장 많다 (한 번에 평균 450: 꼬마돌, 코터스, 데구리 Lv27~33). 바위로 나뉜 입구 쪽과 안쪽에 한 줄씩
+    "groudon": ("MagmaHideout_1F", _row(8, 12, 32) + _row(14, 22, 10), 60),
+    "tate": ("Route121", _row(66, 71, 9), 150),                  # Lv26~28 (평균 340), 해안시티로 떠나는 마을의 센터 바로 옆
 }
+# 2:2 관장: 앞의 두 마리 (첫 계열이 맨 앞, 둘째 칸은 있는 쪽부터). 모의전: 대짱이 Lv46 뒤에 파비코리 87%, 보스로라 64% / 하리뭉을 맨 앞에 두면 0%
+SEATS = {"tate": ((F["SCEPTILE"], F["SWAMPERT"], F["BLAZIKEN"]), (F["HARIYAMA"], F["ALTARIA"], F["FLYGON"], F["MANECTRIC"], F["AGGRON"]))}
 # 한 번 쓰면 없어지는 기술머신의 임자: 썬더볼트는 Lv45 까지 스파크뿐이고 (암페어의 SHOCK WAVE), 플라이곤은 모래지옥 말고 땅 기술을
 # 스스로 못 배운다 (114번도로의 DIG). 값 = (계열, 쓸 종, 기술 번호, 잡는 곳)
 TM_FOR = {"TM34": (F["MANECTRIC"], LINES[F["MANECTRIC"]], 351, "Route110"), "TM28": (F["FLYGON"], LINES[F["FLYGON"]], 91, "Route111")}

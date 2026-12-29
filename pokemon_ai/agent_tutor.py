@@ -90,6 +90,9 @@ class TutorMixin:
             return ""
         leave = bool(guide._hurt(st)) or "Mind" in st.badges
         goals = {*M.DOORS, M.OUT} if leave else set(M.LEADERS)
+        if not leave:                                           # 스위치를 밟기 시작하면 go_to 를 거치지 않으니 여기서 앞의 두 마리를 세운다
+            self._lead_for(M.GYM)
+            self._second_seat(self.mem.state())
         plan, want, legs, still = None, None, 0, 0
         while legs < 60 and still < 4 and not st.in_battle and st.map_name == M.GYM:
             grid = MapGrid.read(self.mem.r, G_MAP_HEADER, self.mem._grid_cache)
@@ -208,10 +211,14 @@ class TutorMixin:
         둘째 칸도 키우는 포켓몬으로 (START -> POKeMON -> 그 포켓몬 -> SWITCH -> 둘째 칸)"""
         from . import entry_plan as p
         ours = lambda m: p.line_of(m.species_id) in p.WANT and m.hp > 0
-        if R.name != "emerald" or not p.small() or len(st.party) < 3 or not ours(st.party[0]) or ours(st.party[1]) \
+        best = p.seat(st, self._stage_key(st), 1) if p.SEATS and getattr(st, "story", None) and not p.drill(st, self._stage_key(st)) else None
+        if R.name != "emerald" or not p.small() or len(st.party) < 3 or not ours(st.party[0]) \
+                or (best in (0, 1) if best is not None else ours(st.party[1])) \
                 or self.__dict__.get("_seat_fails", 0) >= 3:
             return ""
         slot, mon = max(((i, m) for i, m in enumerate(st.party) if i > 1 and ours(m)), key=lambda im: im[1].level, default=(0, None))
+        if best is not None:
+            slot, mon = best, st.party[best]
         if not slot:
             return ""
         self._open_party_slot(st, slot)

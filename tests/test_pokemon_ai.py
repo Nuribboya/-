@@ -15634,6 +15634,7 @@ a._walk_path, a.bridge = walk, N(press=press, wait=lambda n: None)
 a.mem = N(state=state, template_spots=lambda: G.t, u8=lambda x: 0, r=None, _grid_cache={})
 pathing.MapGrid.read = classmethod(lambda c, *k: g)
 guide._hurt = lambda st: False
+a._lead_for = a._second_seat = lambda x: ''
 print(a._mossdeep_gym(state()), G.at, G.battle)
 G.battle, G.at, G.badge = False, (2, 1), ["Mind"]
 print(a._mossdeep_gym(state()), G.at)
@@ -15658,3 +15659,27 @@ swim.party[1].moves += mv(249, 15)
 print(s.way(swim, {"LilycoveCity"}))
 """)
     assert "Route110" in out[0] and "Lilycove" in out[0], out
+
+
+def test_emerald_trains_all_three_before_tate_and_liza():
+    """피드백 09:02: 대짱이 Lv43 에 나머지는 Lv28~31. 2:2 인 풍과 란은 하나만 세서는 못 이긴다 -> 아지트에서, 그다음 121번도로에서 키운다"""
+    out = _as_emerald(HOENN_TEAM + """
+entry_plan.HUNTS.clear()
+def team(where, lead=43, rest=30, **kw):
+    t = st(where, **kw)
+    t.party = [mon("SWAMPERT", lead, 100, 120, 57), mon("MARILL", 8, 20, 20, 70), mon("ARON", rest, 60, 60, 33), mon("SWABLU", rest, 70, 70, 19)]
+    return t
+print(s.now_line("groudon", team("MagmaHideout_1F")))
+print(s.now_line("groudon", team("MagmaHideout_3F_1R")))
+print(s.now_line("groudon", team("MagmaHideout_1F", rest=38)))
+print(entry_plan.low_text(team("MossdeepCity"), "tate"), entry_plan.low_text(team("MossdeepCity", 46, 42), "tate") == " Lv0")
+print(s.now_line("tate", team("LilycoveCity")))
+ready = team("MossdeepCity", 46, 42)
+print(entry_plan.seat(ready, "tate", 0), entry_plan.seat(ready, "tate", 1), entry_plan.seat(ready, "juan", 0))
+ready.party[3].hp = 5
+print(entry_plan.seat(ready, "tate", 1))
+""")
+    assert out[0].startswith("train ARON and SWABLU Lv37 before this boss: fight what appears"), out
+    assert out[1].startswith("train ARON and SWABLU Lv37 before this boss: go_to MagmaHideout_"), out
+    assert "train" not in out[2] and out[3] == "SWAMPERT and ARON and SWABLU Lv46 True", out
+    assert "go_to Route121" in out[4] and out[5:] == ["0 3 None", "2"], out

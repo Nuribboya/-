@@ -458,7 +458,8 @@ class BattleMixin:
             # 피드백 17:20 (game2, 민지): 영치코와 마릴리가 동점이라 레벨 높은 영치코가 먼저 나가 졌다. 모의전 (약 1개): 영치코 먼저 77%,
             # 마릴리 먼저 93% -> 이 관장 때문에 키운 도우미를 앞세운다
             helper = lambda m: 1.0 if entry_plan.line_of(m.species_id) in entry_plan.SUPPORT_NOW and super_eff(m) else 0.0
-            slot = max(strong, key=lambda im: (self._matchup(im[1], gtypes) + learned(im[1]) + hpf(im[1]) + helper(im[1]),
+            seat = entry_plan.seat(st, self._stage_key(st), 0) if entry_plan.SEATS else None
+            slot = seat if seat is not None else max(strong, key=lambda im: (self._matchup(im[1], gtypes) + learned(im[1]) + hpf(im[1]) + helper(im[1]),
                                                im[1].level, -im[0]))[0] if strong else None
         else:
             slot = self._trainee_slot(st)
