@@ -67,6 +67,40 @@ class TutorMixin:
         return "used the Devon Scope: the invisible Kecleon ran away and the bridge to the Gym is open" \
             if self.mem.state().story.get("kecleon_fled") else ""
 
+    def _fly_ahead(self, st) -> str:
+        """먼 목적지는 가까운 마을까지 난다 (story_emerald.fly_to). 같은 마을로는 10분에 한 번만"""
+        from .story_emerald import fly_to
+        if self._can_fly(st) is None or not (town := fly_to(st)):
+            return ""
+        flown = self.__dict__.setdefault("_flown", {})
+        if time.time() - flown.get(town, 0) < 600:
+            return ""
+        flown[town] = time.time()
+        return self.do_fly(town)
+
+    def _push_boulders(self, st) -> str:
+        """괴력 바위가 막은 방: 길이 열릴 때까지 민다. 한 번 밀 때마다 바위 자리를 다시 읽고 다시 푼다"""
+        from .story_emerald import boulder_way
+        floor, tries = getattr(self.mem, "floor", None), self.__dict__.setdefault("_step_tries", {})
+        here, pushed, stuck = st.map_name, 0, 0
+        if not floor or not floor[2] or tries.get("rocks " + here, 0) >= 5:
+            return ""
+        while pushed < 60 and stuck < 3 and not st.in_battle and st.map_name == here:
+            before = set(self.mem.floor[2])
+            if not (plan := boulder_way(st, self.mem.floor, (st.x, st.y))):
+                break
+            spot, d = plan[0]
+            if not self._walk_reach(spot):
+                stuck += 1
+            else:
+                self._push_once(d, bool((st.puzzle or {}).get("strength")) and not stuck)
+            st = self.mem.state()
+            moved = not st.in_battle and set(self.mem.floor[2]) != before
+            pushed, stuck = pushed + moved, 0 if moved else stuck + 1
+        if stuck and not st.in_battle:
+            tries["rocks " + here] = tries.get("rocks " + here, 0) + 1
+        return f"pushed {pushed} boulder(s) with STRENGTH to open the way" if pushed else ""
+
     def _step_on(self, st) -> str:
         """밟아야 시작되는 장면 (story_emerald.STEP_ON): 그 칸까지 걷고 대사를 넘긴다. 다섯 번 해도 아무 일이 없으면 모델에게 맡긴다"""
         from . import guide
@@ -78,6 +112,8 @@ class TutorMixin:
         tries = self.__dict__.setdefault("_step_tries", {})
         reach = getattr(self.mem, "reach", None) or {}
         tile = next((t for t in tiles if t in reach), None)
+        if where == "JaggedPass" and st.story.get("jagged") != 1:
+            return ""                                       # 2 = 입구가 이미 열렸다
         if st.map_name != where or tile is None or tries.get(where, 0) >= 5 or guide._hurt(st):
             return ""
         tries[where] = tries.get(where, 0) + 1

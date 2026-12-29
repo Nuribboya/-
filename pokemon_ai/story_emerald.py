@@ -6,6 +6,7 @@
 
 from __future__ import annotations
 
+import re
 from functools import lru_cache
 from typing import Callable, NamedTuple
 
@@ -28,7 +29,7 @@ STORY_FLAGS = {
         "SlateportCity", "MauvilleCity", "RustboroCity", "FortreeCity", "LilycoveCity", "MossdeepCity", "SootopolisCity", "EverGrandeCity"))},
 }
 # 플래그가 아니라 숫자로 남는 것 (vars.h)
-VARS = {"petalburg_gym": 0x4085, "sootopolis": 0x405E, "elite4": 0x409C, "rustboro": 0x405A, "route110": 0x4069,
+VARS = {"petalburg_gym": 0x4085, "sootopolis": 0x405E, "elite4": 0x409C, "rustboro": 0x405A, "route110": 0x4069, "jagged": 0x40C8,
         # 오프닝: 집 (트럭 1~2, 엄마 3, 시계 4~5, 텔레비전 6, 끝 7), 라이벌 (만남 3), 101번도로 (구해 줘 2), 연구소 (볼 고름 2)
         "intro": 0x4092, "town": 0x4050, "met_rival": 0x408D, "route101": 0x4060, "lab": 0x4084}
 
@@ -231,6 +232,20 @@ BED = "Route119_WeatherInstitute_1F"      # 침대 (0~1, 2~3) 를 조사하면 �
 
 def way(st, goals, rides: bool = True, skip=lambda e: False) -> str:
     """목표 맵으로 가는 다음 한 걸음. 기술이 없어서 못 가면 무엇이 필요한지. rides=False: 배는 타지 않는다"""
+    shut = shut_now(st, rides, skip)
+    have, seen = caps(st), _open_exits(st)
+    for exits in (seen, None) if seen is not None else (None,):
+        r = world.route(st.map_name, goals, have, exits, shut=shut)
+        if r:
+            return world.line(r[0], st.map_name) + (f" (on the way to {r[-1].to})" if len(r) > 1 else "")
+    if world.route(st.map_name, goals, world.CAPS, shut=shut):
+        need = next((c for c in HM if c not in have and world.route(st.map_name, goals, [*have, c], shut=shut)), "")
+        return f"the way to {next(iter(goals))} needs {need.upper() or 'more HM moves'}: teach it with the learn tool first."
+    return ""
+
+
+def shut_now(st, rides: bool = True, skip=lambda e: False) -> Callable:
+    """지금 이야기에서는 아직 못 쓰는 출구인지 묻는 함수"""
     def shut(e) -> bool:
         if skip(e):
             return True
@@ -245,15 +260,59 @@ def way(st, goals, rides: bool = True, skip=lambda e: False) -> str:
         need = next((f for k, f in RIDE_NEEDS.items() if e.how.startswith("ride: talk") and k in e.how), "")
         down = "CABLE CAR" in e.how and (not st.story.get("chimney") or st.map_name.startswith("MtChimney"))      # 회복하러 내려갈 때
         return bool(need) and not ((rides or down) and st.story.get(need))
-    have, seen = caps(st), _open_exits(st)
-    for exits in (seen, None) if seen is not None else (None,):
-        r = world.route(st.map_name, goals, have, exits, shut=shut)
-        if r:
-            return world.line(r[0], st.map_name) + (f" (on the way to {r[-1].to})" if len(r) > 1 else "")
-    if world.route(st.map_name, goals, world.CAPS, shut=shut):
-        need = next((c for c in HM if c not in have and world.route(st.map_name, goals, [*have, c], shut=shut)), "")
-        return f"the way to {next(iter(goals))} needs {need.upper() or 'more HM moves'}: teach it with the learn tool first."
-    return ""
+    return shut
+
+
+FLY_SAVES = 80           # 날면 이만큼 (걸음) 넘게 줄어들 때만 난다: 메뉴와 지도를 여닫는 시간
+
+
+def heading(st) -> set:
+    """지금 안내가 끝내 가려는 맵들. 이 자리에서 싸우거나 잡는 중이면 비어 있다"""
+    stage = current(st)[1]
+    line = now_line(stage.key, st) if stage else ""
+    if "Use go_to" in line:                       # entry_plan 의 사냥과 훈련: 이 풀숲을 도는 중
+        return set()
+    if line.startswith("your team is hurt"):
+        return {m for m in world.world() if m.endswith("_PokemonCenter_1F")}
+    found = re.search(r"on the way to (\w+)\)", line) or re.search(r"go_to (\w+)", line)
+    return {found[1]} if found and found[1] in world.world() else set()
+
+
+def fly_to(st) -> str:
+    """걸어가는 것보다 훨씬 빠른, 가 본 마을. 없으면 ''. 피드백 08:21 (game4): 공중날기를 아는 파비코가 있는데 송화산에서 굴뚝산까지 걸어갔다.
+    내리는 곳은 포켓몬센터 앞이라, 센터 문에서 나온 것과 같은 자리에서 길을 잰다"""
+    if "_" in st.map_name or "Feather" not in st.badges or not (goals := heading(st)):
+        return ""
+    have, shut = caps(st), shut_now(st)
+    steps = lambda here, to, exits=None: (world.trip(here, to, have, exits, shut=shut) or (9999,))[0]
+    towns = [k[4:] for k, seen in st.story.items() if k.startswith("map_") and seen and f"{k[4:]}_PokemonCenter_1F" in world.world()]
+    stage = current(st)[1]
+    # 회복하러 갈 때는 어느 센터든 같으니, 다음 목적지에 가까운 마을로
+    ways = [(steps(c := f"{t}_PokemonCenter_1F", goals), steps(c, set(stage.at)), t) for t in towns]
+    best = min(ways, default=(9999, 0, ""))
+    return best[2] if best[0] + FLY_SAVES < steps(st.map_name, goals, _open_exits(st)) and best[2] != st.map_name else ""
+
+
+def boulder_way(st, floor: tuple, at: tuple) -> list | None:
+    """괴력 바위를 밀어야 열리는 길이 더 가까우면 그 밀기 순서 [(설 칸, 방향), ...]. 밀 것이 없으면 None.
+    마그마단 아지트 1층: 바위 세 개가 입구를 막아, 걸어서 닿는 출구는 들어온 문뿐이라 밖으로 나가라고 안내했다"""
+    from .boulders_hoenn import solve
+    grid, blocked, boulders, z = floor
+    goals = heading(st)
+    if not boulders or not goals or "strength" not in caps(st) or st.map_name in goals:
+        return None
+    have, shut, seen = caps(st), shut_now(st), _open_exits(st) or {}
+    steps = lambda exits: (world.trip(st.map_name, goals, have, exits, shut=shut) or (9999,))[0]
+    # 지금 닿는 출구로 나갔다가 이 맵으로 되돌아오는 길은 길이 아니다
+    walk = world.trip(st.map_name, goals, have, seen, shut=shut)
+    now = walk[0] if walk and all(e.to != st.map_name for e in walk[1]) else 9999
+    closed = [(steps({(e.x, e.y): 0}), (e.x, e.y)) for e in world.world()[st.map_name][0] if (e.x, e.y) not in seen]
+    for cost, door in sorted(closed):
+        if cost + 20 >= now:
+            break
+        if pushes := solve(grid, at, boulders, {door}, blocked - {door}, z):
+            return pushes
+    return None
 
 
 HEALS = ("HYPER POTION", "SUPER POTION", "POTION")          # 센 것부터 (값에 비해 많이 차는 것만)
@@ -354,7 +413,13 @@ def worn(st) -> bool:
 
 
 # 밟아야 장면이 시작되는 칸 (pret map.json coord_events): 단계 -> (맵, 칸들). go_to 로 부를 이름이 없어서 agent_tutor 가 걸어간다
-STEP_ON = {"meteor": ("MeteorFalls_1F_1R", ((14, 18),)), "fly": ("Route119", ((25, 31), (26, 31))),
+def strength_on(mem, sb1: int) -> bool:
+    """괴력을 이미 썼는지 (FLAG_SYS_USE_STRENGTH = SYSTEM_FLAGS 0x860 + 0x29). 맵을 옮기면 꺼진다"""
+    return mem.flag(sb1, 0x889)
+
+
+STEP_ON = {"groudon": ("JaggedPass", ((13, 15), (14, 15), (21, 15), (21, 20), (22, 20))),       # 마그마단 표식에 바위가 흔들려 입구가 열린다
+           "meteor": ("MeteorFalls_1F_1R", ((14, 18),)), "fly": ("Route119", ((25, 31), (26, 31))),
            "harbor": ("SlateportCity_Harbor", ((8, 13), (8, 12))), "rayquaza": ("SkyPillar_Top", ((14, 9),))}
 
 

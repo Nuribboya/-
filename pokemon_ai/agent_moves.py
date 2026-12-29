@@ -64,6 +64,13 @@ class MovesMixin:
                  "SaffronCity": (14, 6), "LavenderTown": (18, 6), "ViridianCity": (4, 8), "VermilionCity": (14, 9),
                  "PalletTown": (4, 11), "FuchsiaCity": (12, 12), "CinnabarIsland": (4, 14)}
     FLY_LANDS = {"IndigoPlateau": "IndigoPlateau_Exterior"}
+    FLY_MAP = (22, 15)          # 칸 수 (가로, 세로)
+    if R.name == "emerald":     # pret pokeemerald region_map_layout.h (28 x 15 칸, MAPCURSOR_X_MIN 1 / Y_MIN 2 가 (0, 0))
+        FLY_CELLS = {"LittlerootTown": (4, 11), "OldaleTown": (4, 9), "DewfordTown": (2, 14), "LavaridgeTown": (5, 3), "FallarborTown": (3, 0),
+                     "VerdanturfTown": (4, 6), "PacifidlogTown": (17, 10), "PetalburgCity": (1, 9), "SlateportCity": (8, 10),
+                     "MauvilleCity": (8, 6), "RustboroCity": (0, 5), "FortreeCity": (12, 0), "LilycoveCity": (18, 3), "MossdeepCity": (24, 5),
+                     "SootopolisCity": (21, 7), "EverGrandeCity": (27, 9)}
+        FLY_LANDS, FLY_MAP = {}, (28, 15)
 
     @classmethod
     def _fly_town(cls, target: str) -> str:
@@ -73,6 +80,8 @@ class MovesMixin:
 
     def _can_fly(self, st) -> int | None:
         """FLY 를 아는 포켓몬 칸 (배틀 밖, 밖에 있을 때만 쓸 수 있다)"""
+        if R.name == "emerald" and "Feather" not in getattr(st, "badges", ()):
+            return None
         return next((i for i, m in enumerate(st.party) if any(mv.id == self.FLY_ID for mv in m.moves)), None)
 
     def _fly_ready(self, target: str, st) -> bool:
@@ -154,9 +163,9 @@ class MovesMixin:
         menu_cb = self.mem.u32(G_MAIN_CB2)
         press("A", 200)                                     # FLY -> 지도 (화면 전환)
         map_open = self.mem.u32(G_MAIN_CB2) != menu_cb      # 실패하면 피드백에 어느 단계인지 남긴다
-        for _ in range(15):
+        for _ in range(self.FLY_MAP[1]):
             press("UP", 8, 3)
-        for _ in range(22):
+        for _ in range(self.FLY_MAP[0]):
             press("LEFT", 8, 3)
         x, y = self.FLY_CELLS[town]
         for _ in range(x):

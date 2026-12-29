@@ -15530,3 +15530,77 @@ a, b, c = ids(mud)
 print(see(mud, team((a, 38), (b, 30), (c, 30)), 0), see(mud, team((a, 38), (b, 30), (c, 30)), 1))
 """)
     assert out == ["() () ('Route120',)", "() ('Route120',)"], out
+
+
+HOENN_TEAM = '''
+from types import SimpleNamespace as N
+from pokemon_ai import agent, entry_emerald as e, entry_plan, story_emerald as s, world
+from pokemon_ai.pathing import MapGrid, STEP
+from pokemon_ai.rom import R
+entry_plan.WANT = e.PLANS[4]
+mv = lambda *ids: [N(id=i, name=str(i), type="NORMAL", power=60, pp=30, max_pp=35) for i in ids]
+def mon(sp, lv, hp, top, *m): return N(species=sp, species_id=e._ID[sp], level=lv, hp=hp, max_hp=top, moves=mv(*m), status="", ability=0)
+done = {k: True for k in """starter rival103 pokedex hm_cut goods_found goods_back pokenav letter shipyard goods_given hm_smash meteor chimney goggles wally
+    hm_strength hm_surf castform hm_fly scope kecleon_fled orb map_LavaridgeTown map_MauvilleCity map_FortreeCity map_RustboroCity""".split()}
+def st(where, hp=100, fly=19, **kw):
+    return N(**{**dict(map_name=where, x=0, y=0, party=[mon("SWAMPERT", 41, hp, 120, 57), mon("ARON", 41, 60, 60, 33), mon("SWABLU", 41, 70, 70, fly), mon("MARILL", 8, 20, 20, 70)],
+        badges=["Stone", "Knuckle", "Dynamo", "Heat", "Balance", "Feather"], story={**done, "petalburg_gym": 9, "jagged": 1}, in_battle=False, in_intro=False,
+        bag={"Items": [("HYPER POTION", 9)]}, money=100, nearby=[], puzzle={}, heal_map=where, game_clear=False), **kw})
+a = object.__new__(agent.Agent)
+'''
+
+
+def test_emerald_flies_ahead_when_the_walk_is_long():
+    """피드백 08:21 (game4): 공중날기를 아는 파비코가 있는데 송화산에서 굴뚝산 쪽 아지트까지 걸어갔다"""
+    out = _as_emerald(HOENN_TEAM + """
+print([s.fly_to(st(w)) for w in ("Route123", "Route122", "LavaridgeTown", "Route112", "MtPyre_1F")], s.fly_to(st("Route123", badges=["Stone"])) == "")
+print(s.fly_to(st("Route123", 20)), s.fly_to(st("MauvilleCity", 20)) == "")            # 회복: 다음 목적지에 가까운 센터로
+flown = []
+a.do_fly = lambda t: flown.append(t) or f"Flew to {t}"
+print(a._fly_ahead(st("Route123")), "|", a._fly_ahead(st("Route123")), "|", flown, a._fly_ahead(st("Route122", fly=33)) == "")
+keys, here = [], ["Route123"]
+del a.do_fly
+a.bridge = N(press=lambda b, hold=6, wait=0: keys.append(b), wait=lambda n: here.__setitem__(0, "LavaridgeTown"))
+a.mem, a._open_party_slot = N(state=lambda: st(here[0]), u32=lambda x: len(keys)), lambda st, k: keys.append(k)
+print(a.do_fly("LavaridgeTown"), keys == [2, "A", "DOWN", "A"] + ["UP"] * 15 + ["LEFT"] * 28 + ["RIGHT"] * 5 + ["DOWN"] * 3 + ["A"])
+""")
+    assert out == ["['LavaridgeTown', 'LavaridgeTown', '', '', ''] True", "LavaridgeTown True",
+                   "Flew to LavaridgeTown |  | ['LavaridgeTown'] True", "Flew to LavaridgeTown with SWABLU's FLY. True"], out
+
+
+def test_emerald_boulders_are_pushed_until_the_way_is_open():
+    """마그마단 아지트 1층의 입구 모양: 바위 셋이 막아 걸어서 닿는 출구는 들어온 문뿐이다"""
+    out = _as_emerald(HOENN_TEAM + """
+from pokemon_ai.boulders_hoenn import solve
+rows = ["##########", "#........#", "####.#.###", "#.....####", "#.....####", "##########"]
+# 아래 방 (1,3) 에서 (4,2) 를 지나 위 방으로, 출구는 (6,2). 바위 (4,3) 과 (5,1) 이 막고 있다
+g = MapGrid(10, 6, [(3 << 12) | (0x400 if c == "#" else 0) for r in rows for c in r], {})
+rocks = {(4, 3), (5, 1)}
+print(solve(g, (1, 3), rocks, {(6, 2)}, set(), 3), solve(g, (1, 3), rocks, {(2, 4)}, set(), 3), solve(g, (1, 3), rocks, {(9, 0)}, set(), 3))
+door = next(x for x in world.world()["MagmaHideout_1F"][0] if x.to == "MagmaHideout_2F_1R")
+near = [f"EXIT (door/stairs/mat) at x={x.x}, y={x.y} -> Map ({x.to}; " + ("walk: DOWN 1" if x.to == "JaggedPass" else "no walkable path from here") + ")" for x in world.world()["MagmaHideout_1F"][0]]
+# 같은 모양을 아지트 1층이라고 하고, 출구 자리만 (6,2) 로 옮겨 놓는다
+import pokemon_ai.boulders_hoenn as b
+real = b.solve
+b.solve = lambda grid, at, boulders, goals, blocked, z=None: real(grid, at, boulders, {(6, 2)} if goals == {(door.x, door.y)} else {(0, 0)}, blocked, z)
+at, on, used, wild = [(1, 3)], [False], [], [0]
+def state():
+    m = st("MagmaHideout_1F", x=at[0][0], y=at[0][1], nearby=near, puzzle={"strength": on[0]}, in_battle=bool(wild[0]))
+    a.mem.floor = (g, set(rocks), set(rocks), 3); a.mem.reach = g.routes(*at[0], set(rocks), start_z=3)
+    return m
+def walk(spot): at[0] = spot; state(); return True
+def push(b, hold=6, wait=0):
+    x, y = at[0]; dx, dy = STEP[b]; one = (x + dx, y + dy); two = (x + 2 * dx, y + 2 * dy)
+    if on[0] and one in rocks and two not in rocks and not g.solid(*two): rocks.discard(one); rocks.add(two)
+a.mem, a._walk_reach, a.bridge = N(state=state), walk, N(press=push, wait=lambda n: None)
+a._use_strength = lambda d, force=False: used.append(d) or on.__setitem__(0, True) or True
+print(a._push_boulders(state()), len(used), (6, 2) in a.mem.reach, "|", a._push_boulders(state()) == "")
+print(a._push_boulders(st("Route123")) == "", s.STEP_ON["groudon"][0])
+seen = []
+a._walk_reach = lambda t: seen.append(t) or True
+a.mem = N(reach={(14, 15): []}, state=lambda: st("JaggedPass"), u8=lambda x: 0)
+a.bridge = N(press=push, wait=lambda n: None)
+print([a._step_on(st("JaggedPass", story={**done, "petalburg_gym": 9, "jagged": k})) for k in (0, 2, 1)], seen)
+""")
+    assert out == ["[((5, 3), 'LEFT'), ((4, 1), 'RIGHT'), ((5, 1), 'RIGHT')] [] None",
+                   "pushed 3 boulder(s) with STRENGTH to open the way 1 True | True", "True JaggedPass", "['', '', ''] [(14, 15)]"], out

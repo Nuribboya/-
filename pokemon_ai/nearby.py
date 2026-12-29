@@ -134,6 +134,8 @@ class Nearby:
                 if xy not in avoid:
                     self.reach.setdefault(xy, path)
         mem.reach, mem.reach_from = self.reach, here
+        if R.name == "emerald":                                # 괴력 바위 풀기 (boulders_hoenn): 화면 밖 바위까지
+            mem.floor = (grid, blocked, {(o[0], o[1]) for o in self.people + self.far_people if o[3].startswith("boulder")}, self.player_z)
 
     def _events(self) -> bytes | None:
         """pret struct MapEvents: 사람/출구/표지판 수와 위치"""

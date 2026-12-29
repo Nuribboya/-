@@ -137,7 +137,7 @@ class BattleMixin:
         return sorted(out, key=lambda m: ((m.species_id, m.level) != pick, m.species_id != focus, m.level))
 
     # pret src/data/party_menu.h sFieldMoves: 파티 화면 하위 메뉴는 SUMMARY, (기술 순서대로) 필드 기술, SWITCH, ITEM, CANCEL
-    FIELD_MOVE_IDS = frozenset({148, 15, 19, 70, 57, 249, 127, 100, 91, 208, 135, 230})
+    FIELD_MOVE_IDS = frozenset({148, 15, 19, 70, 57, 249, 127, 100, 91, 208, 135, 230} | ({290, 291} if R.name == "emerald" else set()))      # 에메랄드: 비밀의힘, 다이빙도
 
     def _trainee_slot(self, st):
         """맨 앞에 세울 키울 포켓몬 칸. 배틀이 시작되면 바로 센 포켓몬과 바꿔서, 맞지 않고 경험치만 나눠 받는다

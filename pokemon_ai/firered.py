@@ -700,6 +700,7 @@ class FireRedMemory:
                 st.facing, st.nearby = self.surroundings(group, num, x, y)
                 if R.name == "emerald":
                     st.puzzle["edges"] = set(getattr(self, "edge_spots", ()))
+                    st.puzzle["strength"] = story_emerald.strength_on(self, sb1)
                 if R.name == "emerald" and st.map_name == "FortreeCity_Gym":
                     st.puzzle["gates_shut"] = not {(15, 3), (14, 2), (16, 2)} & {(x, y), *(getattr(self, "reach", None) or {})}
             except Exception:  # 맵 정보를 못 읽어도 나머지 상태는 쓸 수 있게
