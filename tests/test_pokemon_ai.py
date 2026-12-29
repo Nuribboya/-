@@ -17812,6 +17812,9 @@ import json, pathlib, tempfile, time
 g = Arena([now(SWAMPERT, 30)], [now(WHISCASH, 150)], (0, 0), "ChampionsRoom", bag=[("HYPER POTION", 9)], items=(0, 0, 0, 0)); enter(g)
 a.AHEAD_SECONDS, a.workdir = .2, pathlib.Path(tempfile.mkdtemp()); a.__dict__.pop("_ahead_scene", None)
 a._think(g.state()); odds = json.loads((a.workdir / "odds.json").read_text()); print(odds["trainer"] == g.state().foe_trainer, odds["win"], abs(time.time() - odds["t"]) < 9)
+# 피드백 22:46 (game2, 윤진): 어느 쪽이든 이기면 약을 덜 쓰는 쪽. 메깅이의 지진 앞에 선 보스로라에게 약을 먹이지 않고 때린다
+print(pick([now(AGGRON, 60), SWAMPERT, ALTARIA], [WHISCASH], [("HYPER POTION", 9), ("REVIVE", 3)]))
 """)
     assert out[0] == "(('potion',), 1.0, ('potion',))" and out[1].startswith("(('move', ") and ", 1.0, " in out[1], out[:2]
     assert out[2] == "(('next', 1, 1), 1.0, ('next', 1, 1))" and out[3].startswith("(('send', 2), ") and out[4] == "True 1.0 True", out[2:]
+    assert out[5].startswith("(('move', ") and ", 1.0, " in out[5], out[5]

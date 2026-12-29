@@ -936,6 +936,7 @@ _SELF = {*_WEATHER, *_SCREEN, *_UP, "REST", "RESTORE_HP", "SOFTBOILED", "MOONLIG
 
 
 SAVE = .012                           # 약값 $1000 을 아끼는 것의 값 (이긴 판 = .6)
+LAST = .003                           # 마지막 방에서의 값 (이긴 판 = 1): 약 넷을 남기는 것과 이길 확률 1.5% 를 같게 친다
 
 
 def stock(b: Duel) -> float:
@@ -945,10 +946,12 @@ def stock(b: Duel) -> float:
 
 def worth(b: Duel, won: int, last: bool, had: float = 0.0) -> float:
     """끝난 판의 값. 이긴 판은 지금 (had) 보다 약을 덜 썼을수록 (다음 방에서 쓴다), 진 판은 줄인 상대의 HP 만큼 조금 더 쳐 준다.
-    약이 많을 때 '이만하면 충분하다' 고 잘라 버리면 앞의 네 방에서 마구 마시고 윤진에게 진다 (모의전 게임4 Lv52/55/53, 약 49개: 18% -> 75%)"""
+    약이 많을 때 '이만하면 충분하다' 고 잘라 버리면 앞의 네 방에서 마구 마시고 윤진에게 진다 (모의전 게임4 Lv52/55/53, 약 49개: 18% -> 75%).
+    마지막 방도 남긴 약을 조금은 쳐 준다. 피드백 22:46 (game2, 윤진): 어느 쪽이든 '100% 이긴다' 면 넉넉히 쓰는 규칙을 골라, 11분 동안 약 여덟 개와
+    조각 여섯 개를 쓰고도 로파파가 남았다. 셈이 조금 틀려도 이기려면 약이 남아 있어야 한다"""
     if not won:
         return .1 * sum(1 - m.hp / m.c.max_hp for m in b.foes) / len(b.foes)
-    return 1.0 if last else max(.15, .6 + SAVE * (stock(b) - had))
+    return 1 + LAST * (stock(b) - had) if last else max(.15, .6 + SAVE * (stock(b) - had))
 
 
 class Thought:
@@ -999,7 +1002,7 @@ def think(b: Duel, seconds: float = 1.5, last: bool = True, seed=None, rounds: i
     mode = max((0, 1), key=lambda m: sum(v for v, _ in runs[m]))
     base, mine = rule[mode], runs[mode]
     live = {m: [] for m in moves if m != base}
-    if sum(w for _, w in mine) == FIRST and last:                 # 어떻게 해도 이긴다
+    if last and sum(w for _, w in mine) == FIRST and sum(v for v, _ in mine) >= .99 * FIRST:     # 약도 거의 안 쓰고 다 이긴다
         live = {}
     done = {}
     while live and clock() < until and (not rounds or max(len(g) for g in live.values()) < rounds):
