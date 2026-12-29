@@ -98,7 +98,16 @@ def _losses(stage: str) -> int:
 
 def low(st, stage: str) -> list:
     """3마리 팀에서 이 관장의 기준 레벨에 못 미친 포켓몬"""
-    return [m for m in getattr(st, "party", None) or [] if small() and line_of(m.species_id) and m.level < floor_of(m, stage)]
+    party = getattr(st, "party", None) or []
+    # 피드백 12/29 (game3): 늪짱이 Lv34 인데 철구 (Lv19) 에게 예전에 한 번 졌다고 나머지를 Lv30 까지 (한 레벨에 한 시간) 키우고 있었다
+    if stage in DRILLS and DRILLS and not DRILL and max((m.level for m in party), default=0) >= _boss_level(stage) + 12:
+        return []
+    return [m for m in party if small() and line_of(m.species_id) and m.level < floor_of(m, stage)]
+
+
+def _boss_level(stage: str) -> int:
+    from .story_emerald import STAGES
+    return next((s.level for s in STAGES if s.key == stage), 0) or 100
 
 
 def low_text(st, stage: str) -> str:

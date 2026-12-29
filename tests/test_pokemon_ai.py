@@ -14119,8 +14119,18 @@ from pokemon_ai import guide
 rest = (("ELECTRIKE", 25), ("AZUMARILL", 22))
 print(low(2, 1, ("COMBUSKEN", 37), *rest)); guide.GYM_LOSSES["LavaridgeTown_Gym_1F"] = 1
 print(low(2, 1, ("COMBUSKEN", 37), *rest), low(2, 1, ("BLAZIKEN", 38), *rest))
+guide.GYM_LOSSES["DewfordTown_Gym"] = 1
+now = lambda stage, lv: [m.species for m in p.low(N(party=[N(species=s, species_id=e._ID[s], level=l) for s, l in (("MARSHTOMP", lv), ("ARON", 26), ("ELECTRIKE", 25))]), stage)]
+p.WANT = e.PLANS[3]; print(now("brawly", 34), now("brawly", 28), now("norman", 34))
+# 반한 동안에는 두 턴짜리 구멍파기보다 물대포
+from pokemon_ai.advisor import _move_scores
+mv = lambda i, n, t, pw: N(id=i, name=n, power=pw, pp=9, type=t, accuracy=100)
+me = lambda **k: N(species="MARSHTOMP", species_id=e._ID["MARSHTOMP"], level=33, hp=99, max_hp=99, status="", ability=0, item=0, stats=(75, 60, 45, 55, 60), stages=(6,) * 8, types=("WATER", "GROUND"), moves=[mv(91, "DIG", "GROUND", 60), mv(55, "WATER GUN", "WATER", 40)], **k)
+foe = N(species="TORKOAL", species_id=e._ID["TORKOAL"], level=29, hp=88, max_hp=88, status="", ability=0, item=0, stats=(63, 95, 25, 63, 55), stages=(6,) * 8, types=("FIRE", "FIRE"), moves=[])
+print([max(_move_scores(me(**k), ("FIRE",), foe))[2] for k in ({}, dict(attracted=True))])
 """)
-    assert out == ["[] []", "[] ['MARILL']", "[] ['MARILL'] []", "[]", "['COMBUSKEN'] []"], out
+    assert out == ["[] []", "[] ['MARILL']", "[] ['MARILL'] []", "[]", "['COMBUSKEN'] []",
+                   "[] ['MARSHTOMP', 'ARON', 'ELECTRIKE'] ['ELECTRIKE']", "['DIG', 'WATER GUN']"], out
 
 
 def test_did_not_learn_text_is_closed_with_a_button():

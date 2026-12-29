@@ -400,7 +400,11 @@ def _move_scores(user, enemy_types, foe=None):
             out.append((1, i, mv.name, m, "makes your Pokemon faint, only when it is about to faint anyway"))
         elif dmg is not None:
             lo, hi, hit = dmg
-            per_turn = 0.5 if mv.name.upper() in TWO_TURN else 1.0
+            # 피드백 12/29 (game4, 민지): 코터스에게 반한 늪짱이가 구멍파기를 열두 번 골라 거의 못 맞혔다. 두 턴 모두 움직여야 맞는데
+            # 턴마다 절반은 쉬고, 땅속으로 들어가 피하는 이득도 없어진다 -> 물대포
+            stalls = mv.name.upper() in HIDE_FIRST and (getattr(user, "attracted", False) or getattr(user, "confused", False)
+                                                        or "PAR" in (user.status or ""))
+            per_turn = 0.5 if stalls or mv.name.upper() in TWO_TURN else 1.0
             score = expected(user, foe, mv) * per_turn
             ko = foe.hp and lo >= foe.hp
             if ko:
