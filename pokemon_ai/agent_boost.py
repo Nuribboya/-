@@ -104,7 +104,7 @@ class BoostMixin:
         return f"Your {me.species} (HP {me.hp}/{me.max_hp}) must survive the next hit to raise its power, so a potion was used first: " + self.do_heal("BEST")
 
     def _use_raiser(self, st, what: str, times: int) -> str:
-        """배틀 가방에서 X 도구를 쓴다 (한 턴). pret ItemUseInBattle_StatIncrease: 고르면 바로 오르고 개수가 준 뒤, 글을 A 나 B 로 닫으면 가방이 닫힌다"""
+        """배틀 가방에서 X 도구를 쓴다 (한 턴. times = 모두 몇 번 올릴지, 0 이면 정해 두지 않았다). pret ItemUseInBattle_StatIncrease: 고르면 바로 오르고 개수가 준 뒤, 글을 A 나 B 로 닫으면 가방이 닫힌다"""
         me, foe, items = st.battle_player, st.battle_enemy, st.bag.get("Items", [])
         fails, key = self.__dict__.setdefault("_use_fails", {}), ("raise", what, foe.species_id, foe.max_hp)
         if fails.get(key, 0) >= 2:
@@ -130,5 +130,5 @@ class BoostMixin:
             self.bridge.press("B", hold=6, wait=40)
         k, stat = RAISES[what]
         self._count_switch("raised", f"{me.species.title()}{me.level} {what} vs {foe.species.title()}{foe.level}")
-        return (f"League battle: {what} raised your {me.species}'s {stat} ({(me.stages or NEUTRAL)[k] - 5} of {times}) before it attacks "
-                f"{foe.species}. Press A to read the text.")
+        so_far = f" ({(me.stages or NEUTRAL)[k] - 5} of {times})" if times else ""
+        return f"League battle: {what} raised your {me.species}'s {stat}{so_far} before it attacks {foe.species}. Press A to read the text."

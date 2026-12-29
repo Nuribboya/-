@@ -41,6 +41,13 @@ ADDRESSES = {
     # RAM: 배틀
     "BATTLE_TYPE_FLAGS": (0x02022B4C, 0x02022FEC),
     "BATTLE_MONS": (0x02023BE4, 0x02024084),
+    "BATTLER_PARTY": (0x02023BCE, 0x0202406E),    # u16[4]: 자리마다 나와 있는 포켓몬의 파티 칸
+    "LAST_LANDED": (0x02023DA0, 0x02024250),      # u16[4]: 자리마다 마지막으로 맞은 기술
+    "STATUSES3": (0x02023DFC, 0x020242AC),        # u32[4]: 씨뿌리기, 하품, 땅속/하늘/물속
+    "SIDE_TIMERS": (0x02023DE4, 0x02024294),      # struct SideTimer[2], 12바이트씩: 리플렉터와 빛의장막이 몇 턴 남았는지
+    "WISH_FUTURE": (0x02023F20, 0x020243D0),      # struct WishFutureKnock: +0x28 날씨가 몇 턴 남았는지
+    "BATTLE_RESULTS": (0x03004F90, 0x03005D10),   # struct BattleResults: +0x13 이 배틀이 몇 턴째인지
+    "BATTLE_RESOURCES": (0x02023FF4, 0x020244A8), # 포인터. +0x18 이 struct BattleHistory (상대가 본 기술, 상대의 남은 약)
     "LAST_MOVES": (0x02023D98, 0x02024248),       # u16[4]: 자리마다 마지막으로 쓴 기술
     "DISABLE_STRUCTS": (0x02023E0C, 0x020242BC),  # struct DisableStruct[4], 0x1C 바이트씩: 사슬묶기, 앙코르, 도발
     "BATTLE_WEATHER": (0x02023F1C, 0x020243CC),  # u16

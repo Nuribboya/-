@@ -3820,6 +3820,7 @@ class Room:
         self.party, self.me, self.foe, self.left, self.bag, self.open, self.keys = party, party[0], foe, left, dict(bag), False, []
         self.room = "EverGrandeCity_" + room
         a.__dict__.clear()
+        a._ahead_off = float("inf")             # 앞을 내다보지 못할 때의 규칙을 본다
         a.actions, a.mem, a.bridge = 0, self, N(press=self.press, wait=lambda n: None, read=self.read)
         a._battle_menu_reset, a._press_move, a._open_bag_item, a._bag_open = lambda: None, self.use, self.pick, lambda: self.open
         a.do_heal, a._note_repeats, a._after_move = self.heal, lambda *k: None, lambda *k: ""
@@ -17466,3 +17467,189 @@ print(a._sell_spare(there(stuck)), spares_emerald.tries)
     assert out[3] == "['TM03', 'TM04', 'NUGGET', 'POKE BALL'] ['TM03', 'TM04', 'TM31', 'NUGGET', 'POKE BALL']", out[3]
     assert out[4] == "('FULL HEAL', 2) 15800" and out[5] == "None []", out[4:6]
     assert out[6].endswith("nothing ($5200 -> $5200). Stopped: the SELL list did not open [field]. {'failed': 1}"), out[6]
+
+
+_ARENA = HOENN_TEAM + '''
+import random, struct
+from pokemon_ai import agent_ahead, duel, firered as fr
+from pokemon_ai.gamedata import ABILITIES, MOVES, SPECIES
+TYPES = "NORMAL FIGHT FLYING POISON GROUND ROCK BUG GHOST STEEL ??? FIRE WATER GRASS ELECTR PSYCHC ICE DRAGON DARK".split()
+move, kind = {v[0]: k for k, v in MOVES.items()}, {v[0]: k for k, v in SPECIES.items()}
+class Image:                                     # 메모리: 적어 둔 곳 말고는 0
+    def __init__(self): self.at = {}
+    def put(self, addr, raw): self.at.update((addr + i, x) for i, x in enumerate(raw))
+    def read(self, addr, n): return bytes(self.at.get(addr + i, 0) for i in range(n))
+def ids(names): return [move[n] for n in names] + [0] * (4 - len(names))
+def box(name, lv, hp, top, moves, stats, pps=(9, 9, 9, 9), status=0, item=0):
+    plain_ = struct.pack("<HHIBBH", kind[name], item, 0, 0, 0, 0) + struct.pack("<4H4B", *ids(moves), *pps) + bytes(24)
+    raw = bytearray(100)
+    struct.pack_into("<II", raw, 0, 24, 1)       # personality % 24 = 0: 네 칸이 차례대로
+    raw[0x20:0x50] = struct.pack("<12I", *(w ^ 25 for w in struct.unpack("<12I", plain_)))
+    struct.pack_into("<H", raw, 0x1C, sum(struct.unpack("<24H", plain_)) & 0xFFFF)
+    struct.pack_into("<IB", raw, 0x50, status, lv)
+    struct.pack_into("<HH5H", raw, 0x56, hp, top, *stats)
+    return bytes(raw)
+def out(name, lv, hp, top, moves, stats, pps=(9, 9, 9, 9), status=0, item=0, two=0, stages=(6,) * 8):
+    raw = bytearray(0x58)
+    struct.pack_into("<6H", raw, 0, kind[name], *stats)
+    struct.pack_into("<4H", raw, 0x0C, *ids(moves))
+    raw[0x18:0x20], raw[0x20], raw[0x24:0x28] = bytes(stages), ABILITIES[kind[name]][0], bytes(pps)
+    types = [TYPES.index(t) for t in SPECIES[kind[name]][1]]
+    raw[0x21:0x23] = bytes((types * 2)[:2])
+    struct.pack_into("<HBBH", raw, 0x28, hp, lv, 0, top)
+    struct.pack_into("<H", raw, 0x2E, item)
+    struct.pack_into("<II", raw, 0x4C, status, two)
+    return bytes(raw)
+HISTORY, RES = 0x02001000, 0x02002000
+class Arena:
+    """기억 장치에 적힌 배틀 한 판. ours/foes = box 의 인자, seats = 나와 있는 칸"""
+    def __init__(self, ours, foes, seats=(0, 0), room="ChampionsRoom", trainer=335, items=(19, 19, 0, 0), ai=7, bag=(), extra=((), ())):
+        m = self.im = Image()
+        self.mem, self.ours, self.foes, self.seats, self.room, self.trainer, self.bag = fr.FireRedMemory(m), ours, foes, seats, room, trainer, list(bag)
+        self.mem._species_cache = {k: v[0] for k, v in SPECIES.items()}
+        self.mem._move_cache, self.mem._acc_cache = {k: (v[0], v[2], TYPES.index(v[1]), v[4]) for k, v in MOVES.items()}, {k: v[3] for k, v in MOVES.items()}
+        self.mem._type_cache = dict(enumerate(TYPES))
+        for i, f in enumerate(foes): m.put(fr.G_ENEMY_PARTY + 100 * i, box(*f))
+        m.put(R.BATTLER_PARTY, struct.pack("<4H", *seats, 0, 0))
+        m.put(R.BATTLE_RESOURCES, struct.pack("<I", RES)); m.put(RES + 0x18, struct.pack("<I", HISTORY))
+        m.put(HISTORY + 0x48, struct.pack("<4HB", *items, sum(map(bool, items))))
+        m.put(R.TRAINERS + 40 * trainer + 0x1C, struct.pack("<I", ai))
+        for k, who in enumerate((ours, foes)):
+            m.put(fr.G_BATTLE_MONS + 0x58 * k, out(*who[seats[k]][:6], **dict(extra[k])))
+    def state(self):
+        raws = [self.im.read(fr.G_BATTLE_MONS + 0x58 * k, 0x58) for k in (0, 1)]
+        me, foe = self.mem._bar_moves(self.mem.decode_battle_mon(raws[0]), 0, raws[0]), self.mem.decode_battle_mon(raws[1])
+        return st("EverGrandeCity_" + self.room, party=[self.mem.decode_party_mon(box(*m)) for m in self.ours], in_battle=True, battle_kind="trainer", foe_trainer=self.trainer,
+                  battle_player=me, battle_enemy=foe, bag={"Items": self.bag}, badges=["x"] * 8)
+floors, entry_plan.LEAGUE_FLOORS = entry_plan.LEAGUE_FLOORS, dict.fromkeys(range(1, 5), 40)
+SWAMPERT = ("SWAMPERT", 57, 197, 197, ["MUDDY WATER", "EARTHQUAKE", "TAKE DOWN", "SURF"], (148, 124, 91, 120, 125))
+AGGRON = ("AGGRON", 57, 172, 172, ["IRON TAIL", "ROCK TOMB", "TAKE DOWN", "HEADBUTT"], (153, 235, 81, 94, 94))
+ALTARIA = ("ALTARIA", 57, 175, 175, ["FLY", "TAKE DOWN", "DRAGON DANCE", "DRAGON BREATH"], (106, 129, 117, 106, 147))
+ZIGZAGOON = ("ZIGZAGOON", 12, 33, 33, ["HEADBUTT", "ROCK SMASH", "TAIL WHIP", "CUT"], (12, 15, 20, 12, 15))
+MILOTIC = ("MILOTIC", 58, 196, 196, ["RECOVER", "SURF", "ICE BEAM", "TOXIC"], (92, 114, 116, 138, 167))
+WHISCASH = ("WHISCASH", 56, 206, 206, ["EARTHQUAKE", "SURF", "AMNESIA", "HYPER BEAM"], (109, 104, 89, 107, 101))
+LUDICOLO = ("LUDICOLO", 56, 172, 172, ["GIGA DRAIN", "SURF", "LEECH SEED", "DOUBLE TEAM"], (100, 100, 100, 123, 134))
+now = lambda m, hp, status=0, pps=(9, 9, 9, 9), item=0: (*m[:2], hp, *m[3:6], pps, status, item)
+def enter(g):
+    a.__dict__.clear()
+    a.actions, a.recent, a.mem, a.did = 0, ["x"], g.mem, []
+    g.mem.state = g.state
+    a.bridge = N(press=lambda k, hold=6, wait=0: a.did.append(k), wait=lambda n: None, read=g.im.read)
+    a._battle_menu_reset, a._note_repeats, a._after_move, a._ctrl_screen = lambda: None, lambda *k: None, lambda *k: "", lambda b: "action"
+    a._press_move = lambda slot, wait: a.did.append(g.state().battle_player.moves[slot].name)
+    a._open_bag_item = lambda pocket, i, n: a.did.append(g.bag[i][0]) or True
+    a._open_battle_party = lambda s, fainted: a.did.append("party") or True
+    a._party_open, a._shown_slot, a._party_cursor_fix, a._viewer_benched = lambda wait=False: True, lambda m, i: i, lambda *k, **q: a.did.append(k[0]), lambda m: False
+    a._bag_open = lambda: False
+    return a
+'''
+
+
+def test_look_ahead_reads_the_battle_as_it_is():
+    """사천왕전의 앞 내다보기: 메모리의 장면이 그대로 옮겨진다 (능력 단계, 잠든 턴, 맹독, 묶인 기술, 날씨, 장막, 상대의 남은 약과 생각하는 법)"""
+    out = _as_emerald(_ARENA + """
+conf, torment = 3, 1 << 31
+g = Arena([now(SWAMPERT, 0), now(ALTARIA, 90, 0x80 | 5 << 8), AGGRON, ZIGZAGOON], [now(MILOTIC, 0), now(WHISCASH, 77, 3, item=142), LUDICOLO], (1, 1), "PhoebesRoom", 262, (0, 19, 0, 0), 15,
+          [("FULL HEAL", 2), ("SUPER POTION", 5), ("HYPER POTION", 7), ("REVIVE", 3), ("MAX REVIVE", 1), ("X ATTACK", 4), ("X SPEED", 1)],
+          (dict(two=conf | torment, stages=(6, 8, 6, 8, 6, 6, 6, 5), status=0x80 | 5 << 8), dict(two=1 << 26, status=3, item=142)))
+im = g.im
+im.put(HISTORY + 0x50, bytes([2]))
+im.put(R.LAST_MOVES, struct.pack("<2H", move["TAKE DOWN"], move["SURF"])); im.put(R.LAST_LANDED, struct.pack("<2H", move["SURF"], move["TAKE DOWN"]))
+im.put(HISTORY, struct.pack("<4H", move["TAKE DOWN"], move["FLY"], 0, 0))
+im.put(R.DISABLE_STRUCTS + 0x04, struct.pack("<H", move["DRAGON BREATH"])); im.put(R.DISABLE_STRUCTS + 0x0B, bytes([0x42]))
+im.put(R.DISABLE_STRUCTS + 0x1C + 0x16, bytes([1])); im.put(R.STATUSES3 + 4, struct.pack("<I", 4 | 1 << 11))
+im.put(R.BATTLE_WEATHER, struct.pack("<H", 1)); im.put(R.WISH_FUTURE + 0x28, bytes([3])); im.put(R.BATTLE_RESULTS + 0x13, bytes([8]))
+im.put(R.SIDE_STATUSES, struct.pack("<2H", 0x20, 1)); im.put(R.SIDE_TIMERS, bytes([0, 0, 0, 0, 0, 0, 4, 0])); im.put(R.SIDE_TIMERS + 12, bytes([2]))
+enter(g); entry_plan.WANT = entry_plan.SMALL[4]
+b = a._ahead_duel(g.state())
+print(b.iu, b.jf, [m.hp for m in b.team], [m.hp for m in b.foes], b.pots, b.revives, b.cures, b.boosts, b.turn)
+print(b.u.status, b.u.tox, b.u.stages, sorted(b.u.v.items(), key=str), b.blocked(b.u, 1), b.blocked(b.u, 3), b.blocked(b.u, 0))
+print(b.f.status, b.f.slp, b.f.hold, sorted(b.f.v.items(), key=str))
+print(b.sky, b.sky_left, sorted(b.screen.items()), b.foe_items, b.foe_max, b.flags, b.plan, [s.name for s in b.f.c.skills], b.u.c.stats)
+g.seats = (9, 0); g.im.put(R.BATTLER_PARTY, struct.pack("<2H", 9, 0))
+print(a._think(g.state()), a._looks_ahead(g.state()), a._ahead_report())
+""")
+    assert out[0] == "1 1 [0, 90, 172, 33] [0, 77, 172] 7 4 2 {'X ATTACK': 4} 8", out[0]
+    assert out[1] == ("PSN 6 [6, 8, 6, 8, 6, 6, 6, 5] [('conf', 3), ('disable', [3, 2]), ('landed', 1), ('last', 1), ('seen', {0, 1}), ('torment', 1)] "
+                      "True True False"), out[1]
+    assert out[2] == "SLP 3 SITRUS [('acted', 1), ('first', 1), ('landed', 1), ('last', 1), ('seed', 1), ('seen', set()), ('trap', 67108864), ('yawn', 1)]", out[2]
+    assert out[3] == ("rain 3 [((False, 'SIDE_STATUS_REFLECT'), 2), ((True, 'SIDE_STATUS_SAFEGUARD'), 4)] 1 2 "
+                      "('AI_CheckBadMove', 'AI_TryToFaint', 'AI_CheckViability', 'AI_SetupFirstTurn') {0: ('X ATTACK', 1)} "
+                      "['EARTHQUAKE', 'SURF', 'AMNESIA', 'HYPERBEAM'] (106, 129, 117, 106, 147)"), out[3]
+    assert out[4].startswith("None False  | look-ahead: 0 choices, 0 battles, 0 times not what the rule says, last failure ValueError: party places (9, 0)"), out[4]
+
+
+def test_look_ahead_presses_what_it_chose():
+    """내다보고 고른 행동을 그대로 누른다: 기술, 약, 살리기, 능력 도구, 교체, 쓰러진 자리, 다음 상대 앞의 공짜 교체. heal 과 switch 도 여기로 온다"""
+    out = _as_emerald(_ARENA + """
+entry_plan.WANT = entry_plan.SMALL[4]
+bag = lambda: [["SUPER POTION", 5], ["HYPER POTION", 7], ["MAX POTION", 1], ["REVIVE", 3], ["X ATTACK", 4], ["FULL HEAL", 2]]
+def scene(*think, ours=None, foes=None, seats=(0, 0), **kw):
+    g = Arena(ours or [now(SWAMPERT, 60), now(AGGRON, 0), ALTARIA], foes or [now(WHISCASH, 180), MILOTIC], seats, bag=[tuple(x) for x in bag()], **kw)
+    enter(g)
+    def use(pocket, i, n):
+        name, left = g.bag[i]
+        g.bag[i] = (name, left - 1); a.did.append(name)
+        if "POTION" in name: g.im.put(fr.G_BATTLE_MONS + 0x28, struct.pack("<H", 197))
+    a._open_bag_item = use
+    if think:
+        a._think = lambda st, kind="", j=None, allowed=None: a.did.append((kind, j)) or setattr(a, "_ahead_scene", a._scene(st)) or duel.Thought(think[0], .61, think[1], .4, 118, [])
+    return g
+def show(said, n=170): print(said[:n], "|", [x for x in a.did if x not in ("B", ("", None))])
+scene(("move", 1), ("potion",)); show(a.do_fight("SURF"))
+scene(("potion",), ("move", 1)); show(a.do_fight("SURF"))
+scene(("revive", 1), ("move", 1)); show(a.do_fight("BEST"), 230)
+scene(("boost", "X ATTACK"), ("move", 1)); show(a.do_fight("BEST"), 200)
+scene(("switch", 2), ("move", 1)); show(a.do_fight("BEST"), 200)
+scene(("cure",), ("move", 1), extra=(dict(status=0x10), {})); show(a.do_fight("BEST"), 150)
+# heal 과 switch 를 골라도 내다본 답대로. 살아 있는 동안 AI 모델의 말은 듣지 않는다
+scene(("move", 0), ("move", 0)); show(a.do_heal("HYPER POTION")); scene(("move", 0), ("move", 0)); show(a.do_switch("ALTARIA", by_model=True))
+# 쓰러진 자리에: 모델은 보스로라를 말해도 내다본 플라이곤 자리의 파비코리
+g = scene(("send", 2), ("send", 1), ours=[now(SWAMPERT, 0), AGGRON, ALTARIA]); show(a.do_switch("AGGRON", by_model=True), 230)
+# 다음 상대가 나오기 전에: 바꾸거나 그대로
+g = scene(("next", 1, 1), ("next", None, 1), ours=[SWAMPERT, AGGRON, ALTARIA], foes=[now(WHISCASH, 0), MILOTIC])
+g.im.put(R.BATTLE_STRUCT, struct.pack("<I", 0x02003000)); g.im.put(0x0200305D, bytes([1])); g.im.put(R.PARTY_MENU + 9, bytes([1]))
+print([getattr(x, "species", x) for x in a._change_for_free(g.state())], a.did)
+g = scene(("next", None, 1), ("next", 1, 1), ours=[SWAMPERT, AGGRON, ALTARIA], foes=[now(WHISCASH, 0), MILOTIC])
+g.im.put(R.BATTLE_STRUCT, struct.pack("<I", 0x02003000)); g.im.put(0x0200305D, bytes([1])); print(a._change_for_free(g.state()), a.did)
+# 눌러도 장면이 그대로면 네 번째부터는 예전 규칙으로, 한동안 돌아오지 않는다
+g = scene(("switch", 2), ("move", 1)); said = [a.do_fight("BEST")[:22] for _ in range(4)]; print(said, a._looks_ahead(g.state()))
+# AI 모델이 읽을 조언도 그 답으로
+g = scene(("revive", 1), ("move", 1)); s1 = g.state(); s1.advice = ["Your moves vs WHISCASH: x", "BEST MOVE: SURF", "SWITCH to ALTARIA"]; a._ahead_tip(s1); print(s1.advice)
+g = scene(("move", 3), ("move", 3)); s1 = g.state(); s1.advice = ["BEST MOVE: SURF"]; a._ahead_tip(s1); print(s1.advice)
+a._ctrl_screen = lambda b: "busy"; s1.advice = ["old"]; a._ahead_tip(s1); print(s1.advice)
+""")
+    why = "Played the rest of this battle 118 times ahead: "
+    assert out[0] == f"FIGHT -> EARTHQUAKE (move 2) ({why}EARTHQUAKE wins 61%, a potion 40%). Press A to read the battle text. | ['EARTHQUAKE']", out[0]
+    assert out[1] == f"{why}a potion wins 61%, EARTHQUAKE 40%. Used HYPER POTION on SWAMPERT (HP 60 -> 197). Press A to read the text. | ['HYPER POTION', 0, 'A']", out[1]
+    assert out[2].startswith(f"{why}reviving AGGRON wins 61%, EARTHQUAKE 40%. League battle: AGGRON Lv57 had fainted, so REVIVE brought it back") and out[2].endswith("| ['REVIVE', 'LEFT', 'DOWN', 1, 'A']"), out[2]
+    assert out[3].startswith(f"{why}X ATTACK wins 61%, EARTHQUAKE 40%. League battle: X ATTACK raised your SWAMPERT's Attack before it attacks WHISCASH.") and out[3].endswith("| ['X ATTACK']"), out[3]
+    assert out[4].startswith(f"{why}switching to ALTARIA wins 61%, EARTHQUAKE 40%. Chose ALTARIA") and out[4].endswith("| ['party', 'DOWN', 'DOWN', 'A', 'A']"), out[4]
+    assert "Used FULL HEAL on SWAMPERT" in out[5] and out[5].endswith("| ['FULL HEAL', 0, 'A']"), out[5]
+    assert out[6] == out[7] == f"FIGHT -> MUDDY WATER (move 1) ({why}MUDDY WATER wins 61%). Press A to read the battle text. | ['MUDDY WATER']", out[6:8]
+    assert out[8].startswith(f"{why}sending out ALTARIA wins 61%, sending out AGGRON 40%. Chose ALTARIA") and out[8].endswith("| [('send', None), 'party', 'DOWN', 'DOWN', 'A', 'A']"), out[8]
+    assert out[9:11] == ["['AGGRON', 'MILOTIC', 'free'] [('next', 1), 'A', 1, 'A', 'A']", "None [('next', 1)]"], out[9:11]
+    assert out[11] == "['Played the rest of thi', 'Played the rest of thi', 'Played the rest of thi', 'Your SWAMPERT HP is lo'] False", out[11]
+    assert out[12] == ("['Your moves vs WHISCASH: x', 'BEST ACTION: reviving AGGRON. Your program just played the rest of this battle 118 times ahead, and this wins 61% "
+                       "of them (EARTHQUAKE: 40%). Call the fight tool with BEST: it does exactly this.']"), out[12]
+    assert out[13].startswith("['BEST ACTION: use SURF.") and "Call the fight tool with SURF" in out[13] and out[14] == "['old']", out[13:]
+
+
+def test_look_ahead_finds_the_way_to_win():
+    """진짜로 계산해서: 혼자 남아 한 대에 쓰러질 때는 약, 쓰러뜨릴 수 있으면 바로 공격, 다음 상대에게 약한 포켓몬은 공짜로 바꾼다"""
+    out = _as_emerald(_ARENA + """
+entry_plan.WANT = entry_plan.SMALL[4]
+a.AHEAD_SECONDS = 9
+random.seed(3)
+def pick(ours, foes, bag, seats=(0, 0), kind="", j=None, room="ChampionsRoom"):
+    g = Arena(ours, foes, seats, room, bag=bag, items=(0, 0, 0, 0)); enter(g)
+    b = a._ahead_duel(g.state())
+    t = duel.think_send(b, kind, j, rounds=48, seconds=99, seed=5) if kind else duel.think(b, rounds=48, seconds=99, seed=5)
+    return t.move, round(t.wins, 2), t.base
+print(pick([now(SWAMPERT, 30)], [now(WHISCASH, 150)], [("HYPER POTION", 9)]))
+print(pick([now(SWAMPERT, 30)], [now(WHISCASH, 20)], [("HYPER POTION", 9)]))
+print(pick([AGGRON, SWAMPERT, ALTARIA], [now(LUDICOLO, 0), WHISCASH], [], kind="next", j=1))
+print(pick([now(SWAMPERT, 0), AGGRON, ALTARIA], [WHISCASH], [("HYPER POTION", 3)], kind="send"))
+""")
+    assert out[0] == "(('potion',), 1.0, ('potion',))" and out[1].startswith("(('move', ") and ", 1.0, " in out[1], out[:2]
+    assert out[2] == "(('next', 1, 1), 1.0, ('next', 1, 1))" and out[3].startswith("(('send', 2), "), out[2:]

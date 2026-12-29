@@ -49,8 +49,9 @@ class FightMixin:
         from .advisor import _move_scores, types_of
         scores = _move_scores(me, types_of(foe), foe) if me and foe else []
         raising = self.__dict__.pop("_raise_slot", None)
+        why = self.__dict__.pop("_raise_note", None)
         done, slot, note = (self._pick_move(st, moves, scores, slot, any_move) if raising is None
-                            else ("", raising, " (raising its power before it attacks)"))
+                            else ("", raising, " (raising its power before it attacks)" if why is None else why))
         if done:
             return done
         slot, note = self._usable_move(moves, scores, slot, note)
@@ -60,7 +61,7 @@ class FightMixin:
         done, skipped = self._fight_text_first(same, moves[slot].name if moves and slot < len(moves) else "move")
         if done:
             return done
-        if same:
+        if same and why is None:                 # 앞을 내다본 답은 잠듦, 묶인 기술, 맞을 확률까지 이미 셈했다
             done = self._asleep_swap(st)
             if done:
                 return done
@@ -112,7 +113,10 @@ class FightMixin:
         done = self._double_wait(st)
         if done:
             return done
-        if self._league_three(st):               # 모의전과 같은 차례: 살리기 -> 능력 올리기 -> 나머지
+        done = self._ahead_act(st)               # 사천왕전: 남은 배틀을 여러 번 쳐 보고 고른 행동
+        if done is not None:
+            return done
+        if self._league_three(st):               # 내다보지 못할 때. 모의전과 같은 차례: 살리기 -> 능력 올리기 -> 나머지
             done = self._league_revive(st) or ("" if self._saving(st) else self._power_up(st))
             if done or self.__dict__.get("_raise_slot") is not None:
                 return done
@@ -697,6 +701,8 @@ class FightMixin:
     def do_switch(self, pokemon: str, by_model: bool = False) -> str:
         st = self._settled()
         if by_model:
+            if self._looks_ahead(st) and st.battle_player and st.battle_player.hp > 0:
+                return self.do_fight("BEST")     # 바꿀지 말지도 내다보고 고른다
             done, pokemon = self._second_guess_switch(st, pokemon)
             if done:
                 return done
@@ -721,7 +727,8 @@ class FightMixin:
             if me and me.hp > 0:
                 return "No other Pokemon can fight, so you fight this turn: " + self.do_fight("BEST")
             raise ValueError("you have no other Pokemon that can fight")
-        done, pick, note = self._choose_fighter(st, alive, pokemon)
+        ahead = self._ahead_send(st, alive)
+        done, pick, note = ("", *ahead) if ahead else self._choose_fighter(st, alive, pokemon)
         if done:
             return done
         idx, mon = pick
@@ -734,6 +741,14 @@ class FightMixin:
         self._did_switch = True
         if foe is not None:
             self._switch_lock = (mon.species_id, mon.level, foe.species_id, foe.max_hp)
+        return note + self._send_out(st, idx)
+
+    def _send_out(self, st, idx: int) -> str:
+        """파티의 idx 번 포켓몬을 내보낸다 (바꾸거나, 쓰러진 자리에)"""
+        me, mon = st.battle_player, st.party[idx]
+        fainted = bool(me and me.hp == 0)
+        same = [i for i, m in enumerate(st.party) if me and m.species_id == me.species_id and m.level == me.level]
+        active = next((i for i in same if st.party[i].hp == me.hp), same[0] if same else 0)
         if not self._open_battle_party(st, fainted):
             self._did_switch = False
             return (f"The text after {me.species} fainted is still running, so {mon.species} is not out yet: use switch "
@@ -748,8 +763,8 @@ class FightMixin:
         now = self.mem.state().battle_player
         if now and now.species_id == mon.species_id and now.hp > 0 and (
                 not me or now.species_id != me.species_id or (now.level, now.hp) != (me.level, me.hp)):
-            return note + f"Switched to {mon.species} Lv{mon.level}. Press A to read the text."
-        return note + (f"Chose {mon.species} in the POKeMON menu. It comes out when the turn runs: press A to read the "
+            return f"Switched to {mon.species} Lv{mon.level}. Press A to read the text."
+        return (f"Chose {mon.species} in the POKeMON menu. It comes out when the turn runs: press A to read the "
                 "text. If a menu is still open, press B.")
 
     def _second_guess_switch(self, st, pokemon: str) -> tuple[str, str]:

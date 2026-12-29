@@ -17,11 +17,12 @@ from .agent_moves import MovesMixin
 from .agent_events import EventsMixin
 from .viewer_requests import ViewerMixin
 from .agent_hoenn import HoennMixin
+from .agent_ahead import AheadMixin
 from .agent_boost import BoostMixin
 from .agent_errand import ErrandMixin
 
 
-class Agent(WalkMixin, CavesMixin, FightMixin, BattleMixin, ItemsMixin, MovesMixin, EventsMixin, ViewerMixin, HoennMixin, BoostMixin, ErrandMixin):
+class Agent(WalkMixin, CavesMixin, FightMixin, BattleMixin, ItemsMixin, MovesMixin, EventsMixin, ViewerMixin, HoennMixin, BoostMixin, AheadMixin, ErrandMixin):
     def __init__(
         self,
         bridge: MGBABridge,
@@ -323,7 +324,7 @@ class Agent(WalkMixin, CavesMixin, FightMixin, BattleMixin, ItemsMixin, MovesMix
                               # 사용자 요청 (사천왕 도전): 돈을 기력의조각/회복약에 나눠 샀는지 피드백에서 확인
                               + f" | ${getattr(state, 'money', 0)} " + self._league_bag_note(state)
                               + (f" | last league shop: {self._shop_log}" if getattr(self, "_shop_log", "") else "")
-                              + self._count_league_trip(state) + self._switch_note() + self._pace_note()
+                              + self._count_league_trip(state) + self._switch_note() + self._ahead_report() + self._pace_note()
                               + (self.local.time_note() if hasattr(getattr(self, "local", None), "time_note") else "")
                               + (f" | learned leads: {self.bossbook.summary()}"
                                  if getattr(self, "bossbook", None) and self.bossbook.summary() else "")

@@ -272,6 +272,7 @@ Claude 를 쓸 수 있으면 판 끝에 Claude 가 보고서를 읽고 한국어
 | `entry_emerald.py` | 에메랄드 엔트리: 게임마다 3마리, 잡는 풀숲, 비전머신 도우미 |
 | `trainers_emerald.py` | 챔피언로드의 트레이너 16명: 사천왕 전에 상금과 경험치를 얻는다 |
 | `spares_emerald.py` | 리그 상점에서 팔 물건: 가르칠 포켓몬이 없는 기술머신, 남은 볼, 금구슬 따위 -> 약값 |
+| `agent_ahead.py`, `duel.py`, `duel.json` | 사천왕전에서 앞을 내다보기: 남은 배틀을 여러 번 끝까지 쳐 보고 가장 자주 이기는 행동을 고른다 (상대의 생각까지 원본 그대로. tools/build_duel.py 가 만든 자료) |
 | `firered.py` | 파이어레드 RAM 해석 (파티 데이터 복호화, 배틀 정보, 배지, 소지금) |
 | `maps.py` | 맵 번호 → 맵 이름 표 |
 | `agent.py` | Claude 도구 호출 루프 |

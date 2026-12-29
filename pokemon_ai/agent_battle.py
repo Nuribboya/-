@@ -374,13 +374,17 @@ class BattleMixin:
         me, foe = st.battle_player, self._next_foe()
         if not me or me.hp == 0 or foe is None:
             return None
-        dancer = self._dancer(st, foe)
-        if dancer is None and self._keeps_power(st, foe) or dancer is not None and (dancer.species_id, dancer.level) == (me.species_id, me.level):
-            return None
-        book = getattr(self, "bossbook", None) if in_league(st.map_name) else None
-        better = (dancer,) if dancer else free_switch(
-            st.party, me, foe, (lambda m: book.foe_factor(foe.species, m.species)) if book else None, self._viewer_benched)
-        mon, why = (better[0], "free") if better else (self._share_next(st, me, foe), "share")
+        ahead = self._ahead_next(st)
+        if ahead is None:
+            dancer = self._dancer(st, foe)
+            if dancer is None and self._keeps_power(st, foe) or dancer is not None and (dancer.species_id, dancer.level) == (me.species_id, me.level):
+                return None
+            book = getattr(self, "bossbook", None) if in_league(st.map_name) else None
+            better = (dancer,) if dancer else free_switch(
+                st.party, me, foe, (lambda m: book.foe_factor(foe.species, m.species)) if book else None, self._viewer_benched)
+            mon, why = (better[0], "free") if better else (self._share_next(st, me, foe), "share")
+        else:
+            mon, why = st.party[ahead[0]] if ahead[0] is not None else None, "free"
         if mon is None:
             return None
         guess = [m for m in st.party if m is not next((x for x in st.party if x.species_id == me.species_id

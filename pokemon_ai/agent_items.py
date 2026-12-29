@@ -203,9 +203,12 @@ class ItemsMixin:
                 return ("heal works only in battle (outside battle, the Nurse at a Pokemon Center heals for free), "
                         "so went on with the plan: " + self.go_and_act(guided))
             raise ValueError("heal works in battle. Outside battle, heal for free at a Pokemon Center (talk to the nurse).")
+        drink = self.__dict__.pop("_drink_now", False)       # 약을 쓰기로 이미 정했다 (능력을 올리기 전, 앞을 내다본 답)
+        if not drink and self._looks_ahead(st) and st.battle_player and st.battle_player.hp > 0:
+            return self.do_fight("BEST")         # 약을 쓸지 말지도 내다보고 고른다
         if self._saving(st):
             return "The potions are saved until the team is trained, so you fight: " + self.do_fight("BEST")
-        revive = self._league_revive(st) or self._league_pp(st)
+        revive = "" if drink else self._league_revive(st) or self._league_pp(st)
         if revive:
             return revive
         double = "double" in (getattr(st, "battle_kind", "") or "")
@@ -214,8 +217,7 @@ class ItemsMixin:
         st, seat = self._patient(st)
         me = st.battle_player
         # 사천왕전의 약은 모의전처럼 반 아래로 떨어졌거나 다음 한 대에 쓰러질 때만 (방 다섯을 이 가방 하나로 이겨야 한다)
-        asked = not self.__dict__.pop("_drink_now", False)
-        if (asked and self._league_three(st) and me is not None and me.hp >= me.max_hp * 0.6 and not me.status
+        if (not drink and self._league_three(st) and me is not None and me.hp >= me.max_hp * 0.6 and not me.status
                 and not self._next_hit_kills(st)):
             self._skip_battle_heal = True
             return f"Your {me.species} still has {me.hp}/{me.max_hp} HP, so the potion is saved and you fight: " + self.do_fight("BEST")
@@ -245,7 +247,7 @@ class ItemsMixin:
             if not healers or asked and not fixes and me.hp > me.max_hp * 0.5:
                 self._skip_battle_heal = True      # 피드백(에메랄드 game4): fight 가 다시 heal 을 불러 여덟 번 되돌았다
                 return f"{asked or 'A healing item'} would do nothing now, so you fight this turn: " + self.do_fight("BEST")
-        if me is not None and foe is not None and me.hp > 0 and not (me.status or "") and self._potion_wasted(st):
+        if not drink and me is not None and foe is not None and me.hp > 0 and not (me.status or "") and self._potion_wasted(st):
             self._skip_battle_heal = True          # 피드백 17:01 (game1, 은송전): 한 대에 91 을 맞는 하리뭉을 1 -> 51 로 고쳤다
             return (f"A potion would not save your {me.species} from {foe.species}'s next hit, so it is kept and you fight: "
                     + self.do_fight("BEST"))
@@ -254,7 +256,7 @@ class ItemsMixin:
             return ("The bag did not open right twice against this foe, so you fight this turn: "
                     + self.do_fight("BEST"))
         last = getattr(self, "_last_heal", None)
-        if me is not None and last == (foe_key, me.species_id, me.hp):
+        if not drink and me is not None and last == (foe_key, me.species_id, me.hp):
             # 피드백(game2 STUCK): 같은 HP 에서 'heal POTION' 6번 -> HP 가 그대로면 회복약이 안 들어간 것. 그 턴은 싸운다
             self._last_heal = None
             # 피드백(game3 STUCK, 목호 방): 여기서 부른 fight 가 _battle_heal 로 다시 heal 을 불러 가방만 열고 닫기를 6번.
@@ -427,13 +429,14 @@ class ItemsMixin:
     def _league_weak(cls, st, mon) -> bool:
         return mon.level < max(m.level for m in st.party) - cls.LEAGUE_WEAK
 
-    def _league_revive(self, st) -> str:
+    def _league_revive(self, st, want: int | None = None) -> str:
+        """쓰러진 포켓몬을 살린다. want = 살릴 파티 칸 (앞을 내다보고 고른 것: 레벨과 HP 를 다시 따지지 않는다)"""
         if not (getattr(st, "in_battle", False) and in_league(getattr(st, "map_name", ""))) or self._saving(st):
             return ""
         if "double" in (getattr(st, "battle_kind", "") or ""):
             return ""
         me = st.battle_player
-        if me is None or me.hp < me.max_hp * self.LEAGUE_REVIVE_HP:
+        if me is None or me.hp == 0 or want is None and me.hp < me.max_hp * self.LEAGUE_REVIVE_HP:
             return ""
         items = st.bag.get("Items", [])
         revs = [(i, n, q) for i, (n, q) in enumerate(items) if n in ("MAX REVIVE", "REVIVE") and q > 0]
@@ -446,7 +449,7 @@ class ItemsMixin:
         fails, foe = self.__dict__.setdefault("_use_fails", {}), getattr(st.battle_enemy, "species_id", 0)
         key = lambda i: ("battle revive", i, foe)           # 두 번 안 되면 이 상대에게만 그만둔다
         down = [(i, m) for i, m in enumerate(st.party)
-                if i != active and m.hp == 0 and m.level >= top[-1] and not self._league_weak(st, m)
+                if i != active and m.hp == 0 and (i == want if want is not None else m.level >= top[-1] and not self._league_weak(st, m))
                 and fails.get(key(i), 0) < 2]
         if not down:
             return ""
