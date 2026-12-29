@@ -635,7 +635,7 @@ class Agent(WalkMixin, CavesMixin, FightMixin, BattleMixin, ItemsMixin, MovesMix
         (pret evolution_scene.c: B -> 'Huh? X stopped evolving!'). 배틀 뒤 대사 넘기기 / 메뉴 빠져나오기의 B 가
         진화 화면에 눌렸음 -> 진화 화면에선 B 를 누르지 않고 기다린다"""
         self._evo_seen = {}
-        orig = bridge.press
+        orig = getattr(bridge.press, "plain", bridge.press)     # 다시 시작할 때마다 겹겹이 싸이지 않게 (피드백 16:50 의 오류 기록에 세 겹)
 
         def press(keys, hold=6, wait=20, _orig=orig):
             # 사용자 요청: 진화할 땐 아무것도 누르지 않게. pret evolution_scene.c 에서 진화를 멈추는 건 B 뿐이고
@@ -645,6 +645,7 @@ class Agent(WalkMixin, CavesMixin, FightMixin, BattleMixin, ItemsMixin, MovesMix
                 bridge.wait(hold + wait)
                 return None
             return _orig(keys, hold=hold, wait=wait)
+        press.plain = orig
         try:
             bridge.press = press
         except Exception:

@@ -15458,3 +15458,31 @@ def wasted(hp, hit, boss, to_ko=2.0):
 print(wasted(38, 98, True), wasted(38, 60, True), wasted(38, 60, False), wasted(38, 20, False))
 """)
     assert out == ["('', ['UP 2', 'surf UP', 'UP 1', 'LEFT 1'])", "('could not start SURF', ['surf UP'])", "True False True False"], out
+
+
+def test_a_crash_takes_a_waiting_fix_at_once(monkeypatch):
+    from types import SimpleNamespace as N
+    from pokemon_ai import __main__ as m, agent, feedback, updater
+    runs = []
+
+    def run(max_actions=0):
+        runs.append(1)
+        raise RuntimeError("boom")
+    monkeypatch.setattr(updater, "Watcher", lambda: N(newer=lambda: len(runs) >= 2))
+    monkeypatch.setattr(m, "_cleared", lambda a, b: False)
+    monkeypatch.setattr(m, "_record_crash", lambda args, e: None)
+    monkeypatch.setattr(m, "_wait_after_crash", lambda times: True)
+    monkeypatch.setattr(feedback, "emulator_back", lambda root: None)
+    args = N(auto_update=True, max_actions=0, keep_going=True, workdir="x", save_slot=1)
+    made = lambda: N(run=run, finish_run=lambda: None, usage="")
+    assert m._play_runs(args, N(ping=lambda: True), made) is True and len(runs) == 2
+    # 새로 시작할 때마다 버튼 함수가 겹겹이 싸이지 않는다
+    pressed = []
+    bridge = N(press=lambda keys, hold=6, wait=20: pressed.append(keys))
+    plain = bridge.press
+    for _ in range(3):
+        a = object.__new__(agent.Agent)
+        a._evolving = lambda: False
+        a._guard_evolution(bridge)
+    bridge.press("B")
+    assert bridge.press.plain is plain and pressed == ["B"]

@@ -410,6 +410,9 @@ def _play_runs(args, bridge, make_agent) -> bool:
                     emulator_back(Path(args.workdir).resolve().parent)
             except Exception as e:
                 print(f"[자동 복구] 에뮬레이터 연결 확인 실패: {e}")
+            if watcher is not None and watcher.newer():     # 피드백 16:50 (game3): 1분에 두 번 꺼졌다. 고친 버전이 있으면 바로 받는다
+                restart = True
+                break
             continue
         if watcher is not None and watcher.newer():  # 판 사이에도 한 번 확인
             restart = True
