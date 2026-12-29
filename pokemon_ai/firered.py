@@ -170,6 +170,7 @@ SURF_GFX = R.SURF_GFX
 
 BATTLE_TYPE_DOUBLE = 1 << 0
 BATTLE_TYPE_TRAINER = 1 << 3
+BATTLE_TYPE_PARTNER = 1 << 22   # BATTLE_TYPE_INGAME_PARTNER: 옆자리는 우리 편 트레이너 (성호) 의 포켓몬
 BATTLE_TYPE_SAFARI = 1 << 7    # pret include/constants/battle.h
 
 # src/pokemon.c GetSubstruct: personality % 24 -> 서브구조체 0~3 이 놓인 슬롯 위치
@@ -763,6 +764,7 @@ class FireRedMemory:
         flags = self.u32(G_BATTLE_TYPE_FLAGS)
         st.battle_kind = (("trainer" if flags & BATTLE_TYPE_TRAINER else "wild")
                           + (", double" if flags & BATTLE_TYPE_DOUBLE else "")
+                          + (", partner" if flags & BATTLE_TYPE_PARTNER else "")
                           + (", safari" if flags & BATTLE_TYPE_SAFARI else ""))
         if flags & BATTLE_TYPE_DOUBLE:
             try:

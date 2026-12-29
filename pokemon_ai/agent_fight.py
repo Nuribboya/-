@@ -384,7 +384,7 @@ class FightMixin:
         if "double" in (getattr(st, "battle_kind", "") or "") and foe and foe2 and foe.hp <= foe.max_hp * 0.25 < foe2.hp:
             st = copy.copy(st)                  # 왼쪽 상대가 쓰러졌거나 거의 쓰러졌으면 남은 쪽을 보고 정한다
             st.battle_enemy, st.battle_enemy2 = foe2, foe
-        if "double" not in (getattr(st, "battle_kind", "") or "") or not me or partner is None or partner.hp <= 0 \
+        if "double" not in (getattr(st, "battle_kind", "") or "") or "partner" in st.battle_kind or not me or partner is None or partner.hp <= 0 \
                 or 0 < me.hp and me.hp * partner.max_hp <= partner.hp * me.max_hp:
             return st, 0
         st = copy.copy(st)
@@ -395,12 +395,13 @@ class FightMixin:
         """피드백(game3): 2:2 에서 ZUBAT 이 쓰러진 뒤 'LAPRAS -> SURF' 만 반복 -> 게임은 '다음 포켓몬 고르기' 파티 화면.
         pret party_menu.c 2:2 배틀 파티 화면: 왼쪽 두 칸 = 지금 싸우는 둘 (0, 1), 오른쪽 네 칸 = 나머지 (2~5, 원래 순서).
         RIGHT 로 오른쪽 첫 칸, DOWN 으로 내려가 A -> SHIFT(A). 강제 교체 화면의 B 는 하위 메뉴만 닫는다"""
-        actives = [m for m in (st.battle_player, getattr(st, "battle_partner", None)) if m is not None]
+        ally = "partner" in (st.battle_kind or "")          # 옆은 성호의 포켓몬 (파티 뒤의 세 칸): 우리 셋만 본다
+        actives = [m for m in (st.battle_player, None if ally else getattr(st, "battle_partner", None)) if m is not None]
         if not any(m.hp == 0 for m in actives):
             return ""
         used = set()
         rest = []
-        for i, m in enumerate(st.party):
+        for i, m in enumerate(st.party[:3] if ally else st.party):
             k = next((j for j, a in enumerate(actives) if j not in used and a.species_id == m.species_id
                       and a.level == m.level), None)
             if k is not None:
@@ -437,7 +438,8 @@ class FightMixin:
             try:
                 # 파티 화면이 열려 있는 동안 gPlayerParty 는 배틀 순서 (pret UpdatePartyToBattleOrder) -> 그대로 읽어 고른다
                 bp = self.mem.state().party
-                slots = sorted((i for i in range(2, len(bp)) if bp[i].hp > 0), key=lambda i: (-bp[i].level, i))
+                # 함께 싸우는 배틀의 차례: 나온 우리 것, 성호 것, 우리 둘, 성호 둘 (pret BufferBattlePartyOrder)
+                slots = sorted((i for i in range(2, 4 if ally else len(bp)) if bp[i].hp > 0), key=lambda i: (-bp[i].level, i))
                 if slots:
                     target = slots[(max(self.__dict__.get("_double_rep_try", 1), 1) - 1) % len(slots)]
                     mon = bp[target]
@@ -541,7 +543,9 @@ class FightMixin:
         from .advisor import _move_scores, types_of
         foes = [f for f in (st.battle_enemy, getattr(st, "battle_enemy2", None)) if f is not None and f.hp > 0]
         foe = foes[0] if foes else st.battle_enemy
-        pairs = [(b, m) for b, m in ((0, st.battle_player), (2, getattr(st, "battle_partner", None)))
+        mate = getattr(st, "battle_partner", None)
+        ally = mate if "partner" in (st.battle_kind or "") and mate is not None and mate.hp > 0 else None      # 성호의 포켓몬은 스스로 싸운다
+        pairs = [(b, m) for b, m in ((0, st.battle_player), (2, None if "partner" in (st.battle_kind or "") else mate))
                  if m is not None and m.hp > 0]
         # 피드백(game4 STUCK 24분, 챔피언로드 3F 2:2): 썬더 기절 + 니드퀸 기절, 데구리만 남음 -> 같은 버튼만 반복.
         # pret battle_controller_player.c: gBattlerControllerFuncs[배틀러] 로 지금 화면을 읽고 그에 맞게 누른다
@@ -596,7 +600,7 @@ class FightMixin:
             self.bridge.press("LEFT", hold=4, wait=8)
             self._press_move(slot, 40)
             # pret: 대상 화면은 '지금 포켓몬 말고 살아 있는 배틀 포켓몬 (우리 편 포함)' 이 2 이상일 때만
-            if moves[slot].id not in self.NO_TARGET_MOVES and len(foes) + len(mine) - 1 >= 2:
+            if moves[slot].id not in self.NO_TARGET_MOVES and len(foes) + len(mine) + (ally is not None) - 1 >= 2:
                 self.bridge.press("A", hold=6, wait=40)   # 대상 고르기: 기본 대상
             used.append(f"{me.species} -> {moves[slot].name}")
         return ("Double battle (two of your Pokemon fight at once): " + "; ".join(used or ["no move chosen"])

@@ -29,7 +29,7 @@ STORY_FLAGS = {
         "SlateportCity", "MauvilleCity", "RustboroCity", "FortreeCity", "LilycoveCity", "MossdeepCity", "SootopolisCity", "EverGrandeCity"))},
 }
 # 플래그가 아니라 숫자로 남는 것 (vars.h)
-VARS = {"petalburg_gym": 0x4085, "sootopolis": 0x405E, "elite4": 0x409C, "rustboro": 0x405A, "route110": 0x4069, "jagged": 0x40C8, "slateport": 0x4058,
+VARS = {"petalburg_gym": 0x4085, "sootopolis": 0x405E, "elite4": 0x409C, "rustboro": 0x405A, "route110": 0x4069, "jagged": 0x40C8, "slateport": 0x4058, "space_center": 0x409F,
         # 오프닝: 집 (트럭 1~2, 엄마 3, 시계 4~5, 텔레비전 6, 끝 7), 라이벌 (만남 3), 101번도로 (구해 줘 2), 연구소 (볼 고름 2)
         "intro": 0x4092, "town": 0x4050, "met_rival": 0x408D, "route101": 0x4060, "lab": 0x4084}
 
@@ -516,6 +516,8 @@ def now_line(stage_key: str, st) -> str:
     if stage.key == "weather" and here in stage.at and any("at x=4, y=6 " in n for n in getattr(st, "nearby", None) or ()):
         # 피드백 16:24 (game2 STUCK): 'Shelly' 와 'scientist' 는 목록에 없는 이름이라 40번 동안 제자리였다 (안내의 첫 go_to 는 아직 없는 사람)
         return "go_to Team Aqua member at x=4, y=6 (Shelly, their leader) and press A to battle. Then the scientist thanks you."
+    if stage.key == "space" and st.map_name in stage.at and st.story.get("space_center", 0) >= 2:
+        return "the three Team Magma members are beaten: go_to Steven and press A to battle Maxie at his side."
     if stage.key in ROOM and (line := _room_way(st, stage)):
         return line
     if here in stage.at:

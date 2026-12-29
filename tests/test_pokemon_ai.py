@@ -12998,7 +12998,7 @@ def test_rom_numbers_live_in_one_table():
     for name, (fr, em) in rom.ADDRESSES.items():
         if fr is None:                       # 에메랄드에만 필요한 자리
             assert name in ("SHOP_STOCK", "CB2_STARTER", "TASK_STARTER", "CB2_POKENAV", "POKENAV", "CB2_RELEARN", "RELEARN",
-                            "RELEARN_MENU") and em >> 24 in (2, 8)
+                            "RELEARN_MENU", "CHOSEN_ORDER") and em >> 24 in (2, 8)
             continue
         assert fr >> 24 in (2, 3, 8), name
         assert em is None or (em >> 24 == fr >> 24 and em != fr), name
@@ -15955,3 +15955,74 @@ print(heal(1, 120, 120), heal(1, 0, 120), heal(1, 0, 20), heal(3, 120, 120), hea
     from pokemon_ai.agent_tutor import TutorMixin
     assert any(b in "tate and liza" for b in __import__("pokemon_ai.agent_walk", fromlist=["x"]).WalkMixin.BOSSES)
     assert '_lead_for("Tate and Liza")' in inspect.getsource(TutorMixin._mossdeep_gym)
+
+
+_STEVEN = """
+from pokemon_ai import agent, world, guide
+G = N(cur=0, sub=None, order=[0, 0, 0], open=True, where="MossdeepCity_SpaceCenter_2F", battle=False, lock=1, keys=[], done=False)
+party = [mon("HARIYAMA", 42, 178, 178, 2), mon("ARON", 42, 0, 115, 33), mon("SCEPTILE", 48, 135, 135, 348), mon("ZIGZAGOON", 10, 27, 27, 33), mon("AZUMARILL", 21, 73, 73, 57, 291)]
+def press(k, hold=6, wait=0):       # pret party_menu.c: PARTY_MENU_TYPE_CHOOSE_HALF (한 줄 배치)
+    G.keys.append(k)
+    if not G.open:
+        return
+    if G.sub is not None:
+        if k == "A" and G.sub not in G.order: G.order[G.order.index(0)] = G.sub; G.cur = 6 if 0 not in G.order else G.cur
+        elif k == "A": G.order.remove(G.sub); G.order.append(0)
+        G.sub = None
+    elif k == "A" and G.cur == 6: G.open, G.battle = False, True
+    elif k == "A": G.sub = G.cur + 1
+    elif k == "START": G.cur = 6
+    elif k == "DOWN": G.cur = 6 if G.cur == 4 else G.cur + 1
+    elif k == "UP": G.cur = 4 if G.cur == 6 else G.cur - 1
+    elif k == "RIGHT" and G.cur == 0: G.cur = 1
+    elif k == "LEFT" and G.cur != 6: G.cur = 0
+def u8(at):
+    if at == a.G_PARTY_MENU + 8: return 4 | 0x10
+    if at == a.G_PARTY_MENU + 9: return G.cur
+    if R.CHOSEN_ORDER <= at < R.CHOSEN_ORDER + 3: return G.order[at - R.CHOSEN_ORDER]
+    return G.lock
+now = lambda **k: st(G.where, party=party, in_battle=G.battle, badges=["Mind"], **k)
+a.bridge = N(press=press, wait=lambda n: None)
+a._tap = lambda k, w=0: press(k)
+a._party_open = lambda *k: G.open
+"""
+
+
+def test_three_pokemon_are_chosen_to_fight_beside_steven():
+    """우주센터: 세 마리를 고르는 화면에서 A 만 누르면 같은 포켓몬을 넣었다 뺐다만 한다 (pret CursorCb_Enter / CursorCb_NoEntry)"""
+    out = _as_emerald(HOENN_TEAM + _STEVEN + """
+import pokemon_ai.story_emerald as S
+S.current = lambda s: (0, N(key="space", at=(G.where,)))
+a.mem = N(state=now, u8=u8, u32=lambda x: 1)
+print(a._steven_scene(now()))
+print(G.order, G.battle, repr(a._steven_scene(now())))
+# 약과 교체는 우리 셋만: 옆자리는 성호의 메탕구
+steven = mon("ARON", 44, 5, 130, 33)
+both = st(G.where, party=party[:3] + [steven] * 3, in_battle=True, battle_kind="trainer, double, partner", battle_player=party[0], battle_partner=steven, battle_enemy=party[2], battle_enemy2=None)
+print(a._patient(both)[1], repr(a._double_replace(both)))
+""")
+    assert out == ["went on with the scene and chose SCEPTILE, HARIYAMA, AZUMARILL to fight beside Steven: the BATTLE started, use fight",
+                   "[3, 1, 5] True ''", "0 ''"], out
+
+
+def test_emerald_dives_down_and_comes_up():
+    out = _as_emerald(HOENN_TEAM + _STEVEN + """
+G.open, G.lock, G.where = False, 0, "Route128"
+at = [40, 10]
+def swim(spot): at[:] = spot; return True
+def push(k, hold=6, wait=0):
+    G.keys.append(k)
+    if G.lock and k == "A": G.lock += 1
+    if G.lock > 2: G.lock, G.where = 0, "Underwater_Route128" if G.where == "Route128" else "Route128"
+    elif not G.lock and k == ("A" if G.where == "Route128" else "B"): G.lock = 1
+a.bridge, a._walk_reach, a._here = N(press=push, wait=lambda n: None), swim, lambda: G.where
+a.mem = N(state=now, u8=u8)
+guide.current = lambda s: (0, N(key="kyogre"))
+guide.now_line = lambda k, s: "RIGHT NOW: " + world.line(next(e for e in world.world()[G.where][0] if e.how in ("dive", "emerge")))
+print(a._dive_through(now()), at, G.keys); G.keys.clear()
+print(a._dive_through(now()), G.keys)
+guide.now_line = lambda k, s: "go_to Route127."
+print(repr(a._dive_through(now())))
+""")
+    assert out[0].startswith("used DIVE to go down into the sea: Underwater_Route128 [") and out[0].endswith("['A', 'A', 'A']"), out
+    assert out[1] == "used DIVE to come up to the surface: Route128 ['B', 'A', 'A']" and out[2] == "''", out

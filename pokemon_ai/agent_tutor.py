@@ -221,6 +221,35 @@ class TutorMixin:
         self._press_while_not(lambda: not self.mem.u8(R.FIELD_LOCKED) or in_battle(), ("A",), 200)
         return "walked up and watched what happened" if there or in_battle() else "met someone on the way"
 
+    def _dive_through(self, st) -> str:
+        """안내의 다음 길이 깊은 바다면 그 칸까지 가서 다이빙한다. 바닷속에서는 B 로 올라온다.
+        pret field_control_avatar.c: 깊은 물 위에서 A -> EventScript_UseDive, 바닷속에서 B -> EventScript_UseDiveUnderwater (둘 다 예에서 시작)"""
+        from . import guide, world
+        spots = [e for e in world.world().get(st.map_name, ([], {}))[0] if e.how in ("dive", "emerge")]
+        tries = self.__dict__.setdefault("_step_tries", {})
+        if st.in_battle or not spots or tries.get("dive " + st.map_name, 0) >= 5 or not any(mv.id == 291 for m in st.party for mv in m.moves):
+            return ""
+        _i, stage = guide.current(st)
+        line = guide.now_line(stage.key, st) if stage else ""
+        spot = next((e for e in spots if world.line(e) in line), None)
+        if spot is None:
+            return ""
+        there = (st.x, st.y) == (spot.x, spot.y) or self._walk_reach((spot.x, spot.y))
+        if not there:
+            if not self.mem.state().in_battle:              # 야생을 만난 것은 실패로 세지 않는다
+                tries["dive " + st.map_name] = tries.get("dive " + st.map_name, 0) + 1
+            return ""
+        self.bridge.press("A" if spot.how == "dive" else "B", hold=6, wait=60)
+        moved = lambda: self._here() != st.map_name
+        self._press_while_not(lambda: moved() or not self.mem.u8(R.FIELD_LOCKED), ("A",), 40)
+        for _ in range(20):
+            if moved():
+                self.bridge.wait(60)
+                return f"used DIVE to {'go down into the sea' if spot.how == 'dive' else 'come up to the surface'}: {self._here()}"
+            self.bridge.wait(20)
+        tries["dive " + st.map_name] = tries.get("dive " + st.map_name, 0) + 1
+        return ""
+
     # 금탄터널의 연인 사이의 바위: 설 칸 -> 바위 쪽 (pret RusturfTunnel map.json: 바위 (24,4) 와 (24,5), 남자 (23,5), 여자 (25,4))
     TUNNEL_ROCKS = {(23, 4): "RIGHT", (25, 5): "LEFT"}
 
@@ -268,6 +297,51 @@ class TutorMixin:
         self._seat_fails = 0 if ok else self.__dict__.get("_seat_fails", 0) + 1
         return f"({mon.species} Lv{mon.level} was put second for double battles) " if ok else ""
 
+    STEVEN = {"MossdeepCity_SpaceCenter_2F": ("space", "dive"), "MossdeepCity_StevensHouse": ("dive", "kyogre")}
+
+    def _steven_scene(self, st) -> str:
+        """우주센터 2층과 성호의 집: 들어가면 저절로 시작되고 배틀 셋을 거쳐 이어지는 장면. 배틀이 시작되거나 끝날 때까지 넘긴다"""
+        from .story_emerald import current
+        stage = current(st)[1]
+        if st.in_battle or not stage or stage.key not in self.STEVEN.get(st.map_name, ()) or not (self._choosing() or self._held()):
+            return ""
+        locked = lambda: self.mem.u8(R.FIELD_LOCKED) or self._choosing()
+        picked = ""
+        for _ in range(250):
+            if not locked() or self.mem.state().in_battle:
+                break
+            if self._choosing():
+                picked = self._choose_three() or picked
+            else:
+                self.bridge.press("A", hold=6, wait=30)
+        return ("went on with the scene" + (f" and chose {picked} to fight beside Steven" if picked else "")
+                + (": the BATTLE started, use fight" if self.mem.state().in_battle else ""))
+
+    def _choosing(self) -> bool:
+        """함께 싸울 세 마리를 고르는 화면인지 (pret PARTY_MENU_TYPE_CHOOSE_HALF)"""
+        try:
+            return R.name == "emerald" and self.mem.u8(self.G_PARTY_MENU + 8) & 15 == 4 and self._party_open()
+        except Exception:
+            return False
+
+    def _choose_three(self) -> str:
+        """성호와 함께 싸울 세 마리: 레벨이 높은 차례로 A -> ENTER, 다 골랐으면 START (CONFIRM) -> A. 여기서 A 만 누르면
+        같은 포켓몬을 넣었다 뺐다만 한다 (CursorCb_Enter / CursorCb_NoEntry)"""
+        order = lambda: [self.mem.u8(R.CHOSEN_ORDER + i) for i in range(3)]
+        party = self.mem.state().party
+        want = sorted((i for i, m in enumerate(party) if m.hp > 0), key=lambda i: (-party[i].level, i))[:3]
+        self.bridge.wait(30)
+        for slot in want:
+            for _ in range(3):
+                if slot + 1 in order():
+                    break
+                self._party_cursor_fix(slot)
+                self._tap("A", 30)
+                self._tap("A", 40)
+        self._tap("START", 20)
+        self._tap("A", 120)
+        return ", ".join(party[i].species for i in want)
+
     ASKS = ("origin",)          # 고를 답이 정해져 있는 장면은 (윤진: SKY PILLAR) A 만 눌러 넘기지 않는다
 
     def _hear_scene(self) -> str:
@@ -283,6 +357,8 @@ class TutorMixin:
             whole = all(m.hp == m.max_hp for m in self.mem.state().party)
             return " The Nurse healed your whole team." if whole else ""
         stage = current(st)[1]
+        if st.map_name in self.STEVEN:
+            return f" {done}." if (done := self._steven_scene(st)) else ""
         if st.in_battle or not stage or st.map_name not in stage.at or stage.key in self.ASKS:
             return ""
         in_battle = lambda: self.mem.state().in_battle
