@@ -59,6 +59,9 @@ FLOORS_FOR = {("roxanne", F["BLAZIKEN"]): 16, ("roxanne", F["AZUMARILL"]): 12, (
               # 종길 모의전 (1500판, 약 8개): 늪짱이 Lv34 + Lv25 둘 97%, 번치코 Lv38 + Lv26 97%, 하리뭉 Lv30 + Lv26 둘 100%
               # 약 6개면 늪짱이 Lv35 + Lv26 + 썬더라이 Lv25 98%, 3개면 79%, 없으면 29%: 레벨 하나보다 약이 중요하다 (story_emerald.shop)
               ("norman", F["MANECTRIC"]): 25, ("norman", F["AGGRON"]): 26, ("norman", F["ALTARIA"]): 20, ("norman", F["SCEPTILE"]): 26,
+              # 은송 모의전 (800판, 약 4~8개): 늪짱이 계열 Lv38 + Lv30 둘 97%, 번치코 Lv43 71%, Lv45 100%, 나무돌이 팀 Lv33 46%, Lv35 68%
+              ("winona", F["SWAMPERT"]): 38, ("winona", F["BLAZIKEN"]): 43, ("winona", F["MANECTRIC"]): 30, ("winona", F["AGGRON"]): 30,
+              ("winona", F["ALTARIA"]): 25, ("winona", F["FLYGON"]): 30,
               ("norman", F["FLYGON"]): 0}          # 막 잡은 톱치 Lv21 없이도 번치코 Lv38 팀이 98%: 사막에서 7레벨을 올리고 가지 않는다
 # 진화할 레벨을 넘겼는데 그 배틀을 져서 진화하지 못한 스타팅 (3세대는 이긴 배틀에서 레벨이 올라야 진화한다)
 EVOLVES_AT = {_ID["COMBUSKEN"]: 36, _ID["MARSHTOMP"]: 36, _ID["GROVYLE"]: 36}
@@ -76,6 +79,8 @@ DRILLS = {
     "flannery": ("JaggedPass", _row(17, 22, 32), 50),
     "brawly": ("Route111", _row(11, 17, 58), 50),                # 용암마을을 떠나기 전에 (철구와 종길은 그 뒤에 이어서 만난다)
     "norman": ("Route111", _row(11, 17, 58), 50),                # Lv19~21, 플라이곤을 찾는 사막
+    # 피드백 17:11 (game1): 은송에게 지고도 키울 곳이 없어 거의 같은 레벨로 다시 갔다 -> 바로 동쪽의 긴 풀숲 (Lv25~27)
+    "winona": ("Route120", _row(23, 31, 7), 20),
 }
 # 한 번 쓰면 없어지는 기술머신의 임자: 썬더볼트는 Lv45 까지 스파크뿐이고 (암페어의 SHOCK WAVE), 플라이곤은 모래지옥 말고 땅 기술을
 # 스스로 못 배운다 (114번도로의 DIG). 값 = (계열, 쓸 종, 기술 번호, 잡는 곳)

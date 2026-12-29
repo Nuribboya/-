@@ -15510,3 +15510,23 @@ def test_a_slow_turn_is_not_a_useless_move_and_the_potion_is_kept():
     c._potion_wasted, c.do_fight = (lambda s: True), lambda m: "FOUGHT"
     out = c.do_heal("SUPER POTION")
     assert out.endswith("FOUGHT") and "kept" in out and c._skip_battle_heal
+
+
+def test_emerald_trains_beside_fortree_after_losing_to_winona():
+    out = _as_emerald("""
+from types import SimpleNamespace as N
+from pokemon_ai import entry_plan as p, entry_emerald as e, guide, story_emerald as s
+F = e.F
+where = next(x.at[0] for x in s.STAGES if x.key == "winona")
+def team(*lv): return N(party=[N(species_id=i, species=str(i), level=l, hp=9, max_hp=9) for i, l in lv])
+def see(want, st, losses):
+    p.WANT = want; guide.GYM_LOSSES.clear(); guide.GYM_LOSSES[where] = losses; p.HUNTS.clear()
+    return p.drill(st, "winona")[:1]
+tree = next(w for w in p.SMALL.values() if F["SCEPTILE"] in w); mud = next(w for w in p.SMALL.values() if F["SWAMPERT"] in w and F["MANECTRIC"] in w)
+def ids(w): return [e.LINES[f][0] for f in w[:3]]
+a, b, c = ids(tree)
+print(see(tree, team((a, 33), (b, 33), (c, 33)), 0), see(tree, team((a, 33), (b, 33), (c, 33)), 1), see(tree, team((a, 33), (b, 33), (c, 33)), 2))
+a, b, c = ids(mud)
+print(see(mud, team((a, 38), (b, 30), (c, 30)), 0), see(mud, team((a, 38), (b, 30), (c, 30)), 1))
+""")
+    assert out == ["() () ('Route120',)", "() ('Route120',)"], out
