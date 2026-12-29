@@ -12,10 +12,12 @@ TUTOR = "FallarborTown_MoveRelearnersHouse"
 TUTOR_AT = (4, 4)
 # 109번도로 해변에 묻힌 하트비늘: 자리 -> 플래그 (FLAG_HIDDEN_ITEMS_START 0x1F4 + 0x34 / 0x5A). 셋째 것은 파도타기로만 간다
 SCALES = {(33, 5): 0x228, (13, 16): 0x24E}
-STORY_FLAGS = {"tm_dig": 0x105, "tm_brick": 0x79}
+STORY_FLAGS = {"tm_dig": 0x105, "tm_brick": 0x79, "tm_quake": 0x442}
 # 가는 길에 있는 집: 그 집 앞 맵 -> (집, 주는 사람 자리, 받은 플래그, 주는 것)
 GIFTS = {"Route114": ("Route114_FossilManiacsHouse", (3, 2), "tm_dig", "TM28 DIG"),
          "SootopolisCity": ("SootopolisCity_House1", (2, 4), "tm_brick", "TM31 BRICK BREAK")}
+# 장면이 시작되기 전에 주워야 하는 공: 맵 -> (자리, 주운 플래그, 이름). 이 방의 가이오가 앞까지 걸으면 밖으로 실려 나가 다시 오려면 300걸음이다
+BALLS = {"SeafloorCavern_Room9": ((14, 5), "tm_quake", "TM26 EARTHQUAKE")}
 WORTH = 40                       # 기술 가치가 이만큼 올라야 들른다 (두번치기 85, 머드숏 48)
 # 종길을 이기고 보라시티로 돌아왔을 때 폭풍마을까지 (왕복 14개 맵) 일부러 다녀올 만한 이득. 피드백 12/29 (game2): 민지에게 지다가 Lv38 에
 # 진화한 번치코가 Lv36 의 브레이즈킥 (55) 을 놓쳐 Lv42 까지 불꽃세례뿐이다. 머드숏 (45) 과 손바닥치기 (47) 는 지나가는 길에만

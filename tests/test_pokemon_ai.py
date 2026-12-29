@@ -15934,6 +15934,66 @@ a = object.__new__(agent.Agent)
 '''
 
 
+def test_emerald_teaches_the_league_moves_by_the_table():
+    """리그 앞에서 자동 배치는 파비코리의 용의춤을 지우고 강철날개를 가르치려 했다 (모의전 60% -> 28%)"""
+    out = _as_emerald(HOENN_TEAM + """
+from pokemon_ai.gamedata import MOVES
+num = {v[0]: k for k, v in MOVES.items()}
+def real(sp, lv, *names):
+    m = mon(sp, lv, 100, 100)
+    m.moves = [N(id=num[n], name=n, type=MOVES[num[n]][1], power=MOVES[num[n]][2], pp=10, max_pp=MOVES[num[n]][4]) for n in names]; m.types = ("DRAGON", "FLYING") if sp == "ALTARIA" else ("NORMAL",)
+    return m
+late = {k: True for k in "strength groudon harbor submarine space hm_dive exp_share".split()}
+def plan(game, team, tms, key="kyogre"):
+    entry_plan.WANT = entry_plan.SMALL[game]
+    world_ = {**done, **late, "petalburg_gym": 9, "jagged": 2, "mossdeep": 3, "space_center": 3, "slateport": 2}
+    x = st("SootopolisCity", party=team, badges=["Stone", "Knuckle", "Dynamo", "Heat", "Balance", "Feather", "Mind"], story=world_, bag={"TMs & HMs": [(t, 1) for t in tms]})
+    s.current = lambda st: next((i, z) for i, z in enumerate(s.STAGES) if z.key == key)
+    a.__dict__.pop("_tm_banned", None)
+    said = a._tm_to_teach(x)
+    return said, a._tm_choice and a._tm_choice[3:]
+manectric = lambda *m: real("MANECTRIC", 52, *(m or ("BITE", "THUNDER", "QUICK ATTACK", "FACADE")))
+flygon = lambda: real("FLYGON", 48, "FLY", "CRUNCH", "FAINT ATTACK", "DIG")
+altaria = lambda: real("ALTARIA", 48, "FLY", "TAKE DOWN", "DRAGON DANCE", "DRAGON BREATH")
+print(plan(4, [altaria()], ["TM47", "TM40", "TM34"], "league"))
+print(plan(2, [manectric(), flygon()], ["TM26", "TM40"]))
+print(plan(2, [manectric(), flygon()], ["TM26", "TM24"]))
+print(plan(3, [manectric("BITE", "THUNDER", "QUICK ATTACK", "THUNDER WAVE")], ["TM24"]))      # 객기가 없으면 가장 약한 칸
+print(plan(3, [manectric("BITE", "THUNDER", "QUICK ATTACK")], ["TM24"])[1][:2], plan(3, [manectric("BITE", "THUNDER", "THUNDERBOLT", "FACADE")], ["TM24"]))
+entry_plan.WANT = entry_plan.SMALL[4]
+print([entry_plan.tm_table(st("Route119")) for s.current in [lambda x: (5, s.STAGES[5])]], entry_plan.team_no())
+""")
+    assert out == ["('', None)", "('EARTHQUAKE', (1, 3, 'EARTHQUAKE for FLYGON (for the Elite Four, replaces DIG)'))",
+                   "('THUNDERBOLT', (0, 3, 'THUNDERBOLT for MANECTRIC (for the Elite Four, replaces FACADE)'))",
+                   "('THUNDERBOLT', (0, 3, 'THUNDERBOLT for MANECTRIC (for the Elite Four, replaces THUNDER WAVE)'))",
+                   "(0, None) ('', None)", "[None] 4"], out
+
+
+def test_emerald_picks_up_earthquake_before_kyogre_wakes():
+    """해저동굴 9번 방: 입구에서 10걸음인 TM26 을 두고 가이오가에게 걸으면 바로 밖으로 실려 나간다"""
+    out = _as_emerald(HOENN_TEAM + """
+class Cave:
+    def __init__(self, reach): self.reach, self.got, self.at, self.face, self.log = reach, False, (5, 4), "UP", []
+    def state(self): return st("SeafloorCavern_Room9", hp=20, story={**done, "tm_quake": self.got})
+    def u8(self, at): return 0
+def visit(reach, works=True):
+    c = Cave(reach); a.__dict__.clear(); a.mem = c
+    def press(b, hold=6, wait=0):
+        c.log.append(b)
+        if b in STEP: c.face = b
+        if b == "A" and works and (c.at[0] + STEP[c.face][0], c.at[1] + STEP[c.face][1]) == (14, 5): c.got = True
+    a.bridge = N(press=press, wait=lambda n: None)
+    a._facing, a._here, a._position = lambda: c.face, lambda: "SeafloorCavern_Room9", lambda: (24, 0, *c.at)
+    a._walk_reach = lambda t: setattr(c, "at", t) or True
+    return a._tutor_stop(c.state()), c.at, c.log, a._tutor_stop(c.state())
+near = {(13, 5): ["RIGHT"] * 9, (15, 5): ["RIGHT"] * 12}
+print(visit(near)); print(visit({(5, 4): []})[0] == "")
+from pokemon_ai import lessons_emerald as L
+visit(near, False); print(L.GAVE_UP); a._tutor_stop(a.mem.state()); print(L.GAVE_UP)          # 세 번 안 되면 그냥 간다
+""")
+    assert out == ["('picked up TM26 EARTHQUAKE', (13, 5), ['RIGHT', 'A'], '')", "True", "set()", "{'SeafloorCavern_Room9'}"], out
+
+
 def test_emerald_flies_ahead_when_the_walk_is_long():
     """피드백 08:21 (game4): 공중날기를 아는 파비코가 있는데 송화산에서 굴뚝산 쪽 아지트까지 걸어갔다"""
     out = _as_emerald(HOENN_TEAM + """

@@ -123,6 +123,13 @@ LEAGUE_PLAN = {(team, room): (F[first], {F[who]: (what, times)}) for team, room,
 # 한 번 쓰면 없어지는 기술머신의 임자: 썬더볼트는 Lv45 까지 스파크뿐이고 (암페어의 SHOCK WAVE), 플라이곤은 모래지옥 말고 땅 기술을
 # 스스로 못 배운다 (114번도로의 DIG). 값 = (계열, 쓸 종, 기술 번호, 잡는 곳)
 TM_FOR = {"TM34": (F["MANECTRIC"], LINES[F["MANECTRIC"]], 351, "Route110"), "TM28": (F["FLYGON"], LINES[F["FLYGON"]], 91, "Route111")}
+# 해저동굴부터 리그까지는 기술머신을 이 표대로만 가르친다: (기술머신, 누가, 지울 기술). 자동 배치 (advisor.plan_tm) 는 한 방의 세기만 보아
+# 용의춤을 지우고 강철날개를, 전광석화를 지우고 10만볼트를 넣으려 했다. 모의전 (셋 다 Lv56, 다섯 방을 이어서 이긴 비율):
+# 게임1 38 -> 55%, 게임2 0 -> 60%, 게임3 12 -> 78%. 10만볼트의 자리는 객기 76%, 전광석화 70%, 물기 69%, 번개 50%
+TM_PLAN = {1: (("TM31", F["HARIYAMA"], "SMELLING SALT"),),
+           2: (("TM24", F["MANECTRIC"], "FACADE"), ("TM26", F["FLYGON"], "DIG"), ("TM31", F["BLAZIKEN"], "QUICK ATTACK")),
+           3: (("TM24", F["MANECTRIC"], "FACADE"),), 4: ()}
+TM_PLAN_FROM = "kyogre"
 NEW_GAME = ("InsideOfTruck", "LittlerootTown")
 
 # 스타팅 고르는 화면: 커서는 가운데 (아차모) 에서 시작한다 (pret starter_choose.c tStarterSelection = 1)

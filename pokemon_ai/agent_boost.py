@@ -29,8 +29,7 @@ class BoostMixin:
     @staticmethod
     def _room_plan(room) -> tuple:
         """이 방의 (맨 앞에 설 계열, {계열: (올릴 것, 몇 번)}). 정해 둔 것이 없으면 ()"""
-        team = next((k for k, v in entry_plan.SMALL.items() if v == entry_plan.WANT), 0)
-        return entry_plan.LEAGUE_PLAN.get((team, str(room or "").split("_")[-1]), ())
+        return entry_plan.LEAGUE_PLAN.get((entry_plan.team_no(), str(room or "").split("_")[-1]), ())
 
     @staticmethod
     def _league_three(st) -> bool:

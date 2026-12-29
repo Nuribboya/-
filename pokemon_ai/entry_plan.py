@@ -72,6 +72,7 @@ NEW_GAME = ("PalletTown",)
 if R.name == "emerald":
     from .entry_emerald import AVOID, DRILLS, EVOLVES_AT, FLOORS, FLOORS_FOR, HELPERS, LEAGUE_PLAN, LINES, NAMES, NEW_GAME, PLANS, SEATS, SPOTS, SUPPORT  # noqa: F811
     from .entry_emerald import TM_FOR as _TM_HOENN
+    from .entry_emerald import TM_PLAN, TM_PLAN_FROM
     SMALL, DRILL = PLANS, ""
 
 WANT: tuple = ()           # 이 판이 모을 계열 (비어 있으면 꺼짐)
@@ -81,6 +82,20 @@ HUNTS: dict = {}          # 맵 -> 풀숲을 돈 횟수
 
 def small() -> bool:
     return WANT in SMALL.values()
+
+
+def team_no() -> int:
+    """몇 번째 3마리 팀인지 (아니면 0)"""
+    return next((k for k, v in SMALL.items() if v == WANT), 0)
+
+
+def tm_table(st) -> tuple | None:
+    """이제부터 기술머신은 이 표대로만: ((기술머신, 계열, 지울 기술), ...). 아직 자동 배치에 맡길 때면 None"""
+    if R.name != "emerald" or not small():
+        return None
+    from .story_emerald import STAGES, current
+    start = next(i for i, s in enumerate(STAGES) if s.key == TM_PLAN_FROM)
+    return TM_PLAN[team_no()] if current(st)[0] >= start else None
 
 
 def floor_of(m, stage: str) -> int:

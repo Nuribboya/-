@@ -250,11 +250,33 @@ class MovesMixin:
             return None
         return 0, tm, mid, slot, ids.index(89), "RETURN for BLASTOISE (more PP for the Elite Four, replaces EARTHQUAKE)"
 
+    def _table_tm(self, st, table: tuple):
+        """entry_emerald.TM_PLAN 에서 지금 가르칠 것 (advisor.plan_tm 과 같은 모양). 지울 기술이 벌써 없으면 가장 약한 칸"""
+        from .advisor import _forget_choice
+        from .gamedata import ITEM_NAMES, MOVES, TM_MOVE
+        bag, banned = {n for n, q in st.bag.get("TMs & HMs", []) if q > 0}, self.__dict__.get("_tm_banned", ())
+        for tm, fam, old in table:
+            mid = next(TM_MOVE[k] for k, n in ITEM_NAMES.items() if n == tm)
+            slot, mon = next(((i, m) for i, m in enumerate(st.party) if entry_plan.line_of(m.species_id) == fam), (0, None))
+            if tm not in bag or (tm, mid) in banned or mon is None or any(mv.id == mid for mv in mon.moves):
+                continue
+            drop = next((k for k, mv in enumerate(mon.moves) if mv.name == old), None)
+            if drop is None and len(mon.moves) >= 4:
+                if (pick := _forget_choice(mon, mid, None)) is None:
+                    continue
+                drop = pick[1]
+            lost = f" (for the Elite Four, replaces {mon.moves[drop].name})" if drop is not None else ""
+            return 100.0, tm, mid, slot, drop if len(mon.moves) >= 4 else None, f"{MOVES[mid][0]} for {mon.species}{lost}"
+        return None
+
     def _tm_to_teach(self, st) -> str:
         """가방의 좋은 TM 을 가장 센 포켓몬에게 (지금은 GIGA DRAIN)."""
         tms = [n for n, q in st.bag.get("TMs & HMs", []) if q > 0]
         if not st.party:
             return ""
+        if (table := entry_plan.tm_table(st)) is not None:
+            self._tm_choice = self._table_tm(st, table)
+            return MOVES_NAME(self._tm_choice[2]) if self._tm_choice else ""
         top = max(st.party, key=lambda m: m.level)
         for move, sid, mtype in self.TYPE_TMS:
             tm = self.TMS[move][0]

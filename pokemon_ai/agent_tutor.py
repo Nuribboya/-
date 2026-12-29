@@ -20,6 +20,8 @@ class TutorMixin:
     def _tutor_stop(self, st) -> str:
         """지금 맵에서 할 것이 있으면 하고, 한 일을 돌려준다 (없으면 '')"""
         from . import guide
+        if (ball := L.BALLS.get(st.map_name)) and not st.story.get(ball[1]) and st.map_name not in L.GAVE_UP:
+            return self._take_ball(*ball)
         if st.map_name not in ("Route109", L.TUTOR, *(g[0] for g in L.GIFTS.values())) or guide._hurt(st):
             return ""
         if st.map_name == "Route109":
@@ -486,24 +488,41 @@ class TutorMixin:
         """해변의 하트비늘: 되찾을 기술 수만큼만, 옆 칸에서 그쪽을 보고 A (숨은 도구는 밟는 것이 아니라 바라보는 것)"""
         if L.scales(st) >= len(L.lessons(st)):
             return ""
-        sb1, reach = self.mem.u32(R.SAVE_BLOCK1_PTR), getattr(self.mem, "reach", None) or {}
-        ways = [(len(reach[near]), near, face, spot) for spot, flag in L.SCALES.items()
-                if spot not in L.GAVE_UP and not self.mem.flag(sb1, flag)
-                for face, (dx, dy) in STEP.items() if reach.get(near := (spot[0] - dx, spot[1] - dy)) is not None]
+        sb1 = self.mem.u32(R.SAVE_BLOCK1_PTR)
+        ways = [w for spot, flag in L.SCALES.items() if spot not in L.GAVE_UP and not self.mem.flag(sb1, flag) for w in self._beside(spot)]
         if not ways:
             return ""
-        _n, near, face, spot = min(ways)
-        if self._walk_reach(near):
-            for _ in range(3):
-                if self._facing() == face:
-                    break
-                self.bridge.press(face, hold=4, wait=12)       # 짧게: 빈 칸 쪽이라 길게 누르면 걸어가 버린다
-            self.bridge.press("A", hold=6, wait=40)
-            self._press_while_not(lambda: not self.mem.u8(R.FIELD_LOCKED), ("A",), 30)
-            if self.mem.flag(sb1, L.SCALES[spot]):
-                return "dug up a HEART SCALE hidden in the sand (a move tutor wants it)"
+        spot = min(ways)[3]
+        if self._touch(spot) and self.mem.flag(sb1, L.SCALES[spot]):
+            return "dug up a HEART SCALE hidden in the sand (a move tutor wants it)"
         if not self.mem.state().in_battle:                     # 트레이너에게 걸린 것은 실패로 치지 않는다
             self._tutor_fail(spot)
+        return ""
+
+    def _beside(self, spot: tuple) -> list[tuple]:
+        """spot 의 옆 칸 중 걸어갈 수 있는 곳 [(걸음, 칸, 바라볼 쪽, spot)]"""
+        reach = getattr(self.mem, "reach", None) or {}
+        return [(len(reach[near]), near, face, spot) for face, (dx, dy) in STEP.items()
+                if reach.get(near := (spot[0] - dx, spot[1] - dy)) is not None]
+
+    def _touch(self, spot: tuple) -> bool:
+        """가까운 옆 칸에 서서 spot 을 보고 A, 나오는 글을 끝까지 넘긴다. 옆 칸에 서지 못했으면 False"""
+        ways = self._beside(spot)
+        if not ways or not self._walk_reach((way := min(ways))[1]):
+            return False
+        for _ in range(3):
+            if self._facing() == way[2]:
+                break
+            self.bridge.press(way[2], hold=4, wait=12)         # 짧게: 빈 칸 쪽이라 길게 누르면 걸어가 버린다
+        self.bridge.press("A", hold=6, wait=40)
+        self._press_while_not(lambda: not self.mem.u8(R.FIELD_LOCKED), ("A",), 30)
+        return True
+
+    def _take_ball(self, spot: tuple, flag: str, what: str) -> str:
+        if self._touch(spot) and self.mem.state().story.get(flag):
+            return f"picked up {what}"
+        if not self.mem.state().in_battle:
+            self._tutor_fail(self._here())
         return ""
 
     def _relearn(self, st, slot: int, mid: int, drop: int) -> str:
