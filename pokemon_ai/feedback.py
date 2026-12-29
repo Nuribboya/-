@@ -196,7 +196,8 @@ def _stale_note(root: Path, game: str) -> str:
     except (OSError, ValueError):
         return " **(no update for 10+ min)**"
     if b.get("cleared"):
-        return " **(GAME CLEAR: this game is paused and its AI finished)**"
+        how = f": {scrub(str(b.get('doing', '')))[:120]} (v {str(b['version'])[:7]})" if "version" in b else ""
+        return f" **(GAME CLEAR: this game is paused and its AI rests{how})**"
     if time.time() - b.get("t", 0) > 120:
         return f" **(no update for 10+ min; AI process stopped at {_fmt_time(b.get('t', 0))}: closed or crashed)**"
     mins = (time.time() - b.get("since", time.time())) / 60

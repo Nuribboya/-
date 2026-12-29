@@ -634,6 +634,7 @@ def run(root: Path, port: int = 8887, stop_after: float | None = None, watcher=N
 def _run(root: Path, port: int, stop_after: float | None, watcher, page: Page) -> int:
     from . import feedback
     from .updater import local_version
+    running = local_version()[:7]            # 지금 도는 버전 (파일은 다른 프로그램이 먼저 새것으로 바꿔 놓을 수 있다)
     start, told, errors, noted = time.monotonic(), "", set(), -1e9
 
     def say(msg: str) -> None:
@@ -686,7 +687,7 @@ def _run(root: Path, port: int, stop_after: float | None, watcher, page: Page) -
                     d.tick(s=s)
                     bad = 0
                     d.took += (time.monotonic() - t0 - d.took) * 0.1
-                    note(lambda: d.report(s))
+                    note(lambda: f"{d.report(s)}, v {running}")
                     if d.trouble:
                         report(d.trouble)
                         d.trouble = None

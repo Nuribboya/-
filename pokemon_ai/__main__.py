@@ -475,6 +475,7 @@ def main(argv: list[str] | None = None) -> int:
 CRASH_WAIT = 30  # 초
 # 전당 화면은 길어도 이 안에 (프레임) 끝난다. 클리어 표시는 이 화면이 시작될 때 켜진다 (pret post_battle_event_funcs.c GameClear). hall_of_fame.c:
 # 저장, 포켓몬 여섯 마리를 200씩, 색종이 400, 주인공 190 -> 'LEAGUE CHAMPION! CONGRATULATIONS!' 에서 A 를 누를 때까지 기다린다
+HALL_PAGE = {"last": "last page of the Hall of Fame", "": "not in the Hall of Fame"}
 HALL_FRAMES = 3600
 REST_LOOK = 60   # 초: 쉬는 판을 다시 보는 간격
 
@@ -497,12 +498,13 @@ def _rest(agent, watcher=None) -> str:
         return "stop"
 
 
-def _hall_going(bridge) -> bool:
-    """전당 화면이 아직 마지막 쪽까지 안 갔는지"""
+def _hall(bridge) -> str:
+    """전당 화면: '' (전당 화면이 아니다), 'going' (아직 넘어가는 중), 'last' (마지막 쪽에서 A 를 기다린다)"""
     if bridge.u32(R.MAIN + 4) & ~1 not in (R.CB2_HALL_LOAD, R.CB2_HALL):
-        return False
+        return ""
     tasks = bridge.read(R.TASKS, 0x28 * 16)
-    return not any(tasks[k + 4] and int.from_bytes(tasks[k:k + 4], "little") & ~1 == R.TASK_HALL_END for k in range(0, len(tasks), 0x28))
+    end = any(tasks[k + 4] and int.from_bytes(tasks[k:k + 4], "little") & ~1 == R.TASK_HALL_END for k in range(0, len(tasks), 0x28))
+    return "last" if end else "going"
 
 
 def _cleared(agent, bridge) -> bool:
@@ -514,9 +516,10 @@ def _cleared(agent, bridge) -> bool:
             return False
     except Exception:
         return False
+    page = "?"
     try:
         for _ in range(HALL_FRAMES // 60):
-            if not _hall_going(bridge):
+            if (page := _hall(bridge)) != "going":
                 break
             bridge.wait(60)
     except Exception as e:
@@ -531,7 +534,8 @@ def _cleared(agent, bridge) -> bool:
         from .agent import Agent
         from .updater import local_version
         Agent._beat_owner.pop(agent.workdir.name, None)
-        feedback.write_beat(agent.workdir.parent, agent.workdir.name, cleared=True, doing=did, version=local_version())
+        feedback.write_beat(agent.workdir.parent, agent.workdir.name, cleared=True, version=local_version(),
+                            doing=f"{did}; {HALL_PAGE.get(page, 'Hall of Fame still going')}")
     except Exception:
         pass
     return True

@@ -8737,6 +8737,12 @@ def test_cleared_game_is_paused_in_gbaemu_and_its_ai_ends(tmp_path, monkeypatch)
     assert _cleared(agent, bridge) and calls.pop() == "pause" and sum(calls) == 3600
     calls.clear(); screen[0] = rom.R.CB2_BAG
     assert _cleared(agent, bridge) and calls == ["pause"]
+    # 어느 쪽에서 쉬는지 피드백에 보인다
+    from pokemon_ai import feedback
+    calls.clear()
+    agent.workdir, screen[0], ends[0] = tmp_path / "game3", rom.R.CB2_HALL_LOAD, 0
+    assert _cleared(agent, bridge)
+    assert "AI rests: game 3 paused; last page of the Hall of Fame (v " in feedback._stale_note(tmp_path, "game3")
     calls.clear()
     agent = SimpleNamespace(mem=SimpleNamespace(state=lambda: SimpleNamespace(game_clear=False)))
     assert not _cleared(agent, bridge) and not calls
