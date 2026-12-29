@@ -14970,6 +14970,17 @@ plan[0] = ("SUPER POTION", 1); print(a._do_buy(5, "POKE BALL"))
     assert out == ["(a scene was still going on) it is over.", "(buy works inside a Poke Mart, so went on with the plan) went to MauvilleCity_Mart",
                    "(nothing you need is sold here, so you keep the money and go on) went to MauvilleCity_Mart",
                    "buy: could not reach the shop clerk: bought from shop clerk"], out
+    # 피드백 22:41 (game4 STUCK): 리그 상점에서 살 돈이 없는데 buy 만 8번 -> 사천왕의 방으로 간다. 살 수 있으면 산다
+    out = _as_emerald(HOENN_TEAM + _FAVOR + _LEAGUE + """
+agent.Agent._sell_spare = lambda self, st: ""
+a._hear_scene = lambda: ""; a.go_and_act = lambda g: "went to " + g; a.do_go_to = lambda c: "bought from " + c
+for money in (1173, 1300):
+    t = due(hall, lv=(58, 58, 58), money=money, bag=[("FULL HEAL", 2), ("REVIVE", 19), ("HYPER POTION", 57)])
+    a.mem = N(state=lambda: t, routes={}); a._guided_now = lambda: re.search(r"go_to (.+?) \\(", s.now_line("league", t)).group(1)
+    print(a._do_buy(5))
+""".replace("agent.Agent._sell_spare", "import re; from pokemon_ai import agent; agent.Agent._sell_spare", 1))
+    assert out == ["(nothing you need is sold here, so you keep the money and go on) went to person at x=9, y=2",
+                   "buy: could not reach the shop clerk: bought from shop clerk"], out
 
 
 def test_emerald_stage_changes_do_not_crash(tmp_path):

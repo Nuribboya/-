@@ -951,6 +951,8 @@ class ItemsMixin:
         elif stage.key == "league" and mart in guide.LEAGUE_MARTS:
             # 피드백(game2): 노랑시티 상점에서 item 없이 buy -> 사천왕 계획 대신 가장 싼 공 (GREAT BALL 2개) 을 삼
             plan = guide.league_shop(st, mart)
+            if plan is None and R.name == "emerald":     # 피드백 22:41 (game4 STUCK): 살 것이 없다는 오류만 8번 -> _not_now 가 다음 할 일을 대신 한다
+                return None
             if plan is None:
                 raise ValueError("nothing more to buy for the Elite Four here (not enough money). Leave the Mart.")
         if plan is None:
