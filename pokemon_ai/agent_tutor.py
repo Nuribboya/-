@@ -300,6 +300,25 @@ class TutorMixin:
         tries["wallace"] = tries.get("wallace", 0) + 1
         return ""
 
+    def _free_wallace(self, st) -> str:
+        """레쿠쟈가 다녀간 루네시티 (상태 5): 마적과 아강이 둘 다 떠나야 윤진이 폭포오르기를 준다. 피드백 17:56 (game4): 안내는 마적인데
+        윤진에게만 세 번 말을 걸었다. 자리는 pret SootopolisCity_EventScript_SetBattleSpectators / SetOutsideGymObjPos"""
+        tries, story = self.__dict__.setdefault("_step_tries", {}), lambda: self.mem.state().story
+        if st.map_name != "SootopolisCity" or st.in_battle or st.story.get("sootopolis") != 5 or st.story.get("hm_waterfall") \
+                or tries.get("teams", 0) >= 5 or self.mem.u8(R.FIELD_LOCKED):
+            return ""
+        for flag, spot in (("met_maxie", (33, 35)), ("met_archie", (34, 35))):
+            if not (story().get(flag) or story().get("teams_left")):
+                self._touch(spot, 60)
+        if story().get("teams_left"):
+            self.bridge.wait(60)                                # 두 사람이 떠나며 화면이 바뀐다
+            self.mem.state()
+            self._touch((31, 33), 60)
+        if story().get("hm_waterfall"):
+            return "Maxie and Archie left, and Wallace gave HM07 WATERFALL"
+        tries["teams"] = tries.get("teams", 0) + 1
+        return ""
+
     def _ice_floor(self, st) -> str:
         """루네시티 체육관: 방마다 얇은 얼음을 한 번씩 모두 밟는다 (puzzles_emerald.ice_way). 한 걸음마다 자리를 보고, 어긋났으면 다시 푼다"""
         from . import guide

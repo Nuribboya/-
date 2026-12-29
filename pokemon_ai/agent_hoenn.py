@@ -73,7 +73,7 @@ class HoennMixin(TutorMixin):
             return "listened to Mr. Stone" if ok else ""
         if st.story.get("pokedex"):
             return self._petalburg_door(st) or self._rest_in_bed(st) or self._show_kecleon(st) or self._meet_stern(st) or self._hold_share(st) or self._mossdeep_gym(st) or self._ice_floor(st) or self._steven_scene(st) or self._tell_wallace(st) \
-                or self._wattson_favor(st) or self._tutor_stop(st) or self._step_on(st) or self._push_boulders(st) or self._dive_through(st) or self._drop_through(st) or self._fly_ahead(st) or self._ride(st)
+                or self._free_wallace(st) or self._wattson_favor(st) or self._tutor_stop(st) or self._step_on(st) or self._push_boulders(st) or self._dive_through(st) or self._drop_through(st) or self._fly_ahead(st) or self._ride(st)
         here, s = st.map_name, st.story
         intro = s.get("intro", 0)
         if here == TRUCK:

@@ -16029,6 +16029,29 @@ L.GAVE_UP.add("bolt"); print(E.due(favor("Route131")), E.due(favor("MauvilleCity
     assert "ESCAPE ROPE" in out[9] and "go_to NewMauville_Entrance" in out[10] and "gives TM24" in out[11] and out[12] == "False False", out[9:]
 
 
+def test_emerald_sends_maxie_and_archie_home_first():
+    """피드백 17:56 (game4): 레쿠쟈가 다녀간 뒤 윤진에게만 말을 걸었다. 마적과 아강이 떠나야 폭포오르기를 준다"""
+    out = _as_emerald(HOENN_TEAM + _FAVOR + """
+def visit(locked=0, works=True, **story):
+    w, log = {"sootopolis": 5, **story}, []
+    a.__dict__.pop("_step_tries", None)
+    a.mem = N(state=lambda: favor("SootopolisCity", 4, "waterfall", **w), u8=lambda at: locked)
+    a.bridge = N(wait=lambda n: None)
+    def touch(spot, pages=30):
+        log.append(spot)
+        if not works: return
+        if spot == (33, 35): w["met_maxie"] = True
+        if spot == (34, 35): w["met_archie"] = True
+        if w.get("met_maxie") and w.get("met_archie"): w["teams_left"] = True
+        if spot == (31, 33) and w.get("teams_left"): w["hm_waterfall"] = True
+    a._touch = touch
+    return [a._free_wallace(a.mem.state()) for _ in range(7 if not works else 2)][0], log if works else len(log)
+print(visit()); print(visit(met_maxie=True)[1], visit(teams_left=True)[1], visit(locked=1), visit(sootopolis=6)[1], visit(hm_waterfall=True)[1], visit(works=False))
+""")
+    assert out[0] == "('Maxie and Archie left, and Wallace gave HM07 WATERFALL', [(33, 35), (34, 35), (31, 33)])", out
+    assert out[1] == "[(34, 35), (31, 33)] [(31, 33)] ('', []) [] [] ('', 10)", out
+
+
 def test_emerald_buys_what_raises_stats_before_the_league():
     """X 도구는 리그 상점에 없다: 지나가는 상점에서, 아단 뒤에는 찾아가서. 아단에게 쓸 약값과 리그의 약값은 남긴다"""
     out = _as_emerald(HOENN_TEAM + _FAVOR + """

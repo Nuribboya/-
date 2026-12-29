@@ -317,7 +317,7 @@ class Agent(WalkMixin, CavesMixin, FightMixin, BattleMixin, ItemsMixin, MovesMix
                               # 피드백 진단: 박스에 간 전설 포켓몬을 왜 못 꺼냈는지 (game1 의 썬더)
                               + (f" | pc: {self._pc_note[:200]}" if getattr(self, "_pc_note", "") else "")
                               + (f" | lead: {self._lead_note}" if getattr(self, "_lead_note", "") else "")
-                              + self._evolution_note(state) + entry_plan.note(state) + self._money_note(state) + self._wipe_text()
+                              + self._evolution_note(state) + entry_plan.note(state) + self._money_note(state)
                               + (f" | catch log: {'; '.join(self._catch_log)}" if getattr(self, "_catch_log", None) else "")
                               # 사용자 요청 (사천왕 도전): 돈을 기력의조각/회복약에 나눠 샀는지 피드백에서 확인
                               + f" | ${getattr(state, 'money', 0)} " + self._league_bag_note(state)
@@ -325,7 +325,8 @@ class Agent(WalkMixin, CavesMixin, FightMixin, BattleMixin, ItemsMixin, MovesMix
                               + self._count_league_trip(state) + self._switch_note() + self._pace_note()
                               + (self.local.time_note() if hasattr(getattr(self, "local", None), "time_note") else "")
                               + (f" | learned leads: {self.bossbook.summary()}"
-                                 if getattr(self, "bossbook", None) and self.bossbook.summary() else ""),
+                                 if getattr(self, "bossbook", None) and self.bossbook.summary() else "")
+                              + self._wipe_text(),               # 길어서 맨 뒤에: 앞에 두면 돈과 가방이 잘려 안 보인다
                               gym_loss=self._gym_loss_text(state),
                               talk="{1} fixed, last: {0}".format(*self._mended) if self._mended else "",
                               # 피드백 진단: 상태표만으로는 같은 구간을 맴도는 이유(go_to 가 어디서 멈추는지)가 안 보임
