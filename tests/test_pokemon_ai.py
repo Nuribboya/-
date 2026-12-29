@@ -3736,6 +3736,62 @@ def test_waterfalls_are_climbed_with_the_move_and_slid_down_without_it(tmp_path,
     assert me.at[:2] == (1, 1) and me.rides == 2, me.at
 
 
+def test_hoenn_league_is_walked_from_the_nurse_to_the_hall_of_fame():
+    """아단 뒤: 회복 -> 돈을 모두 약으로 -> 문지기 -> 다섯 방 -> 전당. 관동 방 이름만 알던 규칙들이 호연의 방에서도 켜진다"""
+    out = _as_emerald(HOENN_TEAM + """
+from pokemon_ai import bossbook, agent_common as c, agent_items
+from pokemon_ai.gamedata import MOVES
+entry_plan.WANT = entry_plan.SMALL[4]
+hall, late = "EverGrandeCity_PokemonLeague_1F", {k: True for k in "groudon harbor submarine space hm_dive kyogre hm_waterfall league_seen tm_brick tm_dig".split()}
+eight = ["Stone", "Knuckle", "Dynamo", "Heat", "Balance", "Feather", "Mind", "Rain"]
+def at(where, money=100, hp=120, full=True, wins=(), **kw):
+    x = st(where, hp, badges=eight, money=money, **kw)
+    x.story = {**x.story, **late, "sootopolis": 6, "space_center": 3, "mossdeep": 3, **{k: True for k in wins}}
+    for m in x.party:
+        m.level = max(m.level, 60) if m.species != "MARILL" else 8
+        for v in m.moves: v.pp = MOVES[v.id][4] - (not full)
+    return x
+line = lambda *k, **kw: s.now_line("league", at(*k, **kw))
+print(line(hall, full=False)[:34], "|", line(hall, 30000)[:48], "|", line(hall)[:27], "|", line(hall, wins=["e4_open"])[:40])
+print(line("EverGrandeCity_SidneysRoom")[:37], "|", line("EverGrandeCity_SidneysRoom", wins=["e4_sidney"])[:40], "|", line("EverGrandeCity_Hall3")[:42])
+print(s.shop(at(hall, 30000)), s.shop(at(hall, 1000)), line("EverGrandeCity", 100, 20)[:70])
+print(line("EverGrandeCity_PhoebesRoom", hp=20)[:18], "|", line("EverGrandeCity_Hall2", hp=20)[:40], "|", line(hall, hp=20)[:36])      # 방에서는 못 돌아간다
+rooms = ["EverGrandeCity_Hall5", "EverGrandeCity_GlaciasRoom", "EverGrandeCity_HallOfFame", hall, "EverGrandeCity", "VictoryRoad_1F"]
+print([c.in_league(r) for r in rooms], bossbook.FIRST_ROOM, c.kanto_road("VictoryRoad_1F"))
+print([a._no_center_near(at(r)) for r in rooms[:3]], a._vr_strong_lead(at("VictoryRoad_1F")), a._vr_strong_lead(st("VictoryRoad_1F")))
+# 방 사이: 쓰러진 포켓몬부터 살리고 센 순서로 채운다 (던전 규칙이 아니라 사천왕 규칙)
+used = []
+a.do_use_item = lambda item, i, k=None: used.append((item, i)) or "ok"
+hurt = at("EverGrandeCity_Hall1", hp=30, bag={"Items": [("HYPER POTION", 5), ("REVIVE", 5)]})
+hurt.party[1].hp = 0
+print(a._field_patch_up(hurt)[:40], used)
+# 문지기와 간호사의 글은 한 번에 끝까지, 전당에서는 클리어가 기록될 때까지
+keys, lock = [], [3]
+def press(k, hold=6, wait=0): keys.append(k); lock[0] -= 1
+now = [at(hall)]
+a.bridge = N(press=press, wait=lambda n: None)
+a.mem = N(state=lambda: now[0], u8=lambda x: int(lock[0] > 0), u32=lambda x: 1)
+print(a._hear_scene(), keys)
+now[0].x, now[0].y, lock[0] = 3, 4, 2
+print(a._hear_scene())
+end = at("EverGrandeCity_HallOfFame")
+class Won: state = lambda self: N(game_clear=lock[0] <= -5)
+a.mem, lock[0], keys[:] = Won(), 0, []
+print(a._hall_of_fame(end), keys)
+""")
+    assert out[0] == ("go_to Nurse, press A and heal: the | use buy with item FULL HEAL and quantity 2, then | "
+                      "go_to person at x=9, y=2 (t | go_to EverGrandeCity_Hall5 at x=9, y=1. "), out[0]
+    assert out[1] == ("go_to Sidney and press A to battle. H | go_to EverGrandeCity_Hall1 at x=6, y=2.  | "
+                      "go_to EverGrandeCity_DrakesRoom at x=5, y="), out[1]
+    assert out[2].startswith("('FULL HEAL', 2) None your team is hurt, heal first: go_to EverGrandeCity_Pokemon"), out[2]
+    assert out[3] == "go_to Phoebe and p | go_to EverGrandeCity_GlaciasRoom at x=5, | your team is hurt: go_to Nurse, pres", out[3]
+    assert out[4] == "[True, True, True, False, False, False] EverGrandeCity_SidneysRoom False", out[4]
+    assert out[5] == "[False, False, False] False True", out[5]
+    assert out[6] == "Before the next battle: ARON has fainted [('REVIVE', 1)]", out[6]
+    assert out[7:9] == [" Pressed A through the scene: it is over. ['A', 'A', 'A']", " The Nurse healed your whole team."], out[7:9]
+    assert out[9] == "(Read Wallace's text: the Hall of Fame!)  ['B', 'B', 'B', 'B', 'B']", out[9]
+
+
 def test_only_maps_with_sliding_tiles_are_walked_one_step_at_a_time():
     """지도의 물살과 화살표 칸은 SPIN_MAPS 에 적힌 맵에만 있다: 길 표에서 한쪽으로만 가는 물길 (132~134번수로) 도 그대로"""
     out = _as_emerald("""

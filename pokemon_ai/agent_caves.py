@@ -26,7 +26,7 @@ class CavesMixin:
                 return out
             if here in self.MAP_JOBS:
                 return getattr(self, self.MAP_JOBS[here])(st)
-            return self._cave_job(st) if here.startswith("VictoryRoad_") else ""
+            return self._cave_job(st) if kanto_road(here) else ""
         except Exception as e:  # 바위 밀기가 실패해도 보통 go_to/walk 는 된다
             self._guided_dbg = f"victory road error {type(e).__name__}: {e}"[:80]
             return ""
@@ -464,6 +464,8 @@ class CavesMixin:
             return not (getattr(st, "story", None) or {}).get("map_IndigoPlateau")
         if not name.startswith("VictoryRoad_"):
             return False
+        if R.name == "emerald":      # 리그 건물에 한 번 들어갈 때까지. 그 뒤에는 바로 옆의 간호사에게 다니며 훈련하는 곳이다
+            return not (getattr(st, "story", None) or {}).get("league_seen")
         try:
             from .boulders import in_2f_exit_area
             from .guide import league_ready

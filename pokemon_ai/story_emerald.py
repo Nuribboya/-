@@ -23,6 +23,8 @@ STORY_FLAGS = {
     "shipyard": 0x094, "goods_given": 0x095, "wally": 0x0BE, "hm_cut": 0x089, "hm_smash": 0x06B, "hm_strength": 0x06A, "hm_surf": 0x07A, "hm_fly": 0x06E,
     "hm_dive": 0x07B, "hm_waterfall": 0x138, "meteor": 0x0CF, "chimney": 0x08B, "goggles": 0x0DD, "castform": 0x097, "scope": 0x11D, "kecleon_fled": 0x127,
     "orb": 0x0D4, "exp_share": 0x110, "groudon": 0x06F, "harbor": 0x061, "submarine": 0x070, "space": 0x075, "kyogre": 0x081,
+    # 리그 건물: 문지기가 비켜 섰다 (FLAG_ENTERED_ELITE_FOUR), 한 번 들어와 봤다 (FLAG_LANDMARK_POKEMON_LEAGUE)
+    "e4_open": 0x107, "league_seen": 0x8B4,
     "stairs_free": 0xBF, "to_cave": 0x133, "met_archie": 0x134, "met_maxie": 0x135, "teams_left": 0x9E,
     **lessons_emerald.STORY_FLAGS, "e4_sidney": 0x4FB, "e4_phoebe": 0x4FC, "e4_glacia": 0x4FD, "e4_drake": 0x4FE,
     # SYSTEM_FLAGS 0x860 + 0xF~: 가 본 마을 = 공중날기로 갈 수 있는 곳
@@ -331,7 +333,7 @@ def heading(st) -> set:
     if "Use go_to" in line:                       # entry_plan 의 사냥과 훈련: 이 풀숲을 도는 중
         return set()
     if line.startswith("your team is hurt"):
-        return {m for m in world.world() if m.endswith("_PokemonCenter_1F")}
+        return set(_centers()) - {BED}
     found = re.search(r"on the way to (\w+)\)", line) or re.search(r"go_to (\w+)", line)
     return {found[1]} if found and found[1] in world.world() else set()
 
@@ -380,6 +382,35 @@ def boulder_way(st, floor: tuple, at: tuple) -> list | None:
 HEALS = ("HYPER POTION", "SUPER POTION", "POTION")          # 센 것부터 (값에 비해 많이 차는 것만)
 
 
+LEAGUE_HALL = "EverGrandeCity_PokemonLeague_1F"          # 간호사와 상점이 있고, 여기서 시작하면 이기거나 질 때까지 못 나온다
+# 방 -> (이름, 이긴 플래그, 도움말). 마지막 방은 들어서면 저절로 시작한다 (pret EverGrandeCity_ChampionsRoom OnFrame)
+LEAGUE_ROOMS = {
+    "EverGrandeCity_SidneysRoom": ("Sidney", "e4_sidney", "He uses Dark types: Fighting moves are strong."),
+    "EverGrandeCity_PhoebesRoom": ("Phoebe", "e4_phoebe", "She uses Ghost types: Dark moves are strong, Normal and Fighting moves do nothing."),
+    "EverGrandeCity_GlaciasRoom": ("Glacia", "e4_glacia", "She uses Ice types: Fire, Fighting, Rock and Steel moves are strong."),
+    "EverGrandeCity_DrakesRoom": ("Drake", "e4_drake", "He uses Dragon types: Ice and Dragon moves are strong."),
+}
+
+
+def _league_line(st) -> str:
+    """리그 건물과 사천왕의 방에서 할 일. 가는 길이면 ''"""
+    here = st.map_name
+    if here in LEAGUE_ROOMS and not st.story.get(LEAGUE_ROOMS[here][1]):
+        who, _flag, tip = LEAGUE_ROOMS[here]
+        return f"go_to {who} and press A to battle. {tip}"
+    if here != LEAGUE_HALL:
+        return ""
+    ours = [m for m in st.party if entry_plan.line_of(m.species_id) in entry_plan.WANT] or st.party
+    from .gamedata import MOVES
+    if any(m.hp < m.max_hp or m.status or any(mv.power and mv.pp < MOVES[mv.id][4] for mv in m.moves if mv.id in MOVES) for m in ours):
+        return "go_to Nurse, press A and heal: there is no Pokemon Center between the five battles ahead."
+    if line := _shop_line(st):
+        return line
+    if not st.story.get("e4_open"):              # 처음에는 문 앞 (9,2) (10,2) 에 서 있다가, 말을 걸면 비킨다
+        return "go_to person at x=9, y=2 (the guard at the door) and press A: he checks your eight badges and lets you in."
+    return ""
+
+
 def shop(st) -> tuple[str, int] | None:
     """이 마을 상점에서 살 (물건, 개수). 엔트리를 잡을 공 먼저, 그다음 회복약. 돈 $300 은 남긴다"""
     from .advisor import BALLS, PRICES, bag_count
@@ -388,13 +419,16 @@ def shop(st) -> tuple[str, int] | None:
     mart = here if here in MART_ITEMS else f"{here}_Mart"
     if mart not in MART_ITEMS or mart in MART_GAVE_UP or not _f("pokedex")(st):
         return None
+    if mart == LEAGUE_HALL:                      # 가진 돈을 기력의조각과 고급상처약에 나눈다 (지면 돈의 절반을 잃으니 남기지 않는다)
+        from .guide import league_shop
+        return league_shop(st, mart)
     stock, money = [*MART_ITEMS[mart], *MART_SECOND.get(mart, ([], ""))[0]], st.money - 300
     left = len([f for f in (*entry_plan.missing(st), *entry_plan.helpers_missing(st))])
     want = []
     if entry_plan.WANT and left and (n := bag_count(st, BALLS)) < 2 * left:
         want.append((next((b for b in ("POKE BALL", "GREAT BALL") if b in stock), ""), 4 * left - n))
     # 피드백(game4, 110번도로 라이벌): 고급상처약 3개를 다 쓰고 지면서 $7242 의 절반을 잃었다 -> 돈이 있으면 약으로 바꿔 둔다
-    goal = 10 if "PokemonLeague" in mart else 5 if st.money < 4000 else 8
+    goal = 5 if st.money < 4000 else 8
     # 관장이 있는 마을에서는 가득 채운다. 모의전 (종길, 늪짱이 Lv35 팀): 약 3개 79%, 6개 98%
     stage = current(st)[1]
     boss_town = stage is not None and stage.key in entry_plan.FLOORS and stage.at[0].split("_")[0] == here.split("_")[0]
@@ -475,7 +509,8 @@ def _center_steps(here: str, have: tuple) -> int:
 
 @lru_cache(maxsize=1)
 def _centers() -> frozenset:
-    return frozenset({BED} | {m for m in world.world() if m.endswith("_PokemonCenter_1F")})
+    """공짜로 모두 회복하는 곳"""
+    return frozenset({BED, LEAGUE_HALL} | {m for m in world.world() if m.endswith("_PokemonCenter_1F")})
 
 
 NEAR_STEPS = 40
@@ -527,19 +562,21 @@ STEP_ON = {"groudon": ("JaggedPass", ((13, 15), (14, 15), (21, 15), (21, 20), (2
 
 def now_line(stage_key: str, st) -> str:
     """guide.now_line 과 같은 입력 (피드백 07:51, 네 판 모두: buy 가 'str' object has no attribute 'key' 로 실패)"""
+    from .bossbook import in_league
     from .guide import _hurt
     stage = next(s for s in STAGES if s.key == stage_key)
     here = st.map_name
-    hurt = bool(_hurt(st)) or tired(st, stage) or scratched(st, stage) or stage.key == "flannery" and puzzles_emerald.burned(st)
+    # 사천왕의 방에서는 뒤의 문이 닫혀 돌아갈 수 없다: 방 사이의 회복은 agent_items._field_patch_up
+    hurt = not in_league(here) and (bool(_hurt(st)) or tired(st, stage) or scratched(st, stage) or stage.key == "flannery" and puzzles_emerald.burned(st))
     if stage.key in ("norman", "flannery", "winona") and (line := puzzles_emerald.line(
             st, stage.key, hurt or stage.key == "flannery" and bool(entry_plan.drill(st, stage.key)))):       # 더 키워야 하면 미로에서도 나온다
         return line
     if hurt:
-        if here.endswith("_PokemonCenter_1F"):
+        if here != BED and here in _centers():
             return "your team is hurt: go_to Nurse, press A and heal."
         if here == BED:                      # 실제로 눕는 것은 agent_tutor._rest_in_bed
             return "your team is hurt: go_to bed (top left corner of this room) and press A. It heals everyone for free."
-        centers = {BED} | {m for m in world.world() if m.endswith("_PokemonCenter_1F")}
+        centers = set(_centers())
         # 피드백 08:22 (game2/3): 104번도로에서 다치자 아직 없는 배로 무로마을 센터에 가라고 해 빈 브리니 집을 드나들었다
         # 피드백 16:20 (game2): 마적을 이긴 뒤 영치코가 기절한 채 산길로 내려가다 트레이너에게 전멸했다 ($7300 의 절반을 잃음)
         # -> 많이 다쳤으면 굴뚝산에서는 트레이너가 없는 케이블카로 내려간다
@@ -558,6 +595,8 @@ def now_line(stage_key: str, st) -> str:
     if line := _shop_line(st):
         return line
     if line := lessons_emerald.line(st, way):
+        return line
+    if stage.key == "league" and (line := _league_line(st)):
         return line
     if stage.key == "starter" and (line := opening(st)):
         return line

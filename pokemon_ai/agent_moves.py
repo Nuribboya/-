@@ -684,7 +684,7 @@ class MovesMixin:
                 # 배울 게 없으면 공략의 RIGHT NOW 목표로 대신 간다 (막힌 walk 와 같은 방식)
                 # 피드백(game3): 3F 에선 공략 문장의 예시 'go_to VictoryRoad_2F' 로 내려가고, 2F 에선 바위 밀기가 3F 로
                 # 올려 보내 사다리만 오르내림 -> 챔피언로드에선 바위/훈련 계획을 먼저
-                road = self._victory_road_hook() if str(st.map_name).startswith("VictoryRoad_") else ""
+                road = self._victory_road_hook() if kanto_road(st.map_name) else ""
                 if road:
                     return f"(nothing to learn, so went on with the Victory Road plan) {road} ({why})"
                 guided = self._guided_now()

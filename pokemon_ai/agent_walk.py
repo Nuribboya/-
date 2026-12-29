@@ -43,7 +43,7 @@ class WalkMixin:
         self._press_idle = (None, 0)
         why = f"pressing {' '.join(buttons)} {n} times outside battle changed nothing"
         try:
-            road = self._victory_road_hook() if str(st.map_name).startswith("VictoryRoad_") else ""
+            road = self._victory_road_hook() if kanto_road(st.map_name) else ""
         except Exception:
             road = ""
         if road:

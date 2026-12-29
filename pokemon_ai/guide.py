@@ -2582,7 +2582,7 @@ STRONG_POTIONS = ("HYPER POTION", "MAX POTION", "FULL RESTORE")
 
 
 LEAGUE_MARTS = {"IndigoPlateau_PokemonCenter_1F": "MAX POTION", "SaffronCity_Mart": "HYPER POTION",
-                "CinnabarIsland_Mart": "HYPER POTION"}
+                "CinnabarIsland_Mart": "HYPER POTION", "EverGrandeCity_PokemonLeague_1F": "HYPER POTION"}
 
 
 # 피드백(3회차 game4): 거북왕이 칸나에게 마비된 채 시바 방에 두 번 들어감 (약은 있는데 만병통치제가 없었다)

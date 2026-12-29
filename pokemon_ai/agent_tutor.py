@@ -13,6 +13,7 @@ from .rom import R
 LIST_READY = (4, 6)              # MENU_STATE_IDLE_BATTLE_MODE / IDLE_CONTEST_MODE: 기술 목록에서 고르는 중
 
 NURSE = (7, 4)                   # 호연의 포켓몬센터는 모두 같은 모양: 카운터 앞, 위를 보고 말을 건다
+NURSES = {"EverGrandeCity_PokemonLeague_1F": (3, 4)}         # 리그 건물의 간호사만 다른 자리
 
 
 class TutorMixin:
@@ -447,9 +448,10 @@ class TutorMixin:
         피드백(game1, 해양박물관): 'go_to Captain Stern' 한 번에 글 한 장씩, 장면 하나에 30분"""
         if R.name != "emerald" or not self.mem.u8(R.FIELD_LOCKED):
             return ""
-        from .story_emerald import current
+        from .story_emerald import LEAGUE_HALL, LEAGUE_ROOMS, current
         st = self.mem.state()
-        if st.map_name.endswith("_PokemonCenter_1F") and (st.x, st.y) == NURSE and not st.in_battle:
+        if (st.map_name.endswith("_PokemonCenter_1F") or st.map_name in NURSES) and not st.in_battle \
+                and (st.x, st.y) == NURSES.get(st.map_name, NURSE):
             # 피드백 15:11 (game4): 회복 한 번에 'go_to Nurse' 를 세 번, 나가는 길에도 대사가 남아 있었다 (한 번 생각에 10초)
             self._press_while_not(lambda: not self.mem.u8(R.FIELD_LOCKED), ("A",), 60)
             whole = all(m.hp == m.max_hp for m in self.mem.state().party)
@@ -457,7 +459,8 @@ class TutorMixin:
         stage = current(st)[1]
         if st.map_name in self.STEVEN:
             return f" {done}." if (done := self._steven_scene(st)) else ""
-        if st.in_battle or not stage or st.map_name not in stage.at or stage.key in self.ASKS:
+        here = stage is not None and (st.map_name in stage.at or stage.key == "league" and st.map_name in (*LEAGUE_ROOMS, LEAGUE_HALL))
+        if st.in_battle or not here or stage.key in self.ASKS:
             return ""
         in_battle = lambda: self.mem.state().in_battle
         self._press_while_not(lambda: not self.mem.u8(R.FIELD_LOCKED) or in_battle(), ("A",), 200)

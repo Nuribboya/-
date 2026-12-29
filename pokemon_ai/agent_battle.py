@@ -547,7 +547,8 @@ class BattleMixin:
             # 피드백(3회차 game2/game4): 챔피언로드에서 야생과 다 싸우다 PP 와 HP 가 바닥나 두 게임 모두 두 번씩 전멸
             ran = self._run_from(foe)
             if ran:
-                return f"Saving HP and PP for the way through to Indigo Plateau, so away from this wild {foe.species}: " + ran, None
+                goal = "the Pokemon League" if R.name == "emerald" else "Indigo Plateau"
+                return f"Saving HP and PP for the way through to {goal}, so away from this wild {foe.species}: " + ran, None
         climb = {"MagmaHideout": "Maxie", "SkyPillar": "the top of the tower"}.get(st.map_name.split("_")[0])
         if (climb and me.level == max(m.level for m in st.party) and not entry_plan.drill(st, self._stage_key(st))
                 and not self._trapped(st) and getattr(self, "_hideout_ran", None) != key):
