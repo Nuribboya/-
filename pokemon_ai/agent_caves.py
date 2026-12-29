@@ -211,6 +211,7 @@ class CavesMixin:
         row = st.y if (st.x, st.y) in grass else next((g[1] for g in grass if g in reach), None)
         grass = [g for g in grass if g[1] == row] or grass         # 줄이 여럿이면 지금 닿는 한 줄만
         xs = [x for x, _ in grass]
+        turf = "wild Pokemon's cave" if st.map_name.startswith(("MagmaHideout", "SkyPillar", "VictoryRoad")) else "tall grass"
         try:
             lead = self._ensure_trainee_lead() if trainee else ""
         except Exception:
@@ -235,8 +236,8 @@ class CavesMixin:
                     break
                 why = self._walk_path(path)
             if why:
-                return f"Training on {label}: walking to the tall grass stopped ({why})."
-            log.append("walked to the tall grass")
+                return f"Training on {label}: walking to the {turf} stopped ({why})."
+            log.append(f"walked to the {turf}")
         d, stops = "RIGHT", 0
         for i in range(8):
             st = self.mem.state()
@@ -263,7 +264,7 @@ class CavesMixin:
                 d = {"RIGHT": "LEFT", "LEFT": "RIGHT"}.get(d, d)        # 가다가 막혔다: 여기서 돌아선다
             if stops > 3:
                 break
-        return f"Training on {label} ({note(self.mem.state())}): {', '.join(log)} in the tall grass."
+        return f"Training on {label} ({note(self.mem.state())}): {', '.join(log)} in the {turf}."
 
     def _league_trainee(self, st):
         """사천왕 준비 중 키울 포켓몬 (칸, 포켓몬): Lv50 아래에서 가장 높은 (데미지 기술 있는) 포켓몬. 기절해도 포함.

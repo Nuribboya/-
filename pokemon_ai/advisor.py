@@ -213,6 +213,7 @@ SOUNDS = {"SNORE", "UPROAR", "HYPERVOICE"}              # pret sSoundMovesTable 
 # pret battle_moves.h MOVE_TARGET_BOTH 중 데미지를 주는 것: 2:2 에서 상대 둘이 서 있으면 데미지가 절반
 HITS_BOTH = frozenset((13, 51, 57, 59, 75, 129, 145, 157, 181, 196, 239, 257, 284, 304, 314, 323, 330))
 COMPOUND_EYES, SAND_VEIL = 14, 8
+VITAL_THROW = 233
 RAIN, RAIN_NOW, SANDSTORM, SUN, HAIL = 0x07, 0x01, 0x18, 0x60, 0x80    # gBattleWeather
 CHOICE_BAND, LIGHT_BALL, THICK_CLUB = 186, 202, 224
 FLAIL_POWER = ((1, 200), (4, 150), (9, 100), (16, 80), (32, 40), (48, 20))
@@ -306,7 +307,7 @@ def _before_roll(user, foe, mv, power, two: bool = False) -> int:
 
 
 def _hit_chance(user, foe, mv) -> float:
-    if mv.accuracy == 0:
+    if mv.accuracy == 0 or mv.id == VITAL_THROW:         # 표에는 100 이지만 빗나가지 않는다 (pret Cmd_accuracycheck: EFFECT_VITAL_THROW)
         return 1.0
     name, sky, acc = _plain(mv.name), _weather(user, foe), mv.accuracy
     if name == "THUNDER" and sky & RAIN:

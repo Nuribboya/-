@@ -15995,8 +15995,9 @@ def told(*k):
     a._hideout_ran = None
     return str(a._wild_plan(meet(*k), [], [])[0]).endswith("ran")
 print(told("MagmaHideout_2F_1R", 0), told("MagmaHideout_2F_1R", 1), told("MagmaHideout_2F_1R", 0, 30), told("Route121", 0))
+print(told("SkyPillar_3F", 0), told("SkyPillar_3F", 1))          # 다 키운 뒤의 하늘기둥도
 """)
-    assert out == ["True False False False"], out
+    assert out == ["True False False False", "True False"], out
 
 
 def test_training_walk_turns_round_when_a_trainer_stands_in_the_grass():
@@ -16202,12 +16203,53 @@ print("".join(d[0] for d in P.ice_way(ground(), G.at)), a._ice_floor(state()), G
 print(repr(a._ice_floor(state())), G.slip); fresh()
 print(a._ice_floor(state()), G.where, G.at, sum(r.count("x") for r in G.map), any("o" in r for r in G.map))
 print(repr(a._ice_floor(state())), (2, 1) in ground().routes(*G.at, set()), repr(a._ice_floor(st(P.ICE_GYM, badges=["Rain"]))))
+# 밟을 것이 없을 때는 실패로 세지 않는다: 아단에게 지고 다시 왔을 때도 풀어야 한다
+print([a._ice_floor(state()) for _ in range(12)] == [""] * 12, a._step_tries["ice"]); fresh(); print(a._ice_floor(state())[:7])
 # 닫힌 계단은 밟아도 제자리로 미끄러져 내려온다: 길로 치지 않는다
 fresh(); print((2, 1) in ground().routes(2, 11, set()), P.ice_way(ground(), (2, 10), {(2, 9)}) is not None)
 """)
     assert out == ["UULUR fell through the ice of the Gym: go back up and try again SootopolisCity_Gym_B1F (2, 9)", "'' False",
                    "stepped on every ice tile of the Gym once and opened the stairs to Juan SootopolisCity_Gym_1F (2, 4) 8 False", "'' True ''",
-                   "False True"], out
+                   "True 1", "stepped", "False True"], out
+
+
+def test_sky_pillar_trains_the_team_for_juan():
+    """아단 모의전: 대짱이 48 + 보스로라 45 + 파비코리 38 은 22%, 53 + 47 + 44 는 90% -> 어차피 지나가는 하늘기둥 1층에서 키운다"""
+    out = _as_emerald(HOENN_TEAM + """
+entry_plan.WANT = entry_plan.SMALL[4]
+B = ["Stone", "Knuckle", "Dynamo", "Heat", "Balance", "Feather", "Mind"]
+story = {**done, "petalburg_gym": 9, "jagged": 2, "sootopolis": 4, "space_center": 3, **{k: True for k in ("groudon", "harbor", "submarine", "space", "hm_dive", "kyogre")}}
+def at(where, *lv, hp=150, items=5, **k):
+    team = [mon(n, l, hp if i == 0 else 100, 150 if i == 0 else 100, 57, 89) for i, (n, l) in enumerate(zip(("SWAMPERT", "AGGRON", "ALTARIA"), lv))]
+    return st(where, party=team, **{**dict(badges=B, story=story, money=82000, bag={"Items": [("SUPER POTION", items)]}), **k})
+low, up = (48, 45, 39), (53, 47, 44)
+print(s.current(at("SkyPillar_1F", *low))[1].key, "|", s.now_line("rayquaza", at("SkyPillar_1F", *low)))
+print(s.now_line("rayquaza", at("SkyPillar_Outside", *low)))
+print(s.now_line("rayquaza", at("SkyPillar_1F", *up)))
+print(s.now_line("rayquaza", at("SkyPillar_1F", *low, hp=60)))
+# 다 키운 뒤에는 기술이 줄었거나 하나쯤 쓰러져도 돌아가지 않고 올라간다
+tired = at("SkyPillar_3F", *up); tired.party[0].moves[0].pp = 4; tired.party[2].hp = 0
+few = at("SkyPillar_1F", *low); few.party[0].moves[0].pp = 4
+print(s.now_line("rayquaza", tired), "|", s.now_line("rayquaza", few)[:30])
+rain = {**story, "sootopolis": 6, "hm_waterfall": True, "teams_left": True}
+juan = lambda lv, **k: at("SootopolisCity", *lv, story=rain, **k)
+print(s.current(juan(up))[1].key, s.shop(juan(up)), s.shop(juan(up, bag={"Items": [("HYPER POTION", 8)]})), s.shop(juan(up, money=5000)), entry_plan.drill(juan(up), "juan") == ())
+""")
+    assert out == ["rayquaza | train SWAMPERT and AGGRON and ALTARIA Lv53 before Juan's Gym: fight what appears. Use go_to SkyPillar_2F at x=10, y=1. (on the way to SkyPillar_Top)",
+                   "train SWAMPERT and AGGRON and ALTARIA Lv53 before Juan's Gym: go_to SkyPillar_1F at x=14, y=5.",
+                   "go_to SkyPillar_2F at x=10, y=1. (on the way to SkyPillar_Top)",
+                   "your team is hurt, heal first: go_to SkyPillar_Outside at x=6, y=13. (on the way to PacifidlogTown_PokemonCenter_1F)",
+                   "go_to SkyPillar_4F at x=7, y=1. (on the way to SkyPillar_Top) | your team is hurt, heal first:",
+                   "juan ('HYPER POTION', 8) None ('HYPER POTION', 3) True"], out
+
+
+def test_vital_throw_never_misses():
+    """pret Cmd_accuracycheck: EFFECT_VITAL_THROW 는 표의 명중 100 과 상관없이 늘 맞는다 (모래뿌리기를 맞은 뒤에도)"""
+    from types import SimpleNamespace as N
+    from pokemon_ai import advisor
+    dim, foe = N(stages=(6, 6, 6, 6, 6, 6, 2, 6), ability=0), N(stages=None, ability=0)
+    hit = lambda i, name: advisor._hit_chance(dim, foe, N(id=i, name=name, accuracy=100, type="FIGHTING"))
+    assert hit(233, "VITAL THROW") == 1.0 and hit(280, "BRICK BREAK") < 0.5
 
 
 def test_wallace_is_told_where_rayquaza_sleeps():
@@ -16236,6 +16278,7 @@ print(repr(a._tell_wallace(st("CaveOfOrigin_B1F"))), repr(a._tell_wallace(st("Ca
 def test_sky_pillar_is_climbed_by_falling_once_and_left_by_air():
     """하늘기둥: 4층에서 금 간 바닥으로 한 번 떨어져야 가운데 계단에 닿는다. 꼭대기에서는 날아서 돌아간다"""
     out = _as_emerald(HOENN_TEAM + """
+entry_plan.HUNTS.update({"drill rayquaza": 999, "drill juan": 999})          # 훈련은 끝났다
 story = {**done, "petalburg_gym": 9, "jagged": 2, **{k: True for k in ("groudon", "harbor", "submarine", "space", "hm_dive", "kyogre", "to_cave", "map_SootopolisCity", "map_MossdeepCity")}, "sootopolis": 4}
 B = ["Stone", "Knuckle", "Dynamo", "Heat", "Balance", "Feather", "Mind"]
 s.caps = lambda x: ["cut", "smash", "strength", "surf", "dive"]

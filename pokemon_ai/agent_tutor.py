@@ -304,7 +304,7 @@ class TutorMixin:
         tries = self.__dict__.setdefault("_step_tries", {})
         if st.map_name != P.ICE_GYM or st.in_battle or "Rain" in st.badges or tries.get("ice", 0) >= 8 or guide._hurt(st):
             return ""
-        spot, steps, fell = lambda: tuple(self._position()[2:]), 0, False
+        spot, steps, fell, way = lambda: tuple(self._position()[2:]), 0, False, []
         for _ in range(40):
             self.mem.state()                                    # 밟은 칸은 금이 가 있다: 지금 바닥을 다시 읽는다
             grid, blocked = (getattr(self.mem, "floor", None) or (None, None))[:2]
@@ -326,7 +326,7 @@ class TutorMixin:
                     break
             if fell:
                 break
-        if fell or not steps:
+        if fell or way and not steps:                           # 밟을 것이 없을 때는 세지 않는다 (지고 다시 왔을 때도 풀어야 하니)
             tries["ice"] = tries.get("ice", 0) + 1
         if not steps:
             return ""

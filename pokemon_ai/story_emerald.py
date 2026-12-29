@@ -398,8 +398,10 @@ def shop(st) -> tuple[str, int] | None:
     # 관장이 있는 마을에서는 가득 채운다. 모의전 (종길, 늪짱이 Lv35 팀): 약 3개 79%, 6개 98%
     stage = current(st)[1]
     boss_town = stage is not None and stage.key in entry_plan.FLOORS and stage.at[0].split("_")[0] == here.split("_")[0]
-    if (n := bag_count(st, HEALS)) < goal * (1 if boss_town else 0.6):
-        want.append((next((h for h in HEALS if h in stock and PRICES[h] * 2 <= money), ""), goal - n))
+    # 아단부터는 우리 HP 가 150 안팎, 한 대가 70~100: 50씩 차는 약은 한 턴도 못 번다 (모의전: SUPER 5개 58%, HYPER 8개 82%) -> 센 약만 센다
+    heals = HEALS[:1] if stage is not None and stage.key in ("juan", "league") and HEALS[0] in stock and st.money >= 12000 else HEALS
+    if (n := bag_count(st, heals)) < goal * (1 if boss_town else 0.6):
+        want.append((next((h for h in heals if h in stock and PRICES[h] * 2 <= money), ""), goal - n))
     for item, n in want:
         if item and (n := min(n, money // PRICES[item])) > 0:
             return item, n
@@ -445,6 +447,8 @@ def tired(st, stage) -> bool:
     places = (stage.at[0].split("_")[0], *AROUND.get(stage.key, ()))
     if stage.key not in entry_plan.FLOORS or stage.key == "league" or st.map_name.split("_")[0] not in places:
         return False
+    if stage.key == "rayquaza" and not entry_plan.drill(st, stage.key):          # 다 키웠으면 꼭대기까지 야생을 피해 올라간다
+        return False
     top = max((m for m in st.party if m.hp > 0), key=lambda m: m.level, default=None)
     hits = [mv for mv in (top.moves if top else []) if mv.power and mv.id in MOVES]
     force = lambda mv: mv.power * (1.5 if mv.type in types_of(top) else 1)
@@ -476,6 +480,11 @@ def far_from_center(st) -> bool:
     return puzzles_emerald.in_springs(st) or _center_steps(st.map_name, tuple(caps(st))) > 2
 
 
+def _drilling(st) -> bool:
+    stage = current(st)[1]
+    return stage is not None and bool(entry_plan.drill(st, stage.key))
+
+
 def worn(st) -> bool:
     """멀어도 돌아갈 만큼 다쳤는지: 키우는 포켓몬이 35% 아래, 또는 가장 센 포켓몬이 절반 아래. 길 여는 도우미는 보지 않는다"""
     ours = [m for m in st.party if entry_plan.line_of(m.species_id) in entry_plan.WANT] or st.party
@@ -483,7 +492,8 @@ def worn(st) -> bool:
     weak = sum(m.hp < m.max_hp * 0.35 for m in ours)
     # 피드백 11:38 (game2/3): 마적까지 네 층인데 뒤의 한 마리가 쓰러질 때마다 마을로 되돌아가 세 번을 다시 올라왔다
     # -> 훈련이 끝난 뒤 아지트 안에서는 가장 센 포켓몬이 멀쩡하면 한 마리쯤 쓰러져도 간다
-    spare = 1 if st.map_name.startswith("MagmaHideout") and not entry_plan.drill(st, "groudon") else 0
+    # 해저동굴과 하늘기둥도: 센터까지 출구가 열 개 안팎이다
+    spare = 1 if st.map_name.startswith(("MagmaHideout", "SeafloorCavern", "SkyPillar")) and not _drilling(st) else 0
     return top.hp < top.max_hp * 0.5 or weak > spare
 
 
@@ -546,7 +556,8 @@ def now_line(stage_key: str, st) -> str:
         # 실제로 줄을 걷는 것은 agent_caves._hunt_job: go_to 를 부르면 먼저 풀숲을 돈다
         return f"{entry_plan.hunt_note(st)}. Use go_to {way(st, set(stage.at)).partition('go_to ')[2] or 'the next exit'}"
     if spot := entry_plan.drill(st, stage.key):
-        need = f"train {entry_plan.low_text(st, stage.key)} before this {'boss' if stage.key == 'groudon' else 'Gym'}"
+        what = {"groudon": "this boss", "rayquaza": "Juan's Gym"}.get(stage.key, "this Gym")
+        need = f"train {entry_plan.low_text(st, stage.key)} before {what}"
         if here == spot[0]:                       # 줄을 걷는 것은 agent_caves._drill_job
             return f"{need}: fight what appears. Use go_to {way(st, set(stage.at)).partition('go_to ')[2] or 'the next exit'}"
         # 산길의 풀숲은 턱 위라 아래쪽 (용암마을 쪽) 입구로 들어가면 못 닿는다: 케이블카로 올라가 위에서 내려온다
