@@ -6,6 +6,12 @@ from .agent_common import *  # noqa: F401,F403
 from .rom import R
 
 
+def _lost_turn(me) -> bool:
+    """상태 때문에 턴을 쉴 수 있는지 (기술 탓이 아니다). 피드백 16:19 (game1, 이연): 그라에나의 SWAGGER 로 혼란이 온 하리뭉이 두 턴을
+    헛보냈다. 혼란과 헤롱헤롱은 status 에 없어서, 2배로 통하는 받아던지기를 '안 통한 기술' 로 쉬게 할 수 있었다"""
+    return has_status(me, "SLP", "PAR", "FRZ") or bool(getattr(me, "confused", False) or getattr(me, "attracted", False))
+
+
 class FightMixin:
     RESIDUAL_MOVES = ("LEECHSEED", "TOXIC", "POISONPOWDER", "POISONGAS", "WILLOWISP")   # 먼저 쓸 순서 (명중 높은 순)
 
@@ -282,7 +288,7 @@ class FightMixin:
         self._fail_streak = self.__dict__.get("_fail_streak", 0) + 1
         # 기술 탓이 아닌 경우. skipped = 지난번엔 기술을 고르지도 않았다 (피드백 game1: 파티 화면을 B 로 닫은 직후
         # 'DRILL PECK did not work' 로 SHOCK WAVE). 상태 이상 (피드백 game2: 마비로 쉰 턴에 EMBER 를 METAL CLAW 로)
-        if last != slot or skipped or charge or has_status(me, "SLP", "PAR", "FRZ"):
+        if last != slot or skipped or charge or _lost_turn(me):
             return slot, note
         old = moves[slot].name if slot < len(moves) else ""
         if self._fail_streak >= 2 and (hit or (alt and not any(x[0] > 0 for x in scores))):
@@ -336,7 +342,7 @@ class FightMixin:
         n = n + 1 if rep == (name, now) else 1
         self._fight_rep = ((name, now), n)
         # 마비/잠듦으로 턴을 쉰 건 기술 탓이 아니다
-        if now and n >= 2 and not has_status(me, "SLP", "PAR", "FRZ"):
+        if now and n >= 2 and not _lost_turn(me):
             self._fight_ban = (name,)
         elif getattr(self, "_fight_ban", None) and self._fight_ban[0] != name:
             self._fight_ban = None

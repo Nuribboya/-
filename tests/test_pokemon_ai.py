@@ -15389,3 +15389,14 @@ def waste(hp=36): return agent.Agent._potion_wasted(N(battle_player=N(hp=hp, max
 print(waste()); ex[0] = (1.5, 1.0); print(waste()); ex[0] = (8.0, 4.0); print(waste()); ex[0] = (8.0, 1.0); boss[0] = True; print(waste())
 """)
     assert out == ["('MANECTRIC', 3) None ('MANECTRIC', 3) None None", "('SWABLU', 1)", "True", "False", "False", "False"], out
+
+
+def test_a_turn_lost_to_confusion_is_not_the_moves_fault():
+    from types import SimpleNamespace as N
+    from pokemon_ai import agent
+    for state, banned in (({}, True), ({"confused": True}, False), ({"attracted": True}, False), ({"status": "PAR"}, False)):
+        a = object.__new__(agent.Agent)
+        me = N(**{"status": "", "confused": False, "attracted": False, **state})
+        a._note_repeats(me, "VITAL THROW", "same")
+        a._note_repeats(me, "VITAL THROW", "same")
+        assert bool(getattr(a, "_fight_ban", None)) is banned, state
