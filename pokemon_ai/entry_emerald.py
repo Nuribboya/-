@@ -92,8 +92,8 @@ FLOORS_FOR = {("roxanne", F["BLAZIKEN"]): 13, ("roxanne", F["SWAMPERT"]): 12, ("
 EVOLVES_AT = {_ID["COMBUSKEN"]: 36, _ID["MARSHTOMP"]: 36, _ID["GROVYLE"]: 36}
 # 스타팅이 불리한 관장 앞에서만 함께 키우는 도우미: (스타팅 계열, 배지) -> (계열, 이 이야기 뒤부터). 모의전 (원규, 4000판): 영치코 Lv20 혼자 9%,
 # 물대포 (Lv10) 를 배운 마릴 Lv12 를 앞세우면 71%
-SUPPORT = {(F["BLAZIKEN"], "Stone"): (F["AZUMARILL"], "pokedex"), (F["BLAZIKEN"], "Heat"): (F["AZUMARILL"], "chimney"),
-           (F["SCEPTILE"], "Heat"): (F["AZUMARILL"], "chimney")}
+SUPPORT = {(F["BLAZIKEN"], "Stone"): (F["AZUMARILL"], "pokedex"), (F["BLAZIKEN"], "Heat"): (F["AZUMARILL"], "chimney")}
+# 나무킹 팀은 민지 앞에서 마릴을 키우지 않는다. 피드백 21:52 (game1) 모의전: 약 8개 90%, 마릴을 9에서 18로 올리면 96%, 그 대신 약 12개면 97%
 # 기준에 못 미치면 도는 풀숲: 단계 -> (맵, 걸을 줄, 이만큼만). 그 관장 마을 옆에서 레벨이 가장 맞는 곳 (줄은 map.bin 에서 걸어서 닿는지 확인)
 DRILLS = {
     "roxanne": ("Route116", _row(5, 13, 14), 80),                # Lv6~8, 금탄시티 옆

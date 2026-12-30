@@ -466,6 +466,8 @@ def shop(st) -> tuple[str, int] | None:
     # 관장이 있는 마을에서는 가득 채운다. 모의전 (종길, 늪짱이 Lv35 팀): 약 3개 79%, 6개 98%
     stage = current(st)[1]
     boss_town = stage is not None and stage.key in entry_plan.FLOORS and stage.at[0].split("_")[0] == here.split("_")[0]
+    if boss_town and stage.key == "flannery" and st.money >= 8000:               # 모의전 (game1): 8개 90%, 12개 97%
+        goal = 12
     # 아단부터는 우리 HP 가 150 안팎, 한 대가 70~100: 50씩 차는 약은 한 턴도 못 번다 (모의전: SUPER 5개 58%, HYPER 8개 82%) -> 센 약만 센다.
     # 개수는 16개: 하늘기둥에서 다섯 레벨을 더 키우는 것보다 많이 이기고 (entry_emerald.FLOORS_FOR), 남는 것은 사천왕에게 쓴다
     if stage is not None and stage.key == "juan" and st.money >= 20000:

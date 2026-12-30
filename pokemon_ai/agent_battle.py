@@ -839,6 +839,10 @@ class BattleMixin:
             return
         where = st.map_name.replace("_Gym_B1F", "_Gym_1F")
         guide.GYM_LOSSES[where] = guide.GYM_LOSSES.get(where, 0) + 1
+        # 피드백 21:52 (game4): 종길의 제자에게 한 번 지고 사막까지 되돌아가 두 레벨을 더 올렸다 -> 제자에게 진 것은 따로 세고 기준을 안 올린다
+        if R.name == "emerald" and in_gym(where) and (who := getattr(st, "foe_trainer", 0)) and not 265 <= who <= 272:
+            key = where + entry_plan.PUPIL_LOSS
+            guide.GYM_LOSSES[key] = guide.GYM_LOSSES.get(key, 0) + 1
         if R.name == "emerald" and in_league(where) and entry_plan.small() and not entry_plan.low(st, "league"):
             guide.GYM_LOSSES[entry_plan.TRAINED_LOSS] = guide.GYM_LOSSES.get(entry_plan.TRAINED_LOSS, 0) + 1
         try:

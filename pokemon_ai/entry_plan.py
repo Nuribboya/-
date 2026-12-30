@@ -110,6 +110,7 @@ def floor_of(m, stage: str) -> int:
     return base + (1 if stage == "rival110" else 2) * _losses(stage) if base and line_of(m.species_id) in WANT else base
 
 
+PUPIL_LOSS = "_pupils"          # GYM_LOSSES 의 칸 (맵 이름 뒤에): 그 체육관에서 진 것 가운데 제자에게 진 횟수
 TRAINED_LOSS = "EliteFour"      # GYM_LOSSES 의 칸: 기준 레벨을 채우고 도전한 사천왕전에서 진 횟수. 모의전 (게임4): 질 때마다 +2 면 16판 모두 깬다 (아니면 14)
 
 
@@ -119,7 +120,8 @@ def _losses(stage: str) -> int:
         return 0
     from .guide import GYM_LOSSES
     from .story_emerald import STAGES
-    return min(GYM_LOSSES.get(TRAINED_LOSS if stage == "league" else next(s.at[0] for s in STAGES if s.key == stage), 0), 2)
+    where = TRAINED_LOSS if stage == "league" else next(s.at[0] for s in STAGES if s.key == stage)
+    return min(max(GYM_LOSSES.get(where, 0) - GYM_LOSSES.get(where + PUPIL_LOSS, 0), 0), 2)
 
 
 def low(st, stage: str) -> list:

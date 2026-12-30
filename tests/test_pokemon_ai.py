@@ -14910,7 +14910,7 @@ def test_a_loss_in_a_gym_with_floors_counts(tmp_path, monkeypatch):
 
 
 def test_emerald_goes_to_flannery_when_the_team_can_win():
-    """피드백 16:54: game3 는 늪짱이로 이미 이기는데 썬더라이를 훈련하고 있었고, game1 은 마릴리가 있어야 이긴다"""
+    """피드백 16:54: game3 는 늪짱이로 이미 이기는데 썬더라이를 훈련하고 있었고, game1 은 마릴 대신 약을 더 산다 (12/30 모의전)"""
     out = _as_emerald("""
 from types import SimpleNamespace as N
 from pokemon_ai import entry_plan as p, entry_emerald as e
@@ -14935,7 +14935,7 @@ me = lambda **k: N(species="MARSHTOMP", species_id=e._ID["MARSHTOMP"], level=33,
 foe = N(species="TORKOAL", species_id=e._ID["TORKOAL"], level=29, hp=88, max_hp=88, status="", ability=0, item=0, stats=(63, 95, 25, 63, 55), stages=(6,) * 8, types=("FIRE", "FIRE"), moves=[])
 print([max(_move_scores(me(**k), ("FIRE",), foe))[2] for k in ({}, dict(attracted=True))])
 """)
-    assert out == ["[] []", "[] ['MARILL']", "[] ['MARILL'] []", "[]", "['COMBUSKEN'] []",
+    assert out == ["[] []", "[] ['MARILL']", "[] [] []", "[]", "['COMBUSKEN'] []",
                    "[] ['MARSHTOMP', 'ARON', 'ELECTRIKE'] []", "['DIG', 'WATER GUN']"], out
 
 
@@ -16143,6 +16143,8 @@ def state(where=up, x=12, y=12, items=(("SUPER POTION", 6),), **kw):
     return N(**{**dict(map_name=where, x=x, y=y, party=team, badges=["Stone", "Dynamo"], story={**{k: 0 for k in s.STORY_FLAGS}, "pokedex": 1, "starter": 1, "meteor": 1, "chimney": 1, "petalburg_gym": 2}, in_battle=False, in_intro=False,
              bag={"Items": list(items), "Poke Balls": [("POKE BALL", 30)]}, money=500, puzzle={}, heal_map="LavaridgeTown", nearby=["EXIT (door/stairs/mat) at x=13, y=18 -> LavaridgeTown (no walkable path from here)", "EXIT (door/stairs/mat) at x=10, y=6 -> LavaridgeTown_Gym_B1F (walk: UP 1)"]), **kw})
 print(z.burned(state()), z.burned(state(items=(("BURN HEAL", 1),))), "leave the Gym" in s.now_line("flannery", state()), "PokemonCenter" in s.now_line("flannery", state("LavaridgeTown", 9, 8, nearby=[])))
+def spa(**kw): return s.shop(state("LavaridgeTown", 9, 8, nearby=[], items=[("SUPER POTION", 5)], **{"badges": ["Stone", "Dynamo"], "story": {**{k: 1 for k in s.STORY_FLAGS}, "petalburg_gym": 2}, **kw}))
+assert (spa(money=12033), spa(money=5000), spa(money=12033, badges=["Stone", "Dynamo", "Heat"])) == (("SUPER POTION", 7), ("SUPER POTION", 3), None)          # 민지 앞에서는 12개
 a = object.__new__(agent.Agent); a.do_use_item = lambda item, i: f"{item} {team[i].species}"
 print(a._dungeon_patch_up(state())[-26:])
 fight = lambda foe, me=0, where=up: N(map_name=where, party=team, battle_player=team[me], battle_enemy=foe, battle_kind="trainer", foe_trainer=0, in_battle=True)
@@ -17719,6 +17721,11 @@ def lost(lv):
     a.__dict__.pop("_loss_at", None); t = due(room, lv=lv); t.foe_trainer = 261; t.in_battle = True; a.workdir = __import__("pathlib").Path("/nonexistent"); a._record_gym_loss(t)
     return guide.GYM_LOSSES.get("EliteFour", 0), entry_plan.floor_of(t.party[0], "league")
 print(lost((52, 50, 45)), lost((58, 58, 58)), lost((58, 58, 58)), lost((60, 60, 60)), lost((62, 62, 62)))
+# 피드백 21:52 (game4): 제자에게 진 것은 관장전의 기준을 올리지 않는다
+def pupil(who):
+    a.__dict__.pop("_loss_at", None); t = due("PetalburgCity_Gym", lv=(33, 25, 22)); t.foe_trainer = who; a._record_gym_loss(t)
+    return guide.GYM_LOSSES["PetalburgCity_Gym"], entry_plan._losses("norman")
+print(pupil(191), pupil(269), pupil(191))
 """)
     assert out[0] == "[[52], [55], [52], [53]]", out[0]
     assert out[1].startswith("go_to Sidney | use buy with | train AGGRON and SWAMPERT and ALTARIA Lv58 before the Elite Four: go_to EverGrandeCity at x=9, y=11."), out[1]
