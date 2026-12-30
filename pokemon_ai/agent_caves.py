@@ -111,7 +111,7 @@ class CavesMixin:
         if stage == "league" and cross_again(st):
             return ""                                       # 남쪽 길의 트레이너들이 먼저다
         if stage == "tate" and trip(st):
-            return ""                                       # 123번도로의 트레이너들이 먼저다
+            return ""                                       # 다른 길의 트레이너들이 먼저다
         out = self._grass_train(st, spot[1], spot[0], lambda s: not entry_plan.drill(s, stage),
                                 lambda s: f"until {entry_plan.low_text(s, stage)}" if entry_plan.low(s, stage) else "done")
         # 풀숲에 못 닿아도 센다: 끝없이 돌아오지 않게. 배틀이 없던 바퀴는 세 번에 한 번만
@@ -171,7 +171,7 @@ class CavesMixin:
         return self._trainer_walk(st, left, T.SKIP, "Earning money and EXP for the Elite Four", T.BESIDE)
 
     def _road_trainers(self, st) -> str:
-        """풍과 란 전 훈련: 121번도로와 123번도로의 트레이너부터. 123번도로에서 더 만날 사람이 없으면 다 돈 것으로 적는다"""
+        """풍과 란 전 훈련: 121번도로와 그 둘레 길 (T.TRIPS) 의 트레이너부터. 그 길에서 더 만날 사람이 없으면 다 돈 것으로 적는다"""
         from . import trainers_emerald as T
         from .guide import _hurt
         reach = getattr(self.mem, "reach", None) or {}
@@ -179,8 +179,8 @@ class CavesMixin:
             return ""
         if left := T.nearest(st, reach):
             return self._trainer_walk(st, left, T.SKIP, "Training against trainers before Tate and Liza")
-        if st.map_name == "Route123" and not entry_plan.HUNTS.get(T.TRIP):
-            entry_plan.hunted(self.workdir, T.TRIP)
+        if st.map_name in T.TRIPS and not entry_plan.HUNTS.get(T.note(st.map_name)):
+            entry_plan.hunted(self.workdir, T.note(st.map_name))
         return ""
 
     def _cave_job(self, st) -> str:

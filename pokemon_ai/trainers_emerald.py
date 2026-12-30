@@ -28,8 +28,13 @@ ROADS = {
     "Route121": {(65, 9): 11, (63, 5): 300, (59, 8): 765, (59, 13): 766, (55, 8): 254, (72, 9): 767, (39, 9): 286, (22, 5): 127, (11, 6): 764, (11, 11): 107},
     "Route123": {(138, 12): 238, (138, 14): 504, (138, 16): 505, (87, 17): 13, (87, 12): 106, (70, 12): 92, (66, 16): 195, (66, 19): 12,
                  (49, 16): 249, (49, 19): 29, (38, 13): 484, (18, 9): 39, (14, 12): 539, (14, 16): 503},
+    # 피드백 02:25 (game2): 번치코 팀은 목표 레벨까지 11만 5천이 필요하다. 풍과 란의 도시 둘레 바닷길 네 곳에 4만 4천이 더 있다 (Lv31~35)
+    "Route124": {(34, 25): 159, (61, 74): 160, (49, 45): 449, (7, 23): 450, (58, 58): 174, (18, 44): 687, (7, 29): 15, (69, 74): 595},
+    "Route125": {(7, 31): 161, (45, 9): 162, (38, 24): 451, (30, 28): 452, (21, 30): 492, (17, 19): 678, (43, 19): 403, (48, 19): 506},
+    "Route127": {(45, 42): 374, (18, 68): 384, (42, 21): 667, (64, 19): 669, (54, 14): 668, (15, 23): 674, (63, 63): 672, (12, 23): 577},
+    "Route126": {(51, 65): 163, (56, 22): 164, (63, 43): 453, (15, 66): 459, (7, 66): 377, (64, 5): 383, (56, 5): 576},
 }
-TRIP, TRIP_FAR, WORTH = "trainers Route123", 160, 4
+TRIPS, TRIP_FAR, WORTH = ("Route123", "Route124", "Route125", "Route127", "Route126"), 160, 4      # 이 차례로 들른다
 
 
 def unbeaten(here: str, flags: bytes) -> list:
@@ -38,11 +43,22 @@ def unbeaten(here: str, flags: bytes) -> list:
     return [spot for spot, (n, _) in TRAINERS.get(here, {}).items() if not done(n)] + [spot for spot, n in ROADS.get(here, {}).items() if not done(n)]
 
 
-def trip(st) -> bool:
-    """풍과 란 전 훈련 중에 123번도로의 트레이너들을 찾아갈지. 한 번 끝까지 돌았거나 몇 명 안 남았으면 아니다"""
+def left(flags: bytes) -> dict:
+    """길 -> 아직 안 이긴 트레이너 수"""
+    return {road: len(unbeaten(road, flags)) for road in TRIPS}
+
+
+def note(road: str) -> str:
+    return f"trainers {road}"
+
+
+def trip(st) -> str:
+    """풍과 란 전 훈련 중에 트레이너들을 찾아갈 길. 한 번 끝까지 돌았거나 몇 명 안 남은 길은 뺀다. 없으면 ''"""
     from . import entry_plan
-    return ((getattr(st, "story", None) or {}).get("r123_left", 0) >= WORTH and not entry_plan.HUNTS.get(TRIP) and bool(entry_plan.drill(st, "tate"))
-            and fit(st))
+    roads = (getattr(st, "story", None) or {}).get("roads_left") or {}
+    if not roads or not entry_plan.drill(st, "tate") or not fit(st):
+        return ""
+    return next((r for r in TRIPS if roads.get(r, 0) >= WORTH and not entry_plan.HUNTS.get(note(r))), "")
 
 
 def nearest(st, reach: dict) -> list:

@@ -17838,10 +17838,10 @@ from pokemon_ai import trainers_emerald as T, guide
 entry_plan.WANT = e.PLANS[4]
 flags = bytearray(300); full = T.unbeaten("Route123", bytes(flags)); flags[(0x500 + 13) // 8] |= 1 << (0x500 + 13) % 8
 assert len(full) == 14 and len(T.unbeaten("Route123", bytes(flags))) == 13 and len(T.unbeaten("Route121", bytes(flags))) == 10
-def at(where, x=66, y=10, left=14, hp=1.0, lv=42, **kw):
+def at(where, x=66, y=10, left=14, hp=1.0, lv=42, more={}, **kw):
     team = [mon("SWAMPERT", lv, 150, 150, 57), mon("LAIRON", lv - 4, 106, 106, 157), mon("SWABLU", 30, 73, 73, 19)]
     for m in team: m.hp = int(m.max_hp * hp); m.moves[0].power, m.moves[0].pp = 90, 10
-    t = st(where, x=x, y=y, party=team, story={**done, "petalburg_gym": 9, "r123_left": left}, **kw)
+    t = st(where, x=x, y=y, party=team, story={**done, "petalburg_gym": 9, "roads_left": {"Route123": left, **more}}, **kw)
     t.badges = ["Stone", "Knuckle", "Dynamo", "Heat", "Balance", "Feather"]; t.puzzle = {"trainers": T.unbeaten(where, bytes(300))}
     return t
 a.workdir, a._stage_key = Path(tempfile.mkdtemp()), lambda t: "tate"
@@ -17856,9 +17856,13 @@ a.mem.reach = {(1, 1): []}
 assert (a._cooltrainers(at("Route121")), a._drill_lap(at("Route121"))) == ("", "")
 line = s._train_line(at("Route121"), N(key="tate", at=("MossdeepCity_Gym",)))
 assert "trainers on Route 123: go_to Route122" in line, line
-assert a._cooltrainers(at("Route123", 30, 2)) == "" and entry_plan.HUNTS[T.TRIP] == 1 and not T.trip(at("Route121")) and a._drill_lap(at("Route121")) == "laps"
+assert a._cooltrainers(at("Route123", 30, 2)) == "" and entry_plan.HUNTS["trainers Route123"] == 1 and not T.trip(at("Route121")) and a._drill_lap(at("Route121")) == "laps"
+# 다음은 바닷길
+assert T.trip(at("Route121", more={"Route124": 8, "Route125": 8})) == "Route124" and T.trip(at("Route124", more={"Route124": 2, "Route125": 8})) == "Route125"
+sea = s._train_line(at("LilycoveCity", more={"Route124": 8}), N(key="tate", at=("MossdeepCity_Gym",)))
+assert "trainers on Route 124: go_to Route124" in sea, sea
 entry_plan.HUNTS.clear()
-print([T.trip(t) for t in (at("Route121"), at("Route121", left=3), at("Route121", hp=0.4), at("Route121", lv=60))])
+print([bool(T.trip(t)) for t in (at("Route121"), at("Route121", left=3), at("Route121", hp=0.4), at("Route121", lv=60))])
 """)
     assert out[0].startswith("[True, False, False, "), out
 

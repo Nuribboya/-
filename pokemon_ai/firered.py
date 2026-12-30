@@ -712,7 +712,7 @@ class FireRedMemory:
             story_emerald.read(self, st, sb1)
             if all_flags and not in_intro:
                 st.story["vr_left"] = trainers_emerald.south(all_flags)
-                st.story["r123_left"] = len(trainers_emerald.unbeaten("Route123", all_flags))
+                st.story["roads_left"] = trainers_emerald.left(all_flags)
             if all_flags and (st.map_name in trainers_emerald.TRAINERS or st.map_name in trainers_emerald.ROADS):
                 st.puzzle["trainers"] = trainers_emerald.unbeaten(st.map_name, all_flags)
         else:
