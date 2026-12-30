@@ -170,7 +170,9 @@ def share_slot(st, stage: str) -> int | None:
 def rear(st, stage: str) -> list:
     """이 훈련 자리에서 싸우지 않고 학습장치로 크는 포켓몬. 학습장치를 지닌 것이 없으면 [] (그때는 앞에 서야 경험치를 받는다)"""
     team = low(st, stage) if stage in DRILLS else []
-    weak = [m for m in team if line_of(m.species_id) in REAR.get(DRILLS[stage][0], ())]
+    # 피드백 01:50 (game3): 가보리 Lv31 도 쓰러져 (모의전 22%) 마을까지 다녀오느라 게임 시간 30분에 네 바퀴였다. 진화하면 (갱도라 4~6%) 앞에 선다
+    weak = [m for m in team if line_of(m.species_id) in REAR.get(DRILLS[stage][0], ())
+            or m.species == "ARON" and getattr(m, "item", 0) == EXP_SHARE and DRILLS[stage][0] in REAR]
     return weak if any(getattr(m, "item", 0) == EXP_SHARE for m in team) else []
 
 
