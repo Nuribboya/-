@@ -49,7 +49,17 @@ def left(flags: bytes) -> dict:
 
 
 def note(road: str) -> str:
-    return f"trainers {road}" if road == TRIPS[0] else f"sea {road}"
+    return f"trainers {road}" if road == TRIPS[0] else f"sea {road}" + (" open" if road in OPEN_SEA else "")
+
+
+# 피드백 03:35 (game2/4): 125번수로에 가고도 여덟 명을 아무도 못 만났다. 풍과 란의 도시 북쪽 끝에서 가까운 칸 (20,0) 은 바위로 막힌 두 칸짜리 물이고,
+# 트레이너가 있는 바다는 (23..51, 0) 에서 이어진다 (실제 지도) -> 길 -> 내려설 칸
+OPEN_SEA = {"Route125": (37, 39)}
+
+
+def pocket(e) -> bool:
+    """트레이너에게 이어지지 않는 바다로 들어가는 맵 끝인지"""
+    return e.to in OPEN_SEA and (e.land_x, e.land_y) != OPEN_SEA[e.to]
 
 
 def trip(st) -> str:

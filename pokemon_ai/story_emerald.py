@@ -740,7 +740,7 @@ def _train_line(st, stage) -> str:
         what = {"groudon": "this boss", "rayquaza": "Juan's Gym", "league": "the Elite Four"}.get(stage.key, "this Gym")
         need = f"train {entry_plan.low_text(st, stage.key)} before {what}"
         first = stage.key == "league" and not st.story.get("league_seen")          # 리그에 한 번 들러야 져도 거기서 깨어나고, 돈도 약으로 바꿔 둔다
-        if stage.key == "tate" and (to := trainers_emerald.trip(st)) and here != to and (road := way(st, {to})):
+        if stage.key == "tate" and (to := trainers_emerald.trip(st)) and here != to and (road := way(st, {to}, skip=trainers_emerald.pocket)):
             return f"{need} against the trainers on Route {to[5:]}: {road}"
         if here == spot[0] and not first:         # 줄을 걷는 것은 agent_caves._drill_job
             return f"{need}: fight what appears. Use go_to {way(st, set(stage.at)).partition('go_to ')[2] or 'the next exit'}"

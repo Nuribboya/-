@@ -17865,6 +17865,10 @@ sea = s._train_line(at("LilycoveCity", more={"Route124": 8}), N(key="tate", at=(
 assert "trainers on Route 124: go_to Route124" in sea, sea
 # 피드백 02:55 (game2): 다쳤으면 풀숲으로 돌아가지 않고 가까운 센터부터
 hunts = dict(entry_plan.HUNTS); entry_plan.HUNTS.clear()
+# 피드백 03:35 (game2/4): 125번수로는 도시 북쪽의 트인 바다 쪽으로만
+for town in ("MossdeepCity", "MossdeepCity_PokemonCenter_1F", "Route124"):
+    north = s._train_line(at(town, x=28, y=18, left=0, more={"Route125": 8}), N(key="tate", at=("MossdeepCity_Gym",)))
+    assert "trainers on Route 125" in north and ("go_to Route125 at x=37, y=0" in north) == (town == "MossdeepCity") and ("go_to Mossdeep" in north) == (town != "MossdeepCity"), north
 tired = at("Route123", x=50, y=17)
 for m in tired.party[:2]: m.hp = m.max_hp * 45 // 100
 assert T.ahead(tired) == "Route123" and not T.trip(tired) and "heal" in s.now_line("tate", tired), s.now_line("tate", tired)

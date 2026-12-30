@@ -316,7 +316,7 @@ def note(st) -> str:
     holder = next((m.species for m in st.party if getattr(m, "item", 0) == EXP_SHARE), "")
     share = holder or ("in the bag" if any(n == "EXP. SHARE" for n, _ in (getattr(st, "bag", None) or {}).get("Items", [])) else "")
     roads = (getattr(st, "story", None) or {}).get("roads_left") or {}
-    walked = [k.split()[-1] for k in HUNTS if k.startswith(("trainers ", "sea "))]
+    walked = [k.split()[1] for k in HUNTS if k.startswith(("trainers ", "sea "))]
     return (f" | wanted team: {len(WANT) - len(left)}/{len(WANT)}"
             + (f", road trainers left {' '.join(f'{k[5:]}:{n}' for k, n in roads.items())}" + (f" (walked {' '.join(walked)})" if walked else "")
                if roads and drill(st, "tate") else "")
