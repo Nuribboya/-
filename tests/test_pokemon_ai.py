@@ -16124,7 +16124,7 @@ south = state("Route112", five, *fire, x=20, y=40); south.nearby = ["EXIT (door/
 print(L.line(south, s.way))
 for where, x, y in (("FieryPath", 26, 30), ("Route113", 50, 8)): print(L.line(state(where, five, *fire, x=x, y=y), s.way))
 """)
-    assert out[0] == "norman ('SUPER POTION', 2) None []" and out[1] == "''" and out[3] == "'' ''", out
+    assert out[0] == "norman ('SUPER POTION', 6) None []" and out[1] == "''" and out[3] == "'' ''", out
     assert out[2].startswith("BLAZIKEN can remember BLAZE KICK") and "go_to Route111" in out[2], out
     assert "go_to FieryPath" in out[4] and "go_to Route112" in out[5] and "go_to FallarborTown" in out[6], out
 
@@ -16157,7 +16157,7 @@ p.WANT = e.PLANS[2]; print(p.floor_of(N(species_id=e._ID["TRAPINCH"], level=21),
 print(p.floor_of(N(species_id=e._ID["ELECTRIKE"], level=22), "norman")); p.WANT = e.PLANS[4]; print(p.floor_of(N(species_id=e._ID["ARON"], level=24), "norman")); p.WANT = e.PLANS[3]; print(p.floor_of(N(species_id=e._ID["ARON"], level=24), "norman"))
 """)
     assert out == ["True False True True", out[1],
-                   "True False False False None", "fought", "0", "22", "24", "25"], out
+                   "True False False False None", "fought", "0", "22", "24", "24"], out
     assert out[1].endswith("SUPER POTION AZUMARILL"), out
 
 

@@ -70,6 +70,8 @@ FLOORS_FOR = {("roxanne", F["BLAZIKEN"]): 13, ("roxanne", F["SWAMPERT"]): 12, ("
               # 피드백 21:12 (game4): 철구를 이기자마자 가보리 한 레벨 (24 -> 25) 때문에 무로마을에서 사막까지 되돌아가려 했다. 내다보기 모의전:
               # 늪짱이 33 + 가보리 24 + 파비코 21 이 29판 모두 (25 는 28판 중 25), 번치코 36 + 썬더라이 22 는 38판 모두 이긴다. 게임3 은 22 둘로 76%
               ("norman", F["AGGRON"], 4): 24, ("norman", F["MANECTRIC"], 2): 22,
+              # 피드백 22:27 (game3): 땅 타입뿐인 사막에서 썬더라이가 30분 동안 한 레벨도 못 올렸다. 가보리 24 + 썬더라이 23 이면 약 8개 91%, 12개 97%
+              ("norman", F["AGGRON"], 3): 24, ("norman", F["MANECTRIC"], 3): 23,
               ("norman", F["SCEPTILE"]): 26, ("brawly", F["FLYGON"]): 0,
               # 은송 모의전 (800판, 약 4~8개): 늪짱이 계열 Lv38 + Lv30 둘 97%, 번치코 Lv43 71%, Lv45 100%, 나무돌이 팀 Lv33 46%, Lv35 68%
               ("winona", F["SWAMPERT"]): 38, ("winona", F["BLAZIKEN"]): 38, ("winona", F["MANECTRIC"], 2): 28, ("winona", F["MANECTRIC"]): 30, ("winona", F["AGGRON"]): 30,
