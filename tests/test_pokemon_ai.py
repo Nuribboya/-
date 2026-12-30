@@ -18180,6 +18180,22 @@ a._ctrl_screen = lambda b: "busy"; s1.advice = ["old"]; a._ahead_tip(s1); print(
     assert out[13].startswith("['BEST ACTION: use SURF.") and "Call the fight tool with SURF" in out[13] and out[14] == "['old']", out[13:]
 
 
+def test_fake_out_works_only_on_the_first_turn():
+    """피드백 19:43 (game1): 마크탕이 훈련 내내, 라이벌전에서도 속여때리기를 되풀이했다 (pret jumpifnotfirstturn)"""
+    out = _as_emerald(_ARENA + """
+entry_plan.WANT = entry_plan.SMALL[4]
+from pokemon_ai import advisor
+g = Arena([SWAMPERT, AGGRON], [WHISCASH, LUDICOLO], (0, 0), "ChampionsRoom", bag=[], items=(0, 0, 0, 0)); enter(g)
+def hit(v):
+    b = a._ahead_duel(g.state()); u, f = b.u, b.f
+    u.c.skills[0] = duel.Skill(type(g.state().battle_player.moves[0])(id=252, name="FAKE OUT", pp=10, power=40, type="NORMAL", accuracy=100))
+    u.v, hp = dict(v), f.hp; b.move(u, 0); return f.hp < hp
+print(hit({"first": 1}), hit({}))
+b = a._ahead_duel(g.state()); b.enter(True, 1); mid = dict(b.u.v); b.enter(True, 0, True); print(mid, b.u.v)
+""")
+    assert out == ["True False", "{'first': 1} {'first': 1, 'acted': 1}"], out
+
+
 def test_look_ahead_finds_the_way_to_win():
     """진짜로 계산해서: 혼자 남아 한 대에 쓰러질 때는 약, 쓰러뜨릴 수 있으면 바로 공격, 다음 상대에게 약한 포켓몬은 공짜로 바꾼다"""
     out = _as_emerald(_ARENA + """

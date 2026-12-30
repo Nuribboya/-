@@ -537,7 +537,8 @@ class Duel:
         return max(left, key=lambda j: (max((self.look(self.foes[j], u, i)[2] for i, s in enumerate(self.foes[j].c.skills) if s.power > 1), default=0) & 255, -j))
 
     # ---- 한 턴 ----
-    def enter(self, ours: bool, i: int):
+    def enter(self, ours: bool, i: int, late: bool = False):
+        """late: 쓰러진 자리에 (턴 끝에) 나온다. 다음 턴이 첫 턴이고, 그다음부터는 아니다 (pret isFirstTurn 2 -> 1 -> 0)"""
         old = self.u if ours else self.f
         if old.c.trait == "NATURAL_CURE" and old.hp > 0:
             old.cure()
@@ -546,7 +547,7 @@ class Duel:
         else:
             self.jf = i
         m, o = (self.u, self.f) if ours else (self.f, self.u)
-        m.stages, m.v = [6] * 8, {"first": 1}
+        m.stages, m.v = [6] * 8, {"first": 1, "acted": 1} if late else {"first": 1}
         if m.tox:
             m.tox = 1
         if m.c.trait == "INTIMIDATE" and o.hp > 0 and o.c.trait not in CLEAR + ("HYPER_CUTTER",):
@@ -628,7 +629,7 @@ class Duel:
             return
         v["prot"] = 0
         if eff not in _SELF:
-            if tv.get("shield"):
+            if tv.get("shield") or eff == "FAKE_OUT" and not v.get("first"):
                 return
             if tv.get("under") and not (s.name == "EARTHQUAKE" and t.c.skills[tv["under"] - 1].name == "DIG"):
                 return
@@ -895,14 +896,14 @@ class Duel:
             return 0
         if self.f.hp <= 0:
             if self.u.hp <= 0:
-                self.enter(True, max((i for i, m in enumerate(self.team) if m.hp > 0), key=lambda i: self.team[i].c.level))
+                self.enter(True, max((i for i, m in enumerate(self.team) if m.hp > 0), key=lambda i: self.team[i].c.level), True)
             j = self.next_foe()
             i = self.ask("next", j) if self.ask else self._free(self.foes[j])
             if i is not None:
-                self.enter(True, i)
-            self.enter(False, j)
+                self.enter(True, i, True)
+            self.enter(False, j, True)
         elif self.u.hp <= 0:
-            self.enter(True, self.ask("send", None) if self.ask else self.after_faint())
+            self.enter(True, self.ask("send", None) if self.ask else self.after_faint(), True)
         return None
 
     def finish(self, mine=None, limit: int = 160) -> int:
@@ -910,9 +911,9 @@ class Duel:
         다음 상대가 나오기 전의 공짜 교체 ("next", 우리 칸 또는 None, 상대 칸)"""
         if mine and mine[0] in ("send", "next"):
             if mine[1] is not None:
-                self.enter(True, mine[1])
+                self.enter(True, mine[1], True)
             if mine[0] == "next":
-                self.enter(False, mine[2])
+                self.enter(False, mine[2], True)
             mine = None
         got = self.step(mine)
         while got is None and self.turn < limit:

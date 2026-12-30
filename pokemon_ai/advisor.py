@@ -420,6 +420,10 @@ def _move_scores(user, enemy_types, foe=None):
             out.append((0, i, mv.name, m, "status move, no damage"))
         elif mv.name.upper() == "DREAM EATER" and foe is not None and "SLP" not in (foe.status or ""):
             out.append((0, i, mv.name, m, "works only on a sleeping foe, no damage now"))
+        elif _plain(mv.name) == "FAKEOUT":
+            # 피드백 19:43 (game1): 마크탕이 훈련 내내 속여때리기를 골랐다. 나온 첫 턴에만 되고 그 뒤로는 실패한다 (pret jumpifnotfirstturn).
+            # 첫 턴에 쓰는 것은 앞을 내다보는 쪽 (duel) 이 고른다
+            out.append((1, i, mv.name, m, "works only on the first turn after coming out"))
         elif _self_ko(mv) and not _worth_fainting(user, foe, dmg):
             # 피드백(game4): GRAVELER 가 EXPLOSION (위력 250) 을 배움 -> 최고 기술로 골라 자폭할 수 있음
             out.append((1, i, mv.name, m, "makes your Pokemon faint, only when it is about to faint anyway"))
@@ -1034,7 +1038,7 @@ HOENN_FOES = {
 }
 PHYSICAL_TYPES = {"NORMAL", "FIGHT", "FLYING", "POISON", "GROUND", "ROCK", "BUG", "GHOST", "STEEL"}
 _BAD_EFFECTS = {"DREAM_EATER": 0.0, "EXPLOSION": 0.2, "RECHARGE": 0.6, "SKULL_BASH": 0.6, "SOLAR_BEAM": 0.6,
-                "RAZOR_WIND": 0.6, "SKY_ATTACK": 0.6, "FOCUS_PUNCH": 0.5, "SNORE": 0.0, "FALSE_SWIPE": 0.5,
+                "RAZOR_WIND": 0.6, "SKY_ATTACK": 0.6, "FOCUS_PUNCH": 0.5, "SNORE": 0.0, "FAKE_OUT": 0.2, "FALSE_SWIPE": 0.5,
                 "RECOIL": 0.9, "DOUBLE_EDGE": 0.9, "FUTURE_SIGHT": 0.5}
 
 
