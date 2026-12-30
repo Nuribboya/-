@@ -10522,6 +10522,20 @@ a = object.__new__(agent.Agent); a._text_speed = lambda: 2; print(a._speed_note(
     assert out == ["True False True True False False", " | text speed 2", "''"], out
 
 
+def test_emerald_goes_to_the_person_nearest_the_written_place():
+    """피드백 18:02: 게임1 은 데봉 사원을 못 찾았다. 만난 방향에 따라 (30,10) 이나 (30,11) 에 서 있다 (pret RustboroCity/scripts.inc). 아쿠아단은 터널의 (13,5)"""
+    out = _as_emerald("""
+from types import SimpleNamespace as N
+from pokemon_ai import agent, story_emerald as s
+a = object.__new__(agent.Agent)
+a.mem = N(state=lambda: None, routes={"person": ("person", 0), "person at x=39, y=14": ("person", 1), "person at x=30, y=11": ("person", 2), "person at x=5, y=5": ("exit", 3)})
+print(a._find_route("person at x=30, y=10"), a._find_route("Team Aqua member at x=13, y=5"))
+print([str(x) for x in s.STAGES if x.key in ("goods", "goods_back")])
+""")
+    assert out[0] == "('person at x=30, y=11', ('person', 2)) (None, None)", out
+    assert "x=13, y=5" in out[1] and "person at x=30, y=10" in out[1], out
+
+
 def test_a_run_can_be_restarted_from_afar(tmp_path):
     """사용자: 너가 알아서 재시작해주면 안되냐 -> 새 버전을 받은 AI 가 자기 판을 한 번만 새 게임으로. 안 되면 옛 장면과 기록으로 돌아간다"""
     out = _as_emerald(f"""
@@ -14431,25 +14445,25 @@ def at(here, *party, xy=(5, 14)):
              story=dict(pokedex=True, starter=True, rival103=True, petalburg_gym=2), puzzle={{}})
 def line(st): return guide.now_line("roxanne", st)
 helper = mon("MARILL", 5)
-print(line(at("RustboroCity", mon("TORCHIC", 13), helper))); print(line(at("RustboroCity", mon("COMBUSKEN", 16), helper)))
-print(line(at("Route116", mon("TORCHIC", 13), helper))); print(line(at("RustboroCity", mon("TORCHIC", 13, 5), helper)))
+print(line(at("RustboroCity", mon("TORCHIC", 12), helper))); print(line(at("RustboroCity", mon("COMBUSKEN", 16), helper)))
+print(line(at("Route116", mon("TORCHIC", 12), helper))); print(line(at("RustboroCity", mon("TORCHIC", 12, 5), helper)))
 p.WANT = e.PLANS[3]; print("train" in line(at("RustboroCity", mon("MUDKIP", 12))), "train MUDKIP Lv12" in line(at("RustboroCity", mon("MUDKIP", 11))))
 p.WANT = e.PLANS[2]
-a = object.__new__(agent.Agent); a.workdir = root; box = [at("Route116", helper, mon("TORCHIC", 13))]; walked = []
+a = object.__new__(agent.Agent); a.workdir = root; box = [at("Route116", helper, mon("TORCHIC", 12))]; walked = []
 a.mem = N(state=lambda: box[0], reach={{}}); a._ensure_trainee_lead = lambda **k: ""; a._core = lambda st: None
 a.do_walk = lambda d, n: walked.append((d, n)) or setattr(box[0], "x", box[0].x + (n if d == "RIGHT" else -n))
 print(a._trainee_slot(box[0]), a._victory_road_hook()[:75], walked[:2], p.HUNTS)
 box[0].party[1].hp = 4; print(repr(a._victory_road_hook()))
-box[0].party[1].hp = 40; p.HUNTS["drill roxanne"] = 40
+box[0].party[1].hp = 40; p.HUNTS["drill roxanne"] = 80
 print(repr(a._victory_road_hook()), "train" in line(box[0]))
 for stage, (m, row, _n) in e.DRILLS.items():
     assert m in world.world() and stage in e.FLOORS and len(row) >= 5, stage
     assert next(x for x in s.STAGES if x.key == stage)
 """)
     out = out[-9:]
-    assert out[0].startswith("train TORCHIC Lv16 before this Gym: go_to Route116") and "RustboroCity_Gym" in out[1] and "train" not in out[1]
+    assert out[0].startswith("train TORCHIC Lv13 before this Gym: go_to Route116") and "RustboroCity_Gym" in out[1] and "train" not in out[1]
     assert "fight what appears. Use go_to RustboroCity" in out[2] and "heal first" in out[3] and out[4] == "False True"
-    assert out[5].startswith("1 Training on Route116 (until TORCHIC Lv16): RIGHT 8, LEFT 8") and "'drill roxanne': 1" in out[5], out[5]
+    assert out[5].startswith("1 Training on Route116 (until TORCHIC Lv13): RIGHT 8, LEFT 8") and "'drill roxanne': 1" in out[5], out[5]
     assert out[6] == "''" and out[7] == "'' False", out[6:]
 
 
@@ -14590,7 +14604,7 @@ def line(m, here="RustboroCity_Gym"):
     return guide.now_line("roxanne", N(map_name=here, x=5, y=10, in_battle=False, in_intro=False, badges=[], money=0, bag={}, nearby=[], party=[m], battle_enemy=None,
              story=dict(pokedex=True), puzzle={}))
 print(line(mon(16, 25))[:30]); print(line(mon(16, 8))[:40]); print("Nurse" in line(mon(16, 8), "Route116"), "Nurse" in line(mon(16, 8), "RustboroCity_PokemonCenter_1F"))
-guide.GYM_LOSSES["RustboroCity_Gym"] = 1; print(line(mon(16, 25))[:25]); print("train" in line(mon(18, 25)))
+guide.GYM_LOSSES["RustboroCity_Gym"] = 1; print(line(mon(14, 25))[:25]); print("train" in line(mon(15, 25)))
 guide.GYM_LOSSES["RustboroCity_Gym"] = 9; print(p.floor_of(mon(16, 25), "roxanne"), p.floor_of(mon(16, 25), "nothing"))
 # 세 번 지면: 영치코 혼자로는 안 되니 마릴을 물대포까지 키워 앞세운다
 from pokemon_ai import agent, story_emerald as s
@@ -14603,18 +14617,18 @@ a = object.__new__(agent.Agent); a.team = "core"; a.actions = 0; a._viewer_lead 
 picked = []; a._open_party_slot = lambda st, slot: picked.append(slot); a._menu_shown = lambda: "the map"; a._tap = lambda *k: None
 import types; a.bridge = N(press=lambda *k, **w: None, wait=lambda n: None)
 one = state(mon(20, 25), marill(6, tackle)); print(guide.now_line("roxanne", one)[:22], a._trainee_slot(one))
-two = state(mon(20, 25), marill(12, tackle, gun)); print("train" in guide.now_line("roxanne", two))
+two = state(mon(20, 25), marill(14, tackle, gun)); print("train" in guide.now_line("roxanne", two))
 a.mem = N(state=lambda: two); a._vr_strong_lead = lambda st: False
 try: a._ensure_trainee_lead(strongest=True, toward="Roxanne")
 except Exception as x: print(type(x).__name__)
 print(picked)
-state(mon(20, 25), marill(12, gun), badges=["Stone"]); print(p.SUPPORT_NOW, p.line_of(e._ID["MARILL"]))
+state(mon(20, 25), marill(14, gun), badges=["Stone"]); print(p.SUPPORT_NOW, p.line_of(e._ID["MARILL"]))
 p.WANT = e.PLANS[3]; state(mon(20, 25)); print(p.SUPPORT_NOW)
 """)
     more, out = [x for x in out[-5:] if "Error" not in x], out[:-5][-6:]
-    assert more == ["train MARILL Lv12 befo 1", "False", "[1]", "() None", "()"], more
+    assert more == ["train MARILL Lv14 befo 1", "False", "[1]", "() None", "()"], more
     assert "Roxanne" in out[0] and "heal first" in out[1] and out[2] == "False True", out
-    assert "train COMBUSKEN Lv18" in out[3] and out[4] == "False" and out[5] == "20 0", out
+    assert "train COMBUSKEN Lv15" in out[3] and out[4] == "False" and out[5] == "17 0", out
 
 
 def test_emerald_phones_mr_stone():

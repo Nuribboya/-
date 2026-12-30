@@ -49,7 +49,9 @@ FLOORS = {"roxanne": 14, "rival110": 0, "wattson": 21, "flannery": 26, "brawly":
 # 앞을 내다보고 싸우면서 (agent_ahead) 다시 잰 것 (12/30, 레벨마다 12~24판): 원규 물짱이 12 97%, 영치코 16 혼자 100% (두번치기) / 110번도로 나무돌이
 # 21 + 20 + 14 95%, 영치코 26 91%, 늪짱이 21 + 18 87% / 암페어 나무돌이 24 + 하리뭉 24 + 가보리 14 91%, 영치코 30 + 썬더라이 16 91%, 늪짱이 18 + 14 둘
 # 91% 넘게 / 민지 늪짱이 30 + 22 둘 100%, 28 + 파비코 20 + 가보리 20 91% / 종길 늪짱이 32 + 24 둘 91% / 은송 번치코 38 + 28 둘 91%
-FLOORS_FOR = {("roxanne", F["BLAZIKEN"]): 16, ("roxanne", F["SWAMPERT"]): 12, ("roxanne", F["AZUMARILL"]): 12, ("brawly", F["SCEPTILE"]): 29,      # 나무돌이는 Lv29 의 리프블레이드부터
+# 피드백 18:02 (game2): 마릴 12 뒤에 아차모를 16 까지 기다리며 게임 시간 70분에 2레벨. 다시 재 보니 (내다보기, 약 없이 60판) 마릴 14 + 아차모 13 이
+# 93% (고급상처약 하나면 100%), 마릴 12 + 아차모 13~15 는 8~12% -> 물대포를 배운 마릴을 14 까지
+FLOORS_FOR = {("roxanne", F["BLAZIKEN"]): 13, ("roxanne", F["SWAMPERT"]): 12, ("roxanne", F["AZUMARILL"]): 14, ("brawly", F["SCEPTILE"]): 29,      # 나무돌이는 Lv29 의 리프블레이드부터
               # 암페어 모의전 (고급상처약 4개): 나무돌이 팀 Lv20 28%, Lv24 57% / 영치코 Lv24 34%, Lv28 82% / 늪짱이는 Lv22 에 96%
               ("wattson", F["SCEPTILE"]): 24, ("wattson", F["HARIYAMA"]): 24, ("wattson", F["BLAZIKEN"]): 30,
               ("wattson", F["SWAMPERT"]): 18, ("wattson", F["MANECTRIC"]): 14, ("wattson", F["AGGRON"]): 14,
@@ -91,7 +93,7 @@ SUPPORT = {(F["BLAZIKEN"], "Stone"): (F["AZUMARILL"], "pokedex"), (F["BLAZIKEN"]
            (F["SCEPTILE"], "Heat"): (F["AZUMARILL"], "chimney")}
 # 기준에 못 미치면 도는 풀숲: 단계 -> (맵, 걸을 줄, 이만큼만). 그 관장 마을 옆에서 레벨이 가장 맞는 곳 (줄은 map.bin 에서 걸어서 닿는지 확인)
 DRILLS = {
-    "roxanne": ("Route116", _row(5, 13, 14), 40),                # Lv6~8, 금탄시티 옆
+    "roxanne": ("Route116", _row(5, 13, 14), 80),                # Lv6~8, 금탄시티 옆
     "rival110": ("Route110", _row(10, 14, 95), 80),              # Lv12~13, 라이벌에게 가기 전 잿빛시티 쪽
     "wattson": ("Route117", _row(28, 33, 16), 80),               # Lv13~14, 보라시티 옆
     # 피드백 16:09 (game3): 112번도로 동쪽 풀숲 (Lv14~16) 은 턱 때문에 용암마을로 못 돌아가, 다칠 때마다 보라시티까지 갔다

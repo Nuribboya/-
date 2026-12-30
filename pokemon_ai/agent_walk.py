@@ -394,9 +394,12 @@ class WalkMixin:
             # 피드백(game1): 12번도로 관문 소녀는 돌아다님 (pret WANDER_AROUND) -> 'person at x=7, y=5' 가 (8,4) 로 옮겨
             # no route 반복. 사람이면 좌표가 달라도 같은 이름의 사람 (주변 목록 순서 = 가까운 순) 으로
             if label == "person" or label.startswith("person "):
-                for k, v in routes.items():
-                    if k.startswith("person at ") and v[0] != "exit":
-                        return k, v
+                # 적힌 자리에서 가장 가까운 사람 (데봉 사원은 만난 방향에 따라 한 칸 내려와 있다)
+                far = lambda k: sum(abs(int(a) - int(b)) for a, b in zip(re.search(r"x=(\d+), *y=(\d+)", k).groups(), xy.groups()))
+                near = [k for k, v in routes.items() if re.match(r"person at x=\d+, *y=\d+", k) and v[0] != "exit"]
+                if near:
+                    k = min(near, key=far)
+                    return k, routes[k]
             return None, None
         # 피드백(game2, 14:09): 'PalletTown_ProfessorOaksLab_PokeBall' 이 글자 포함 비교로 'professor oak' 에 걸려 오박사와만
         # 6번 말함. 볼을 찾으면 볼로, 연구소에서 정해진 스타팅(guide.STARTER)이 있으면 그 볼로
