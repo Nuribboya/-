@@ -532,8 +532,15 @@ def tired(st, stage) -> bool:
 
 def scratched(st, stage) -> bool:
     """관장이 있는 마을에서는 키우는 포켓몬을 가득 채우고 들어간다. 피드백(game3): 57/67 과 32/45 로 철구에게 갔다가 졌다"""
+    from .gamedata import MOVES
     if stage.key == "rival110":            # 여기서 훈련하니 조금 다칠 때마다 돌아가지 않는다
-        return False
+        # 피드백 19:02 (game3): 훈련이 끝나자마자 가보리의 공격 기술 PP 가 거의 0 인 채로 라이벌에게 갔다 -> 훈련을 마치면 바로 아래의
+        # 센터부터 (y 85 위로 올라간 뒤에는 돌아가지 않는다)
+        near = st.map_name.startswith("SlateportCity") or st.map_name == "Route110" and st.y >= 85
+        return near and not entry_plan.drill(st, "rival110") and any(
+            m.hp < m.max_hp * 0.8 or m.status or sum(mv.pp for mv in hits) * 2 < sum(MOVES[mv.id][4] for mv in hits)
+            for m in st.party if entry_plan.floor_of(m, "rival110") and entry_plan.line_of(m.species_id) in entry_plan.WANT
+            for hits in [[mv for mv in m.moves if mv.power and mv.id in MOVES]])
     if stage.key == "rival103":            # 피드백 17:20: 게임1, 2 가 HP 16/21 로 첫 라이벌에게 갔다가 상대 HP 2 를 남기고 졌다 (한 번 지면 $1500 과 게임 시간 5분)
         least = {"Route103": 0.8, "OldaleTown": 0.95, "OldaleTown_PokemonCenter_1F": 0.95}.get(st.map_name, 0)
         return any(m.hp < m.max_hp * least for m in st.party)

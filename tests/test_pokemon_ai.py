@@ -15188,12 +15188,16 @@ def chick(kick, ember):
     m = mon("COMBUSKEN", 24); m.types = ("FIRE", "FIGHTING")
     m.moves = [N(id=24, name="DOUBLE KICK", power=30, pp=kick, type="FIGHTING"), N(id=52, name="EMBER", power=40, pp=ember, type="FIRE")]; return m
 for where, pp in (("Route110", (3, 15)), ("SlateportCity", (3, 15)), ("SlateportCity", (30, 25))): print(line(st(where, chick(*pp))))
+p.WANT = e.PLANS[4]                                    # 피드백 19:02: 훈련을 마쳤는데 가보리의 PP 가 거의 0 이면 센터부터. 위로 올라간 뒤에는 그대로 간다
+spent = mon("ARON", 17); spent.moves = [N(id=33, name="TACKLE", power=35, pp=5, type="NORMAL")]
+for where, y in (("Route110", 95), ("SlateportCity", 0), ("Route110", 56)): x = st(where, mon("MARSHTOMP", 22), spent); x.y = y; print("heal first" in line(x))
 """)
     assert out[0] == "rival110 wally smash"
     assert out[1].startswith("train ARON Lv17 before this Gym: fight what appears") and out[2].startswith("go_to MauvilleCity"), out
     assert out[3].startswith("go_to SlateportCity_PokemonCenter_1F") and out[4].startswith("train ARON Lv17 before this Gym: go_to Route110"), out
     assert out[5:8] == ["False", "23 0", "['ARON']"], out
     assert out[8].startswith("go_to SlateportCity") is False and "heal first" in out[8] and "heal first" in out[9] and "heal" not in out[10], out
+    assert out[11:] == ["True", "True", "False"], out
 
 
 def test_emerald_potions_go_to_the_best_fighter_and_the_center_is_not_a_loop():
