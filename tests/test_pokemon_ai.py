@@ -16397,7 +16397,7 @@ def test_a_slow_turn_is_not_a_useless_move_and_the_potion_is_kept():
         b._note_repeats(me, "DREAM EATER", " Now: your HAUNTER HP 9/50 (DREAM EATER PP 0), foe X HP 5/9.")
     assert b._fight_ban == ("DREAM EATER",)
     c = object.__new__(Agent)
-    st = N(in_battle=True, party=[N(hp=1)], bag={"Items": [("SUPER POTION", 3)]}, battle_kind="trainer",
+    st = N(in_battle=True, party=[N(hp=1, level=35)], bag={"Items": [("SUPER POTION", 3)]}, battle_kind="trainer",
            battle_player=N(hp=1, max_hp=149, level=35, status="", species="HARIYAMA", species_id=1),
            battle_enemy=N(hp=36, max_hp=102, level=33, species="ALTARIA", species_id=2))
     c._settled, c._foe_down, c._safari_run, c._league_revive, c._league_pp = (lambda: st), *([lambda s: ""] * 4)
@@ -18161,7 +18161,8 @@ print(rest, a._ahead_report())
 
 def test_look_ahead_also_fights_leaders_and_rivals():
     """2회차: 관장과 라이벌도 내다본다. 가진 약의 평균과 상대의 약한 약으로 셈하고, 조각과 X 도구는 사천왕에게 남긴다. 약한 제자와 2:2 는 전처럼.
-    피드백 21:42 (game4): 종길의 제자 (쟝고 26, 우리는 33) 에게 전멸했다 -> 레벨이 비슷한 제자도 내다본다"""
+    피드백 21:42 (game4): 종길의 제자 (쟝고 26, 우리는 33) 에게 전멸했다 -> 레벨이 비슷한 제자도 내다본다.
+    23:44 (game3): 길의 트레이너 (버섯모 27, 우리는 36) 에게도 전멸 -> 12레벨 안이면 내다본다"""
     out = _as_emerald(_ARENA + """
 entry_plan.WANT = entry_plan.SMALL[4]
 def at(where, trainer, bag, items=(22, 22, 0, 0), how="trainer"):
@@ -18179,12 +18180,13 @@ for where, who, how in (("Route110", 530, "trainer"), ("MauvilleCity_Gym", 191, 
     m = at(where, who, bag, how=how).state(); m.battle_enemy.level = 26
     top = max(x.level for x in m.party); print(a._looks_ahead(m), end=" ")
 m = at("PetalburgCity_Gym", 191, bag).state(); m.battle_enemy.level = top - 7; print(a._looks_ahead(m), end=" ")
-m.map_name = "Route110"; print(a._looks_ahead(m))
+m.map_name = "Route110"; m.battle_enemy.level = top - 12; print(a._looks_ahead(m), end=" ")
+m.battle_enemy.level = top - 13; print(a._looks_ahead(m))
 g = at("MauvilleCity_Gym", 267, []); b = a._ahead_duel(g.state()); print(b.pots, b.HEAL)
 a.AHEAD_SECONDS = .3; said = a.do_fight("BEST"); print("times ahead" in said, "last failure" in a._ahead_report(), a.did[-1] in SWAMPERT[4] or "party" in a.did)
 entry_plan.WANT = (); print(a._looks_ahead(g.state()))
 """)
-    assert out == ["True 8 27 0 {} 2 50 SUPER POTION", "True False False False True False", "0 200", "True False True", "False"], out
+    assert out == ["True 8 27 0 {} 2 50 SUPER POTION", "True False False False True True False", "0 200", "True False True", "False"], out
 
 
 def test_look_ahead_presses_what_it_chose():

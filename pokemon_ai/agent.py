@@ -327,9 +327,8 @@ class Agent(WalkMixin, CavesMixin, FightMixin, BattleMixin, ItemsMixin, MovesMix
                               + self._count_league_trip(state) + self._switch_note() + self._ahead_report() + self._pace_note()
                               + (self.local.time_note() if hasattr(getattr(self, "local", None), "time_note") else "")
                               + (f" | learned leads: {self.bossbook.summary()}"
-                                 if getattr(self, "bossbook", None) and self.bossbook.summary() else "")
-                              + self._wipe_text(),               # 길어서 맨 뒤에: 앞에 두면 돈과 가방이 잘려 안 보인다
-                              gym_loss=self._gym_loss_text(state),
+                                 if getattr(self, "bossbook", None) and self.bossbook.summary() else ""),
+                              gym_loss=(self._gym_loss_text(state) + self._wipe_text()).strip(" |"),     # 피드백 23:44: 맨 뒤에 두니 잘려 안 보였다
                               talk="{1} fixed, last: {0}".format(*self._mended) if self._mended else "",
                               # 피드백 진단: 상태표만으로는 같은 구간을 맴도는 이유(go_to 가 어디서 멈추는지)가 안 보임
                               recent=[str(r)[:300] for r in list(getattr(self, "recent_full", None) or getattr(self, "recent", None)

@@ -33,13 +33,16 @@ class AheadMixin:
 
     @staticmethod
     def _big_battle(st) -> bool:
-        """사천왕 말고도 내다볼 배틀: 관장, 라이벌, 마적과 아강, 레벨이 비슷한 체육관 제자. 모의전: 같은 레벨에서 110번도로 라이벌 22 -> 87%,
+        """사천왕 말고도 내다볼 배틀: 관장, 라이벌, 마적과 아강, 레벨이 비슷한 다른 트레이너. 모의전: 같은 레벨에서 110번도로 라이벌 22 -> 87%,
         은송 20 -> 80%, 민지 (늪짱이 팀) 60 -> 91%"""
         who = getattr(st, "foe_trainer", 0)
         # 피드백 21:42 (game4): 종길의 제자 (쟝고 26, 칼춤과 베어가르기) 에게 전멸해 $9258 을 잃었다. 규칙 43%, 내다보기 100%
         # -> 가장 센 포켓몬보다 8레벨 넘게 낮지 않은 제자면 내다본다 (약한 제자는 키우는 포켓몬이 싸우게 둔다)
         foe, where = getattr(st, "battle_enemy", None), str(getattr(st, "map_name", ""))
-        pupil = in_gym(where) and foe is not None and foe.level >= max((m.level for m in st.party), default=100) - 8
+        # 피드백 23:44 (game3): 119번도로의 버섯모 27 한 마리에게 대짱이 36 팀이 전멸해 $11273 을 잃었다. 규칙 72%, 내다보기 100%
+        # -> 길의 트레이너도 12레벨 안이면 내다본다 (규칙의 답이 첫 32판을 다 이기면 그대로 하니, 쉬운 배틀은 전과 같다)
+        top = max((m.level for m in st.party), default=100)
+        pupil = getattr(foe, "level", 0) >= top - (8 if in_gym(where) else 12)
         return R.name == "emerald" and entry_plan.small() and (who in STRONG_TRAINERS or 265 <= who <= 272 or pupil) and not in_league(where)
 
     # ---- 장면을 옮기기 ----
