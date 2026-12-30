@@ -984,10 +984,10 @@ class ItemsMixin:
         return any(raw[k + 4] and int.from_bytes(raw[k:k + 4], "little") & ~1 == func for k in range(0, len(raw), 0x28))
 
     def _sell_spare(self, st) -> str:
-        """리그 상점: 쓸 데 없는 기술머신, 볼, 보물을 판다 (spares_emerald). 되돌릴 수 없으니 거기 적힌 것만. 팔 것이 없으면 ''"""
+        """리그 상점 (과 관장에게 지고 돈이 떨어진 마을): 쓸 데 없는 기술머신, 볼, 보물을 판다 (spares_emerald). 되돌릴 수 없으니 거기 적힌 것만. 팔 것이 없으면 ''"""
         from . import spares_emerald as spares
         from .story_emerald import LEAGUE_HALL, MART_CLERK
-        todo = spares.spare(st) if st.map_name == LEAGUE_HALL else []
+        todo = spares.spare(st) if st.map_name == LEAGUE_HALL or st.map_name.endswith("_Mart") and spares.gym_sale(st) else []
         if not todo or "pressed A" not in self.do_go_to(MART_CLERK.get(st.map_name, "shop clerk")):
             return ""
         sold, why = [], "" if self._open_sell_bag() else "the SELL list did not open"

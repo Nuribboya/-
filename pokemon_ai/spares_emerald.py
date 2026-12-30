@@ -18,6 +18,23 @@ TM_PRICE = 1500                      # 거의 모든 기술머신이 $3000 짜�
 tries = {"failed": 0}                # 두 번 안 되면 그만둔다 (프로그램을 다시 켜면 다시 해 본다)
 
 
+def gym_sale(st) -> bool:
+    """관장에게 지고 돈이 떨어졌는지 (그 관장의 마을에서). 피드백 00:44 (game1): 은송에게 두 번 지고 $1066 과 HYPER POTION 1개인데 안 쓰는 기술머신
+    네 개와 별의모래 ($7000 = 약 6개) 를 들고 있었다. 모의전 (36/36/35): 약 0개 38%, 1개 52%, 3개 83%"""
+    from .story_emerald import current
+    stage = current(st)[1] if getattr(st, "party", None) and st.money < 4000 else None
+    return bool(stage and stage.key in entry_plan.FLOORS and stage.key != "league" and stage.at[0].split("_")[0] == st.map_name.split("_")[0]
+                and entry_plan._losses(stage.key))
+
+
+def _for_later() -> set:
+    """이 팀이 앞으로 가르칠 기술머신"""
+    from .entry_emerald import GYM_TMS, TM_FOR, TM_PLAN
+    team = entry_plan.team_no()
+    rows = [*TM_PLAN.get(team, ()), *(row for (n, _, _), table in GYM_TMS.items() if n == team for row in table)]
+    return {tm for tm, _fam, _old in rows} | {tm for tm, (fam, *_) in TM_FOR.items() if fam in entry_plan.WANT}
+
+
 def spare(st) -> list:
     """팔 물건 [(주머니, 이름, 개수), ...]. 앞으로 가르칠 기술머신 (entry_emerald.TM_PLAN) 과 비전머신은 남긴다"""
     from .gamedata import ITEM_NAMES, TM_MOVE
@@ -26,9 +43,11 @@ def spare(st) -> list:
     knows = lambda fam, tm: any(entry_plan.line_of(m.species_id) == fam and any(ITEM_NAMES[k] == tm and mv.id == mid for mv in m.moves for k, mid in TM_MOVE.items())
                                 for m in st.party)
     keep = {tm for tm, fam, _old in entry_plan.tm_table(st) or () if not knows(fam, tm)}
+    if gym := gym_sale(st):
+        keep |= _for_later()
     out = [("TMs & HMs", n, q) for n, q in st.bag.get("TMs & HMs", []) if q > 0 and n.startswith("TM") and n not in keep]
     out += [("Items", n, q) for n, q in st.bag.get("Items", []) if q > 0 and TREASURE.get(n)]
-    if not entry_plan.missing(st):   # 잡을 포켓몬이 더 없다
+    if not gym and not entry_plan.missing(st):   # 잡을 포켓몬이 더 없다
         out += [("Poke Balls", n, q) for n, q in st.bag.get("Poke Balls", []) if q > 0 and n in BALLS]
     return out
 

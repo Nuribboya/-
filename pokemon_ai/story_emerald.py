@@ -10,7 +10,7 @@ import re
 from functools import lru_cache
 from typing import Callable, NamedTuple
 
-from . import entry_plan, lessons_emerald, puzzles_emerald, raisers_emerald, trainers_emerald, world
+from . import entry_plan, lessons_emerald, puzzles_emerald, raisers_emerald, spares_emerald, trainers_emerald, world
 from .pathing import STEP
 from .rom import R
 
@@ -457,6 +457,8 @@ def shop(st) -> tuple[str, int] | None:
         from .guide import league_shop
         return None if raisers_emerald.line(st, way) else league_shop(st, mart)          # 다른 마을에서 살 것이 있으면 그 돈은 남긴다
     stock, money = [*MART_ITEMS[mart], *MART_SECOND.get(mart, ([], ""))[0]], st.money - 300
+    if spares_emerald.gym_sale(st):              # 같은 점원에게 먼저 판다 (agent_items._sell_spare)
+        money += spares_emerald.worth(st)
     left = len([f for f in (*entry_plan.missing(st), *entry_plan.helpers_missing(st))])
     want = []
     if entry_plan.WANT and left and (n := bag_count(st, BALLS)) < 2 * left:

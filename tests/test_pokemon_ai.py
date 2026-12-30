@@ -16152,6 +16152,16 @@ def tree(money, team=1, **bag):
     got = s.shop(x); p.WANT = e.PLANS[1]; return got
 assert (tree(26000), tree(15241), tree(26000, 4), tree(5000)) == (("HYPER POTION", 16), ("HYPER POTION", 10), ("HYPER POTION", 10), None), (tree(26000), tree(15241), tree(26000, 4), tree(5000))
 a = object.__new__(agent.Agent)
+# 피드백 00:44 (game1): 두 번 지고 $1066 이면 안 쓰는 기술머신을 팔아 약을 산다. 이길 때까지 남겨 둘 것 (TM31) 과 공은 그대로
+from pokemon_ai import guide, spares_emerald as sp
+def broke(money, losses, *tms, where="FortreeCity_Mart"):
+    guide.GYM_LOSSES.clear(); guide.GYM_LOSSES["FortreeCity_Gym"] = losses; sp.tries["failed"] = 0
+    x = state(where, 1, 5, nearby=[], items=[("HYPER POTION", 1), ("STARDUST", 1)], money=money, badges=["Stone", "Knuckle", "Dynamo", "Heat", "Balance"], story={**{k: 1 for k in s.STORY_FLAGS}, "petalburg_gym": 9})
+    x.bag["TMs & HMs"] = [(t, 1) for t in tms]
+    got = s.shop(x), [n for _, n, _ in sp.spare(x)] if sp.gym_sale(x) else []; guide.GYM_LOSSES.clear(); return got
+got = [broke(1066, 2, "TM08", "TM31", "TM34", "TM47", "TM50", "HM04"), broke(1066, 0, "TM08"), broke(9000, 2, "TM08"), broke(1066, 2, "TM08", where="LavaridgeTown_Mart")]
+assert got[0][0][0] == "HYPER POTION" and got[0][1] == ["TM08", "TM34", "TM47", "TM50", "STARDUST"] and [g[1] for g in got[1:]] == [[], [], []] and got[1][0] is None, got
+guide.GYM_LOSSES["FortreeCity_Gym"] = 2; assert [p.floor_of(N(species_id=e._ID[n], level=35), "winona") for n in ("HARIYAMA", "GROVYLE", "LAIRON")] == [36, 36, 34]; guide.GYM_LOSSES.clear()
 # 피드백 00:34 (game1): 은송에게 졌다. 하리뭉이 괴력을 배우고, 지우는 것은 속여때리기가 아니라 정신차리기
 x = state("FortreeCity", party=[mon("AZUMARILL", 12, (70, 57)), mon("HARIYAMA", 35, (91, 252, 265, 233))]); x.bag["TMs & HMs"] = [("HM03", 1), ("HM04", 1)]
 assert (a._hm_to_teach(x), a._teach_plan(x, "STRENGTH", "BEST")[2:]) == ("STRENGTH", (1, 2)), (a._hm_to_teach(x), a._teach_plan(x, "STRENGTH", "BEST"))

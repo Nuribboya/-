@@ -71,10 +71,11 @@ SUPPORT_NOW: tuple = ()    # 지금 함께 키우는 도우미 (supporting 이 �
 LEAGUE_FLOORS: dict = {}   # 팀 번호 -> 사천왕에게 가기 전 레벨 (에메랄드)
 HELPERS: dict = {}         # 계열 -> 맡을 비전기술. 잡기만 하고 키우지 않는다 (에메랄드)
 NEW_GAME = ("PalletTown",)
+ONE_BUMP: set = set()
 if R.name == "emerald":
     from .entry_emerald import AVOID, DRILLS, EVOLVES_AT, FLOORS, FLOORS_FOR, HELPERS, LEAGUE_PLAN, LINES, NAMES, NEW_GAME, PLANS, SEATS, SPOTS, SUPPORT  # noqa: F811
     from .entry_emerald import TM_FOR as _TM_HOENN
-    from .entry_emerald import BEHIND, LEAGUE_FLOORS, GYM_TMS, RAISERS, TM_PLAN, TM_PLAN_FROM
+    from .entry_emerald import BEHIND, LEAGUE_FLOORS, GYM_TMS, ONE_BUMP, RAISERS, TM_PLAN, TM_PLAN_FROM
     SMALL, DRILL = PLANS, ""
 
 WANT: tuple = ()           # 이 판이 모을 계열 (비어 있으면 꺼짐)
@@ -115,7 +116,8 @@ def floor_of(m, stage: str) -> int:
     # 피드백 12/29 (game2): 영치코 Lv37 로 민지에게 네 번 졌다. 레벨은 늘 지는 배틀에서 올라 번치코가 되지 못했다 -> 한 레벨만 더
     if base and _losses(stage) and m.level >= EVOLVES_AT.get(m.species_id, 100):
         return max(base, m.level + 1)
-    return base + (1 if stage == "rival110" else 2) * _losses(stage) if base and line_of(m.species_id) in WANT else base
+    lost = min(_losses(stage), 1) if (stage, team_no()) in ONE_BUMP else _losses(stage)
+    return base + (1 if stage == "rival110" else 2) * lost if base and line_of(m.species_id) in WANT else base
 
 
 PUPIL_LOSS = "_pupils"          # GYM_LOSSES 의 칸 (맵 이름 뒤에): 그 체육관에서 진 것 가운데 제자에게 진 횟수
