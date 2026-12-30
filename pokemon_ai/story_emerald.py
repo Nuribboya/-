@@ -487,6 +487,8 @@ def shop(st) -> tuple[str, int] | None:
     # 마그마단 아지트의 훈련: 한 번 다녀오는 데 게임 시간 30분이라 약을 넉넉히 들고 간다 (agent_items._far_drill)
     if stage is not None and stage.key == "groudon" and here.startswith("LavaridgeTown") and st.money >= 20000 and entry_plan.drill(st, "groudon"):
         goal = 20
+    if stage is not None and stage.key == "tate" and st.money >= 20000 and entry_plan.drill(st, "tate"):         # 트레이너들을 찾아다니는 훈련 (_stock_line)
+        goal = min(20, st.money // 2000)
     # 아단부터는 우리 HP 가 150 안팎, 한 대가 70~100: 50씩 차는 약은 한 턴도 못 번다 (모의전: SUPER 5개 58%, HYPER 8개 82%) -> 센 약만 센다.
     # 개수는 16개: 하늘기둥에서 다섯 레벨을 더 키우는 것보다 많이 이기고 (entry_emerald.FLOORS_FOR), 남는 것은 사천왕에게 쓴다
     if stage is not None and stage.key == "juan" and st.money >= 20000:
@@ -503,6 +505,18 @@ def shop(st) -> tuple[str, int] | None:
         if item and (n := min(n, money // PRICES[item])) > 0:
             return item, n
     return None
+
+
+def _stock_line(st) -> str:
+    """풍과 란 전 훈련: 약이 떨어졌으면 바닷가 도시의 백화점 2층부터. 피드백 02:35 (game4): $42017 을 들고 약은 0개라, 배틀 두세 번마다 센터로 돌아갔다"""
+    from .advisor import bag_count
+    from .guide import MART_GAVE_UP
+    stage, store = current(st)[1], "LilycoveCity_DepartmentStore_2F"
+    if (stage is None or stage.key != "tate" or not st.map_name.startswith("LilycoveCity") or st.map_name == store or store in MART_GAVE_UP
+            or st.money < 20000 or bag_count(st, HEALS[:2]) >= 6 or not entry_plan.drill(st, "tate")):
+        return ""
+    road = way(st, {store})
+    return "" if not road or " needs " in road else f"buy potions for the training: {road}"
 
 
 def _shop_line(st) -> str:
@@ -776,7 +790,7 @@ def now_line(stage_key: str, st) -> str:
         return line
     if line := _wake_line(st, stage):
         return line
-    if line := _shop_line(st):
+    if line := _shop_line(st) or _stock_line(st):
         return line
     if line := lessons_emerald.line(st, way) or raisers_emerald.line(st, way):
         return line

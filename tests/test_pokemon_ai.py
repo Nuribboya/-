@@ -17861,6 +17861,14 @@ assert a._cooltrainers(at("Route123", 30, 2)) == "" and entry_plan.HUNTS["traine
 assert T.trip(at("Route121", more={"Route124": 8, "Route125": 8})) == "Route124" and T.trip(at("Route124", more={"Route124": 2, "Route125": 8})) == "Route125"
 sea = s._train_line(at("LilycoveCity", more={"Route124": 8}), N(key="tate", at=("MossdeepCity_Gym",)))
 assert "trainers on Route 124: go_to Route124" in sea, sea
+# 피드백 02:35 (game4): 돈이 있는데 약이 없으면 백화점부터
+def buys(where, money=42017, bag=(), **k):
+    t = at(where, **k); t.money, t.bag = money, {"Items": [("POKE BALL", 30), *bag]}
+    t.story = {**{k: 1 for k in s.STORY_FLAGS}, "petalburg_gym": 9, "roads_left": t.story["roads_left"]}
+    return s.now_line("tate", t), s.shop(t)
+got = [buys("LilycoveCity"), buys("LilycoveCity_DepartmentStore_2F"), buys("LilycoveCity", money=9000), buys("LilycoveCity", bag=[("SUPER POTION", 9)]), buys("Route121")]
+assert got[0][0].startswith("buy potions for the training: go_to LilycoveCity_DepartmentStore_1F") and got[1][1] == ("HYPER POTION", 20), got[:2]
+assert not any("buy potions" in g[0] for g in got[1:]), got
 entry_plan.HUNTS.clear()
 print([bool(T.trip(t)) for t in (at("Route121"), at("Route121", left=3), at("Route121", hp=0.4), at("Route121", lv=60))])
 """)
