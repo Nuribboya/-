@@ -31,6 +31,8 @@ ADDRESSES = {
     "TASKS": (0x03005090, 0x03005E00),  # 0x28 바이트 x 16: func +0, isActive +4, data +8
     "MENU": (0x0203ADE4, 0x0203CD90),  # menu.c sMenu (cursorPos +2). 같은 이름이 여럿이라 크기 0xC 인 것
     "START_MENU_CURSOR": (0x020370F4, 0x0203760E),
+    "START_MENU_LIST": (None, 0x0203760F),  # sNumStartMenuActions, 바로 뒤에 sCurrentStartMenuActions[9]
+    "TASK_OPTIONS": (None, 0x080BA86C),  # 설정 화면에서 고르는 중 (option_menu.c Task_OptionMenuProcessInput)
     "PARTY_MENU": (0x0203B0A0, 0x0203CEC8),  # slotId +9
     "TARGET_CURSOR": (0x03004FF4, 0x03005D74),  # gMultiUsePlayerCursor (u8): 2:2 에서 때릴 상대를 고르는 커서의 자리 번호
     "CHOSEN_ORDER": (None, 0x0203CEF8),  # gSelectedOrderFromParty: 함께 싸울 포켓몬 고르기 화면에서 고른 칸 + 1, 차례대로

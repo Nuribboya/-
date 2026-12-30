@@ -18,6 +18,9 @@ BAG_SPOTS = (((8, 14), "LEFT"), ((7, 15), "UP"))      # 가방 (7,14) 옆. 위 (
 TRUCK = "InsideOfTruck"
 
 
+OPTION = 6                       # pret start_menu.c MENU_ACTION_OPTION
+
+
 class HoennMixin(RoomsMixin, TutorMixin):
     def _story_var(self, name: str) -> int:
         from .story_emerald import VARS
@@ -46,6 +49,8 @@ class HoennMixin(RoomsMixin, TutorMixin):
             return "met Dad and helped Wally catch a Ralts" if ok else ""
         if st.in_battle:
             return ""
+        if fast := self._fast_text(st):
+            return fast
         if st.map_name == "LittlerootTown_ProfessorBirchsLab" and st.story.get("lab") != 2 and self._held():
             # 피드백(game1/4): 도감과 몬스터볼을 받는 긴 대사를 한 번에 A 하나씩 (한 번 생각에 14초) 넘겼다
             ok = self._read_on(120)
@@ -86,6 +91,40 @@ class HoennMixin(RoomsMixin, TutorMixin):
             ok = self._press_while_not(lambda: self._story_var("lab") != 2, ("A",), 60)
             return "received the first Pokemon from Professor Birch" if ok else ""
         return ""
+
+    def _text_speed(self) -> int:
+        """글자 속도 0 느림, 1 보통, 2 빠름 (pret struct SaveBlock2 +0x14 의 아래 3비트)"""
+        return self.mem.u8(self.mem.u32(R.SAVE_BLOCK2_PTR) + 0x14) & 7
+
+    def _option_speed(self) -> int | None:
+        """설정 화면에서 지금 골라 둔 글자 속도 (화면이 아니면 None). gTasks 의 data[1]"""
+        raw = self.mem.r.read(R.TASKS, 0x28 * 16)
+        return next((int.from_bytes(raw[k + 10:k + 12], "little") for k in range(0, len(raw), 0x28)
+                     if raw[k + 4] and int.from_bytes(raw[k:k + 4], "little") & ~1 == R.TASK_OPTIONS), None)
+
+    def _fast_text(self, st) -> str:
+        """새 게임이면 글자 속도를 '빠름' 으로 (START -> OPTION -> TEXT SPEED). 사용자: 2회차. 배틀 장면은 그대로 둔다 (방송)"""
+        if st.map_name == TRUCK or st.story.get("intro", 0) < 4 or self._locked() or self._text_speed() == 2 or self._spent("text speed", 3):
+            return ""
+        self._count("text speed")
+        self._tap("START", 40)
+        menu = self.mem.r.read(R.START_MENU_LIST, 10)
+        row = menu[1:1 + menu[0]].find(OPTION) if menu[0] <= 9 else -1
+        for _ in range(12):
+            if row < 0 or (at := self.mem.u8(self.START_MENU_CURSOR)) == row:
+                break
+            self._tap("DOWN" if at < row else "UP", 10)
+        if row >= 0:
+            self._tap("A", 60)
+        for _ in range(10):
+            if (now := self._option_speed()) == 2:
+                break
+            if now is None:
+                self.bridge.wait(20)
+            else:
+                self._tap("RIGHT", 12)
+        self._press_while_not(lambda: not self._locked() and self._option_speed() is None, ("B",), 8, 60)      # B = 저장하고 나간다
+        return "set the TEXT SPEED to FAST" if self._text_speed() == 2 else ""
 
     def _pokenav_key(self) -> str:
         """포켓내비 수업에서 지금 누를 키. 대사는 A"""

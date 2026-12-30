@@ -10468,6 +10468,45 @@ def test_status_reports_are_rare_while_every_game_rests(tmp_path):
     assert not poster.tick(t + 6 * 3600 + 900) and poster.tick(t + 6 * 3600 + 120 + 1800) and len(posts) == 4
 
 
+def test_emerald_sets_the_text_speed_to_fast_once():
+    """사용자 (2회차): 글자 속도 빠름. 흉내 낸 게임: 메뉴는 pret start_menu.c, 설정 화면은 option_menu.c 의 규칙대로"""
+    out = _as_emerald("""
+from types import SimpleNamespace as N
+from pokemon_ai import agent
+from pokemon_ai.rom import R
+def game(menu, speed=1, cursor=0, dead=False):
+    g = dict(where="field", speed=speed, pick=speed, cur=cursor, keys=[])
+    def press(key, hold=6, wait=30):
+        g["keys"].append(key)
+        if dead: return
+        if g["where"] == "field": g["where"] = "menu" if key == "START" else "field"
+        elif g["where"] == "menu":
+            if key in ("UP", "DOWN"): g["cur"] = (g["cur"] + (1 if key == "DOWN" else -1)) % len(menu)
+            elif key == "B": g["where"] = "field"
+            elif key == "A": g["where"], g["pick"] = {6: "options"}.get(menu[g["cur"]], "wrong"), g["speed"]
+        elif g["where"] == "options":
+            if key == "RIGHT": g["pick"] = (g["pick"] + 1) % 3
+            elif key == "B": g["where"], g["speed"] = "menu", g["pick"]
+    def read(at, n):
+        if at == R.START_MENU_LIST: return bytes([len(menu), *menu]).ljust(n, b"\\0")[:n]
+        task = bytes(0x28) + (R.TASK_OPTIONS | 1).to_bytes(4, "little") + bytes([g["where"] == "options", 0, 0, 0, 0, 0, g["pick"], 0])
+        return task.ljust(n, b"\\0")
+    u8 = lambda at: {R.FIELD_LOCKED: g["where"] != "field", R.START_MENU_CURSOR: g["cur"], 0x02000014: g["speed"] | 0xA8}[at]
+    a = object.__new__(agent.Agent)
+    a.bridge, a.mem = N(press=press, wait=lambda n: None), N(u8=u8, u32=lambda at: 0x02000000, r=N(read=read))
+    return a, g
+st = lambda where="LittlerootTown_BrendansHouse_2F", intro=4: N(map_name=where, story={"intro": intro}, in_battle=False, in_intro=False)
+for menu, speed, cursor in (([2, 4, 5, 6, 7], 1, 0), ([0, 1, 2, 3, 4, 5, 6, 7], 0, 7), ([1, 2, 4, 5, 6, 7], 1, 2)):
+    a, g = game(menu, speed, cursor)
+    print(a._fast_text(st()), g["speed"], g["where"], a._fast_text(st()) == "", g["keys"].count("START"))
+a, g = game([2, 4, 5, 6, 7])
+print([a._fast_text(st("InsideOfTruck")), a._fast_text(st(intro=2))], g["keys"])
+a, g = game([2, 4, 5, 6, 7], dead=True)
+print([a._fast_text(st()) for _ in range(5)], g["keys"].count("START"))
+""".replace("\\\\", "\\"))
+    assert out == ["set the TEXT SPEED to FAST 2 field True 1"] * 3 + ["['', ''] []", "['', '', '', '', ''] 3"], out
+
+
 def test_new_run_puts_the_old_games_away(tmp_path):
     """NEW_RUN_EMERALD.bat: 켜져 있으면 기다리고, 세이브와 기록만 보관하고, 교훈은 남기고, 실패하면 되돌린다"""
     import textwrap
@@ -13618,7 +13657,7 @@ def test_rom_numbers_live_in_one_table():
     for name, (fr, em) in rom.ADDRESSES.items():
         if fr is None:                       # 에메랄드에만 필요한 자리
             assert name in ("SHOP_STOCK", "CB2_STARTER", "TASK_STARTER", "CB2_POKENAV", "POKENAV", "CB2_RELEARN", "RELEARN",
-                            "RELEARN_MENU", "CHOSEN_ORDER", "TASK_SHOP_MENU", "TASK_BAG_LIST", "TASK_SELL_COUNT") and em >> 24 in (2, 8)
+                            "RELEARN_MENU", "CHOSEN_ORDER", "TASK_SHOP_MENU", "TASK_BAG_LIST", "TASK_SELL_COUNT", "START_MENU_LIST", "TASK_OPTIONS") and em >> 24 in (2, 8)
             continue
         assert fr >> 24 in (2, 3, 8), name
         assert em is None or (em >> 24 == fr >> 24 and em != fr), name
