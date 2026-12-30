@@ -74,7 +74,7 @@ NEW_GAME = ("PalletTown",)
 if R.name == "emerald":
     from .entry_emerald import AVOID, DRILLS, EVOLVES_AT, FLOORS, FLOORS_FOR, HELPERS, LEAGUE_PLAN, LINES, NAMES, NEW_GAME, PLANS, SEATS, SPOTS, SUPPORT  # noqa: F811
     from .entry_emerald import TM_FOR as _TM_HOENN
-    from .entry_emerald import BEHIND, LEAGUE_FLOORS, RAISERS, TM_PLAN, TM_PLAN_FROM
+    from .entry_emerald import BEHIND, LEAGUE_FLOORS, GYM_TMS, RAISERS, TM_PLAN, TM_PLAN_FROM
     SMALL, DRILL = PLANS, ""
 
 WANT: tuple = ()           # 이 판이 모을 계열 (비어 있으면 꺼짐)
@@ -98,6 +98,14 @@ def tm_table(st) -> tuple | None:
     from .story_emerald import STAGES, current
     start = next(i for i, s in enumerate(STAGES) if s.key == TM_PLAN_FROM)
     return TM_PLAN[team_no()] if current(st)[0] >= start else None
+
+
+def gym_tms(st) -> tuple:
+    """다음 관장을 앞두고 이 팀이 먼저 배울 기술머신 (entry_emerald.GYM_TMS)"""
+    if R.name != "emerald" or not small():
+        return ()
+    got = st.badges or ()
+    return next((row for (team, have, need), row in GYM_TMS.items() if team == team_no() and have in got and need not in got), ())
 
 
 def floor_of(m, stage: str) -> int:

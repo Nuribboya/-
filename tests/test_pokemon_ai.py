@@ -16466,11 +16466,17 @@ print(plan(3, [manectric("BITE", "THUNDER", "QUICK ATTACK", "THUNDER WAVE")], ["
 print(plan(3, [manectric("BITE", "THUNDER", "QUICK ATTACK")], ["TM24"])[1][:2], plan(3, [manectric("BITE", "THUNDER", "THUNDERBOLT", "FACADE")], ["TM24"]))
 entry_plan.WANT = entry_plan.SMALL[4]
 print([entry_plan.tm_table(st("Route119")) for s.current in [lambda x: (5, s.STAGES[5])]], entry_plan.team_no())
+# 피드백 22:37 (game2): 은송 앞에서 번치코가 비행에 센 기술 없이 55%. 가방의 암석봉인을 객기 자리에
+entry_plan.WANT = entry_plan.SMALL[2]; five = ["Stone", "Knuckle", "Dynamo", "Heat", "Balance"]
+def bird(badges, *moves):
+    x = st("Route120", party=[real("BLAZIKEN", 40, *moves)], badges=badges, story={**done, "petalburg_gym": 9}, bag={"TMs & HMs": [("TM39", 1)]})
+    a.__dict__.pop("_tm_banned", None); return entry_plan.gym_tms(x) != (), a._tm_to_teach(x), (a._tm_choice or (0,) * 6)[4]
+print(bird(five, "OVERHEAT", "FACADE", "DOUBLE KICK", "BLAZE KICK"), bird(five, "OVERHEAT", "ROCK TOMB", "DOUBLE KICK", "BLAZE KICK")[1:2], bird(five + ["Feather"], "OVERHEAT", "FACADE", "DOUBLE KICK", "BLAZE KICK")[0])
 """)
     assert out == ["('', None)", "('EARTHQUAKE', (1, 3, 'EARTHQUAKE for FLYGON (for the Elite Four, replaces DIG)'))",
                    "('THUNDERBOLT', (0, 3, 'THUNDERBOLT for MANECTRIC (for the Elite Four, replaces FACADE)'))",
                    "('THUNDERBOLT', (0, 3, 'THUNDERBOLT for MANECTRIC (for the Elite Four, replaces THUNDER WAVE)'))",
-                   "(0, None) ('', None)", "[None] 4"], out
+                   "(0, None) ('', None)", "[None] 4", "(True, 'ROCK TOMB', 1) ('',) False"], out
 
 
 def test_emerald_picks_up_earthquake_before_kyogre_wakes():

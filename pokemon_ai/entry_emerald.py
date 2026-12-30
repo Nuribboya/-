@@ -156,6 +156,9 @@ TM_PLAN = {1: (("TM31", F["HARIYAMA"], "SMELLING SALT"),),
            2: (("TM24", F["MANECTRIC"], "FACADE"), ("TM26", F["FLYGON"], "DIG"), ("TM31", F["BLAZIKEN"], "QUICK ATTACK")),
            3: (("TM24", F["MANECTRIC"], "FACADE"),), 4: ()}
 TM_PLAN_FROM = "kyogre"
+# 관장 하나를 앞두고 가르칠 것: (팀 번호, 이 배지가 있고, 이 배지가 없을 때) -> (기술머신, 누가, 지울 기술). 은송 모의전 (게임2, 번치코 40):
+# 비행에 센 기술이 없어 55%, 가방에 남은 암석봉인을 객기 자리에 넣으면 79%. 팀 점수는 조금만 올라 자동 배치는 고르지 않는다
+GYM_TMS = {(2, "Balance", "Feather"): (("TM39", F["BLAZIKEN"], "FACADE"),)}
 NEW_GAME = ("InsideOfTruck", "LittlerootTown")
 
 # 스타팅 고르는 화면: 커서는 가운데 (아차모) 에서 시작한다 (pret starter_choose.c tStarterSelection = 1)
