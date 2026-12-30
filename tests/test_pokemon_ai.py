@@ -10507,6 +10507,53 @@ print([a._fast_text(st()) for _ in range(5)], g["keys"].count("START"))
     assert out == ["set the TEXT SPEED to FAST 2 field True 1"] * 3 + ["['', ''] []", "['', '', '', '', ''] 3"], out
 
 
+def test_a_run_can_be_restarted_from_afar(tmp_path):
+    """사용자: 너가 알아서 재시작해주면 안되냐 -> 새 버전을 받은 AI 가 자기 판을 한 번만 새 게임으로. 안 되면 옛 장면과 기록으로 돌아간다"""
+    out = _as_emerald(f"""
+import struct
+from pathlib import Path
+from types import SimpleNamespace as N
+from pokemon_ai import restart_run as r
+from pokemon_ai.rom import R
+SB2 = 0x02024A54
+order = {{"id": "run2_torchic", "until": 1000, "hours": (1, 12), "badges": 2}}
+class Bridge:
+    def __init__(self, works=True, saved=(0, 0, 0)): self.clock, self.works, self.saved, self.did, self.boot = (1, 38, 5), works, saved, [], 0
+    def press(self, keys, hold=6, wait=20):
+        self.did.append(keys)
+        if self.works: self.boot = 3
+    def wait(self, n):
+        if self.boot:
+            self.boot -= 1
+            if not self.boot: self.clock = self.saved
+    def u32(self, at): return 0 if self.boot else SB2
+    def read(self, at, n): return struct.pack("<HBB", *self.clock)
+    def save_state(self, k): self.did.append(f"save {{k}} {{self.clock[0]}}h")
+    def load_state(self, k): self.did.append(f"load {{k}}"); self.clock = (1, 38, 5)
+def go(name, b, st=None, now=500, **kw):
+    root = Path({str(tmp_path)!r}) / name; w = root / "game1"
+    if not root.exists():
+        w.mkdir(parents=True); (w / "NOTES.md").write_text("old"); (root / "feedback").mkdir()
+        (root / "feedback" / "beat_game1.json").write_text("{{}}"); (root / "feedback" / "beat_game2.json").write_text("{{}}")
+    st = st or N(in_intro=False, play_time="1:38:05", badges=[], game_clear=False)
+    said = r.run(b, N(state=lambda: st), w, order, now, nap=lambda s: None)
+    print(said.split(" |")[0][:75], "|", b.did, (w / "NOTES.md").exists(), sorted(str(p.relative_to(root)) for p in root.rglob("*.json*") if "queue" not in p.name and "lock" not in p.name), sep=" ")
+go("ok", Bridge()); go("ok", Bridge())
+go("dead", Bridge(works=False)); go("saved", Bridge(saved=(1, 2, 3)))
+def full(*a): raise PermissionError("in use")
+move, r.shutil.move = r.shutil.move, full; go("locked", Bridge()); r.shutil.move = move
+go("late", Bridge(), now=2000); go("mine", Bridge(), N(in_intro=False, play_time="0:12:05", badges=[], game_clear=False)); go("intro", Bridge(), N(in_intro=True))
+""")
+    out = [x for x in out if not x.startswith("[새 회차]")]
+    keys, kept = "A+B+SELECT+START", "['feedback/beat_game1.json', 'feedback/beat_game2.json']"
+    assert out[0] == (f"new game started, the old run is in old_runs/run2_torchic | ['save 7 1h', '{keys}', 'save 1 0h', 'save 2 0h', 'save 8 0h'] False "
+                      "['feedback/beat_game2.json', 'old_runs/run2_torchic/beat_game1.json', 'restart_run2_torchic_game1.json']"), out[0]
+    assert out[1].startswith(" | [] False"), out[1]
+    for line in out[2:5]:
+        assert line.startswith("not restarted, went back to the old run") and f"['save 7 1h', '{keys}', 'load 7'] True {kept}" in line, line
+    assert all(x.startswith(" | [] True") and "restart_run2_torchic_game1.json" in x for x in out[5:]) and len(out) == 8, out[5:]
+
+
 def test_start_all_begins_a_new_run_once_every_game_is_cleared():
     """사용자: 회차가 끝나면 START_ALL 만 눌러도 새 게임으로. 하나라도 덜 끝났으면 이어서 하고, 새 회차를 또 보관하지 않는다"""
     out = _as_emerald("""

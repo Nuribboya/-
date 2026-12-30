@@ -403,7 +403,7 @@ class Poster:
                     continue
                 seen[key] = now
             keep.append(x)
-        urgent = any(x.get("kind") == "crash" for x in keep)
+        urgent = any(x.get("kind") in ("crash", "restart") for x in keep)
         status_due = now - self.last_status >= (max(REST_STATUS, self.status_every) if self._all_rest() else self.status_every)
         if not urgent and now - self.last_post < self.every:
             return False

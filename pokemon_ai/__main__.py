@@ -336,6 +336,8 @@ def cmd_play(args, argv) -> int:
     make_agent = _agent_maker(args, bridge)
     if make_agent is None:
         return 1
+    from . import restart_run
+    restart_run.run(bridge, FireRedMemory(bridge), Path(args.workdir))
     from .feedback import emulator_back
     emulator_back(Path(args.workdir).resolve().parent)  # 여기까지 왔으면 에뮬레이터에 연결된 상태
     restart = _play_runs(args, bridge, make_agent)
