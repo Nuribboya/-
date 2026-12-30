@@ -15019,9 +15019,17 @@ a._walk_reach, a.bridge = walk, N(press=press, wait=lambda n: None)
 print(s.current(m)[1].key, a._step_on(m), g.at, g.lock)
 def nothing(t): return True
 a._walk_reach = nothing; a._step_tries = {}; print([a._step_on(m) for _ in range(7)] == [""] * 7, a._step_tries)
+# 피드백 20:18 (game4): 굴뚝산 입구에서는 마적이 목록에 없다 -> 마적 앞까지 걷고, 보이면 go_to 에 맡긴다. 길의 트레이너는 실패로 세지 않는다
+m = st("MtChimney", 41, 63, badges=["Stone", "Knuckle", "Dynamo"], story={**done, "petalburg_gym": 2, "meteor": True})
+a.mem.reach = {(13, 7): ["UP"] * 60}
+def grunt(t): g.at, g.lock, g.a = t, 1, 0; return False
+def talk(b, hold=6, wait=0): m.in_battle = True
+a._walk_reach, a.bridge = grunt, N(press=talk, wait=lambda n: None); a._step_tries = {}; g.lock = 0
+print(s.current(m)[1].key, a._step_on(m), g.at, a._step_tries)
+m.in_battle, m.nearby, g.at = False, ["Maxie at x=13, y=6 (1 UP)"], None; print(a._step_on(m) == "", g.at)
 """)
     assert out == ["[False, False, True, True, True, False, False]", "[True, False, True]", "meteor walked up and watched what happened (14, 18) 0",
-                   "True {'MeteorFalls_1F_1R': 5}"], out
+                   "True {'MeteorFalls_1F_1R': 5}", "chimney walked up and watched what happened (13, 7) {'MtChimney': 0}", "True None"], out
 
 
 def test_emerald_brawly_waits_until_the_way_to_norman():

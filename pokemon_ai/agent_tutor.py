@@ -165,6 +165,8 @@ class TutorMixin(HoennHands):
         tile = next((t for t in tiles if t in reach), None)
         if where == "JaggedPass" and st.story.get("jagged") != 1:
             return ""                                       # 2 = 입구가 이미 열렸다
+        if where == "MtChimney" and any(str(line).startswith("Maxie") for line in st.nearby):
+            return ""                                       # 이미 보인다: go_to Maxie
         if where == "MossdeepCity" and st.story.get("mossdeep") != 1:
             return ""                                       # 2 = 마그마단이 우주센터로 들어갔다
         if st.map_name != where or tile is None or self._spent(where, 5) or guide._hurt(st):
@@ -172,12 +174,14 @@ class TutorMixin(HoennHands):
         self._count(where)
         there = self._walk_reach(tile)
         self.bridge.wait(30)
-        if not there and self.mem.state().in_battle:
-            self._count(where, -1)                             # 먼 길에서 야생을 만난 것은 실패로 세지 않는다
-        if not self._locked():
-            return ""
         in_battle = lambda: self.mem.state().in_battle
-        self._press_while_not(lambda: not self._locked() or in_battle(), ("A",), 200)
+        locked = self._locked()
+        if locked:
+            self._press_while_not(lambda: not self._locked() or in_battle(), ("A",), 200)
+        if not there and in_battle():
+            self._count(where, -1)                             # 먼 길에서 야생이나 트레이너를 만난 것은 실패로 세지 않는다
+        if not locked:
+            return ""
         return "walked up and watched what happened" if there or in_battle() else "met someone on the way"
 
     def _tell_wallace(self, st) -> str:
