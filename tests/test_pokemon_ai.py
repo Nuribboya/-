@@ -18141,7 +18141,8 @@ print(rest, a._ahead_report())
 
 
 def test_look_ahead_also_fights_leaders_and_rivals():
-    """2회차: 관장과 라이벌도 내다본다. 가진 약의 평균과 상대의 약한 약으로 셈하고, 조각과 X 도구는 사천왕에게 남긴다. 제자와 2:2 는 전처럼"""
+    """2회차: 관장과 라이벌도 내다본다. 가진 약의 평균과 상대의 약한 약으로 셈하고, 조각과 X 도구는 사천왕에게 남긴다. 약한 제자와 2:2 는 전처럼.
+    피드백 21:42 (game4): 종길의 제자 (쟝고 26, 우리는 33) 에게 전멸했다 -> 레벨이 비슷한 제자도 내다본다"""
     out = _as_emerald(_ARENA + """
 entry_plan.WANT = entry_plan.SMALL[4]
 def at(where, trainer, bag, items=(22, 22, 0, 0), how="trainer"):
@@ -18156,13 +18157,15 @@ bag = [("POTION", 6), ("SUPER POTION", 2), ("ORAN BERRY", 3), ("REVIVE", 3), ("X
 g = at("MauvilleCity_Gym", 267, bag); b = a._ahead_duel(g.state())
 print(a._looks_ahead(g.state()), b.pots, b.HEAL, b.revives, b.boosts, b.foe_items, b.foe_heal, a._ahead_potion(g.state()))
 for where, who, how in (("Route110", 530, "trainer"), ("MauvilleCity_Gym", 191, "trainer"), ("MossdeepCity_Gym", 271, "trainer, double"), ("Route110", 530, "wild")):
-    print(a._looks_ahead(at(where, who, bag, how=how).state()), end=" ")
-print()
+    m = at(where, who, bag, how=how).state(); m.battle_enemy.level = 26
+    top = max(x.level for x in m.party); print(a._looks_ahead(m), end=" ")
+m = at("PetalburgCity_Gym", 191, bag).state(); m.battle_enemy.level = top - 7; print(a._looks_ahead(m), end=" ")
+m.map_name = "Route110"; print(a._looks_ahead(m))
 g = at("MauvilleCity_Gym", 267, []); b = a._ahead_duel(g.state()); print(b.pots, b.HEAL)
 a.AHEAD_SECONDS = .3; said = a.do_fight("BEST"); print("times ahead" in said, "last failure" in a._ahead_report(), a.did[-1] in SWAMPERT[4] or "party" in a.did)
 entry_plan.WANT = (); print(a._looks_ahead(g.state()))
 """)
-    assert out == ["True 8 27 0 {} 2 50 SUPER POTION", "True False False False ", "0 200", "True False True", "False"], out
+    assert out == ["True 8 27 0 {} 2 50 SUPER POTION", "True False False False True False", "0 200", "True False True", "False"], out
 
 
 def test_look_ahead_presses_what_it_chose():

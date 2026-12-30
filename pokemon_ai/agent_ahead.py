@@ -33,10 +33,14 @@ class AheadMixin:
 
     @staticmethod
     def _big_battle(st) -> bool:
-        """사천왕 말고도 내다볼 배틀: 관장, 라이벌, 마적과 아강 (체육관의 제자는 아니다). 모의전: 같은 레벨에서 110번도로 라이벌 22 -> 87%,
+        """사천왕 말고도 내다볼 배틀: 관장, 라이벌, 마적과 아강, 레벨이 비슷한 체육관 제자. 모의전: 같은 레벨에서 110번도로 라이벌 22 -> 87%,
         은송 20 -> 80%, 민지 (늪짱이 팀) 60 -> 91%"""
         who = getattr(st, "foe_trainer", 0)
-        return R.name == "emerald" and entry_plan.small() and (who in STRONG_TRAINERS or 265 <= who <= 272) and not in_league(getattr(st, "map_name", ""))
+        # 피드백 21:42 (game4): 종길의 제자 (쟝고 26, 칼춤과 베어가르기) 에게 전멸해 $9258 을 잃었다. 규칙 43%, 내다보기 100%
+        # -> 가장 센 포켓몬보다 8레벨 넘게 낮지 않은 제자면 내다본다 (약한 제자는 키우는 포켓몬이 싸우게 둔다)
+        foe, where = getattr(st, "battle_enemy", None), str(getattr(st, "map_name", ""))
+        pupil = in_gym(where) and foe is not None and foe.level >= max((m.level for m in st.party), default=100) - 8
+        return R.name == "emerald" and entry_plan.small() and (who in STRONG_TRAINERS or 265 <= who <= 272 or pupil) and not in_league(where)
 
     # ---- 장면을 옮기기 ----
     def _ahead_duel(self, st):
