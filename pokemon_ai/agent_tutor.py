@@ -306,6 +306,9 @@ class TutorMixin(HoennHands):
             return ""
         from .story_emerald import LEAGUE_HALL, LEAGUE_ROOMS, current
         st = self.mem.state()
+        if st.map_name == "Route101" and not st.party:
+            # 피드백 16:29 (2회차, 네 판 모두): 털보박사의 가방에 말을 건 뒤 A 로 넘기다가 가운데의 아차모를 골라 버렸다
+            return f" {done}." if (done := self._take_starter()) else ""
         if (st.map_name.endswith("_PokemonCenter_1F") or st.map_name in NURSES) and not st.in_battle \
                 and (st.x, st.y) == NURSES.get(st.map_name, NURSE):
             # 피드백 15:11 (game4): 회복 한 번에 'go_to Nurse' 를 세 번, 나가는 길에도 대사가 남아 있었다 (한 번 생각에 10초)

@@ -492,7 +492,7 @@ class Duel:
         j = self._foe_switch()
         if j is not None:
             return "switch", j
-        if self.foe_items and f.hp < f.c.max_hp // 4 and (self.foe_items == self.foe_max or sum(m.hp > 0 for m in self.foes) <= self.foe_items + 1):
+        if self.foe_items and (f.hp < f.c.max_hp // 4 or f.c.max_hp - f.hp > self.foe_heal) and (self.foe_items == self.foe_max or sum(m.hp > 0 for m in self.foes) <= self.foe_items + 1):
             return ("item",)
         return "move", Think(self, f, self.u).pick(self.flags)
 
@@ -731,8 +731,8 @@ class Duel:
         elif eff == "ATTRACT":
             if {u.c.sex, t.c.sex} == {"M", "F"} and t.c.trait != "OBLIVIOUS":
                 t.v["love"] = 1
-        elif eff in ("CONFUSE", "SWAGGER", "FLATTER"):
-            if eff != "CONFUSE":
+        elif eff in ("CONFUSE", "TEETER_DANCE", "SWAGGER", "FLATTER"):
+            if eff in ("SWAGGER", "FLATTER"):
                 self.stat(t, 1 if eff == "SWAGGER" else 4, 2 if eff == "SWAGGER" else 1)
             self._confuse(t)
         elif eff in ("WILL_O_WISP", "TOXIC", "SLEEP", "POISON"):
@@ -804,8 +804,8 @@ class Duel:
             if m.hp > 0 and v.get("curse"):
                 self.hurt(m, most // 4)
             if m.hp > 0:
-                if m.hold == "SITRUS" and m.hp <= most // 2:
-                    m.heal(30)
+                if m.hold in ("SITRUS", "ORAN") and m.hp <= most // 2:
+                    m.heal(30 if m.hold == "SITRUS" else 10)
                     m.hold = ""
                 elif m.hold == "LEFTOVERS":
                     m.heal(max(1, most // 16))

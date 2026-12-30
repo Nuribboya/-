@@ -15010,6 +15010,36 @@ print(heals("SootopolisCity_Gym_1F", "ALTARIA"), heals("SootopolisCity_Gym_1F", 
     assert out == ["30 0 0"], out
 
 
+def test_emerald_takes_the_planned_starter_after_go_to_opened_the_bag():
+    """피드백 16:29 (2회차): go_to 가 털보박사의 가방에 말을 건 뒤 장면을 A 로 넘기다가 네 판 모두 가운데의 아차모를 골랐다"""
+    out = _as_emerald("""
+from types import SimpleNamespace as N
+from pokemon_ai import agent, guide
+from pokemon_ai.rom import R
+def run(want):
+    g = dict(at=1, step="opening", wait=3, got="")
+    guide.STARTER = want
+    a = object.__new__(agent.Agent); a._begin_plan = lambda st=None: None
+    def press(b, hold=6, wait=0):                                  # pret starter_choose.c
+        if g["step"] == "opening":
+            g["wait"] -= 1
+            if g["wait"] <= 0: g["step"] = "choose"
+        elif g["step"] == "choose":
+            if b == "A": g["step"] = "sure"
+            else: g["at"] = max(0, min(2, g["at"] + {"LEFT": -1, "RIGHT": 1}.get(b, 0)))
+        elif g["step"] == "sure":
+            if b == "A": g["got"], g["step"] = ("TREECKO", "TORCHIC", "MUDKIP")[g["at"]], "battle"
+            elif b == "B": g["step"] = "choose"
+    a.bridge = N(press=press, wait=lambda n: None)
+    a._cb2 = lambda: R.CB2_STARTER if g["step"] in ("choose", "sure", "opening") else 0
+    task = lambda: (R.TASK_STARTER | 1).to_bytes(4, "little") + bytes([g["step"] == "choose", 0, 0, 0, g["at"], 0])
+    a.mem = N(u8=lambda at: 1, state=lambda: N(map_name="Route101", party=[], in_battle=g["step"] == "battle", x=7, y=14), r=N(read=lambda at, n: task().ljust(n, bytes(1))))
+    print(a._hear_scene(), "|", g["got"], g["step"])
+for want in ("TREECKO", "TORCHIC", "MUDKIP"): run(want)
+""")
+    assert out == [f" chose {n}. | {n} battle" for n in ("TREECKO", "TORCHIC", "MUDKIP")], out
+
+
 def test_emerald_story_scenes_are_read_to_the_end():
     """피드백(game1, 해양박물관): 'go_to Captain Stern' 한 번에 글 한 장씩 넘겨 장면 하나에 30분"""
     out = _as_emerald("""
