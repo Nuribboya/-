@@ -275,11 +275,16 @@ class ItemsMixin:
             self._skip_battle_heal = True
             return "The last potion did not raise HP, so you fight this turn: " + self.do_fight("BEST")
         self._last_heal = (foe_key, me.species_id, me.hp) if me is not None else None
-        i, name, before = self._pick_healer(healers, item, me)
-        hp0 = me.hp if me else 0
         if double and "move" in (self._ctrl_screen(0), self._ctrl_screen(2)):
             self.bridge.press("B", hold=6, wait=20)      # 기술 목록 -> 행동 메뉴 (2:2 의 _battle_menu_reset 은 B 를 안 누른다)
-        self._open_bag_item("Items", i, len(items))
+        return self._use_healer(st, self._pick_healer(healers, item, me), seat, foe_key)
+
+    def _use_healer(self, st, healer: tuple, seat: int, foe_key) -> str:
+        """배틀 가방에서 약을 골라 seat 자리 (0 = 첫 칸, 지금 싸우는 포켓몬) 에 쓰고, 정말 들어갔는지 본다"""
+        i, name, before = healer
+        me = st.battle_player
+        hp0 = me.hp if me else 0
+        self._open_bag_item("Items", i, len(st.bag.get("Items", [])))
         # 피드백(game3, 독수): 'heal BEST' 세 번에 SUPER POTION 이 하나도 안 줄고 전멸. 가방에서 연 파티 화면은 커서를 지난번
         # 자리에 남겨서 (keepCursorPos) 체력이 가득하거나 쓰러진 다른 포켓몬에게 씀 -> 첫 칸으로 맞춘 뒤 고른다
         self._party_open(wait=True)

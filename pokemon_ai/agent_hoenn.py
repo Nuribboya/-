@@ -7,9 +7,8 @@ src/{wallclock,starter_choose,main_menu,naming_screen}.c
 
 from __future__ import annotations
 
-from types import SimpleNamespace
-
 from .agent_common import *  # noqa: F401,F403
+from .agent_hoenn_rooms import RoomsMixin
 from .agent_tutor import TutorMixin
 from .rom import R
 
@@ -19,29 +18,10 @@ BAG_SPOTS = (((8, 14), "LEFT"), ((7, 15), "UP"))      # 가방 (7,14) 옆. 위 (
 TRUCK = "InsideOfTruck"
 
 
-class HoennMixin(TutorMixin):
+class HoennMixin(RoomsMixin, TutorMixin):
     def _story_var(self, name: str) -> int:
         from .story_emerald import VARS
         return self.mem.var(self.mem.u32(R.SAVE_BLOCK1_PTR), VARS[name])
-
-    def _press_while_not(self, done, keys: tuple, limit: int, wait: int = 30) -> bool:
-        for i in range(limit):
-            if done():
-                return True
-            self.bridge.press(keys[i % len(keys)], hold=6, wait=wait)
-        return done()
-
-    def _held(self) -> bool:
-        """대사나 연출이 붙잡고 있는지. 문을 지나는 짧은 잠김은 아니다 (0.7초 사이를 두고 세 번 본다)"""
-        for k in range(3):
-            if not self.mem.u8(R.FIELD_LOCKED):
-                return False
-            if k < 2:
-                self.bridge.wait(20)
-        return True
-
-    def _here(self) -> str:
-        return map_name(*self._position()[:2])
 
     def _new_hoenn_game(self) -> bool:
         """타이틀에서 새 게임을 시작해 트럭까지. 이름 칸에서는 START 가 OK 로 간다: 비워 두면 게임이 고른 이름이 된다"""
@@ -50,6 +30,11 @@ class HoennMixin(TutorMixin):
             return 0x02000000 <= sb1 < 0x02040000 and (self._here() == TRUCK or not self.mem.state().in_intro)
         return self._press_while_not(done, ("A", "START", "START"), 1200, 24)
 
+    # 도감을 받은 뒤의 장면들. 위에서부터 물어보고, 처음으로 무언가 한 것에서 멈춘다: 나는 것과 배는 맨 뒤 (이 맵에서 할 일이 먼저)
+    SCENES = ("_petalburg_door", "_rest_in_bed", "_show_kecleon", "_meet_stern", "_take_share", "_hold_share", "_mossdeep_gym", "_ice_floor",
+              "_steven_scene", "_tell_wallace", "_free_wallace", "_wattson_favor", "_tutor_stop", "_step_on", "_push_boulders",
+              "_dive_through", "_drop_through", "_fly_ahead", "_ride")
+
     def _hoenn_scene(self, st) -> str:
         """지금 장면이 정해진 순서로만 넘어가는 곳이면 끝까지 넘긴다. 한 일 (없으면 '')"""
         if R.name != "emerald" or st.in_intro:
@@ -57,23 +42,26 @@ class HoennMixin(TutorMixin):
         gym = st.story.get("petalburg_gym")
         # 민진의 포획 장면 (체육관 -> 102번도로 배틀 -> 체육관): 배틀도 정해진 대로만 흘러가니 A 만 누른다. 1 = 하는 중, 2 = 끝
         if gym == 1 or (gym == 0 and st.map_name == "PetalburgCity_Gym" and self._held()):
-            ok = self._press_while_not(lambda: self._story_var("petalburg_gym") >= 2 and not self.mem.u8(R.FIELD_LOCKED), ("A",), 500)
+            ok = self._press_while_not(lambda: self._story_var("petalburg_gym") >= 2 and not self._locked(), ("A",), 500)
             return "met Dad and helped Wally catch a Ralts" if ok else ""
         if st.in_battle:
             return ""
         if st.map_name == "LittlerootTown_ProfessorBirchsLab" and st.story.get("lab") != 2 and self._held():
             # 피드백(game1/4): 도감과 몬스터볼을 받는 긴 대사를 한 번에 A 하나씩 (한 번 생각에 14초) 넘겼다
-            ok = self._press_while_not(lambda: not self.mem.u8(R.FIELD_LOCKED), ("A",), 120)
+            ok = self._read_on(120)
             return "listened to everyone in the lab" if ok else ""
         if st.map_name == "RustboroCity" and st.story.get("rustboro") == 6:
             return self._pokenav_lesson()
         if st.map_name == "RustboroCity_DevonCorp_3F" and self._held():
             # 피드백(game1/3): 사장에게 데려가는 연출 중에 '길이 막혔다'며 걷기만 되풀이했다
-            ok = self._press_while_not(lambda: not self.mem.u8(R.FIELD_LOCKED), ("A",), 150)
+            ok = self._read_on(150)
             return "listened to Mr. Stone" if ok else ""
         if st.story.get("pokedex"):
-            return self._petalburg_door(st) or self._rest_in_bed(st) or self._show_kecleon(st) or self._meet_stern(st) or self._take_share(st) or self._hold_share(st) or self._mossdeep_gym(st) or self._ice_floor(st) or self._steven_scene(st) or self._tell_wallace(st) \
-                or self._free_wallace(st) or self._wattson_favor(st) or self._tutor_stop(st) or self._step_on(st) or self._push_boulders(st) or self._dive_through(st) or self._drop_through(st) or self._fly_ahead(st) or self._ride(st)
+            return next((done for scene in self.SCENES if (done := getattr(self, scene)(st))), "")
+        return self._opening_scene(st)
+
+    def _opening_scene(self, st) -> str:
+        """도감을 받기 전: 트럭, 엄마, 방 시계, 스타팅"""
         here, s = st.map_name, st.story
         intro = s.get("intro", 0)
         if here == TRUCK:
@@ -116,19 +104,11 @@ class HoennMixin(TutorMixin):
             return "A"
         return self._choice_key(3)
 
-    def _choice_key(self, want: int) -> str:
-        """고르는 메뉴가 떠 있으면 want 번째로 가는 키 (거기 있으면 A), 아니면 대사를 넘기는 A"""
-        tasks = self.mem.r.read(R.TASKS, 0x28 * 16)
-        if any(tasks[k + 4] and int.from_bytes(tasks[k:k + 4], "little") & ~1 == R.TASK_MULTICHOICE for k in range(0, len(tasks), 0x28)):
-            at = self.mem.u8(R.MENU + 2)
-            return "A" if at == want else "DOWN" if at < want else "UP"
-        return "A"
-
     def _pokenav_lesson(self) -> str:
         """금탄시티 데봉 앞: 연구원이 MATCH CALL 을 넣어 주고 POKeNAV 를 열어 사장에게 전화하라고 한다.
         피드백(game1/4): 메뉴 커서가 POKeDEX 에서 시작해 A 도 B 도 '포켓내비를 골라 줘' 로 끝없이 되돌아갔다 (POKeNAV 는 4번째)"""
         for _ in range(250):
-            if self._story_var("rustboro") != 6 and not self.mem.u8(R.FIELD_LOCKED):
+            if self._story_var("rustboro") != 6 and not self._locked():
                 return "learned to use Match Call and phoned Mr. Stone"
             self.bridge.press(self._pokenav_key(), hold=6, wait=30)
         return ""
@@ -136,16 +116,13 @@ class HoennMixin(TutorMixin):
     def _ride(self, st) -> str:
         """안내가 배(브리니)나 케이블카를 타라고 할 때 탄다. pret multichoicedefault: 행선지 메뉴는 커서가 '그만둔다' 에서 시작해
         A 만 누르면 거절한다 -> 커서를 읽어 고른다. 예/아니오는 예에서 시작한다"""
-        from . import guide, world
-        rides = [e for e in world.world().get(st.map_name, ([], {}))[0] if e.how.startswith("ride: talk")]
+        rides = self._exits_by(st, "ride: talk")
         if not rides:
             return ""
         if self.__dict__.setdefault("_ride_fails", 0) >= 3:            # 세 번 안 되면 몇 번 모델에게 맡겼다가 다시 해 본다
             self._ride_fails = self._ride_fails + 1 if self._ride_fails < 10 else 0
             return ""
-        _i, stage = guide.current(st)
-        line = guide.now_line(stage.key, st) if stage else ""
-        to = next((e for e in rides if world.line(e) in line), None)       # 회복, 쇼핑, 이 섬의 훈련이 먼저면 줄에 배가 없다
+        to = self._told(st, rides)       # 회복, 쇼핑, 이 섬의 훈련이 먼저면 줄에 배가 없다
         # 피드백(game4 STUCK, 무로마을): 'train ARON Lv21 before this Gym: go_to person ... MR. BRINEY' 처럼 앞에 이유가 붙으면 배를 못 탔다
         if to is None:
             return ""
@@ -154,7 +131,7 @@ class HoennMixin(TutorMixin):
         # 두 마을 사이를 계속 오갔다 -> 커서를 읽어 고르고, 어디든 내리면 멈춘다
         want = 1 if st.map_name == "DewfordTown" and to.to == "Route109" else 0
         docks = {st.map_name, *(e.to for e in rides)}
-        locked = lambda: bool(self.mem.u8(R.FIELD_LOCKED))
+        locked = self._locked
         for _ in range(3):
             if not locked():
                 self.do_go_to(f"person at x={to.x}, y={to.y}")
@@ -178,7 +155,7 @@ class HoennMixin(TutorMixin):
         피드백(game4): 브리니가 집 안을 네모나게 돌아 (pret WALK_SEQUENCE) 도착해서 누른 A 가 허공에 눌렸다. 우리가 길에 서 있으면 앞에서 멈춘다"""
         from .firered import G_OBJECT_EVENTS, MAP_OFFSET, OBJECT_EVENT_COUNT, OBJECT_EVENT_SIZE as SIZE, gfx_name
         for _ in range(45):
-            if self.mem.u8(R.FIELD_LOCKED):
+            if self._locked():
                 return True
             x, y = self._position()[2:]
             raw, face = self.mem.r.read(G_OBJECT_EVENTS, SIZE * OBJECT_EVENT_COUNT), ""
@@ -192,32 +169,7 @@ class HoennMixin(TutorMixin):
             if self._facing() != face:
                 self.bridge.press(face, hold=4, wait=4)
             self.bridge.press("A", hold=4, wait=16)
-        return bool(self.mem.u8(R.FIELD_LOCKED))
-
-    def _petalburg_door(self, st) -> str:
-        """등화도시 체육관: 이긴 방의 다음 문을 연다 (문 앞에서 A, '들어가겠습니까?' 에 YES). 다쳤으면 먼저 나가서 회복한다"""
-        from . import guide, puzzles_emerald
-        if st.map_name != "PetalburgCity_Gym" or st.story.get("petalburg_gym") != 6 or guide._hurt(st):
-            return ""
-        door = puzzles_emerald.petalburg_door(st)
-        if not door or not self._walk_reach((door[0], door[1] + 1)):
-            return ""
-        self.bridge.press("UP", hold=6, wait=20)
-        room = puzzles_emerald.room(st)
-        moved = lambda: puzzles_emerald.room(SimpleNamespace(y=self._position()[3])) != room
-        return "went through the next door of the gym" if self._press_while_not(moved, ("A",), 14, 50) else ""
-
-    def _walk_reach(self, spot: tuple) -> bool:
-        """이 칸까지 걷는다 (mem.state 가 계산해 둔 길)"""
-        for _ in range(3):
-            if tuple(self._position()[2:]) == spot:
-                return True
-            self.mem.state()
-            path = (getattr(self.mem, "reach", None) or {}).get(spot)
-            if path is None:
-                return False
-            self._walk_path(path)
-        return tuple(self._position()[2:]) == spot
+        return self._locked()
 
     def _set_clock(self, here: str) -> str:
         """벽시계. '이 시간이 맞나요?' 의 커서가 NO 에서 시작해 (wallclock.c CreateYesNoMenu(.., 1)) A 만 누르면 끝없이 되돌아간다"""
@@ -227,7 +179,7 @@ class HoennMixin(TutorMixin):
         done = lambda: self._story_var("intro") >= 6
         if not self._press_while_not(done, ("A", "UP"), 120):
             return ""
-        self._press_while_not(lambda: not self.mem.u8(R.FIELD_LOCKED), ("A",), 30)      # 엄마가 올라와서 하는 말
+        self._read_on(30)      # 엄마가 올라와서 하는 말
         return "set the clock on the wall"
 
     def _starter_cursor(self) -> int | None:
@@ -243,7 +195,7 @@ class HoennMixin(TutorMixin):
         self._begin_plan(self.mem.state())
         want = guide.STARTER if guide.STARTER in BALLS else "MUDKIP"
         opened = lambda: self._cb2() == CB2_STARTER
-        if not opened() and not self.mem.u8(R.FIELD_LOCKED):      # 피드백(game1): go_to 가 이미 가방에 A 를 눌러 화면이 열리는 중이었다
+        if not opened() and not self._locked():      # 피드백(game1): go_to 가 이미 가방에 A 를 눌러 화면이 열리는 중이었다
             face = next((f for spot, f in BAG_SPOTS if self._walk_reach(spot)), "")
             if not face:
                 return ""

@@ -616,29 +616,26 @@ def drop_errand(st) -> str:
     return ""
 
 
-def now_line(stage_key: str, st) -> str:
-    """guide.now_line 과 같은 입력 (피드백 07:51, 네 판 모두: buy 가 'str' object has no attribute 'key' 로 실패)"""
-    from .bossbook import in_league
-    from .guide import _hurt
-    stage = next(s for s in STAGES if s.key == stage_key)
+def _heal_line(st) -> str:
+    """다친 팀이 회복하러 갈 곳"""
     here = st.map_name
-    # 사천왕의 방에서는 뒤의 문이 닫혀 돌아갈 수 없다: 방 사이의 회복은 agent_items._field_patch_up
-    hurt = not in_league(here) and (bool(_hurt(st)) or tired(st, stage) or scratched(st, stage) or stage.key == "flannery" and puzzles_emerald.burned(st))
-    if stage.key in ("norman", "flannery", "winona") and (line := puzzles_emerald.line(
-            st, stage.key, hurt or stage.key == "flannery" and bool(entry_plan.drill(st, stage.key)))):       # 더 키워야 하면 미로에서도 나온다
-        return line
-    if hurt:
-        if here != BED and here in _centers():
-            return "your team is hurt: go_to Nurse, press A and heal."
-        if here == BED:                      # 실제로 눕는 것은 agent_tutor._rest_in_bed
-            return "your team is hurt: go_to bed (top left corner of this room) and press A. It heals everyone for free."
-        centers = set(_centers())
-        # 피드백 08:22 (game2/3): 104번도로에서 다치자 아직 없는 배로 무로마을 센터에 가라고 해 빈 브리니 집을 드나들었다
-        # 피드백 16:20 (game2): 마적을 이긴 뒤 영치코가 기절한 채 산길로 내려가다 트레이너에게 전멸했다 ($7300 의 절반을 잃음)
-        # -> 많이 다쳤으면 굴뚝산에서는 트레이너가 없는 케이블카로 내려간다
-        top = here.startswith("MtChimney")
-        if back := way(st, centers, rides=False, skip=lambda e: top and e.to == "JaggedPass"):
-            return "your team is hurt, heal first: " + back
+    if here != BED and here in _centers():
+        return "your team is hurt: go_to Nurse, press A and heal."
+    if here == BED:                      # 실제로 눕는 것은 agent_tutor._rest_in_bed
+        return "your team is hurt: go_to bed (top left corner of this room) and press A. It heals everyone for free."
+    centers = set(_centers())
+    # 피드백 08:22 (game2/3): 104번도로에서 다치자 아직 없는 배로 무로마을 센터에 가라고 해 빈 브리니 집을 드나들었다
+    # 피드백 16:20 (game2): 마적을 이긴 뒤 영치코가 기절한 채 산길로 내려가다 트레이너에게 전멸했다 ($7300 의 절반을 잃음)
+    # -> 많이 다쳤으면 굴뚝산에서는 트레이너가 없는 케이블카로 내려간다
+    top = here.startswith("MtChimney")
+    if back := way(st, centers, rides=False, skip=lambda e: top and e.to == "JaggedPass"):
+        return "your team is hurt, heal first: " + back
+    return ""
+
+
+def _wake_line(st, stage) -> str:
+    """지면 깨어나는 곳이 가까운 마을이 되도록 센터에 한 번 들어가기"""
+    here = st.map_name
     # 피드백(game4): 잿빛시티 센터에 안 들러서, 라이벌에게 지고 무로마을에서 깨어나 배를 다시 탔다. 들어가기만 하면 깨어나는 곳이 바뀐다
     # 피드백 14:16 (game4): 보라시티 센터도 안 들러서, 암페어에게 지고 잿빛시티에서 깨어났다 -> 관장이 있는 마을마다
     town = "SlateportCity" if stage.key == "rival110" else stage.at[0].split("_")[0] if stage.key == "wally" or stage.key in entry_plan.FLOORS else ""
@@ -648,22 +645,13 @@ def now_line(stage_key: str, st) -> str:
     if stage.key != "league" and getattr(st, "heal_map", "") not in ("", here) and (center := f"{here}_PokemonCenter_1F") in world.world() \
             and (road := way(st, {center}, rides=False)) and " needs " not in road and "on the way" not in road:
         return f"{road} If you lose, you come back to this town."
-    if line := _shop_line(st):
-        return line
-    if line := lessons_emerald.line(st, way) or raisers_emerald.line(st, way):
-        return line
-    if stage.key == "league" and (line := _league_line(st)):
-        return line
-    if stage.key == "league" and cross_again(st):          # 나는 것은 agent_tutor._fly_ahead
-        there = "FLY to the south side of the city" if here == "EverGrandeCity" else way(st, {"EverGrandeCity"})
-        return f"beat the trainers in the south of Victory Road for money and EXP: {there}"
-    if stage.key == "starter" and (line := opening(st)):
-        return line
-    if stage.key == "starter" and here in stage.at:
-        from .entry_emerald import STARTER_KEYS
-        from .guide import STARTER
-        if keys := STARTER_KEYS.get(STARTER):
-            return f"go_to Professor Birch's bag on the ground and press A. Take {STARTER}: {keys}, then YES. Then win the battle."
+    return ""
+
+
+def _train_line(st, stage) -> str:
+    """잡을 포켓몬이 있거나 보스 전에 더 키워야 할 때"""
+    from .bossbook import in_league
+    here = st.map_name
     if entry_plan.hunting(st) and stage.key in entry_plan.SPOTS[here][1]:
         # 실제로 줄을 걷는 것은 agent_caves._hunt_job: go_to 를 부르면 먼저 풀숲을 돈다
         return f"{entry_plan.hunt_note(st)}. Use go_to {way(st, set(stage.at)).partition('go_to ')[2] or 'the next exit'}"
@@ -678,6 +666,12 @@ def now_line(stage_key: str, st) -> str:
         far = stage.key == "league" and here != LEAGUE_HALL and (first or not (here == "EverGrandeCity" and st.y < LEAGUE_SOUTH))
         if road := way(st, {LEAGUE_HALL if far else spot[0]}, skip=lambda e: e.to == "JaggedPass" and e.land_y == 40):
             return f"{need}: {road}"
+    return ""
+
+
+def _scene_line(st, stage) -> str:
+    """이야기의 상태에 따라 할 일이 달라지는 자리"""
+    here = st.map_name
     if stage.key == "weather" and here in stage.at and any("at x=4, y=6 " in n for n in getattr(st, "nearby", None) or ()):
         # 피드백 16:24 (game2 STUCK): 'Shelly' 와 'scientist' 는 목록에 없는 이름이라 40번 동안 제자리였다 (안내의 첫 go_to 는 아직 없는 사람)
         return "go_to Team Aqua member at x=4, y=6 (Shelly, their leader) and press A to battle. Then the scientist thanks you."
@@ -695,6 +689,42 @@ def now_line(stage_key: str, st) -> str:
         return "go_to Juan and press A. He uses Water types: Electric and Grass moves are strong."
     if stage.key == "space" and st.map_name in stage.at and st.story.get("space_center", 0) >= 2:
         return "the three Team Magma members are beaten: go_to Steven and press A to battle Maxie at his side."
+    return ""
+
+
+def now_line(stage_key: str, st) -> str:
+    """guide.now_line 과 같은 입력 (피드백 07:51, 네 판 모두: buy 가 'str' object has no attribute 'key' 로 실패)"""
+    from .bossbook import in_league
+    from .guide import _hurt
+    stage = next(s for s in STAGES if s.key == stage_key)
+    here = st.map_name
+    # 사천왕의 방에서는 뒤의 문이 닫혀 돌아갈 수 없다: 방 사이의 회복은 agent_items._field_patch_up
+    hurt = not in_league(here) and (bool(_hurt(st)) or tired(st, stage) or scratched(st, stage) or stage.key == "flannery" and puzzles_emerald.burned(st))
+    if stage.key in ("norman", "flannery", "winona") and (line := puzzles_emerald.line(
+            st, stage.key, hurt or stage.key == "flannery" and bool(entry_plan.drill(st, stage.key)))):       # 더 키워야 하면 미로에서도 나온다
+        return line
+    if hurt and (line := _heal_line(st)):
+        return line
+    if line := _wake_line(st, stage):
+        return line
+    if line := _shop_line(st):
+        return line
+    if line := lessons_emerald.line(st, way) or raisers_emerald.line(st, way):
+        return line
+    if stage.key == "league" and (line := _league_line(st)):
+        return line
+    if stage.key == "league" and cross_again(st):          # 나는 것은 agent_tutor._fly_ahead
+        there = "FLY to the south side of the city" if here == "EverGrandeCity" else way(st, {"EverGrandeCity"})
+        return f"beat the trainers in the south of Victory Road for money and EXP: {there}"
+    if stage.key == "starter" and (line := opening(st)):
+        return line
+    if stage.key == "starter" and here in stage.at:
+        from .entry_emerald import STARTER_KEYS
+        from .guide import STARTER
+        if keys := STARTER_KEYS.get(STARTER):
+            return f"go_to Professor Birch's bag on the ground and press A. Take {STARTER}: {keys}, then YES. Then win the battle."
+    if line := _train_line(st, stage) or _scene_line(st, stage):
+        return line
     if stage.key in ROOM and (line := _room_way(st, stage)):
         return line
     if here in stage.at:

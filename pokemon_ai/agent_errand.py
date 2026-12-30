@@ -26,7 +26,7 @@ class ErrandMixin:
                 self.mem.state()
             if self._walk_reach(E.LOCK):
                 self.bridge.wait(30)
-                self._press_while_not(lambda: not self.mem.u8(R.FIELD_LOCKED), ("A",), 60)
+                self._read_on(60)
             if keep_on().get("new_mauville"):
                 said = "opened the locked door of New Mauville with the BASEMENT KEY"
         elif here == E.PLANT and state < 2:

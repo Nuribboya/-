@@ -683,7 +683,12 @@ class Duel:
             return
         if t.status == "FRZ" and s.type == "FIRE":
             t.status = ""
-        if not s.chance or trait == "SHIELD_DUST" or r() * 100 >= s.chance * (2 if u.c.trait == "SERENE_GRACE" else 1):
+        self._extra(u, t, eff, s)
+
+    def _extra(self, u, t, eff, s):
+        """맞힌 뒤의 부가 효과 (확률)"""
+        trait = t.c.trait
+        if not s.chance or trait == "SHIELD_DUST" or self.rng.random() * 100 >= s.chance * (2 if u.c.trait == "SERENE_GRACE" else 1):
             return
         what = _AIL.get(eff)
         if what:
@@ -741,18 +746,6 @@ class Duel:
         elif eff in _LESS:
             if t.c.trait not in CLEAR:
                 self.stat(t, *_LESS[eff])
-        elif eff == "TAUNT":
-            t.v["taunt"] = 2
-        elif eff == "TORMENT":
-            t.v["torment"] = 1
-        elif eff == "MEAN_LOOK":
-            t.v["trap"] = 1
-        elif eff == "YAWN":
-            if not t.status:
-                t.v["yawn"] = 2
-        elif eff == "ENCORE":
-            if t.v.get("last") is not None and not t.v.get("encore"):
-                t.v["encore"] = [t.v["last"], self.rng.randint(3, 6)]
         elif eff == "HAZE":
             u.stages, t.stages = [6] * 8, [6] * 8
         elif eff == "BELLY_DRUM":
@@ -772,6 +765,23 @@ class Duel:
             others = [i for i, m in enumerate(side) if m.hp > 0 and m is not t]
             if others and t.c.trait != "SUCTION_CUPS":
                 self.enter(not us, self.rng.choice(others))
+        else:
+            self._bind(t, eff)
+
+    def _bind(self, t, eff):
+        """나와 있는 동안 상대를 묶는 기술"""
+        if eff == "TAUNT":
+            t.v["taunt"] = 2
+        elif eff == "TORMENT":
+            t.v["torment"] = 1
+        elif eff == "MEAN_LOOK":
+            t.v["trap"] = 1
+        elif eff == "YAWN":
+            if not t.status:
+                t.v["yawn"] = 2
+        elif eff == "ENCORE":
+            if t.v.get("last") is not None and not t.v.get("encore"):
+                t.v["encore"] = [t.v["last"], self.rng.randint(3, 6)]
 
     def end(self):
         """턴의 끝: 날씨, 씨뿌리기, 독, 화상, 지닌 열매"""
@@ -805,26 +815,7 @@ class Duel:
                     self.stat(m, 3, 1)
                 elif m.c.trait == "RAIN_DISH" and self.sky == "rain":
                     m.heal(max(1, most // 16))
-            if v.get("yawn"):
-                v["yawn"] -= 1
-                if not v["yawn"]:
-                    self.ail(m, "SLP")
-            if v.get("taunt"):
-                v["taunt"] -= 1
-            if v.get("disable"):
-                v["disable"][1] -= 1
-                if v["disable"][1] <= 0:
-                    v.pop("disable")
-            if v.get("encore"):
-                v["encore"][1] -= 1
-                if v["encore"][1] <= 0 or m.pp[v["encore"][0]] <= 0:
-                    v.pop("encore")
-            v.pop("shield", 0)
-            v.pop("flinch", 0)
-            if v.get("acted"):
-                v.pop("first", 0)
-            else:
-                v["acted"] = 1
+            self._tick(m)
         if self.sky_left:
             self.sky_left -= 1
             if not self.sky_left:
@@ -833,6 +824,30 @@ class Duel:
             self.screen[k] -= 1
             if not self.screen[k]:
                 self.screen.pop(k)
+
+    def _tick(self, m):
+        """턴이 끝날 때 줄어드는 것들"""
+        v = m.v
+        if v.get("yawn"):
+            v["yawn"] -= 1
+            if not v["yawn"]:
+                self.ail(m, "SLP")
+        if v.get("taunt"):
+            v["taunt"] -= 1
+        if v.get("disable"):
+            v["disable"][1] -= 1
+            if v["disable"][1] <= 0:
+                v.pop("disable")
+        if v.get("encore"):
+            v["encore"][1] -= 1
+            if v["encore"][1] <= 0 or m.pp[v["encore"][0]] <= 0:
+                v.pop("encore")
+        v.pop("shield", 0)
+        v.pop("flinch", 0)
+        if v.get("acted"):
+            v.pop("first", 0)
+        else:
+            v["acted"] = 1
 
     def step(self, mine=None):
         """한 턴. mine = 우리 행동 (없으면 act). 끝났으면 1 (이김) 이나 0, 아니면 None"""

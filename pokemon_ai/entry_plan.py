@@ -633,11 +633,34 @@ def _plant(st) -> str:
     return "pick up the THUNDERSTONE (it makes RAICHU): go_to Poke Ball at x=45, y=4 and press A."
 
 
+def _before_misty(st) -> str:
+    """회색시티에서 달맞이산까지: 살 것, 달의돌, 3번도로에서 잡을 포켓몬"""
+    from .guide import _hurt
+    here = st.map_name
+    if here in ("PewterCity", "PewterCity_Mart") and not (here == "PewterCity" and _hurt(st)):
+        return _mart_line(st, "PewterCity")
+    if here == "MtMoon_1F" and NIDORAN in WANT and not st.story.get("moon_stone"):
+        return "pick up the MOON STONE first (it makes NIDOKING): go_to Poke Ball at x=3, y=2 and press A."
+    if _left(st, "Route3") and _balls(st):
+        # 피드백(3회차 game1): 공격기 PP 가 떨어져 3번도로를 떠난 뒤, 회복하고 돌아오지 않고 그대로 달맞이산에 들어갔다
+        back = f"{_wild(_left(st, 'Route3'))} are still to be caught on Route 3"
+        tired = not _fit(st) or _hurt(st)
+        if here == "Route4_PokemonCenter_1F":
+            return ("go_to Nurse and press A through her text to heal." if tired else
+                    f"you are healed: leave with go_to Route4 ({back}).")
+        if here == "MtMoon_1F":
+            return f"{back}: go_to Route4 (the way you came in) first."
+        if here == "Route4" and st.x < 26:
+            return ("go_to Route4_PokemonCenter_1F and heal with the Nurse first." if tired else
+                    f"{back}: go_to SOUTH (Route 3).")
+    return ""
+
+
 def line(stage: str, st) -> str:
     """RIGHT NOW 안내를 대신할 한 줄 ('' = 원래 공략대로)"""
     if not WANT:
         return ""
-    from .guide import _exit_open, _flute_first, _hurt, _knows_cut
+    from .guide import _flute_first, _hurt, _knows_cut
     here = st.map_name
     if stage == "zapdos":
         return _plant(st)
@@ -676,23 +699,8 @@ def line(stage: str, st) -> str:
         return _surge(st)
     if stage in ("erika", "koga") and (side := _cave_trip(stage, st)):
         return side
-    if stage == "misty":
-        if here in ("PewterCity", "PewterCity_Mart") and not (here == "PewterCity" and _hurt(st)):
-            return _mart_line(st, "PewterCity")
-        if here == "MtMoon_1F" and NIDORAN in WANT and not st.story.get("moon_stone"):
-            return "pick up the MOON STONE first (it makes NIDOKING): go_to Poke Ball at x=3, y=2 and press A."
-        if _left(st, "Route3") and _balls(st):
-            # 피드백(3회차 game1): 공격기 PP 가 떨어져 3번도로를 떠난 뒤, 회복하고 돌아오지 않고 그대로 달맞이산에 들어갔다
-            back = f"{_wild(_left(st, 'Route3'))} are still to be caught on Route 3"
-            tired = not _fit(st) or _hurt(st)
-            if here == "Route4_PokemonCenter_1F":
-                return ("go_to Nurse and press A through her text to heal." if tired else
-                        f"you are healed: leave with go_to Route4 ({back}).")
-            if here == "MtMoon_1F":
-                return f"{back}: go_to Route4 (the way you came in) first."
-            if here == "Route4" and st.x < 26:
-                return ("go_to Route4_PokemonCenter_1F and heal with the Nurse first." if tired else
-                        f"{back}: go_to SOUTH (Route 3).")
+    if stage == "misty" and (text := _before_misty(st)):
+        return text
     if (stage in ("erika", "koga") and here in ("LavenderTown", "LavenderTown_Mart") and not _hurt(st)
             and not (stage == "koga" and _flute_first(st))):
         return _mart_line(st, "LavenderTown")

@@ -135,15 +135,6 @@ def out_of_attacks(mon) -> bool:
     return any(m.power for m in moves) and mon.hp > 0 and not any(m.power and m.pp > 0 for m in moves)
 
 
-def lead_out_of_attacks(state) -> bool:
-    """가장 센 포켓몬의 공격기 PP 가 바닥 (피드백 game1: VENUSAUR 가 SWEET SCENT 만 씀) -> 센터에서 회복해야 함"""
-    party = [m for m in getattr(state, "party", []) or [] if m.hp > 0]
-    if not party:
-        return False
-    top = max(m.level for m in party)
-    return any(out_of_attacks(m) for m in party if m.level == top)
-
-
 def lead_low_attacks(state, limit: int = 4) -> bool:
     """가장 센 포켓몬의 공격기 PP 합이 limit 이하 (피드백 game1/4: VINE WHIP 하나뿐인 VENUSAUR 가 터널/트레이너 앞에서
     PP 0 이 되어 GROWL 만 씀) -> 떨어지기 전에 센터로"""

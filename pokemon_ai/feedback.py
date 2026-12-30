@@ -19,7 +19,6 @@ import json
 import os
 import re
 import signal
-import subprocess
 import time
 import traceback
 import urllib.error
@@ -129,26 +128,13 @@ def write_beat(root: Path, game: str, **data) -> None:
 HUNG_AFTER, HUNG_SEEN, HUNG_AGAIN = 600.0, 120.0, 1800.0      # 초
 
 
-def _our_ai(pid: int, game: str) -> bool:
-    """이 번호의 프로세스가 정말 이 판의 AI 인지 (끝난 프로세스의 번호는 다른 프로그램이 다시 쓴다). 그 프로세스의 명령 줄만 본다"""
-    if os.name != "nt":
-        return False
-    try:
-        line = subprocess.run(["powershell", "-NoProfile", "-Command", f"(Get-CimInstance Win32_Process -Filter 'ProcessId={int(pid)}').CommandLine"],
-                              capture_output=True, text=True, errors="replace", timeout=40, creationflags=0x08000000).stdout or ""
-    except Exception:
-        return False
-    return "pokemon_ai" in line and " play " in line and game in line
-
-
 class Medic:
     """피드백 15:44 (에메랄드 game1): 프로세스는 살아 있는데 행동 하나에서 16분 넘게 멈췄다. 스스로는 업데이트도 못 받는다
     -> 피드백 프로그램이 끝내면 START_ALL 창 (autostart.OneWindow) 이 60초 뒤 새 코드로 다시 켠다"""
 
-    def __init__(self, root: Path, kill=None, ours=None) -> None:
+    def __init__(self, root: Path, kill=None) -> None:
         self.root, self.seen, self.done = Path(root), {}, {}
         self.kill = kill or (lambda pid: os.kill(pid, signal.SIGTERM))
-        self.ours = ours or _our_ai
 
     def look(self, now: float | None = None) -> list[str]:
         now, helped = now or time.time(), []
@@ -157,14 +143,6 @@ class Medic:
             try:
                 b = json.loads(p.read_text(encoding="utf-8"))
             except (OSError, ValueError):
-                continue
-            if b.get("cleared") and "version" not in b and b.get("pid") and game not in self.done:
-                # 2f4778d 까지는 클리어한 판의 AI 가 새 버전을 보지 않고 쉬었다 -> 한 번 다시 켠다 (박동이 없으니 우리 프로세스인지 확인하고)
-                self.done[game] = now
-                if self.ours(b["pid"], game):
-                    self.kill(b["pid"])
-                    record(self.root, "hang", game, minutes=0, doing="resting after the clear", did="restarted with the new version")
-                    helped.append(game)
                 continue
             since, doing = b.get("since", now), str(b.get("doing", ""))
             # 박동이 끊긴 프로세스 (pid 가 남의 것이 됐을 수 있다), 에뮬레이터를 기다리는 중, 로컬 모델을 기다리는 중은 건드리지 않는다

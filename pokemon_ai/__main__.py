@@ -568,27 +568,11 @@ def _watch_over(argv: list[str]) -> int:
         print("[업데이트] 새 코드로 다시 시작합니다...\n", flush=True)
 
 
-def _stacked(args) -> bool:
-    """예전 버전이 띄운 프로세스면 한 번만 True: 끝내면 겹겹이 기다리던 것이 모두 닫히고, 한 창 실행 (OneWindow) 이 1분 뒤 새로 켠다.
-    창을 따로 연 실행이나 새 버전의 한 창 실행 (POKEMON_AI_WINDOW) 이 켠 것이면 그냥 일한다"""
-    if os.environ.get("POKEMON_AI_WINDOW") or os.environ.get("PYTHONUNBUFFERED") != "1" or sys.stdout and sys.stdout.isatty():
-        return False
-    home = Path(args.workdir if args.cmd == "play" else args.root).resolve()
-    root, name = (home.parent, home.name) if args.cmd == "play" else (home, args.cmd)
-    try:
-        (root / "feedback").mkdir(parents=True, exist_ok=True)
-        open(root / "feedback" / f"unstacked_{name}", "x").close()
-    except OSError:                          # 이미 했다 (또는 적을 수 없다)
-        return False
-    print("[업데이트] 예전 버전이 남긴 프로그램을 닫습니다. 1분 뒤 저절로 다시 켜집니다.", flush=True)
-    return True
-
-
 def start() -> int:
     args = build_parser().parse_args()
     if args.cmd not in WATCHED or os.environ.get(CHILD):
         return main()
-    return 0 if _stacked(args) else _watch_over(sys.argv[1:])
+    return _watch_over(sys.argv[1:])
 
 
 if __name__ == "__main__":

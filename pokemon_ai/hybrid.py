@@ -293,6 +293,39 @@ def _from_obj(obj: dict) -> tuple[str, dict] | None:
     return None
 
 
+def _from_cut_json(text: str) -> tuple[str, tuple[str, dict] | None]:
+    """잘린 JSON 답: (생각 문장, 행동). 행동을 못 찾으면 parse_action 의 아래 단계가 생각 문장에서 찾는다"""
+    m = re.search(r'"thought"\s*:\s*"((?:[^"\\]|\\.)*)', text)
+    raw = text
+    if m:
+        text = m.group(1).strip()
+    for c in (raw + "}", raw + '"}', raw + '"]}'):  # 끝만 잘린 경우 닫아서 다시 시도
+        try:
+            o = json.loads(c)
+        except json.JSONDecodeError:
+            continue
+        if isinstance(o, dict) and (act := _from_obj(o)):
+            return text, act
+    # 끝까지 쓴 칸만 모은다: '{..., "tool": "fight", "target": "STRENGTH", "direction": "NONE", "steps": 0, "buttons'
+    after = raw[m.end():] if m else raw
+    got = dict(re.findall(r'"(tool|target|direction)"\s*:\s*"([^"]*)"', after))
+    if "target" in got or got.get("tool") in ("run", "catch"):
+        steps = re.search(r'"steps"\s*:\s*(\d+)\s*,', after)
+        if act := _from_obj({**got, "steps": int(steps.group(1)) if steps else 0, "thought": text}):
+            return text, act
+    mt = re.search(r'"tool"\s*:\s*"(walk|press_buttons)"', raw)
+    md = re.search(r'"direction"\s*:\s*"(UP|DOWN|LEFT|RIGHT)"', raw)
+    ms = re.search(r'"steps"\s*:\s*(\d+)', raw)
+    mb = re.search(r'"buttons"\s*:\s*\[([^\]]*)', raw)
+    if mt and mt.group(1) == "walk" and md:
+        return text, ("walk", {"direction": md.group(1), "steps": int(ms.group(1)) if ms else 1})
+    if mt and mt.group(1) == "press_buttons" and mb:
+        buttons = re.findall(r'"([A-Z]+)"', mb.group(1))
+        if buttons:
+            return text, ("press_buttons", {"buttons": buttons})
+    return text, None
+
+
 def parse_action(resp: dict) -> tuple[str, tuple[str, dict] | None]:
     """Ollama 응답에서 (시청자용 한 문장, (행동 이름, 인자)) 추출.
     순서: JSON 답(format 강제) -> 도구 호출 -> 글 속 JSON -> 글 속 영어 표현("press A", "walk down 3")."""
@@ -311,38 +344,9 @@ def parse_action(resp: dict) -> tuple[str, tuple[str, dict] | None]:
             return thought, act
         text = thought or text
     elif text.startswith("{"):
-        # 잘린 JSON: 자막에는 생각 문장만 남기고, 행동은 아래 단계에서 찾는다
-        m = re.search(r'"thought"\s*:\s*"((?:[^"\\]|\\.)*)', text)
-        raw = text
-        if m:
-            text = m.group(1).strip()
-        for c in (raw + "}", raw + '"}', raw + '"]}'):  # 끝만 잘린 경우 닫아서 다시 시도
-            try:
-                o = json.loads(c)
-            except json.JSONDecodeError:
-                continue
-            if isinstance(o, dict) and (act := _from_obj(o)):
-                return text, act
-        # 끝까지 쓴 칸만 모은다: '{..., "tool": "fight", "target": "STRENGTH", "direction": "NONE", "steps": 0, "buttons'
-        after = raw[m.end():] if m else raw
-        got = dict(re.findall(r'"(tool|target|direction)"\s*:\s*"([^"]*)"', after))
-        if "target" in got or got.get("tool") in ("run", "catch"):
-            steps = re.search(r'"steps"\s*:\s*(\d+)\s*,', after)
-            if act := _from_obj({**got, "steps": int(steps.group(1)) if steps else 0, "thought": text}):
-                return text, act
-        mt = re.search(r'"tool"\s*:\s*"(walk|press_buttons)"', raw)
-        md = re.search(r'"direction"\s*:\s*"(UP|DOWN|LEFT|RIGHT)"', raw)
-        ms = re.search(r'"steps"\s*:\s*(\d+)', raw)
-        mb = re.search(r'"buttons"\s*:\s*\[([^\]]*)', raw)
-        if mt and mt.group(1) == "walk" and md:
-            return text, ("walk", {"direction": md.group(1), "steps": int(ms.group(1)) if ms else 1})
-        if mt and mt.group(1) == "press_buttons" and mb:
-            buttons = re.findall(r'"([A-Z]+)"', mb.group(1))
-            if buttons:
-                return text, ("press_buttons", {"buttons": buttons})
-        if _NL_PRESS.search(text) or _NL_WALK.search(text):
-            raw_text = text  # 생각 문장 속 영어 표현으로 찾기
-            text = raw_text
+        text, act = _from_cut_json(text)
+        if act:
+            return text, act
 
     # 2) 도구 호출
     for call in msg.get("tool_calls") or []:

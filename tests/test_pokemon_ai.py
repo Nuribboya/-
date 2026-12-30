@@ -1594,14 +1594,10 @@ def test_a_frozen_game_is_restarted_but_a_waiting_one_is_not(tmp_path):
     assert "do_fight" in (fb.fdir(tmp_path) / "queue.jsonl").read_text(encoding="utf-8")
     old = fb.Medic(tmp_path, kill=killed.append)                    # 박동이 끊긴 프로세스는 건드리지 않는다 (pid 가 남의 것일 수 있다)
     assert [old.look(now + 1000 + s) for s in range(0, 200, 15)] == [[]] * 14 and len(killed) == 1
-    # 클리어하고 쉬는 판: 새 버전을 안 보던 옛 AI 만 한 번. 번호가 남의 것이 됐으면 그대로 둔다
+    # 클리어하고 쉬는 판은 그대로 둔다
     killed.clear()
-    for g, extra in (("game1", {}), ("game2", {"version": "abc"}), ("game3", {}), ("game4", {})):
-        fb.write_beat(tmp_path, g, cleared=True, doing="paused", **extra)
-    (fb.fdir(tmp_path) / "beat_game4.json").unlink()
-    medic = fb.Medic(tmp_path, kill=killed.append, ours=lambda pid, game: game == "game1")
-    assert medic.look(now + 9000) == ["game1"] and medic.look(now + 9015) == [] and killed == [os.getpid()]
-    assert not fb._our_ai(os.getpid(), "game1")
+    fb.write_beat(tmp_path, "game1", cleared=True, doing="paused", version="abc")
+    assert medic.look(now + 9000) == [] and not killed
 
 
 def test_heartbeat_tells_where_the_main_work_stopped(tmp_path, monkeypatch):
@@ -3463,10 +3459,10 @@ def test_no_attacks_left_and_nobody_else_runs_and_heals(tmp_path, monkeypatch):
     agent, bridge = _scripted_agent(tmp_path, monkeypatch, [st])
     out = agent.execute("fight", {"move": "BEST"})
     assert "RUN was chosen" in out and bridge.pressed[-3:] == ["DOWN", "RIGHT", "A"]
-    assert advisor.lead_out_of_attacks(st)
+    assert advisor.lead_low_attacks(st)
     assert any("no PP left for attacking" in t for t in advisor.overworld_tips(st))
     venu.moves[1].pp = 3
-    assert advisor.lead_low_attacks(st) and not advisor.lead_out_of_attacks(st)
+    assert advisor.lead_low_attacks(st)
 
 
 def test_runs_from_wild_pokemon_on_the_way_through_victory_road(tmp_path, monkeypatch, plan):
@@ -9731,14 +9727,10 @@ def test_updates_do_not_pile_up_programs(tmp_path, monkeypatch):
     monkeypatch.setattr(subprocess, "Popen", Busy)
     assert pm._watch_over(["play"]) == 0
     monkeypatch.undo()
-    # 진짜로 켜 본다: 예전 버전이 띄운 것이면 한 번 끝나고 (쌓인 것이 닫힌다), 다음부터는 일한다 (토큰이 없어 1 로 끝난다)
-    def run(**env):
-        base = {k: v for k, v in os.environ.items() if k not in ("PYTHONUNBUFFERED", "POKEMON_AI_WINDOW", pm.CHILD)}
-        r = subprocess.run([sys.executable, "-m", "pokemon_ai", "feedback", "--root", str(tmp_path / env.pop("at", "run"))], cwd=Path(pm.__file__).parents[1],
-                           env={**base, "PYTHONIOENCODING": "utf-8", **env}, capture_output=True, encoding="utf-8")
-        return r.returncode, "예전 버전이 남긴" in r.stdout, "피드백 설정이 없습니다" in r.stdout
-    assert run(PYTHONUNBUFFERED="1") == (0, True, False)
-    assert run(PYTHONUNBUFFERED="1") == run() == run(PYTHONUNBUFFERED="1", POKEMON_AI_WINDOW="1", at="other") == (1, False, True)
+    # 진짜로 켜 본다: 일하는 프로세스의 답 (토큰이 없어 1) 이 그대로 나온다
+    r = subprocess.run([sys.executable, "-m", "pokemon_ai", "feedback", "--root", str(tmp_path / "run")], cwd=Path(pm.__file__).parents[1],
+                       env={**{k: v for k, v in os.environ.items() if k != pm.CHILD}, "PYTHONIOENCODING": "utf-8"}, capture_output=True, encoding="utf-8")
+    assert r.returncode == 1 and "피드백 설정이 없습니다" in r.stdout
 
 
 def test_emulator_down_is_reported_once_until_it_is_back(tmp_path, monkeypatch):
@@ -16927,9 +16919,9 @@ print(heal(1, 120, 120), heal(1, 0, 120), heal(1, 0, 20), heal(3, 120, 120), hea
 """)
     assert out == ["True True False False False"], out
     import inspect
-    from pokemon_ai.agent_tutor import TutorMixin
+    from pokemon_ai.agent_hoenn_rooms import RoomsMixin
     assert any(b in "tate and liza" for b in __import__("pokemon_ai.agent_walk", fromlist=["x"]).WalkMixin.BOSSES)
-    assert '_lead_for("Tate and Liza")' in inspect.getsource(TutorMixin._mossdeep_gym)
+    assert '_lead_for("Tate and Liza")' in inspect.getsource(RoomsMixin._mossdeep_gym)
 
 
 _STEVEN = """

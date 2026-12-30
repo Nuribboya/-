@@ -277,7 +277,6 @@ class OneWindow:
         env = dict(os.environ)
         env["PYTHONIOENCODING"] = "utf-8"   # 한글/기호가 파이프에서 깨지거나 오류 나지 않게
         env["PYTHONUNBUFFERED"] = "1"       # 줄이 바로바로 보이게
-        env["POKEMON_AI_WINDOW"] = "1"      # __main__._stacked 참고
         return env
 
     def start(self, name: str, cmd: list[str]) -> None:
