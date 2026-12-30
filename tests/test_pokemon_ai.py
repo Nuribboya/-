@@ -18401,3 +18401,44 @@ print(pick([now(AGGRON, 60), SWAMPERT, ALTARIA], [WHISCASH], [("HYPER POTION", 9
     assert out[0] == "(('potion',), 1.0, ('potion',))" and out[1].startswith("(('move', ") and ", 1.0, " in out[1], out[:2]
     assert out[2] == "(('next', 1, 1), 1.0, ('next', 1, 1))" and out[3].startswith("(('send', 2), ") and out[4] == "True 1.0 True", out[2:]
     assert out[5].startswith("(('move', ") and ", 1.0, " in out[5], out[5]
+
+
+def test_emerald_teams_without_a_flyer_catch_a_wingull_and_swap_it_in():
+    """사용자 요청: 게임1, 3 에 공중날기를 맡을 갈모매를 넣는다. 잡으면 박스로 가니, 센터의 PC 에서 캐스퐁과 바꾼다"""
+    out = _as_emerald(HOENN_TEAM + """
+def team(no, *lead, extra=(), badge=True, fly=True):
+    entry_plan.WANT, entry_plan.BOXED = e.PLANS[no], set()
+    ps = [*lead, mon("ZIGZAGOON", 10, 30, 30, 15, 249), mon("MARILL", 12, 40, 40, 57, 70), *extra]
+    t = st("LilycoveCity_PokemonCenter_1F", party=ps, story={**done, "petalburg_gym": 9, "hm_fly": fly})
+    t.badges = ["Stone", "Feather"] if badge else ["Stone"]
+    t.bag = {"TMs & HMs": [("HM02", 1)], "Poke Balls": [("GREAT BALL", 5)]}
+    return t
+from pokemon_ai.gamedata import SPECIES
+wingull, pelipper, castform = (next(i for i, s in SPECIES.items() if s[0] == n) for n in ("WINGULL", "PELIPPER", "CASTFORM"))
+three = lambda *n: [mon(x, 38, 110, 110, 33) for x in n]
+one = team(1, *three("SCEPTILE", "LAIRON", "HARIYAMA"), extra=[mon("CASTFORM", 27, 79, 79, 181)])
+assert entry_plan.wants(one, wingull) and entry_plan.wants(one, pelipper) and not entry_plan.wants(one, castform)
+assert entry_plan.wants(team(3, *three("SWAMPERT", "LAIRON", "MANECTRIC")), wingull)
+assert not entry_plan.wants(team(2, *three("BLAZIKEN", "VIBRAVA", "MANECTRIC")), wingull)
+assert not entry_plan.wants(team(4, *three("SWAMPERT", "LAIRON", "SWABLU")), wingull)
+assert not entry_plan.wants(team(1, *three("SCEPTILE", "LAIRON", "HARIYAMA"), badge=False), wingull)
+assert not entry_plan.wants(team(1, *three("SCEPTILE", "LAIRON", "HARIYAMA"), fly=False), wingull)
+one = team(1, *three("SCEPTILE", "LAIRON", "HARIYAMA"), extra=[mon("CASTFORM", 27, 79, 79, 181)])
+# 박스에 있으면 더 잡지 않고, 캐스퐁을 맡기고 꺼낸다
+a.mem = N(read_boxes=lambda: (0, [(0, 0, 41), (0, 1, wingull)]), species_name=lambda s: SPECIES[s][0], state=lambda: one)
+assert a._boxed_legend(one)[0] == (0, 1, wingull) and not entry_plan.wants(one, wingull)
+assert one.party[a._deposit_slot(one)].species == "CASTFORM" and a.PC_SPOT == (10, 2)
+def swap(pick, teach=True):
+    assert teach is False
+    one.party[-1] = mon("WINGULL", 26, 60, 60, 55)
+    return "(swapped)"
+a.do_pc_swap = swap
+out = a._pc_hook(one)
+assert "carry the team with FLY" in out, out
+for m in one.party: m.nickname = m.species
+assert a._hm_to_teach(one) == "FLY" and a._teach_plan(one, "FLY", "BEST")[2] == 5
+one.party[-1].moves[0].id = 19
+assert a._boxed_legend(one)[0] is None and not entry_plan.wants(one, pelipper) and s.flies(one)
+print("ok")
+""")
+    assert out[-1] == "ok", out

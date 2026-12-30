@@ -11,7 +11,7 @@ from .gamedata import SPECIES
 _ID = {name: i for i, (name, *_rest) in SPECIES.items() if i > 251 or name in ("MARILL", "AZUMARILL")}
 _LINE = {"SCEPTILE": "TREECKO GROVYLE", "BLAZIKEN": "TORCHIC COMBUSKEN", "SWAMPERT": "MUDKIP MARSHTOMP", "HARIYAMA": "MAKUHITA",
          "AGGRON": "ARON LAIRON", "MANECTRIC": "ELECTRIKE", "FLYGON": "TRAPINCH VIBRAVA", "ALTARIA": "SWABLU",
-         "AZUMARILL": "MARILL", "LINOONE": "ZIGZAGOON"}
+         "AZUMARILL": "MARILL", "LINOONE": "ZIGZAGOON", "PELIPPER": "WINGULL"}
 F = {last: _ID[(before + " " + last).split()[0]] for last, before in _LINE.items()}          # 최종 진화 이름 -> 계열의 첫 번호
 LINES = {F[last]: tuple(_ID[n] for n in (before + " " + last).split()) for last, before in _LINE.items()}
 NAMES = {fam: last for last, fam in F.items()}
@@ -27,7 +27,10 @@ HM_JOBS = {mv: frozenset(LINES[fam]) for fam, moves in HELPERS.items() for mv in
 # (40) 뿐인데 파도타기 (95, 자속) 는 마릴 Lv5 만 배웠다. 대짱이가 스스로 배우는 더 센 물 기술은 Lv46 (진화 후) 부터
 # 하리뭉은 비행에 통하는 기술이 정신차리기 60 뿐이다. 은송 모의전 (게임1, 36/36/35, HYPER POTION 3개): 29% -> 괴력을 넣으면 83%
 HM_POWER = {"SURF": frozenset(LINES[F["SWAMPERT"]]), "STRENGTH": frozenset(LINES[F["HARIYAMA"]])}
-HM_JOBS["FLY"] = frozenset((*LINES[F["FLYGON"]][2:], *LINES[F["ALTARIA"]]))
+HM_JOBS["FLY"] = frozenset((*LINES[F["FLYGON"]][2:], *LINES[F["ALTARIA"]], *LINES[F["PELIPPER"]]))
+# 사용자 요청 (12/31): 싸우는 셋 가운데 날 수 있는 포켓몬이 없는 팀은 갈모매를 잡아 공중날기만 맡긴다. 캐스퐁 자리에 넣는다.
+# 은송을 이긴 뒤의 물길 (어느 바다든 갈모매 35%, 패리퍼 5%) 이나 121번도로 쪽 풀숲 (9%) 에서 만나면 잡고, 일부러 찾아다니지는 않는다
+FLYER = {1: F["PELIPPER"], 3: F["PELIPPER"]}
 
 # 맵 -> (계열들, 단계들, 걸을 줄, 이만큼 돌아도 없으면 그만둠). 모두 이야기가 지나가는 길 위에 있다
 _row = lambda x0, x1, y: [(x, y) for x in range(x0, x1 + 1)]

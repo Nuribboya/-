@@ -184,7 +184,7 @@ class ItemsMixin:
         s3 = self.mem.state()
         if foe and not s3.in_battle and (foe.species_id in {m.species_id for m in s3.party} - before_ids
                                          or len(s3.party) == len(st.party) == 6):
-            if entry_plan.line_of(foe.species_id):
+            if entry_plan.line_of(foe.species_id) or entry_plan.wants(st, foe.species_id):
                 entry_plan.BOXED.add(foe.species_id)            # 파티가 꽉 찼으면 박스로 갔다: 곧바로 꺼내러 가게
                 self._legend_watch_at = self._legend_quiet_until = 0
             if foe.species_id in LEGEND_FLAGS:

@@ -71,10 +71,11 @@ SUPPORT: dict = {}         # (스타팅 계열, 배지) -> (그 배지를 딸 �
 SUPPORT_NOW: tuple = ()    # 지금 함께 키우는 도우미 (supporting 이 채운다)
 LEAGUE_FLOORS: dict = {}   # 팀 번호 -> 사천왕에게 가기 전 레벨 (에메랄드)
 HELPERS: dict = {}         # 계열 -> 맡을 비전기술. 잡기만 하고 키우지 않는다 (에메랄드)
+FLYER: dict = {}           # 팀 번호 -> 공중날기만 맡길 계열 (에메랄드)
 NEW_GAME = ("PalletTown",)
 ONE_BUMP: set = set()
 if R.name == "emerald":
-    from .entry_emerald import AVOID, DRILLS, EVOLVES_AT, FLOORS, FLOORS_FOR, HELPERS, LEAGUE_PLAN, LINES, NAMES, NEW_GAME, PLANS, SEATS, SPOTS, SUPPORT  # noqa: F811
+    from .entry_emerald import AVOID, DRILLS, EVOLVES_AT, FLOORS, FLOORS_FOR, FLYER, HELPERS, LEAGUE_PLAN, LINES, NAMES, NEW_GAME, PLANS, SEATS, SPOTS, SUPPORT  # noqa: F811
     from .entry_emerald import TM_FOR as _TM_HOENN
     from .entry_emerald import BEHIND, LEAGUE_FLOORS, GYM_TMS, ONE_BUMP, RAISERS, REAR, TM_PLAN, TM_PLAN_FROM
     SMALL, DRILL = PLANS, ""
@@ -274,14 +275,21 @@ def missing(st) -> list:
     return [f for f in WANT if not have & set(LINES[f])]
 
 
+def flyer(st) -> int | None:
+    """공중날기를 맡길 도우미 계열. 날 수 있는 배지와 비전머신이 있고, 파티에 아무도 모를 때만"""
+    fam = FLYER.get(team_no())
+    ready = fam and "Feather" in getattr(st, "badges", ()) and (getattr(st, "story", None) or {}).get("hm_fly")
+    return fam if ready and not any(mv.id == 19 for m in st.party for mv in m.moves) else None
+
+
 def helpers_missing(st) -> list:
     """아직 없는 비전머신 도우미 계열"""
     have = {m.species_id for m in st.party} | BOXED
-    return [f for f in HELPERS if WANT and not have & set(LINES[f])]
+    return [f for f in (*HELPERS, flyer(st)) if f and WANT and not have & set(LINES[f])]
 
 
 def wanted_name(species_id: int) -> str:
-    return next((NAMES[f] for f in (*WANT, *HELPERS) if species_id in LINES[f]), "")
+    return next((NAMES[f] for f in (*WANT, *HELPERS, *FLYER.values()) if species_id in LINES[f]), "")
 
 
 def wants(st, species_id: int) -> bool:

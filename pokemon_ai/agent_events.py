@@ -16,6 +16,8 @@ class EventsMixin:
     # 메뉴 첫 줄 STORE / 꺼내기: 박스 칸 0 부터 6열, 메뉴 첫 줄 WITHDRAW, 제목에서 LEFT/RIGHT = 박스 넘김, DOWN = 칸 2),
     # pss_tasks.c (B -> 'Continue Box operations?' YES/NO, B = 나가기)
     PC_SPOT = (11, 2)            # LAYOUT_POKEMON_CENTER_1F: PC (11,1) (MB_PC 0x83) 바로 아래에서 위를 보고 A
+    if R.name == "emerald":
+        PC_SPOT = (10, 2)        # pret 의 map.bin: 에메랄드의 센터는 PC 가 (10,1) 로 한 칸 왼쪽이다
 
     def _needs_surfer(self, st) -> bool:
         if not st.party or st.in_battle:
@@ -44,7 +46,8 @@ class EventsMixin:
         entry_plan.BOXED = {sp for _b, _i, sp in mons}
         team = {entry_plan.line_of(sp) for sp in have}
         # 추천 엔트리 (3회차): 파티가 꽉 차 박스로 간 포켓몬도 전설처럼 꺼낸다
-        want = [*(() if entry_plan.WANT else self.LEGENDS), *(sp for f in entry_plan.WANT if f not in team for sp in entry_plan.LINES[f])]
+        want = [*(() if entry_plan.WANT else self.LEGENDS), *(sp for f in entry_plan.WANT if f not in team for sp in entry_plan.LINES[f]),
+                *(sp for f in [entry_plan.flyer(st)] if f and not have & set(entry_plan.LINES[f]) for sp in entry_plan.LINES[f])]
         return next(((b, i, sp) for w in want for b, i, sp in mons if sp == w and sp not in have
                      and not (viewer and viewer.benched(sp))), None), len(mons)
 
@@ -84,11 +87,12 @@ class EventsMixin:
             self._pc_note = f"no legendary Pokemon waiting ({count} in the boxes)"
             return ""
         name = self.mem.species_name(pick[2])
-        planned = entry_plan.line_of(pick[2]) and pick[2] not in self.LEGENDS
+        flyer = R.name == "emerald" and not entry_plan.line_of(pick[2])
+        planned = flyer or entry_plan.line_of(pick[2]) and pick[2] not in self.LEGENDS
         out = self.do_pc_swap(pick, teach=False) if planned else self.do_pc_swap(pick)
         if any(m.species_id == pick[2] for m in self.mem.state().party):
             self._legend_fails, self._pc_note = 0, f"took {name} out"
-            why = "it is on the wanted team" if entry_plan.line_of(pick[2]) else "it is much stronger than the others"
+            why = "it will carry the team with FLY" if flyer else "it is on the wanted team" if entry_plan.line_of(pick[2]) else "it is much stronger than the others"
             return f"(Took {name} out of the PC box into the party: {why}.) " + out
         self._legend_fails = getattr(self, "_legend_fails", 0) + 1
         self._pc_note = f"{name} is in box {pick[0] + 1}, try {self._legend_fails} failed: {out.strip('() ')}"
