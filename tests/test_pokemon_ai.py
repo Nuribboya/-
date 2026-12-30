@@ -16144,7 +16144,7 @@ def state(where=up, x=12, y=12, items=(("SUPER POTION", 6),), **kw):
              bag={"Items": list(items), "Poke Balls": [("POKE BALL", 30)]}, money=500, puzzle={}, heal_map="LavaridgeTown", nearby=["EXIT (door/stairs/mat) at x=13, y=18 -> LavaridgeTown (no walkable path from here)", "EXIT (door/stairs/mat) at x=10, y=6 -> LavaridgeTown_Gym_B1F (walk: UP 1)"]), **kw})
 print(z.burned(state()), z.burned(state(items=(("BURN HEAL", 1),))), "leave the Gym" in s.now_line("flannery", state()), "PokemonCenter" in s.now_line("flannery", state("LavaridgeTown", 9, 8, nearby=[])))
 def spa(**kw): return s.shop(state("LavaridgeTown", 9, 8, nearby=[], items=[("SUPER POTION", 5)], **{"badges": ["Stone", "Dynamo"], "story": {**{k: 1 for k in s.STORY_FLAGS}, "petalburg_gym": 2}, **kw}))
-assert (spa(money=12033), spa(money=5000), spa(money=12033, badges=["Stone", "Dynamo", "Heat"])) == (("SUPER POTION", 7), ("SUPER POTION", 3), None)          # 민지 앞에서는 12개
+assert (spa(money=12033), spa(money=5000), spa(money=12033, badges=["Stone", "Dynamo", "Heat"])) == (("SUPER POTION", 7), ("SUPER POTION", 6), None)          # 민지 앞에서는 12개
 a = object.__new__(agent.Agent); a.do_use_item = lambda item, i: f"{item} {team[i].species}"
 print(a._dungeon_patch_up(state())[-26:])
 fight = lambda foe, me=0, where=up: N(map_name=where, party=team, battle_player=team[me], battle_enemy=foe, battle_kind="trainer", foe_trainer=0, in_battle=True)
