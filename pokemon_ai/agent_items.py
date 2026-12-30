@@ -602,6 +602,10 @@ class ItemsMixin:
         heal_at = 0.75 if in_springs(st) else self.DUNGEON_HEAL_AT
         if in_springs(st):       # 피드백 14:36 (game1): 앞장설 마릴리가 47/64 인 채 민지에게 갔다 (레벨이 높은 둘만 채웠다)
             best += [im for im in enumerate(st.party) if im not in best and entry_plan.line_of(im[1].species_id) in entry_plan.SUPPORT_NOW]
+        # 피드백 00:04 (game2): 아지트에서 배틀 세 번마다 앞장선 톱치가 다쳐 마을까지 (게임 시간 30분) 다녀왔다. $48458 과 약 7개를 든 채였다
+        # -> 센터가 먼 훈련 자리에서는 키우는 포켓몬에게도 약을 쓴다
+        if spot := self._far_drill(st):
+            best += [im for im in enumerate(st.party) if im not in best and im[1] in entry_plan.low(st, spot)]
         for k, (i, m) in enumerate(best):
             if m.hp == 0 and k == 0:                        # 기력의조각은 제일 센 포켓몬에게만
                 item = next((n for n in ("REVIVE", "MAX REVIVE") if bag.get(n) and fails.get((n, i), 0) < 2), None)
@@ -614,6 +618,12 @@ class ItemsMixin:
                     return (f"No Pokemon Center near here: {m.species} HP {m.hp}/{m.max_hp}, so {item} was used: "
                             + self.do_use_item(item, i))
         return ""
+
+    def _far_drill(self, st) -> str:
+        """지금 서 있는 곳이 훈련 자리면 그 단계 이름"""
+        stage = self._stage_key(st) if R.name == "emerald" and entry_plan.small() else ""
+        spot = stage and entry_plan.drill(st, stage)
+        return stage if spot and spot[0] == st.map_name else ""
 
     @staticmethod
     def _no_center_near(st) -> bool:

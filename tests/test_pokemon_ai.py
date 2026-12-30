@@ -16153,6 +16153,16 @@ def tree(money, team=1, **bag):
 assert (tree(26000), tree(15241), tree(26000, 4), tree(5000)) == (("HYPER POTION", 16), ("HYPER POTION", 10), ("HYPER POTION", 10), None), (tree(26000), tree(15241), tree(26000, 4), tree(5000))
 a = object.__new__(agent.Agent); a.do_use_item = lambda item, i: f"{item} {team[i].species}"
 print(a._dungeon_patch_up(state())[-26:])
+# 피드백 00:04 (game2): 마그마단 아지트의 훈련. 약을 넉넉히 사서 앞장선 톱치에게도 쓴다
+def den(where="MagmaHideout_1F", hp=30, money=48458, n=7):
+    helpers, p.WANT, p.SUPPORT_NOW = p.SUPPORT_NOW, e.PLANS[2], set(); x = state(where, 9, 12, nearby=[], items=[("SUPER POTION", n)], money=money, badges=["Stone", "Knuckle", "Dynamo", "Heat", "Balance", "Feather"], story={**{k: 1 for k in s.STORY_FLAGS}, "petalburg_gym": 9, "groudon": 0},
+        party=[mon("TRAPINCH", 30, (91,), hp=hp), mon("BLAZIKEN", 44, (315, 299)), mon("MANECTRIC", 31, (209,)), mon("AZUMARILL", 21, (57,), hp=10)])
+    assert s.current(x)[1].key == "groudon", s.current(x)[1].key
+    a.do_use_item = lambda item, i: f"{item} {x.party[i].species}"
+    got = a._dungeon_patch_up(x)[-21:], s.shop(x); p.WANT, p.SUPPORT_NOW = e.PLANS[1], helpers; return got
+got = [den(hp=20), den(hp=40), den("JaggedPass", 20), den("LavaridgeTown"), den("LavaridgeTown", n=15), den("LavaridgeTown", money=9000)]
+assert [g[0] for g in got[:3]] == ["SUPER POTION TRAPINCH", "", ""] and [g[1] for g in got[3:]] == [("SUPER POTION", 13), None, None], got
+a.do_use_item = lambda item, i: f"{item} {team[i].species}"
 fight = lambda foe, me=0, where=up: N(map_name=where, party=team, battle_player=team[me], battle_enemy=foe, battle_kind="trainer", foe_trainer=0, in_battle=True)
 numel, other = mon("NUMEL", 24, (33,), types=("FIRE", "GROUND")), mon("MARSHTOMP", 24, (33,), types=("WATER", "GROUND"))
 print(a._helper_stays(fight(numel)), a._helper_stays(fight(other)), a._helper_stays(fight(numel, 1)), a._helper_stays(fight(numel, where="Route112")), a._switch_plan(fight(numel)))

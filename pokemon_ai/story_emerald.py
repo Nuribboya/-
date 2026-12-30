@@ -468,6 +468,9 @@ def shop(st) -> tuple[str, int] | None:
     boss_town = stage is not None and stage.key in entry_plan.FLOORS and stage.at[0].split("_")[0] == here.split("_")[0]
     if boss_town and stage.key in ("flannery", "norman") and st.money >= 4000:               # 모의전: 민지 (game1) 8개 90%, 12개 97%. 종길 (game3) 91%, 97%
         goal = 12
+    # 마그마단 아지트의 훈련: 한 번 다녀오는 데 게임 시간 30분이라 약을 넉넉히 들고 간다 (agent_items._far_drill)
+    if stage is not None and stage.key == "groudon" and here.startswith("LavaridgeTown") and st.money >= 20000 and entry_plan.drill(st, "groudon"):
+        goal = 20
     # 아단부터는 우리 HP 가 150 안팎, 한 대가 70~100: 50씩 차는 약은 한 턴도 못 번다 (모의전: SUPER 5개 58%, HYPER 8개 82%) -> 센 약만 센다.
     # 개수는 16개: 하늘기둥에서 다섯 레벨을 더 키우는 것보다 많이 이기고 (entry_emerald.FLOORS_FOR), 남는 것은 사천왕에게 쓴다
     if stage is not None and stage.key == "juan" and st.money >= 20000:
