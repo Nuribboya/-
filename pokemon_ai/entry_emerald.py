@@ -56,8 +56,8 @@ FLOORS_FOR = {("roxanne", F["BLAZIKEN"]): 13, ("roxanne", F["SWAMPERT"]): 12, ("
               ("wattson", F["SCEPTILE"]): 24, ("wattson", F["HARIYAMA"]): 24, ("wattson", F["BLAZIKEN"]): 30,
               ("wattson", F["SWAMPERT"]): 18, ("wattson", F["MANECTRIC"]): 14, ("wattson", F["AGGRON"]): 14,
               # 110번도로 라이벌 모의전 (약 없이): 늪짱이 Lv22 + 가보리 Lv18 76%, Lv20 99% / 나무돌이 팀 Lv20 0%, Lv23 + Lv21 둘 80%
-              ("rival110", F["SWAMPERT"]): 21, ("rival110", F["AGGRON"]): 18, ("rival110", F["AGGRON"], 1): 14, ("rival110", F["SCEPTILE"]): 21,
-              ("rival110", F["HARIYAMA"]): 20, ("rival110", F["BLAZIKEN"]): 26,
+              ("rival110", F["SWAMPERT"]): 21, ("rival110", F["AGGRON"]): 17, ("rival110", F["AGGRON"], 1): 14, ("rival110", F["SCEPTILE"]): 21,
+              ("rival110", F["HARIYAMA"]): 20, ("rival110", F["BLAZIKEN"]): 24,
               # 민지 모의전 (3000판). 피드백 16:54: 산길에서 한 시간에 1레벨씩 크고 있었는데, 늪짱이 Lv32 팀은 이미 98%, 영치코 Lv35 +
               # 마릴리 Lv21 은 98% (약 4개) 였다. 나무돌이 팀은 Lv30 에도 45% 지만 마릴리 Lv18 을 앞세우면 80%대
               ("flannery", F["SWAMPERT"]): 30, ("flannery", F["BLAZIKEN"]): 34, ("flannery", F["AZUMARILL"]): 18,

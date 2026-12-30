@@ -15176,17 +15176,17 @@ def st(where, *party, heal="SlateportCity", won=0, badges=("Stone",)):
     return N(map_name=where, x=8, y=80, party=list(party), badges=list(badges), story={**done, "petalburg_gym": 3, "route110": won}, in_battle=False, in_intro=False,
              bag={"Items": [("SUPER POTION", 8)], "Poke Balls": [("POKE BALL", 30)]}, money=0, nearby=[], puzzle={}, heal_map=heal)
 key = lambda x: s.current(x)[1].key
-p.WANT = e.PLANS[4]; weak, ready = (mon("MARSHTOMP", 22), mon("ARON", 17)), (mon("MARSHTOMP", 22), mon("ARON", 18))
+p.WANT = e.PLANS[4]; weak, ready = (mon("MARSHTOMP", 22), mon("ARON", 16)), (mon("MARSHTOMP", 22), mon("ARON", 17))
 print(key(st("Route110", *weak)), key(st("Route110", *weak, won=1)), key(st("Route110", *weak, badges=("Stone", "Dynamo"))))
 line = lambda x: s.now_line("rival110", x)
 print(line(st("Route110", *weak))); print(line(st("Route110", *ready))); print(line(st("SlateportCity", *ready, heal="DewfordTown"))); print(line(st("SlateportCity", *weak)))
-print("heal" in line(st("Route110", mon("MARSHTOMP", 22, 50), mon("ARON", 18, 45))))
+print("heal" in line(st("Route110", mon("MARSHTOMP", 22, 50), mon("ARON", 17, 45))))
 guide.GYM_LOSSES["Route110"] = 5; print(p.floor_of(ready[0], "rival110"), p.floor_of(mon("ZIGZAGOON", 9), "rival110"))
 p.WANT = e.PLANS[3]; guide.GYM_LOSSES.clear(); print([m.species for m in p.low(st("Route110", mon("ELECTRIKE", 14), *weak), "rival110")])
 """)
     assert out[0] == "rival110 wally smash"
-    assert out[1].startswith("train ARON Lv18 before this Gym: fight what appears") and out[2].startswith("go_to MauvilleCity"), out
-    assert out[3].startswith("go_to SlateportCity_PokemonCenter_1F") and out[4].startswith("train ARON Lv18 before this Gym: go_to Route110"), out
+    assert out[1].startswith("train ARON Lv17 before this Gym: fight what appears") and out[2].startswith("go_to MauvilleCity"), out
+    assert out[3].startswith("go_to SlateportCity_PokemonCenter_1F") and out[4].startswith("train ARON Lv17 before this Gym: go_to Route110"), out
     assert out[5:] == ["False", "23 0", "['ARON']"], out
 
 
