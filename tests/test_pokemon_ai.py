@@ -16145,6 +16145,12 @@ def state(where=up, x=12, y=12, items=(("SUPER POTION", 6),), **kw):
 print(z.burned(state()), z.burned(state(items=(("BURN HEAL", 1),))), "leave the Gym" in s.now_line("flannery", state()), "PokemonCenter" in s.now_line("flannery", state("LavaridgeTown", 9, 8, nearby=[])))
 def spa(**kw): return s.shop(state("LavaridgeTown", 9, 8, nearby=[], items=[("SUPER POTION", 5)], **{"badges": ["Stone", "Dynamo"], "story": {**{k: 1 for k in s.STORY_FLAGS}, "petalburg_gym": 2}, **kw}))
 assert (spa(money=12033), spa(money=5000), spa(money=12033, badges=["Stone", "Dynamo", "Heat"])) == (("SUPER POTION", 7), ("SUPER POTION", 6), None)          # 민지 앞에서는 12개
+# 피드백 23:04: 은송 앞에서는 센 약을 따로 센다 (고급상처약이 8개 있어도 산다)
+def tree(money, team=1, **bag):
+    p.WANT = e.PLANS[team]; x = state("FortreeCity", 9, 8, nearby=[], items=[("SUPER POTION", 8), *bag.items()], money=money, badges=["Stone", "Knuckle", "Dynamo", "Heat", "Balance"], story={**{k: 1 for k in s.STORY_FLAGS}, "petalburg_gym": 9})
+    assert s.current(x)[1].key == "winona", s.current(x)[1].key
+    got = s.shop(x); p.WANT = e.PLANS[1]; return got
+assert (tree(26000), tree(15241), tree(26000, 4), tree(5000)) == (("HYPER POTION", 16), ("HYPER POTION", 10), ("HYPER POTION", 10), None), (tree(26000), tree(15241), tree(26000, 4), tree(5000))
 a = object.__new__(agent.Agent); a.do_use_item = lambda item, i: f"{item} {team[i].species}"
 print(a._dungeon_patch_up(state())[-26:])
 fight = lambda foe, me=0, where=up: N(map_name=where, party=team, battle_player=team[me], battle_enemy=foe, battle_kind="trainer", foe_trainer=0, in_battle=True)
@@ -16413,11 +16419,11 @@ def see(want, st, losses):
 tree = next(w for w in p.SMALL.values() if F["SCEPTILE"] in w); mud = next(w for w in p.SMALL.values() if F["SWAMPERT"] in w and F["MANECTRIC"] in w)
 def ids(w): return [e.LINES[f][0] for f in w[:3]]
 a, b, c = ids(tree)
-print(see(tree, team((a, 33), (b, 33), (c, 33)), 0), see(tree, team((a, 33), (b, 33), (c, 33)), 1), see(tree, team((a, 33), (b, 33), (c, 33)), 2))
+print(see(tree, team((a, 33), (b, 35), (c, 33)), 0), see(tree, team((a, 33), (b, 35), (c, 33)), 1), see(tree, team((a, 33), (b, 35), (c, 33)), 2))
 a, b, c = ids(mud)
 print(see(mud, team((a, 38), (b, 30), (c, 30)), 0), see(mud, team((a, 38), (b, 30), (c, 30)), 1))
 """)
-    assert out == ["() () ('Route120',)", "() ('Route120',)"], out
+    assert out == ["() ('Route120',) ('Route120',)", "() ('Route120',)"], out
 
 
 HOENN_TEAM = '''

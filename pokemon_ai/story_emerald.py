@@ -472,7 +472,11 @@ def shop(st) -> tuple[str, int] | None:
     # 개수는 16개: 하늘기둥에서 다섯 레벨을 더 키우는 것보다 많이 이기고 (entry_emerald.FLOORS_FOR), 남는 것은 사천왕에게 쓴다
     if stage is not None and stage.key == "juan" and st.money >= 20000:
         goal = min(16, st.money // 2000)
-    heals = HEALS[:1] if stage is not None and stage.key in ("juan", "league") and HEALS[0] in stock and st.money >= 12000 else HEALS
+    # 은송: 센 약을 세어 산다. 모의전: 게임1 고급상처약 12개 14%, HYPER 10개 62%. 게임3 고급상처약 8개 84%, HYPER 10개 93%
+    strong = boss_town and stage.key == "winona" and st.money >= 12000
+    if strong:
+        goal = min(16 if entry_plan.team_no() == 1 else 10, st.money // 1500)
+    heals = HEALS[:1] if strong or stage is not None and stage.key in ("juan", "league") and HEALS[0] in stock and st.money >= 12000 else HEALS
     if (n := bag_count(st, heals)) < goal * (1 if boss_town else 0.6):
         want.append((next((h for h in heals if h in stock and PRICES[h] * 2 <= money), ""), goal - n))
     want += [(item, n) for item, n in raisers_emerald.wanted(st).items() if item in stock]
