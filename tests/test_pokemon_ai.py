@@ -17003,6 +17003,20 @@ print(a._trainee_slot(m))
     assert out == ["False True True True True", "False True True True", "0"], out
 
 
+def test_emerald_heals_in_a_town_before_the_next_road():
+    """피드백 20:39 (game1): 하리뭉과 나무돌이가 마비된 채 보라시티를 떠났다"""
+    out = _as_emerald(HOENN_TEAM + """
+entry_plan.WANT = e.PLANS[1]
+story = {k: True for k in ("starter", "rival103", "pokedex", "hm_cut", "goods_found", "goods_back", "pokenav", "letter", "shipyard", "goods_given", "hm_smash")}
+def line(where, hp, status=""):
+    m = st(where, party=[mon("GROVYLE", 24, 59, 59, 100), mon("HARIYAMA", 25, hp, 111, 100), mon("ARON", 18, 48, 48, 60)], badges=["Stone", "Dynamo"], story={**story, "petalburg_gym": 2, "route110": 1})
+    m.party[1].status = status
+    return "hurt" in s.now_line("meteor", m)
+print(line("MauvilleCity", 111), line("MauvilleCity", 111, "PAR"), line("MauvilleCity", 83), line("MauvilleCity", 95), line("Route111", 83, "PAR"), line("MauvilleCity_PokemonCenter_1F", 83))
+""")
+    assert out == ["False True True False False True"], out
+
+
 def test_emerald_rides_the_panels_to_the_boss_room():
     """피드백 12:08 (game1/4 STUCK): 지하 2층의 첫 방에서 '간부에게 가라' 만 40번. 이동 바닥을 타고 다섯 방을 지나야 한다"""
     out = _as_emerald(HOENN_TEAM + """

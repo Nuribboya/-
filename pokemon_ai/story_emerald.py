@@ -544,6 +544,11 @@ def scratched(st, stage) -> bool:
     if stage.key == "rival103":            # 피드백 17:20: 게임1, 2 가 HP 16/21 로 첫 라이벌에게 갔다가 상대 HP 2 를 남기고 졌다 (한 번 지면 $1500 과 게임 시간 5분)
         least = {"Route103": 0.8, "OldaleTown": 0.95, "OldaleTown_PokemonCenter_1F": 0.95}.get(st.map_name, 0)
         return any(m.hp < m.max_hp * least for m in st.party)
+    # 피드백 20:39 (game1): 하리뭉 83/111 과 나무돌이가 둘 다 마비된 채 보라시티를 떠나, 가보리 1/55 가 되도록 폭풍마을까지 걸었다
+    # -> 센터가 있는 마을을 지날 때, 키우는 포켓몬이 상태이상이거나 80% 아래면 들렀다 간다 (들판에서는 돌아가지 않는다)
+    if f"{st.map_name.split('_')[0]}_PokemonCenter_1F" in _centers() and st.map_name.split("_", 1)[1:] in ([], ["PokemonCenter_1F"]) and any(
+            m.status or m.hp < m.max_hp * 0.8 for m in st.party if entry_plan.line_of(m.species_id) in entry_plan.WANT):
+        return True
     town, inside = stage.at[0].split("_")[0], st.map_name == stage.at[0] and stage.key in ("roxanne", "brawly", "wattson")
     return (stage.key in entry_plan.FLOORS and stage.key != "league" and (inside or st.map_name in (town, f"{town}_PokemonCenter_1F"))      # 센터 안도: 피드백(game2) 들어가면 안 다친 것이 돼 드나들기만 했다
             and any(m.hp < m.max_hp * 0.9 for m in st.party if entry_plan.line_of(m.species_id) in entry_plan.WANT))
