@@ -391,11 +391,16 @@ class WalkMixin:
             label = label[:-3].strip() if label.endswith(" at") else label
             if label in routes and routes[label][0] == "exit":
                 return label, routes[label]
+            far = lambda k: sum(abs(int(a) - int(b)) for a, b in zip(re.search(r"x=(\d+), *y=(\d+)", k).groups(), xy.groups()))
+            # 피드백 18:17 (game2): 금탄터널의 아쿠아단은 처음 만나면 (14,5) 로 물러나고, 다시 들어오면 (13,5) 에 있다 (pret
+            # RusturfTunnel/scripts.inc). 같은 이름이 하나뿐이고 두 칸 안이면 그 사람이다
+            twin = [k for k, v in routes.items() if re.match(re.escape(label) + r" at x=\d+, *y=\d+", k) and v[0] != "exit"]
+            if label and len(twin) == 1 and far(twin[0]) <= 2:
+                return twin[0], routes[twin[0]]
             # 피드백(game1): 12번도로 관문 소녀는 돌아다님 (pret WANDER_AROUND) -> 'person at x=7, y=5' 가 (8,4) 로 옮겨
             # no route 반복. 사람이면 좌표가 달라도 같은 이름의 사람 (주변 목록 순서 = 가까운 순) 으로
             if label == "person" or label.startswith("person "):
                 # 적힌 자리에서 가장 가까운 사람 (데봉 사원은 만난 방향에 따라 한 칸 내려와 있다)
-                far = lambda k: sum(abs(int(a) - int(b)) for a, b in zip(re.search(r"x=(\d+), *y=(\d+)", k).groups(), xy.groups()))
                 near = [k for k, v in routes.items() if re.match(r"person at x=\d+, *y=\d+", k) and v[0] != "exit"]
                 if near:
                     k = min(near, key=far)

@@ -10528,11 +10528,11 @@ def test_emerald_goes_to_the_person_nearest_the_written_place():
 from types import SimpleNamespace as N
 from pokemon_ai import agent, story_emerald as s
 a = object.__new__(agent.Agent)
-a.mem = N(state=lambda: None, routes={"person": ("person", 0), "person at x=39, y=14": ("person", 1), "person at x=30, y=11": ("person", 2), "person at x=5, y=5": ("exit", 3)})
-print(a._find_route("person at x=30, y=10"), a._find_route("Team Aqua member at x=13, y=5"))
+a.mem = N(state=lambda: None, routes={"person": ("person", 0), "person at x=39, y=14": ("person", 1), "person at x=30, y=11": ("person", 2), "person at x=5, y=5": ("exit", 3), "team aqua member at x=14, y=5": ("person", 4)})
+print(a._find_route("person at x=30, y=10"), a._find_route("Team Aqua member at x=13, y=5"), a._find_route("Team Aqua member at x=4, y=5"))
 print([str(x) for x in s.STAGES if x.key in ("goods", "goods_back")])
 """)
-    assert out[0] == "('person at x=30, y=11', ('person', 2)) (None, None)", out
+    assert out[0] == "('person at x=30, y=11', ('person', 2)) ('team aqua member at x=14, y=5', ('person', 4)) (None, None)", out
     assert "x=13, y=5" in out[1] and "person at x=30, y=10" in out[1], out
 
 
