@@ -595,6 +595,11 @@ def worn(st) -> bool:
     # -> 훈련이 끝난 뒤 아지트 안에서는 가장 센 포켓몬이 멀쩡하면 한 마리쯤 쓰러져도 간다
     # 해저동굴과 하늘기둥도: 센터까지 출구가 열 개 안팎이다
     spare = 1 if st.map_name.startswith(("MagmaHideout", "SeafloorCavern", "SkyPillar")) and not _drilling(st) else 0
+    # 피드백 19:53 (game4): 막 잡은 파비코 18 이 쓰러졌다고 굴뚝산으로 가다 말고 폭풍마을까지 되돌아갔다 (늪짱이 29 와 가보리 23 은 멀쩡)
+    # -> 가장 센 포켓몬이 70% 넘고 하나 더 싸울 수 있으면, 아홉 레벨 넘게 뒤처진 한 마리는 쓰러져도 간다. 관장이 있는 마을에서는 scratched 가 채운다
+    if top.hp >= top.max_hp * 0.7 and sum(m.hp >= m.max_hp * 0.5 for m in ours) >= 2 \
+            and all(m.level <= top.level - 9 for m in ours if m.hp < m.max_hp * 0.35) and not _drilling(st) and not st.map_name.startswith(("VictoryRoad", "EverGrande")):
+        spare = 1
     return top.hp < top.max_hp * 0.5 or weak > spare
 
 

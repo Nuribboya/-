@@ -16985,11 +16985,14 @@ def hurt(where, top, vib, man, lv=38):
     return s.worn(m)
 print(hurt("MagmaHideout_2F_1R", 140, 0, 112), hurt("MagmaHideout_2F_1R", 60, 98, 112), hurt("MagmaHideout_2F_1R", 140, 0, 0),
       hurt("MagmaHideout_2F_1R", 140, 0, 112, 30), hurt("Route119", 140, 0, 112))
+def road(marsh, aron, bird, lv=18):           # 피드백 19:53 (game4): 뒤처진 파비코만 쓰러졌으면 폭풍마을까지 되돌아가지 않는다
+    return s.worn(st("Route111", party=[mon("ARON", 23, aron, 63, 100), mon("MARSHTOMP", 29, marsh, 88, 100), mon("SWABLU", lv, bird, 46, 60)], story=done))
+entry_plan.WANT = e.PLANS[4]; print(road(64, 63, 0), road(50, 63, 0), road(64, 10, 0), road(64, 63, 0, 25)); entry_plan.WANT = e.PLANS[2]
 a._core = lambda x: None
 m = st("MagmaHideout_2F_1R", party=[mon("BLAZIKEN", 46, 140, 140, 317), mon("VIBRAVA", 38, 98, 98, 225), mon("MANECTRIC", 38, 112, 112, 209)])
 print(a._trainee_slot(m))
 """)
-    assert out == ["False True True True True", "0"], out
+    assert out == ["False True True True True", "False True True True", "0"], out
 
 
 def test_emerald_rides_the_panels_to_the_boss_room():
