@@ -507,7 +507,8 @@ def opening(st) -> str:
 
 
 # 관장 앞으로 보는 맵 (그 마을 말고도). 문밖에서도 같은 답이어야 회복하러 나왔다가 바로 되돌아가지 않는다
-AROUND = {"groudon": ("JaggedPass", "Route112", "LavaridgeTown")}
+# 피드백 18:50 (game2 STUCK): 영치코의 두번치기 3 으로 110번도로에서는 '회복하러', 잿빛시티에 들어서면 '도로로' 가 나와 16번 오갔다
+AROUND = {"groudon": ("JaggedPass", "Route112", "LavaridgeTown"), "rival110": ("SlateportCity",), "rayquaza": ("Route131", "PacifidlogTown")}
 
 
 def tired(st, stage) -> bool:

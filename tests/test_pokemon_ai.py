@@ -15183,11 +15183,17 @@ print(line(st("Route110", *weak))); print(line(st("Route110", *ready))); print(l
 print("heal" in line(st("Route110", mon("MARSHTOMP", 22, 50), mon("ARON", 17, 45))))
 guide.GYM_LOSSES["Route110"] = 5; print(p.floor_of(ready[0], "rival110"), p.floor_of(mon("ZIGZAGOON", 9), "rival110"))
 p.WANT = e.PLANS[3]; guide.GYM_LOSSES.clear(); print([m.species for m in p.low(st("Route110", mon("ELECTRIKE", 14), *weak), "rival110")])
+p.WANT = e.PLANS[2]                                    # 피드백 18:50: PP 가 모자라면 도로에서도 도시에서도 센터로, 회복했으면 도로로
+def chick(kick, ember):
+    m = mon("COMBUSKEN", 24); m.types = ("FIRE", "FIGHTING")
+    m.moves = [N(id=24, name="DOUBLE KICK", power=30, pp=kick, type="FIGHTING"), N(id=52, name="EMBER", power=40, pp=ember, type="FIRE")]; return m
+for where, pp in (("Route110", (3, 15)), ("SlateportCity", (3, 15)), ("SlateportCity", (30, 25))): print(line(st(where, chick(*pp))))
 """)
     assert out[0] == "rival110 wally smash"
     assert out[1].startswith("train ARON Lv17 before this Gym: fight what appears") and out[2].startswith("go_to MauvilleCity"), out
     assert out[3].startswith("go_to SlateportCity_PokemonCenter_1F") and out[4].startswith("train ARON Lv17 before this Gym: go_to Route110"), out
-    assert out[5:] == ["False", "23 0", "['ARON']"], out
+    assert out[5:8] == ["False", "23 0", "['ARON']"], out
+    assert out[8].startswith("go_to SlateportCity") is False and "heal first" in out[8] and "heal first" in out[9] and "heal" not in out[10], out
 
 
 def test_emerald_potions_go_to_the_best_fighter_and_the_center_is_not_a_loop():
