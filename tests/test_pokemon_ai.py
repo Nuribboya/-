@@ -15191,13 +15191,16 @@ for where, pp in (("Route110", (3, 15)), ("SlateportCity", (3, 15)), ("Slateport
 p.WANT = e.PLANS[4]                                    # 피드백 19:02: 훈련을 마쳤는데 가보리의 PP 가 거의 0 이면 센터부터. 위로 올라간 뒤에는 그대로 간다
 spent = mon("ARON", 17); spent.moves = [N(id=33, name="TACKLE", power=35, pp=5, type="NORMAL")]
 for where, y in (("Route110", 95), ("SlateportCity", 0), ("Route110", 56)): x = st(where, mon("MARSHTOMP", 22), spent); x.y = y; print("heal first" in line(x))
+hurt = lambda y, won: st("Route110", mon("MARSHTOMP", 23, 20), won=won)     # 피드백 19:23: 가까운 쪽 마을의 센터로. 라이벌을 이기기 전에는 남쪽으로
+for y, won in ((80, 1), (41, 1), (10, 1), (41, 0)): x = hurt(y, won); x.y = y; print(s.now_line("wally" if won else "rival110", x))
 """)
     assert out[0] == "rival110 wally smash"
     assert out[1].startswith("train ARON Lv17 before this Gym: fight what appears") and out[2].startswith("go_to MauvilleCity"), out
     assert out[3].startswith("go_to SlateportCity_PokemonCenter_1F") and out[4].startswith("train ARON Lv17 before this Gym: go_to Route110"), out
     assert out[5:8] == ["False", "23 0", "['ARON']"], out
     assert out[8].startswith("go_to SlateportCity") is False and "heal first" in out[8] and "heal first" in out[9] and "heal" not in out[10], out
-    assert out[11:] == ["True", "True", "False"], out
+    assert out[11:14] == ["True", "True", "False"], out
+    assert ["Slateport" in out[14], "Mauville" in out[15], "Mauville" in out[16], "Slateport" in out[17]] == [True] * 4, out
 
 
 def test_emerald_potions_go_to_the_best_fighter_and_the_center_is_not_a_loop():

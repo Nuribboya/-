@@ -627,6 +627,23 @@ def drop_errand(st) -> str:
     return ""
 
 
+def _near_town(st, centers) -> str:
+    """바로 옆 마을들 가운데 지금 자리에서 걸음 수로 가까운 쪽의 센터. 피드백 19:23 (game3): way 는 이 맵 안에서의 거리를 0 으로 봐서,
+    110번도로 가운데 (18,41) 에서 다치자 보라시티를 두고 58칸 아래 잿빛시티로 되돌아갔다"""
+    if st.map_name == "Route110" and not st.story.get("route110"):
+        return ""                        # 북쪽으로 가면 다친 채로 라이벌을 만난다
+    seen = _open_exits(st)
+    doors = seen if seen is not None else {(e.x, e.y): 0 for e in world.world().get(st.map_name, ([], {}))[0]}
+    x, y = getattr(st, "x", None), getattr(st, "y", None)
+    if x is None or y is None:
+        return ""
+    here = {(a, b): abs(a - x) + abs(b - y) for a, b in doors}
+    r = world.route(st.map_name, centers, caps(st), here, shut=shut_now(st, False))
+    if not r or len(r) != 2 or not r[0].how.startswith("edge") or GUARDED.get((st.map_name, r[0].to)):
+        return ""
+    return world.line(r[0], st.map_name) + f" (on the way to {r[-1].to})"
+
+
 def _heal_line(st) -> str:
     """다친 팀이 회복하러 갈 곳"""
     here = st.map_name
@@ -639,6 +656,8 @@ def _heal_line(st) -> str:
     # 피드백 16:20 (game2): 마적을 이긴 뒤 영치코가 기절한 채 산길로 내려가다 트레이너에게 전멸했다 ($7300 의 절반을 잃음)
     # -> 많이 다쳤으면 굴뚝산에서는 트레이너가 없는 케이블카로 내려간다
     top = here.startswith("MtChimney")
+    if near := _near_town(st, centers):
+        return "your team is hurt, heal first: " + near
     if back := way(st, centers, rides=False, skip=lambda e: top and e.to == "JaggedPass"):
         return "your team is hurt, heal first: " + back
     return ""
