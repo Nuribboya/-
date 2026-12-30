@@ -10507,6 +10507,21 @@ print([a._fast_text(st()) for _ in range(5)], g["keys"].count("START"))
     assert out == ["set the TEXT SPEED to FAST 2 field True 1"] * 3 + ["['', ''] []", "['', '', '', '', ''] 3"], out
 
 
+def test_emerald_heals_before_the_first_rival():
+    """피드백 17:20: 두 판이 HP 16/21 로 첫 라이벌에게 졌다"""
+    out = _as_emerald("""
+from types import SimpleNamespace as N
+from pokemon_ai import story_emerald as s, agent
+def line(where, hp):
+    st = N(map_name=where, x=9, y=12, party=[N(species="TREECKO", species_id=277, level=6, hp=hp, max_hp=21, status="", ability=0, types=("GRASS",), moves=[N(id=1, name="POUND", power=40, pp=30, type="NORMAL")])], badges=[],
+           story={**{k: 0 for k in s.STORY_FLAGS}, "starter": 1}, in_battle=False, in_intro=False, bag={}, money=3000, nearby=[], puzzle={}, heal_map="OldaleTown")
+    return "hurt" in s.now_line("rival103", st)
+print(line("Route103", 16), line("Route103", 17), line("OldaleTown", 19), line("OldaleTown_PokemonCenter_1F", 19), line("OldaleTown", 20), line("Route101", 17))
+a = object.__new__(agent.Agent); a._text_speed = lambda: 2; print(a._speed_note()); del a._text_speed; print(repr(a._speed_note()))
+""")
+    assert out == ["True False True True False False", " | text speed 2", "''"], out
+
+
 def test_a_run_can_be_restarted_from_afar(tmp_path):
     """사용자: 너가 알아서 재시작해주면 안되냐 -> 새 버전을 받은 AI 가 자기 판을 한 번만 새 게임으로. 안 되면 옛 장면과 기록으로 돌아간다"""
     out = _as_emerald(f"""

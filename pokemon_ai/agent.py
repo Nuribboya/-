@@ -314,7 +314,7 @@ class Agent(WalkMixin, CavesMixin, FightMixin, BattleMixin, ItemsMixin, MovesMix
                               # 사용자 요청: 라프라스가 ICE BEAM 을 배웠는지 같은 기술 배치를 피드백에서 확인
                               moves="; ".join(f"{m.species.title()}{m.level}: " + "/".join(mv.name.title() for mv in m.moves)
                                               for m in state.party)
-                              + self._pp_note(state)
+                              + self._pp_note(state) + self._speed_note()
                               + (f" | last teach: {self._teach_log}" if getattr(self, "_teach_log", "") else "")
                               # 피드백 진단: 박스에 간 전설 포켓몬을 왜 못 꺼냈는지 (game1 의 썬더)
                               + (f" | pc: {self._pc_note[:200]}" if getattr(self, "_pc_note", "") else "")
@@ -342,6 +342,13 @@ class Agent(WalkMixin, CavesMixin, FightMixin, BattleMixin, ItemsMixin, MovesMix
         pp = ", ".join(f"{m.species.title()} " + "/".join(str(mv.pp) for mv in m.moves if mv.power) for m in top)
         tms = " ".join(n for n, q in st.bag.get("TMs & HMs", []) if q > 0 and n.startswith("TM"))
         return f" | attack PP: {pp}; TMs: {tms or 'none'}"
+
+    def _speed_note(self) -> str:
+        """피드백용: 글자 속도 (에메랄드는 2 = 빠름 으로 맞춘다: agent_hoenn._fast_text)"""
+        try:
+            return f" | text speed {self._text_speed()}" if R.name == "emerald" else ""
+        except Exception:
+            return ""
 
     _chat_checked = 0.0
 
