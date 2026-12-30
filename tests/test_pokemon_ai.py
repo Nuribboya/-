@@ -10507,6 +10507,34 @@ print([a._fast_text(st()) for _ in range(5)], g["keys"].count("START"))
     assert out == ["set the TEXT SPEED to FAST 2 field True 1"] * 3 + ["['', ''] []", "['', '', '', '', ''] 3"], out
 
 
+def test_start_all_begins_a_new_run_once_every_game_is_cleared():
+    """사용자: 회차가 끝나면 START_ALL 만 눌러도 새 게임으로. 하나라도 덜 끝났으면 이어서 하고, 새 회차를 또 보관하지 않는다"""
+    out = _as_emerald("""
+import json, tempfile, time
+from pathlib import Path
+from pokemon_ai import autostart, feedback, new_run
+home = Path(tempfile.mkdtemp()); autostart.port_open = lambda port: False
+def fill(cleared):
+    (home / "emulator").mkdir(exist_ok=True); (home / "shared").mkdir(exist_ok=True)
+    (home / "emulator" / "emerald.sav").write_text("s")
+    for i in range(1, 5):
+        (home / f"game{i}").mkdir()
+        feedback.write_status(home, f"game{i}", goal="x")
+        feedback.write_beat(home, f"game{i}", **({"cleared": True} if i <= cleared else {"doing": "fight"}))
+names = lambda p: sorted(x.name for x in p.iterdir())
+print("empty", new_run.auto(home))
+fill(3); print("three", new_run.auto(home), len(names(home)))
+feedback.write_beat(home, "game4", cleared=True)
+for f in (home / "feedback").glob("beat*"):
+    b = json.loads(f.read_text()); b["t"] -= 100; f.write_text(json.dumps(b))
+print("four", new_run.auto(home), names(home), names(home / "emulator"), names(home / "feedback"), len(names(home / "old_runs" / "run1")))
+for i in range(1, 5): (home / f"game{i}").mkdir()
+print("again", new_run.auto(home), names(home / "old_runs"))
+""")
+    assert "empty False" in out and "three False 7" in out and "again False ['run1']" in out, out
+    assert "four True ['emulator', 'feedback', 'old_runs', 'shared'] [] [] 13" in out, out
+
+
 def test_new_run_puts_the_old_games_away(tmp_path):
     """NEW_RUN_EMERALD.bat: 켜져 있으면 기다리고, 세이브와 기록만 보관하고, 교훈은 남기고, 실패하면 되돌린다"""
     import textwrap

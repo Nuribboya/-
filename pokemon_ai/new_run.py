@@ -29,9 +29,44 @@ def busy(home: Path, now: float | None = None) -> str:
 
 
 def pieces(home: Path) -> list[Path]:
-    """이번 회차의 것: 에뮬레이터 폴더의 세이브와 이어하기, 게임별 기록 폴더"""
+    """이번 회차의 것: 에뮬레이터 폴더의 세이브와 이어하기, 게임별 기록 폴더와 상태 (클리어했다는 표시도 여기 있다: 남겨 두면
+    막 시작한 새 회차를 끝난 회차로 알고 또 보관한다)"""
     emu = home / "emulator"
-    return sorted([*emu.glob("*.sav"), *emu.glob("*.state")]) + sorted(p for p in home.glob("game*") if re.fullmatch(r"game\d+", p.name) and p.is_dir())
+    return sorted([*emu.glob("*.sav"), *emu.glob("*.state")]) + sorted(p for p in home.glob("game*") if re.fullmatch(r"game\d+", p.name) and p.is_dir()) \
+        + sorted(p for k in ("beat", "status") for p in (home / "feedback").glob(f"{k}_game*.json"))
+
+
+def finished(home: Path) -> bool:
+    """기록이 있는 판이 모두 클리어하고 쉬는 중인지 (__main__._cleared 가 적는 표시). 하나라도 모르면 아니라고 본다"""
+    games = [p.name for p in home.glob("game*") if re.fullmatch(r"game\d+", p.name) and p.is_dir()]
+    try:
+        return bool(games) and all(json.loads((home / "feedback" / f"beat_{g}.json").read_text(encoding="utf-8"))["cleared"] is True for g in games)
+    except (OSError, ValueError, KeyError, TypeError):
+        return False
+
+
+def _wait_closed(home: Path, nap) -> None:
+    told = ""
+    while why := busy(home):
+        if why != told:
+            print(why + " (꺼지면 저절로 이어집니다)", flush=True)
+            told = why
+        nap(2)
+
+
+def auto(home: Path, nap=time.sleep) -> bool:
+    """START_ALL 로 켰는데 지난 회차가 다 끝나 있으면 묻지 않고 보관해서, 이번에는 새 게임으로 시작하게 한다. 보관했으면 True"""
+    if not finished(home):
+        return False
+    print("지난 회차의 모든 판이 클리어됐습니다. 보관하고 새 회차를 시작합니다. 옛 세이브는 지워지지 않습니다.", flush=True)
+    _wait_closed(home, nap)
+    try:
+        box = archive(home)
+    except OSError as e:
+        print(f"보관하지 못해서 클리어한 판을 그대로 켭니다 ({type(e).__name__}).")
+        return False
+    print(f"보관했습니다: {box}")
+    return True
 
 
 def archive(home: Path) -> Path | None:
@@ -68,12 +103,7 @@ def run(root: Path, ask=input, nap=time.sleep) -> int:
     if ask("시작하려면 Y 를 누르고 Enter: ").strip().lower() not in ("y", "yes", "ㅛ"):
         print("그만두었습니다. 바뀐 것은 없습니다.")
         return 1
-    told = ""
-    while why := busy(home):
-        if why != told:
-            print(why + " (꺼지면 저절로 이어집니다)", flush=True)
-            told = why
-        nap(2)
+    _wait_closed(home, nap)
     try:
         box = archive(home)
     except OSError as e:

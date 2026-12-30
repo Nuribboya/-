@@ -383,6 +383,7 @@ def run_autostart(mode: str = "free", count: int = 0, base_port: int = 8888, emu
                   coach_model: str = "claude-haiku-5-5", max_actions: int = 1000, workdir_root: str = "pokemon_ai_run",
                   ollama_url: str = "http://127.0.0.1:11434", extra: list[str] | None = None,
                   one_window: bool = True) -> int:
+    from . import new_run
     extra = extra or []
     if mode in ("hybrid", "claude") and not os.environ.get("ANTHROPIC_API_KEY"):
         print(f"{mode} 모드는 Claude API 키가 필요합니다. setx ANTHROPIC_API_KEY \"키\" 후 창을 다시 여세요.\n"
@@ -409,6 +410,8 @@ def run_autostart(mode: str = "free", count: int = 0, base_port: int = 8888, emu
             print(f"지금 켜져 있는 에뮬레이터는 다른 게임입니다 ({code}). 에뮬레이터 창을 Esc 로 끄고 다시 실행해 주세요.")
             return 1
         print("에뮬레이터가 이미 AI 연결 모드로 켜져 있습니다.")
+        if R.name == "emerald" and new_run.finished(Path(workdir_root)):
+            print("모든 판이 클리어됐습니다. 새 회차를 시작하려면 게임 창을 Esc 로 끄고, 이 창도 닫은 뒤 다시 켜 주세요.")
     else:
         cfg = load_config()
         path = Path(emu) if emu else Path(cfg["emulator"]) if cfg.get("emulator") else None
@@ -427,6 +430,7 @@ def run_autostart(mode: str = "free", count: int = 0, base_port: int = 8888, emu
         print(f"에뮬레이터 실행: {path}")
         front = [str(path)]
         if R.name == "emerald":
+            new_run.auto(Path(workdir_root))
             front = emerald_setup(Path(workdir_root), path, count)
             if not front:
                 return 1
