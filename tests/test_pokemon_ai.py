@@ -17856,7 +17856,9 @@ a.mem.reach = {(1, 1): []}
 assert (a._cooltrainers(at("Route121")), a._drill_lap(at("Route121"))) == ("", "")
 line = s._train_line(at("Route121"), N(key="tate", at=("MossdeepCity_Gym",)))
 assert "trainers on Route 123: go_to Route122" in line, line
-assert a._cooltrainers(at("Route123", 30, 2)) == "" and entry_plan.HUNTS["trainers Route123"] == 1 and not T.trip(at("Route121")) and a._drill_lap(at("Route121")) == "laps"
+a.bridge = N(wait=lambda n: None)
+for _ in range(2): assert "Looked around" in a._cooltrainers(at("Route123", 30, 2)) and not entry_plan.HUNTS.get("trainers Route123")
+assert a._cooltrainers(at("Route123", 30, 2)) == "" and entry_plan.HUNTS["trainers Route123"] == 1 and "road trainers left 123:14 (walked Route123)" in entry_plan.note(at("Route121")) and not T.trip(at("Route121")) and a._drill_lap(at("Route121")) == "laps"
 # 다음은 바닷길
 assert T.trip(at("Route121", more={"Route124": 8, "Route125": 8})) == "Route124" and T.trip(at("Route124", more={"Route124": 2, "Route125": 8})) == "Route125"
 sea = s._train_line(at("LilycoveCity", more={"Route124": 8}), N(key="tate", at=("MossdeepCity_Gym",)))

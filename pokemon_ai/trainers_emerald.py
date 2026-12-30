@@ -49,7 +49,7 @@ def left(flags: bytes) -> dict:
 
 
 def note(road: str) -> str:
-    return f"trainers {road}"
+    return f"trainers {road}" if road == TRIPS[0] else f"sea {road}"
 
 
 def trip(st) -> str:

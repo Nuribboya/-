@@ -315,7 +315,11 @@ def note(st) -> str:
                       + [f"{k} {HUNTS[k]}/{DRILLS[k[6:]][2]}" for k in HUNTS if k[6:] in DRILLS])
     holder = next((m.species for m in st.party if getattr(m, "item", 0) == EXP_SHARE), "")
     share = holder or ("in the bag" if any(n == "EXP. SHARE" for n, _ in (getattr(st, "bag", None) or {}).get("Items", [])) else "")
+    roads = (getattr(st, "story", None) or {}).get("roads_left") or {}
+    walked = [k.split()[-1] for k in HUNTS if k.startswith(("trainers ", "sea "))]
     return (f" | wanted team: {len(WANT) - len(left)}/{len(WANT)}"
+            + (f", road trainers left {' '.join(f'{k[5:]}:{n}' for k, n in roads.items())}" + (f" (walked {' '.join(walked)})" if walked else "")
+               if roads and drill(st, "tate") else "")
             + (f", missing {', '.join(NAMES[f] for f in left)}" if left else "")
             + (f", {low} below Lv{TEAM_LEVEL}" if low else "" if left else f", all Lv{TEAM_LEVEL}+")
             + (f", hunts {tries}" if tries else "") + (f", EXP. SHARE: {share}" if share else "")

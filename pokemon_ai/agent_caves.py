@@ -179,7 +179,14 @@ class CavesMixin:
             return ""
         if left := T.nearest(st, reach):
             return self._trainer_walk(st, left, T.SKIP, "Training against trainers before Tate and Liza")
+        # 피드백 03:18 (game2): 125번수로에 여덟 명이 있는데 거치지 않고 127번수로에 가 있었다 -> 맵에 막 들어와 길 정보가 옛것일 때 '다 돌았다' 고
+        # 적지 않게, 그 자리에서 다시 보고 세 번째에도 없을 때만 적는다
+        none = self.__dict__.setdefault("_road_none", {})
         if st.map_name in T.TRIPS and not entry_plan.HUNTS.get(T.note(st.map_name)):
+            none[st.map_name] = none.get(st.map_name, 0) + 1
+            if none[st.map_name] < 3:
+                self.bridge.wait(30)
+                return "Looked around for more trainers on this road. go_to again."
             entry_plan.hunted(self.workdir, T.note(st.map_name))
         return ""
 
