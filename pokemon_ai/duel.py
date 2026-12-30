@@ -631,7 +631,7 @@ class Duel:
         if eff not in _SELF:
             if tv.get("shield") or eff == "FAKE_OUT" and not v.get("first"):
                 return
-            if tv.get("under") and not (s.name == "EARTHQUAKE" and t.c.skills[tv["under"] - 1].name == "DIG"):
+            if not self.found(t, s):
                 return
             if eff == "OHKO":
                 if t.c.level <= u.c.level and r() <= (30 + u.c.level - t.c.level) / 100 and t.c.trait != "STURDY":
@@ -643,6 +643,17 @@ class Duel:
             self._strike(u, t, i, s, eff)
         else:
             self._change(u, t, eff, s)
+
+    # 숨는 기술 -> 그래도 맞는 기술과 배수 (pret battle_scripts_1.s HITMARKER_IGNORE_*). 피드백 20:38 (game4): 폭타의 매그니튜드가 땅속에
+    # 안 닿는다고 보고 "구멍파기 100%" 를 골랐다가, 두 배로 맞은 늪짱이가 쓰러져 마적에게 졌다 (물대포가 네 배로 먹히는데도)
+    SKY = {"GUST": 2, "TWISTER": 2, "THUNDER": 1, "SKYUPPERCUT": 1}
+    FOUND = {"DIG": {"EARTHQUAKE": 2, "MAGNITUDE": 2}, "DIVE": {"SURF": 2, "WHIRLPOOL": 2}, "FLY": SKY, "BOUNCE": SKY}
+
+    @classmethod
+    def found(cls, t, s) -> int:
+        """숨은 포켓몬 t 가 기술 s 를 몇 배로 맞는지 (0 = 안 맞는다). 숨지 않았으면 1"""
+        under = t.v.get("under")
+        return cls.FOUND.get(t.c.skills[under - 1].name, {}).get(s.name, 0) if under else 1
 
     def _strike(self, u, t, i, s, eff):
         lo, mid, hi, _acc, raw = self.look(u, t, i)
@@ -656,7 +667,7 @@ class Duel:
             d, edge = 0, 1 / 8 if eff in ("HIGH_CRITICAL", "BLAZE_KICK", "POISON_TAIL") else 1 / 16
             for _ in range(1 if s.hits == 1 else 2 if s.hits == 2 else self.rng.choice((2, 2, 2, 3, 3, 3, 4, 5))):
                 d += raw * (2 if r() < edge and trait not in ("BATTLE_ARMOR", "SHELL_ARMOR") else 1) * (85 + int(r() * 16)) // 100
-        d = max(1, int(d))
+        d = max(1, int(d)) * max(1, self.found(t, s))
         real = min(d, t.hp)
         if eff == "EXPLOSION":
             u.hp = 0

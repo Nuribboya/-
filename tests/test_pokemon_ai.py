@@ -18207,6 +18207,23 @@ b = a._ahead_duel(g.state()); b.enter(True, 1); mid = dict(b.u.v); b.enter(True,
     assert out == ["True False", "{'first': 1} {'first': 1, 'acted': 1}"], out
 
 
+def test_moves_that_reach_a_hidden_pokemon():
+    """피드백 20:38 (game4): 마적의 폭타 앞에서 구멍파기로 숨었다가 매그니튜드를 두 배로 맞고 쓰러졌다 (pret HITMARKER_IGNORE_UNDERGROUND)"""
+    out = _as_emerald(_ARENA + """
+entry_plan.WANT = entry_plan.SMALL[4]
+g = Arena([SWAMPERT, AGGRON], [WHISCASH, LUDICOLO], (0, 0), "ChampionsRoom", bag=[], items=(0, 0, 0, 0)); enter(g)
+Move = type(g.state().battle_player.moves[0])
+def hurt(name, hide=""):
+    b = a._ahead_duel(g.state()); u, f = b.u, b.f; b.rng = random.Random(4)
+    u.c.skills[0] = duel.Skill(Move(id=1, name=name, pp=10, power=20, type="NORMAL", accuracy=100))
+    f.c.skills[0] = duel.Skill(Move(id=2, name=hide or "DIG", pp=10, power=60, type="GROUND", accuracy=100))
+    f.v, hp = {"under": 1} if hide else {}, f.hp; b.move(u, 0); return hp - f.hp
+for name, hide in (("EARTHQUAKE", "DIG"), ("MAGNITUDE", "DIG"), ("SURF", "DIVE"), ("TWISTER", "FLY"), ("THUNDER", "FLY"), ("SURF", "DIG"), ("TACKLE", "DIG")):
+    print(name, hide, round(hurt(name, hide) / hurt(name)))
+""")
+    assert out == ["EARTHQUAKE DIG 2", "MAGNITUDE DIG 2", "SURF DIVE 2", "TWISTER FLY 2", "THUNDER FLY 1", "SURF DIG 0", "TACKLE DIG 0"], out
+
+
 def test_look_ahead_finds_the_way_to_win():
     """진짜로 계산해서: 혼자 남아 한 대에 쓰러질 때는 약, 쓰러뜨릴 수 있으면 바로 공격, 다음 상대에게 약한 포켓몬은 공짜로 바꾼다"""
     out = _as_emerald(_ARENA + """
