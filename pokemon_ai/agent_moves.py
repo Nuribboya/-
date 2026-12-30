@@ -429,7 +429,7 @@ class MovesMixin:
     @classmethod
     def _weak_normal(cls, mon, below: int = 70):
         """STRENGTH (노말 80) 로 바꾸면 좋은 약한 노말 공격기의 칸 (below 이상인 노말 기술이 이미 있으면 None)"""
-        normal = [(mv.power, k) for k, mv in enumerate(mon.moves) if mv.power and mv.type == "NORMAL" and mv.id != 15]
+        normal = [(mv.power, k) for k, mv in enumerate(mon.moves) if mv.power and mv.type == "NORMAL" and mv.id not in (15, 252)]        # CUT, FAKE OUT 은 둔다
         if not normal or max(normal)[0] >= below:
             return None
         return min(normal)[1]

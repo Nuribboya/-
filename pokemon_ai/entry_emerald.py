@@ -25,7 +25,8 @@ HM_JOBS = {mv: frozenset(LINES[fam]) for fam, moves in HELPERS.items() for mv in
 # 공중날기는 도우미가 못 배운다: 있으면 싸우는 쪽이 (플라이곤/파비코리)
 # 도우미가 이미 배웠어도 함께 배울 싸우는 쪽 (비전머신은 없어지지 않는다). 피드백 12/29 15:32 (game3/4): 대짱이 Lv36 의 물 기술이 물대포
 # (40) 뿐인데 파도타기 (95, 자속) 는 마릴 Lv5 만 배웠다. 대짱이가 스스로 배우는 더 센 물 기술은 Lv46 (진화 후) 부터
-HM_POWER = {"SURF": frozenset(LINES[F["SWAMPERT"]])}
+# 하리뭉은 비행에 통하는 기술이 정신차리기 60 뿐이다. 은송 모의전 (게임1, 36/36/35, HYPER POTION 3개): 29% -> 괴력을 넣으면 83%
+HM_POWER = {"SURF": frozenset(LINES[F["SWAMPERT"]]), "STRENGTH": frozenset(LINES[F["HARIYAMA"]])}
 HM_JOBS["FLY"] = frozenset((*LINES[F["FLYGON"]][2:], *LINES[F["ALTARIA"]]))
 
 # 맵 -> (계열들, 단계들, 걸을 줄, 이만큼 돌아도 없으면 그만둠). 모두 이야기가 지나가는 길 위에 있다
@@ -76,7 +77,7 @@ FLOORS_FOR = {("roxanne", F["BLAZIKEN"]): 13, ("roxanne", F["SWAMPERT"]): 12, ("
               # 은송 모의전 (800판, 약 4~8개): 늪짱이 계열 Lv38 + Lv30 둘 97%, 번치코 Lv43 71%, Lv45 100%, 나무돌이 팀 Lv33 46%, Lv35 68%
               ("winona", F["SWAMPERT"]): 38, ("winona", F["BLAZIKEN"]): 38, ("winona", F["MANECTRIC"], 2): 28, ("winona", F["MANECTRIC"]): 30, ("winona", F["AGGRON"]): 30,
               # 내다보기 모의전 (게임1, 여섯 마리 그대로, 센 약 14~18개): 하리뭉 34 + 나무돌이 31 + 가보리 30 이 13%, 35 + 33 + 32 가 50~69%
-              ("winona", F["HARIYAMA"], 1): 35, ("winona", F["SCEPTILE"], 1): 33, ("winona", F["AGGRON"], 1): 32,
+              ("winona", F["HARIYAMA"], 1): 34, ("winona", F["SCEPTILE"], 1): 34, ("winona", F["AGGRON"], 1): 32,
               ("winona", F["ALTARIA"]): 25, ("winona", F["FLYGON"]): 28,
               # 풍과 란 모의전 (2:2, 400판, 약 8개). 하나만 키우면 진다: 대짱이 Lv56 + Lv36 둘 67%, 번치코 Lv56 + Lv37 둘 4%
               # 나무킹 Lv46 + Lv42 둘 84%, 대짱이 Lv46 + 파비코리 + 보스로라 Lv42 77%, + 썬더볼트 + 보스로라 Lv44 68%, 번치코 팀은 Lv45 셋 37%, Lv50 셋 81%
@@ -109,7 +110,7 @@ DRILLS = {
     "brawly": ("Route111", _row(11, 17, 58), 50),                # 용암마을을 떠나기 전에 (철구와 종길은 그 뒤에 이어서 만난다)
     "norman": ("Route111", _row(11, 17, 58), 50),                # Lv19~21, 플라이곤을 찾는 사막
     # 피드백 17:11 (game1): 은송에게 지고도 키울 곳이 없어 거의 같은 레벨로 다시 갔다 -> 바로 동쪽의 긴 풀숲 (Lv25~27)
-    "winona": ("Route120", _row(23, 31, 7), 40),
+    "winona": ("Route120", _row(23, 31, 7), 60),
     # 풍과 란 전에 갈 수 있는 곳 중 경험치가 가장 많다 (한 번에 평균 450: 꼬마돌, 코터스, 데구리 Lv27~33). 바위로 나뉜 입구 쪽과 안쪽에 한 줄씩
     "groudon": ("MagmaHideout_1F", _row(8, 12, 32) + _row(14, 22, 10), 60),
     # (한 줄 위 y=9 는 양 끝에 트레이너가 서 있고, 싸운 뒤 옆 칸에 남아 길을 막는다)
@@ -154,7 +155,7 @@ TM_FOR = {"TM34": (F["MANECTRIC"], LINES[F["MANECTRIC"]], 351, "Route110"), "TM2
 # 해저동굴부터 리그까지는 기술머신을 이 표대로만 가르친다: (기술머신, 누가, 지울 기술). 자동 배치 (advisor.plan_tm) 는 한 방의 세기만 보아
 # 용의춤을 지우고 강철날개를, 전광석화를 지우고 10만볼트를 넣으려 했다. 모의전 (셋 다 Lv56, 다섯 방을 이어서 이긴 비율):
 # 게임1 38 -> 55%, 게임2 0 -> 60%, 게임3 12 -> 78%. 10만볼트의 자리는 객기 76%, 전광석화 70%, 물기 69%, 번개 50%
-TM_PLAN = {1: (("TM31", F["HARIYAMA"], "SMELLING SALT"),),
+TM_PLAN = {1: (("TM31", F["HARIYAMA"], "SMELLINGSALT"),),
            2: (("TM24", F["MANECTRIC"], "FACADE"), ("TM26", F["FLYGON"], "DIG"), ("TM31", F["BLAZIKEN"], "QUICK ATTACK")),
            3: (("TM24", F["MANECTRIC"], "FACADE"),), 4: ()}
 TM_PLAN_FROM = "kyogre"

@@ -16151,7 +16151,12 @@ def tree(money, team=1, **bag):
     assert s.current(x)[1].key == "winona", s.current(x)[1].key
     got = s.shop(x); p.WANT = e.PLANS[1]; return got
 assert (tree(26000), tree(15241), tree(26000, 4), tree(5000)) == (("HYPER POTION", 16), ("HYPER POTION", 10), ("HYPER POTION", 10), None), (tree(26000), tree(15241), tree(26000, 4), tree(5000))
-a = object.__new__(agent.Agent); a.do_use_item = lambda item, i: f"{item} {team[i].species}"
+a = object.__new__(agent.Agent)
+# 피드백 00:34 (game1): 은송에게 졌다. 하리뭉이 괴력을 배우고, 지우는 것은 속여때리기가 아니라 정신차리기
+x = state("FortreeCity", party=[mon("AZUMARILL", 12, (70, 57)), mon("HARIYAMA", 35, (91, 252, 265, 233))]); x.bag["TMs & HMs"] = [("HM03", 1), ("HM04", 1)]
+assert (a._hm_to_teach(x), a._teach_plan(x, "STRENGTH", "BEST")[2:]) == ("STRENGTH", (1, 2)), (a._hm_to_teach(x), a._teach_plan(x, "STRENGTH", "BEST"))
+x.party[1].moves[2] = mon("HARIYAMA", 35, (70,)).moves[0]; assert a._hm_to_teach(x) == ""
+a.do_use_item = lambda item, i: f"{item} {team[i].species}"
 print(a._dungeon_patch_up(state())[-26:])
 # 피드백 00:04 (game2): 마그마단 아지트의 훈련. 약을 넉넉히 사서 앞장선 톱치에게도 쓴다
 def den(where="MagmaHideout_1F", hp=30, money=48458, n=7):
@@ -16429,7 +16434,7 @@ def see(want, st, losses):
 tree = next(w for w in p.SMALL.values() if F["SCEPTILE"] in w); mud = next(w for w in p.SMALL.values() if F["SWAMPERT"] in w and F["MANECTRIC"] in w)
 def ids(w): return [e.LINES[f][0] for f in w[:3]]
 a, b, c = ids(tree)
-print(see(tree, team((a, 33), (b, 35), (c, 33)), 0), see(tree, team((a, 33), (b, 35), (c, 33)), 1), see(tree, team((a, 33), (b, 35), (c, 33)), 2))
+print(see(tree, team((a, 34), (b, 35), (c, 33)), 0), see(tree, team((a, 34), (b, 35), (c, 33)), 1), see(tree, team((a, 34), (b, 35), (c, 33)), 2))
 a, b, c = ids(mud)
 print(see(mud, team((a, 38), (b, 30), (c, 30)), 0), see(mud, team((a, 38), (b, 30), (c, 30)), 1))
 """)
