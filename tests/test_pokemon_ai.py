@@ -16149,9 +16149,10 @@ a.do_fight = lambda move: "fought"
 a._just_switched_in = lambda st: False
 print(a._second_guess_switch(fight(numel), "HARIYAMA")[0][-6:])
 p.WANT = e.PLANS[2]; print(p.floor_of(N(species_id=e._ID["TRAPINCH"], level=21), "norman"))
+print(p.floor_of(N(species_id=e._ID["ELECTRIKE"], level=22), "norman")); p.WANT = e.PLANS[4]; print(p.floor_of(N(species_id=e._ID["ARON"], level=24), "norman")); p.WANT = e.PLANS[3]; print(p.floor_of(N(species_id=e._ID["ARON"], level=24), "norman"))
 """)
     assert out == ["True False True True", out[1],
-                   "True False False False None", "fought", "0"], out
+                   "True False False False None", "fought", "0", "22", "24", "25"], out
     assert out[1].endswith("SUPER POTION AZUMARILL"), out
 
 
