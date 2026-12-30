@@ -16832,6 +16832,14 @@ a.mem, a._walk_reach, a.bridge = N(state=state), walk, N(press=push, wait=lambda
 a._use_strength = lambda d, force=False: used.append(d) or on.__setitem__(0, True) or True
 print(a._push_boulders(state()), len(used), (6, 2) in a.mem.reach, "|", a._push_boulders(state()) == "")
 print(a._push_boulders(st("Route123")) == "", s.STEP_ON["groudon"][0])
+# 피드백 01:40 (game2): 마적을 이기면 로프로 나간다. 못 쓰면 두 번만 해 보고 걸어 나간다
+ropes, tried, real_rope = [True], [], a._use_rope
+a._use_rope = lambda x: tried.append(x.map_name) or ropes[0]
+won = {**done, "petalburg_gym": 9, "groudon": 1}
+assert a._rope_out(st("MagmaHideout_4F", story=won)) and not a._rope_out(st("MagmaHideout_4F", story={**won, "groudon": 0})) and not a._rope_out(st("AquaHideout_B2F", story=won))
+ropes[0] = False
+assert [a._rope_out(st("MagmaHideout_1F", story=won)) for _ in range(4)] == [""] * 4 and len(tried) == 3, tried
+a._use_rope = real_rope
 # 들어온 문 위에서 고른 walk 나 go_to 도 나가지 않고 바위부터 민다
 a.mem.routes = {"EXIT at x=10, y=34": ("exit", [])}
 a._guided_now, a._drill_job = lambda: "JaggedPass at x=10, y=34", lambda x: ""

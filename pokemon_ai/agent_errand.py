@@ -78,6 +78,16 @@ class ErrandMixin:
             self.bridge.wait(12)
             self._press_while_not(lambda: not locked() or self._in_battle(), ("A",), 60)
 
+    def _rope_out(self, st) -> str:
+        """마적을 이긴 뒤에는 동굴탈출로프로 아지트 입구 앞까지 바로 나간다 (pret map.json: 이 아지트는 allow_escaping).
+        피드백 01:40 (game2): 로프가 두 개 있는데 네 층을 걸어 내려오며 야생에게서 달아나고 있었다"""
+        if not st.map_name.startswith("MagmaHideout") or not st.story.get("groudon") or self._spent("rope out", 2):
+            return ""
+        if self._use_rope(st):
+            return "used the ESCAPE ROPE and left the Magma Hideout"
+        self._count("rope out")
+        return ""
+
     def _use_rope(self, st) -> bool:
         """가방의 동굴탈출로프를 쓴다 (pret item_use.c: 고르면 바로 글이 나오고 들어온 문 앞으로 나간다)"""
         row = next((i for i, (n, q) in enumerate(st.bag.get("Items", [])) if n == "ESCAPE ROPE" and q > 0), None)

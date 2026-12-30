@@ -572,6 +572,8 @@ class BattleMixin:
             # 피드백 12:08 (game2): 마적에게 가는 네 층의 야생과 다 싸우다 번치코의 오버히트와 불꽃펀치가 둘 다 0 이 돼 3층에서 되돌아갔다
             self._hideout_ran = key
             if ran := self._run_from(foe):
+                if climb == "Maxie" and (getattr(st, "story", None) or {}).get("groudon"):
+                    return f"Maxie is beaten, so away from this wild {foe.species}: " + ran, None
                 return f"Saving PP for {climb}, so away from this wild {foe.species}: " + ran, None
         top = max(m.level for m in st.party)
         if me.level <= top - self.TRAIN_GAP and me.hp < me.max_hp * 0.35 and not self._trapped(st):
