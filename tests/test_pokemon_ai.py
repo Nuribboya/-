@@ -14371,7 +14371,7 @@ def line(st): return guide.now_line("roxanne", st)
 helper = mon("MARILL", 5)
 print(line(at("RustboroCity", mon("TORCHIC", 13), helper))); print(line(at("RustboroCity", mon("COMBUSKEN", 16), helper)))
 print(line(at("Route116", mon("TORCHIC", 13), helper))); print(line(at("RustboroCity", mon("TORCHIC", 13, 5), helper)))
-p.WANT = e.PLANS[3]; print("train" in line(at("RustboroCity", mon("MUDKIP", 14))), "train MUDKIP Lv14" in line(at("RustboroCity", mon("MUDKIP", 13))))
+p.WANT = e.PLANS[3]; print("train" in line(at("RustboroCity", mon("MUDKIP", 12))), "train MUDKIP Lv12" in line(at("RustboroCity", mon("MUDKIP", 11))))
 p.WANT = e.PLANS[2]
 a = object.__new__(agent.Agent); a.workdir = root; box = [at("Route116", helper, mon("TORCHIC", 13))]; walked = []
 a.mem = N(state=lambda: box[0], reach={{}}); a._ensure_trainee_lead = lambda **k: ""; a._core = lambda st: None
@@ -14783,7 +14783,7 @@ p.WANT = e.PLANS[3]
 def mon(sp, lv, hp=60): return N(species=sp, species_id=e._ID[sp], level=lv, hp=hp, max_hp=60, status="", ability=0, types=("WATER",), moves=[N(id=33, name="TACKLE", power=35, pp=33, type="NORMAL")])
 def line(where, x, y, hp=60, heal="LavaridgeTown", near=()):
     story = {**{k: 0 for k in s.STORY_FLAGS}, **{k: 1 for k in ("pokedex", "starter", "rival103", "pokenav", "letter", "meteor", "chimney", "hm_cut", "hm_smash")}, "petalburg_gym": 2, "route110": 1}
-    st = N(map_name=where, x=x, y=y, party=[mon("MARSHTOMP", 31), mon("ARON", 24, hp), mon("ELECTRIKE", 22)], badges=["Stone", "Dynamo"], story=story, in_battle=False, in_intro=False,
+    st = N(map_name=where, x=x, y=y, party=[mon("MARSHTOMP", 31), mon("ARON", 21, hp), mon("ELECTRIKE", 22)], badges=["Stone", "Dynamo"], story=story, in_battle=False, in_intro=False,
            bag={"Items": [("SUPER POTION", 8)], "Poke Balls": [("POKE BALL", 18)]}, money=900, nearby=list(near), puzzle={}, heal_map=heal)
     return s.now_line("flannery", st)
 print(line("LavaridgeTown", 10, 8)); print(line("Route112_CableCarStation", 6, 4)); print(line("MtChimney", 18, 38)); print(line("JaggedPass", 18, 32)); print(line("JaggedPass", 18, 32, hp=10))
@@ -14989,7 +14989,7 @@ p.WANT = e.PLANS[2]; print(p.floor_of(mon("COMBUSKEN", 24, 1, 1), "wattson"))
 p.WANT = e.PLANS[1]; print([p.floor_of(mon(n, 20, 1, 1), "wattson") for n in ("GROVYLE", "MAKUHITA", "ARON")])
 p.WANT = e.PLANS[3]; print(p.floor_of(mon("MARSHTOMP", 24, 1, 1), "wattson"))
 """)
-    assert out == ["True False False True", "28", "[24, 24, 21]", "21"], out
+    assert out == ["True False False True", "30", "[24, 24, 14]", "18"], out
 
 
 def test_emerald_leader_battles_heal_each_of_the_three():
@@ -15100,7 +15100,7 @@ def st(where, *party, heal="SlateportCity", won=0, badges=("Stone",)):
     return N(map_name=where, x=8, y=80, party=list(party), badges=list(badges), story={**done, "petalburg_gym": 3, "route110": won}, in_battle=False, in_intro=False,
              bag={"Items": [("SUPER POTION", 8)], "Poke Balls": [("POKE BALL", 30)]}, money=0, nearby=[], puzzle={}, heal_map=heal)
 key = lambda x: s.current(x)[1].key
-p.WANT = e.PLANS[4]; weak, ready = (mon("MARSHTOMP", 22), mon("ARON", 18)), (mon("MARSHTOMP", 22), mon("ARON", 20))
+p.WANT = e.PLANS[4]; weak, ready = (mon("MARSHTOMP", 22), mon("ARON", 17)), (mon("MARSHTOMP", 22), mon("ARON", 18))
 print(key(st("Route110", *weak)), key(st("Route110", *weak, won=1)), key(st("Route110", *weak, badges=("Stone", "Dynamo"))))
 line = lambda x: s.now_line("rival110", x)
 print(line(st("Route110", *weak))); print(line(st("Route110", *ready))); print(line(st("SlateportCity", *ready, heal="DewfordTown"))); print(line(st("SlateportCity", *weak)))
@@ -15109,9 +15109,9 @@ guide.GYM_LOSSES["Route110"] = 5; print(p.floor_of(ready[0], "rival110"), p.floo
 p.WANT = e.PLANS[3]; guide.GYM_LOSSES.clear(); print([m.species for m in p.low(st("Route110", mon("ELECTRIKE", 14), *weak), "rival110")])
 """)
     assert out[0] == "rival110 wally smash"
-    assert out[1].startswith("train ARON Lv20 before this Gym: fight what appears") and out[2].startswith("go_to MauvilleCity"), out
-    assert out[3].startswith("go_to SlateportCity_PokemonCenter_1F") and out[4].startswith("train ARON Lv20 before this Gym: go_to Route110"), out
-    assert out[5:] == ["False", "24 0", "['ARON']"], out
+    assert out[1].startswith("train ARON Lv18 before this Gym: fight what appears") and out[2].startswith("go_to MauvilleCity"), out
+    assert out[3].startswith("go_to SlateportCity_PokemonCenter_1F") and out[4].startswith("train ARON Lv18 before this Gym: go_to Route110"), out
+    assert out[5:] == ["False", "23 0", "['ARON']"], out
 
 
 def test_emerald_potions_go_to_the_best_fighter_and_the_center_is_not_a_loop():
@@ -15129,7 +15129,7 @@ def heals(me, *rest, trainer=530):
 print(heals(mon("ARON", 18, 17), mon("MARSHTOMP", 23, 70, 73)), heals(mon("ARON", 18, 17), mon("MARSHTOMP", 23, 70, 73), trainer=5))
 hits["MARSHTOMP"] = (40, 10); print(heals(mon("ARON", 18, 17), mon("MARSHTOMP", 23, 70, 73)))
 p.WANT = e.PLANS[2]; done = {k: True for k in ("starter", "rival103", "pokedex", "hm_cut", "goods_found", "goods_back", "pokenav", "letter", "shipyard", "goods_given")}
-def line(where, hp): return s.now_line("wattson", N(map_name=where, x=7, y=8, party=[mon("ELECTRIKE", 14, hp), mon("COMBUSKEN", 26, 50)], badges=["Stone"], story={**done, "petalburg_gym": 3, "route110": 1},
+def line(where, hp): return s.now_line("wattson", N(map_name=where, x=7, y=8, party=[mon("ELECTRIKE", 13, hp), mon("COMBUSKEN", 30, 50)], badges=["Stone"], story={**done, "petalburg_gym": 3, "route110": 1},
     in_battle=False, in_intro=False, bag={"Items": [("SUPER POTION", 8)], "Poke Balls": [("POKE BALL", 30)]}, money=0, nearby=[], puzzle={}, heal_map="MauvilleCity"))
 print(line("MauvilleCity", 40)[:30], "|", line("MauvilleCity_PokemonCenter_1F", 40)[:28], "|", line("MauvilleCity_PokemonCenter_1F", 50)[:15])
 """)
@@ -18008,6 +18008,31 @@ print(rest, a._ahead_report())
     assert out[4] == "1 1 90 77", out[4]
     assert out[5].startswith("None False None False None False [20, 20, 600]  | look-ahead: 0 choices, 0 battles, 0 times not what the rule says, "
                              "last failure ValueError: party places (4, 0) do not match the battle: ALTARIA and WHISCASH"), out[5]
+
+
+def test_look_ahead_also_fights_leaders_and_rivals():
+    """2회차: 관장과 라이벌도 내다본다. 가진 약의 평균과 상대의 약한 약으로 셈하고, 조각과 X 도구는 사천왕에게 남긴다. 제자와 2:2 는 전처럼"""
+    out = _as_emerald(_ARENA + """
+entry_plan.WANT = entry_plan.SMALL[4]
+def at(where, trainer, bag, items=(22, 22, 0, 0), how="trainer"):
+    g = Arena([now(SWAMPERT, 60), now(AGGRON, 0), ALTARIA], [now(WHISCASH, 90), MILOTIC], bag=bag, trainer=trainer, items=items); enter(g)
+    old = g.state
+    def state():
+        s1 = old(); s1.map_name, s1.battle_kind = where, how
+        return s1
+    g.state = g.mem.state = state
+    return g
+bag = [("POTION", 6), ("SUPER POTION", 2), ("ORAN BERRY", 3), ("REVIVE", 3), ("X ATTACK", 4)]
+g = at("MauvilleCity_Gym", 267, bag); b = a._ahead_duel(g.state())
+print(a._looks_ahead(g.state()), b.pots, b.HEAL, b.revives, b.boosts, b.foe_items, b.foe_heal, a._ahead_potion(g.state()))
+for where, who, how in (("Route110", 530, "trainer"), ("MauvilleCity_Gym", 191, "trainer"), ("MossdeepCity_Gym", 271, "trainer, double"), ("Route110", 530, "wild")):
+    print(a._looks_ahead(at(where, who, bag, how=how).state()), end=" ")
+print()
+g = at("MauvilleCity_Gym", 267, []); b = a._ahead_duel(g.state()); print(b.pots, b.HEAL)
+a.AHEAD_SECONDS = .3; said = a.do_fight("BEST"); print("times ahead" in said, "last failure" in a._ahead_report(), a.did[-1] in SWAMPERT[4] or "party" in a.did)
+entry_plan.WANT = (); print(a._looks_ahead(g.state()))
+""")
+    assert out == ["True 8 27 0 {} 2 50 SUPER POTION", "True False False False ", "0 200", "True False True", "False"], out
 
 
 def test_look_ahead_presses_what_it_chose():

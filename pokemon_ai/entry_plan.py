@@ -64,7 +64,7 @@ MANSION = "CeladonCity_Condominiums_"
 STONE_PRICE = 2100
 
 EVOLVES_AT: dict = {}
-FLOORS_FOR: dict = {}      # (단계, 계열) -> 그 포켓몬만 다른 기준
+FLOORS_FOR: dict = {}      # (단계, 계열) 이나 (단계, 계열, 팀 번호) -> 그 포켓몬만 다른 기준
 DRILLS: dict = {}          # 단계 -> (맵, 걸을 줄, 횟수)
 SUPPORT: dict = {}         # (스타팅 계열, 배지) -> (그 배지를 딸 때까지만 함께 키울 도우미 계열, 이 이야기 뒤부터)
 SUPPORT_NOW: tuple = ()    # 지금 함께 키우는 도우미 (supporting 이 채운다)
@@ -101,7 +101,8 @@ def tm_table(st) -> tuple | None:
 
 
 def floor_of(m, stage: str) -> int:
-    base = FLOORS_FOR.get((stage, line_of(m.species_id)), FLOORS.get(stage, 0))
+    line = line_of(m.species_id)
+    base = FLOORS_FOR.get((stage, line, team_no()), FLOORS_FOR.get((stage, line), FLOORS.get(stage, 0)))
     base = LEAGUE_FLOORS.get(team_no(), base) if stage == "league" else base
     # 피드백 12/29 (game2): 영치코 Lv37 로 민지에게 네 번 졌다. 레벨은 늘 지는 배틀에서 올라 번치코가 되지 못했다 -> 한 레벨만 더
     if base and _losses(stage) and m.level >= EVOLVES_AT.get(m.species_id, 100):

@@ -1,4 +1,4 @@
-"""앞을 내다보고 싸우기 (에메랄드의 사천왕전, 세 마리 팀의 1:1): 지금 장면을 메모리에서 읽어 duel 에 옮기고, 남은 배틀을 여러 번 끝까지 쳐 봐서
+"""앞을 내다보고 싸우기 (에메랄드의 사천왕전, 관장전, 라이벌전 같은 센 배틀. 세 마리 팀의 1:1): 지금 장면을 메모리에서 읽어 duel 에 옮기고, 남은 배틀을 여러 번 끝까지 쳐 봐서
 가장 자주 이기는 행동을 누른다. 기술, 약, 기력의조각, 능력을 올리는 도구, 교체, 쓰러진 자리에 내보낼 포켓몬까지 모두 여기서 고른다.
 
 모의전 (12/29, 게임2, 레벨 53/53/56, 약 48개와 조각 17개): 다섯 방을 이어서 이긴 비율이 정해 둔 규칙으로는 6%, 이렇게 고르면 65%.
@@ -12,8 +12,10 @@ from .agent_common import *  # noqa: F401,F403
 from .chatplay import ODDS, put_json
 from .firered import BATTLE_MON_SIZE, G_BATTLE_MONS, G_ENEMY_PARTY, POKEMON_SIZE
 
-HOLDS = {142: "SITRUS", 141: "LUM", 134: "CHESTO", 200: "LEFTOVERS"}          # 배틀에서 스스로 쓰는 지닌 도구
+HOLDS = {142: "SITRUS", 141: "LUM", 134: "CHESTO", 200: "LEFTOVERS", 139: "ORAN"}          # 배틀에서 스스로 쓰는 지닌 도구
 STRONG = 120                          # 이만큼은 채워야 배틀에서 쓸 약으로 센다 (고급상처약은 200)
+WEAK = 20                             # 사천왕이 아닌 곳에서는 상처약부터 센다
+FOE_HEALS = {13: 20, 22: 50, 21: 200, 20: 9999, 19: 9999}      # 상대 트레이너의 약: 도구 번호 -> 채우는 HP
 CURE = "FULL HEAL"
 WISH_WEATHER = 0x28                   # pret struct WishFutureKnock.weatherDuration
 SCREENS = ((1, 0, "SIDE_STATUS_REFLECT"), (2, 2, "SIDE_STATUS_LIGHTSCREEN"), (0x20, 6, "SIDE_STATUS_SAFEGUARD"))     # 비트, SideTimer 의 자리
@@ -26,8 +28,15 @@ class AheadMixin:
     def _looks_ahead(self, st) -> bool:
         """앞을 내다보고 고를 배틀인지"""
         kind = getattr(st, "battle_kind", "") or ""
-        return (self._league_three(st) and bool(getattr(st, "in_battle", False)) and "trainer" in kind and "double" not in kind
+        return ((self._league_three(st) or self._big_battle(st)) and bool(getattr(st, "in_battle", False)) and "trainer" in kind and "double" not in kind
                 and time.monotonic() >= self.__dict__.get("_ahead_off", 0))
+
+    @staticmethod
+    def _big_battle(st) -> bool:
+        """사천왕 말고도 내다볼 배틀: 관장, 라이벌, 마적과 아강 (체육관의 제자는 아니다). 모의전: 같은 레벨에서 110번도로 라이벌 22 -> 87%,
+        은송 20 -> 80%, 민지 (늪짱이 팀) 60 -> 91%"""
+        who = getattr(st, "foe_trainer", 0)
+        return R.name == "emerald" and entry_plan.small() and (who in STRONG_TRAINERS or 265 <= who <= 272) and not in_league(getattr(st, "map_name", ""))
 
     # ---- 장면을 옮기기 ----
     def _ahead_duel(self, st):
@@ -60,15 +69,20 @@ class AheadMixin:
         bag, foe = dict(st.bag.get("Items", ())), out[1]
         fails, stuck = self.__dict__.get("_use_fails", {}), (foe.species_id, foe.max_hp) in self.__dict__.get("_bag_failed", set())
         saved = self._saving(st)
-        pots = 0 if saved or stuck else sum(q for n, q in bag.items() if HEAL_HP.get(n, 0) >= STRONG)
-        revives = 0 if saved else bag.get("REVIVE", 0) + bag.get("MAX REVIVE", 0)
-        boosts = {} if saved else {n: bag[n] for n in ("X ATTACK", "X SPECIAL") if bag.get(n) and fails.get(("raise", n, foe.species_id, foe.max_hp), 0) < 2}
+        league = self._league_three(st)
+        heals = [(HEAL_HP[n], q) for n, q in bag.items() if HEAL_HP.get(n, 0) >= (STRONG if league else WEAK) and q > 0]
+        pots = 0 if saved or stuck else sum(q for _, q in heals)
+        revives = 0 if saved or not league else bag.get("REVIVE", 0) + bag.get("MAX REVIVE", 0)
+        boosts = {} if saved or not league else {n: bag[n] for n in ("X ATTACK", "X SPECIAL") if bag.get(n) and fails.get(("raise", n, foe.species_id, foe.max_hp), 0) < 2}
         plan = (self._room_plan(st.map_name) or ("", {}))[1]
         plan = {i: plan[line] for i, m in enumerate(st.party) if (line := entry_plan.line_of(m.species_id)) in plan}
         bits = self.mem.u32(R.TRAINERS + 40 * st.foe_trainer + 0x1C)               # struct Trainer.aiFlags
         flags = tuple(n for i, n in enumerate(D.FLAG_BITS) if n and bits >> i & 1) or D.FLAGS
         items = struct.unpack("<4H", read(history + 0x48, 8))
         b = D.Duel(*sides, pots, revives, boosts, sum(map(bool, items)), flags=flags, plan=plan, rng=random.Random(), cures=0 if saved or stuck else bag.get(CURE, 0))
+        if not league:                                # 여러 가지 약은 평균으로 친다. 상대도 약한 약을 쓴다
+            b.HEAL = sum(h * q for h, q in heals) // max(pots, 1) or b.HEAL
+            b.foe_heal = max((FOE_HEALS.get(i, 0) for i in items), default=0) or 9999
         (b.iu, b.jf), b.turn = seats, num(R.BATTLE_RESULTS + 0x13, 1)
         b.foe_max = max(b.foe_items, num(history + 0x50, 1))
         sky = num(R.BATTLE_WEATHER)
@@ -128,7 +142,7 @@ class AheadMixin:
         if self.__dict__.get("_ahead_scene") == scene:
             return self._ahead_thought
         n = self.__dict__.setdefault("_ahead_count", {"turns": 0, "games": 0, "changed": 0})
-        how = {"seconds": self.AHEAD_SECONDS, "last": str(st.map_name).endswith("ChampionsRoom")}
+        how = {"seconds": self.AHEAD_SECONDS, "last": str(st.map_name).endswith("ChampionsRoom") or not self._league_three(st)}
         try:
             b = self._ahead_duel(st)
             t = D.think_send(b, kind, j, allowed, **how) if kind else D.think(b, **how)
@@ -206,13 +220,13 @@ class AheadMixin:
         """잠깐 예전 규칙으로 (그동안은 heal 과 switch 도 여기로 돌아오지 않는다)"""
         self._ahead_off = time.monotonic() + self.AHEAD_PAUSE
 
-    @staticmethod
-    def _ahead_potion(st) -> str:
-        """배틀에서 마실 약: 모자란 HP 를 채우는 것 중 가장 약한 것"""
+    @classmethod
+    def _ahead_potion(cls, st) -> str:
+        """배틀에서 마실 약: 모자란 HP 를 채우는 것 중 가장 약한 것. 다 못 채우면 가장 센 것"""
         from .advisor import HEAL_HP
-        me = st.battle_player
-        return min((n for n, q in st.bag.get("Items", ()) if q > 0 and HEAL_HP.get(n, 0) >= STRONG),
-                   key=lambda n: (HEAL_HP[n] < me.max_hp - me.hp, HEAL_HP[n], n == "FULL RESTORE"))
+        me, least = st.battle_player, STRONG if cls._league_three(st) else WEAK
+        return min((n for n, q in st.bag.get("Items", ()) if q > 0 and HEAL_HP.get(n, 0) >= least),
+                   key=lambda n: (short := HEAL_HP[n] < me.max_hp - me.hp, -HEAL_HP[n] if short else HEAL_HP[n], n == "FULL RESTORE"))
 
     def _ahead_send(self, st, alive: list):
         """쓰러진 자리에 내보낼 (칸, 포켓몬), 까닭. 내다볼 장면이 아니면 None"""

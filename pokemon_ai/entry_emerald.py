@@ -46,23 +46,29 @@ SPOTS = {
 FLOORS = {"roxanne": 14, "rival110": 0, "wattson": 21, "flannery": 26, "brawly": 28, "norman": 28, "winona": 31, "groudon": 37, "tate": 42, "rayquaza": 45, "juan": 43, "league": 56}
 # 상성이 나쁜 관장은 진화해서 (불꽃인 아차모는 원규의 바위에 반감: Lv16 영치코의 두번치기가 2배)
 # 풍과 란 모의전 (400판): 대짱이 48 + 파비코리 37 뒤에 갱도라 40 이면 51%, 42 로 진화한 보스로라면 75%. 파비코는 37 이면 된다
-FLOORS_FOR = {("roxanne", F["BLAZIKEN"]): 16, ("roxanne", F["AZUMARILL"]): 12, ("brawly", F["SCEPTILE"]): 29,      # 나무돌이는 Lv29 의 리프블레이드부터
+# 앞을 내다보고 싸우면서 (agent_ahead) 다시 잰 것 (12/30, 레벨마다 12~24판): 원규 물짱이 12 97%, 영치코 16 혼자 100% (두번치기) / 110번도로 나무돌이
+# 21 + 20 + 14 95%, 영치코 26 91%, 늪짱이 21 + 18 87% / 암페어 나무돌이 24 + 하리뭉 24 + 가보리 14 91%, 영치코 30 + 썬더라이 16 91%, 늪짱이 18 + 14 둘
+# 91% 넘게 / 민지 늪짱이 30 + 22 둘 100%, 28 + 파비코 20 + 가보리 20 91% / 종길 늪짱이 32 + 24 둘 91% / 은송 번치코 38 + 28 둘 91%
+FLOORS_FOR = {("roxanne", F["BLAZIKEN"]): 16, ("roxanne", F["SWAMPERT"]): 12, ("roxanne", F["AZUMARILL"]): 12, ("brawly", F["SCEPTILE"]): 29,      # 나무돌이는 Lv29 의 리프블레이드부터
               # 암페어 모의전 (고급상처약 4개): 나무돌이 팀 Lv20 28%, Lv24 57% / 영치코 Lv24 34%, Lv28 82% / 늪짱이는 Lv22 에 96%
-              ("wattson", F["SCEPTILE"]): 24, ("wattson", F["HARIYAMA"]): 24, ("wattson", F["BLAZIKEN"]): 28,
+              ("wattson", F["SCEPTILE"]): 24, ("wattson", F["HARIYAMA"]): 24, ("wattson", F["BLAZIKEN"]): 30,
+              ("wattson", F["SWAMPERT"]): 18, ("wattson", F["MANECTRIC"]): 14, ("wattson", F["AGGRON"]): 14,
               # 110번도로 라이벌 모의전 (약 없이): 늪짱이 Lv22 + 가보리 Lv18 76%, Lv20 99% / 나무돌이 팀 Lv20 0%, Lv23 + Lv21 둘 80%
-              ("rival110", F["SWAMPERT"]): 22, ("rival110", F["AGGRON"]): 20, ("rival110", F["SCEPTILE"]): 23,
-              ("rival110", F["HARIYAMA"]): 21, ("rival110", F["BLAZIKEN"]): 28,
+              ("rival110", F["SWAMPERT"]): 21, ("rival110", F["AGGRON"]): 18, ("rival110", F["AGGRON"], 1): 14, ("rival110", F["SCEPTILE"]): 21,
+              ("rival110", F["HARIYAMA"]): 20, ("rival110", F["BLAZIKEN"]): 26,
               # 민지 모의전 (3000판). 피드백 16:54: 산길에서 한 시간에 1레벨씩 크고 있었는데, 늪짱이 Lv32 팀은 이미 98%, 영치코 Lv35 +
               # 마릴리 Lv21 은 98% (약 4개) 였다. 나무돌이 팀은 Lv30 에도 45% 지만 마릴리 Lv18 을 앞세우면 80%대
               ("flannery", F["SWAMPERT"]): 30, ("flannery", F["BLAZIKEN"]): 34, ("flannery", F["AZUMARILL"]): 18,
-              ("flannery", F["MANECTRIC"]): 23, ("flannery", F["AGGRON"]): 24, ("flannery", F["ALTARIA"]): 18,
+              ("flannery", F["SWAMPERT"], 4): 28, ("flannery", F["AGGRON"], 4): 20,
+              ("flannery", F["MANECTRIC"]): 22, ("flannery", F["AGGRON"]): 22, ("flannery", F["ALTARIA"]): 18,
               ("flannery", F["SCEPTILE"]): 25,
               # 종길 모의전 (1500판, 약 8개): 늪짱이 Lv34 + Lv25 둘 97%, 번치코 Lv38 + Lv26 97%, 하리뭉 Lv30 + Lv26 둘 100%
               # 약 6개면 늪짱이 Lv35 + Lv26 + 썬더라이 Lv25 98%, 3개면 79%, 없으면 29%: 레벨 하나보다 약이 중요하다 (story_emerald.shop)
-              ("norman", F["MANECTRIC"]): 25, ("norman", F["AGGRON"]): 26, ("norman", F["ALTARIA"]): 20, ("norman", F["SCEPTILE"]): 26,
+              **{(stage, F[who]): lv for stage in ("brawly", "norman") for who, lv in (("MANECTRIC", 24), ("AGGRON", 25), ("ALTARIA", 20), ("HARIYAMA", 26))},
+              ("norman", F["SCEPTILE"]): 26, ("brawly", F["FLYGON"]): 0,
               # 은송 모의전 (800판, 약 4~8개): 늪짱이 계열 Lv38 + Lv30 둘 97%, 번치코 Lv43 71%, Lv45 100%, 나무돌이 팀 Lv33 46%, Lv35 68%
-              ("winona", F["SWAMPERT"]): 38, ("winona", F["BLAZIKEN"]): 43, ("winona", F["MANECTRIC"]): 30, ("winona", F["AGGRON"]): 30,
-              ("winona", F["ALTARIA"]): 25, ("winona", F["FLYGON"]): 30,
+              ("winona", F["SWAMPERT"]): 38, ("winona", F["BLAZIKEN"]): 38, ("winona", F["MANECTRIC"], 2): 28, ("winona", F["MANECTRIC"]): 30, ("winona", F["AGGRON"]): 30,
+              ("winona", F["ALTARIA"]): 25, ("winona", F["FLYGON"]): 28,
               # 풍과 란 모의전 (2:2, 400판, 약 8개). 하나만 키우면 진다: 대짱이 Lv56 + Lv36 둘 67%, 번치코 Lv56 + Lv37 둘 4%
               # 나무킹 Lv46 + Lv42 둘 84%, 대짱이 Lv46 + 파비코리 + 보스로라 Lv42 77%, + 썬더볼트 + 보스로라 Lv44 68%, 번치코 팀은 Lv45 셋 37%, Lv50 셋 81%
               # 아지트의 셋 중 둘은 꼬마돌과 데구리라 전기가 안 통한다 (피드백 09:32: 썬더볼트가 두 판에서 기절): 121번도로에서 키운다
