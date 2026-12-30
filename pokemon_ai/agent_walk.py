@@ -250,6 +250,12 @@ class WalkMixin:
         """피드백(game2): 무인발전소에 들어오자마자 'walk DOWN 3' 으로 입구 매트를 밟고 다시 10번도로로 나감 ->
         'go_to PowerPlant' -> 또 'walk DOWN 3' 을 몇 시간 반복 (공략은 'go_to Zapdos'). 걷는 길 위에 출구가 있고
         그 출구의 맵이 공략의 RIGHT NOW 에 없으면 공략 목표로 대신 간다"""
+        if R.name == "emerald":
+            # 피드백 21:21 (game3 STUCK): 민지 체육관의 마지막 온천 앞에서 'walk DOWN 9' 와 'walk DOWN 1' 로 다른 구멍에 빠져 처음으로 돌아갔다
+            # (어느 구멍이든 같은 맵으로 이어져 아래 검사에 안 걸린다) -> 온천 미로에서는 안내가 짚은 구멍으로만 간다
+            from .puzzles_emerald import in_springs
+            if in_springs(st) and (guided := self._guided_now()):
+                return f"(a wrong hot spring leads back to the start, so went to {guided} as the plan says) " + self.go_and_act(guided)
         dx, dy = STEP[direction]
         path = {(st.x + dx * i, st.y + dy * i) for i in range(1, max(1, min(int(steps), 15)) + 1)}
         dest = None

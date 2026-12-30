@@ -17018,6 +17018,18 @@ print(line("MauvilleCity", 111), line("MauvilleCity", 111, "PAR"), line("Mauvill
     assert out == ["False True True False False True"], out
 
 
+def test_emerald_does_not_walk_into_a_wrong_hot_spring():
+    """피드백 21:21 (game3 STUCK): 민지에게 거의 다 가서 'walk DOWN' 으로 다른 온천에 빠져 처음으로 돌아갔다"""
+    out = _as_emerald(HOENN_TEAM + """
+a._guided_now = lambda: "LavaridgeTown_Gym_1F at x=12, y=12"
+a.go_and_act = lambda t: "went to " + t
+springs = ["EXIT (door/stairs/mat) at x=10, y=18 -> LavaridgeTown_Gym_1F (walk: DOWN 12)", "EXIT (door/stairs/mat) at x=12, y=12 -> LavaridgeTown_Gym_1F (walk: DOWN 6, RIGHT 2)"]
+print(a._walk_into_exit_off_plan(st("LavaridgeTown_Gym_B1F", x=10, y=6, nearby=springs), "DOWN", 9).split(") ")[1])
+print(repr(a._walk_into_exit_off_plan(st("LavaridgeTown", x=10, y=6), "DOWN", 9)))
+""")
+    assert out == ["went to LavaridgeTown_Gym_1F at x=12, y=12", "''"], out
+
+
 def test_emerald_rides_the_panels_to_the_boss_room():
     """피드백 12:08 (game1/4 STUCK): 지하 2층의 첫 방에서 '간부에게 가라' 만 40번. 이동 바닥을 타고 다섯 방을 지나야 한다"""
     out = _as_emerald(HOENN_TEAM + """
