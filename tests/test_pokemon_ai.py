@@ -17829,6 +17829,40 @@ print(cell(False), cell(True))
     assert out[3] == "EverGrandeCity True" and out[4] == "(27, 9) (27, 8)", out[3:]
 
 
+def test_emerald_trains_against_the_road_trainers_before_tate_and_liza():
+    """피드백 02:00 (game4): 121번도로의 야생만 잡아서는 30분에 한 레벨도 오르지 않았다 -> 121번도로와 123번도로의 트레이너부터"""
+    out = _as_emerald(HOENN_TEAM + """
+import tempfile
+from pathlib import Path
+from pokemon_ai import trainers_emerald as T, guide
+entry_plan.WANT = e.PLANS[4]
+flags = bytearray(300); full = T.unbeaten("Route123", bytes(flags)); flags[(0x500 + 13) // 8] |= 1 << (0x500 + 13) % 8
+assert len(full) == 14 and len(T.unbeaten("Route123", bytes(flags))) == 13 and len(T.unbeaten("Route121", bytes(flags))) == 10
+def at(where, x=66, y=10, left=14, hp=1.0, lv=42, **kw):
+    team = [mon("SWAMPERT", lv, 150, 150, 57), mon("LAIRON", lv - 4, 106, 106, 157), mon("SWABLU", 30, 73, 73, 19)]
+    for m in team: m.hp = int(m.max_hp * hp); m.moves[0].power, m.moves[0].pp = 90, 10
+    t = st(where, x=x, y=y, party=team, story={**done, "petalburg_gym": 9, "r123_left": left}, **kw)
+    t.badges = ["Stone", "Knuckle", "Dynamo", "Heat", "Balance", "Feather"]; t.puzzle = {"trainers": T.unbeaten(where, bytes(300))}
+    return t
+a.workdir, a._stage_key = Path(tempfile.mkdtemp()), lambda t: "tate"
+walked = []
+a._trainer_walk = lambda t, left, skip, what, beside=None: walked.append(left[0]) or "went"
+a._grass_train = lambda *k, **kw: "laps"
+a.mem = N(reach={(65, 10): ["LEFT"], (63, 6): ["LEFT"] * 6})
+assert a._cooltrainers(at("Route121")) == "went" and walked == [(65, 9)], walked
+T.SKIP.add((65, 9)); a._cooltrainers(at("Route121")); assert walked[-1] == (63, 5), walked
+# 닿는 사람이 없으면 풀숲이 아니라 123번도로로. 거기서도 없으면 다 돈 것이다
+a.mem.reach = {(1, 1): []}
+assert (a._cooltrainers(at("Route121")), a._drill_lap(at("Route121"))) == ("", "")
+line = s._train_line(at("Route121"), N(key="tate", at=("MossdeepCity_Gym",)))
+assert "trainers on Route 123: go_to Route122" in line, line
+assert a._cooltrainers(at("Route123", 30, 2)) == "" and entry_plan.HUNTS[T.TRIP] == 1 and not T.trip(at("Route121")) and a._drill_lap(at("Route121")) == "laps"
+entry_plan.HUNTS.clear()
+print([T.trip(t) for t in (at("Route121"), at("Route121", left=3), at("Route121", hp=0.4), at("Route121", lv=60))])
+""")
+    assert out[0].startswith("[True, False, False, "), out
+
+
 def test_emerald_flies_back_for_the_trainers_in_the_south_of_victory_road():
     """피드백 20:35 (game4): 트레이너를 찾아가기 전 버전으로 챔피언로드를 지나와 열셋이 그대로 남았다. 실제 지도: 날아가서 다시 지나오면 열다섯 명, $30750"""
     out = _as_emerald(HOENN_TEAM + _FAVOR + _LEAGUE + """

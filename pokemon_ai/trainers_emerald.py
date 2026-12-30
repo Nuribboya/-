@@ -21,10 +21,38 @@ TRAINERS = {
 BESIDE = {spot: cells for floor in TRAINERS.values() for spot, (_, cells) in floor.items()}
 
 
+# 풍과 란 전 훈련 (entry_emerald.DRILLS["tate"], 121번도로): 자리 -> 트레이너 번호 (Lv25~32). 피드백 02:00 (game4): 야생만 잡으니 게임 시간 30분에
+# 13바퀴를 돌고도 셋 다 레벨이 그대로였다. 121번도로 10명은 경험치 17800, 122번수로 바로 아래 123번도로 15명은 21200 으로 야생 약 105마리 몫이다
+# 실제 지도: 122번수로에서 내려온 자리에서 209걸음에 열다섯 명을 차례로 만난다. (58,7) 은 턱 위라 못 간다
+ROADS = {
+    "Route121": {(65, 9): 11, (63, 5): 300, (59, 8): 765, (59, 13): 766, (55, 8): 254, (72, 9): 767, (39, 9): 286, (22, 5): 127, (11, 6): 764, (11, 11): 107},
+    "Route123": {(138, 12): 238, (138, 14): 504, (138, 16): 505, (87, 17): 13, (87, 12): 106, (70, 12): 92, (66, 16): 195, (66, 19): 12,
+                 (49, 16): 249, (49, 19): 29, (38, 13): 484, (18, 9): 39, (14, 12): 539, (14, 16): 503},
+}
+TRIP, TRIP_FAR, WORTH = "trainers Route123", 160, 4
+
+
 def unbeaten(here: str, flags: bytes) -> list:
     """이 맵에서 아직 안 이긴 트레이너의 자리 (flags: 저장 블록의 플래그 바이트)"""
     done = lambda n: flags[(FLAGS + n) // 8] >> (n % 8) & 1
-    return [spot for spot, (n, _) in TRAINERS.get(here, {}).items() if not done(n)]
+    return [spot for spot, (n, _) in TRAINERS.get(here, {}).items() if not done(n)] + [spot for spot, n in ROADS.get(here, {}).items() if not done(n)]
+
+
+def trip(st) -> bool:
+    """풍과 란 전 훈련 중에 123번도로의 트레이너들을 찾아갈지. 한 번 끝까지 돌았거나 몇 명 안 남았으면 아니다"""
+    from . import entry_plan
+    return ((getattr(st, "story", None) or {}).get("r123_left", 0) >= WORTH and not entry_plan.HUNTS.get(TRIP) and bool(entry_plan.drill(st, "tate"))
+            and fit(st))
+
+
+def nearest(st, reach: dict) -> list:
+    """이 길에서 가장 가까운, 아직 안 이긴 트레이너 한 명"""
+    at, best = (st.x, st.y), []
+    for x, y in (getattr(st, "puzzle", None) or {}).get("trainers") or ():
+        steps = [0 if c == at else len(reach[c]) for c in ((x, y + 1), (x - 1, y), (x + 1, y), (x, y - 1)) if c in reach or c == at]
+        if (x, y) not in SKIP and steps and min(steps) <= TRIP_FAR:
+            best.append((min(steps), (x, y)))
+    return [min(best)[1]] if best else []
 
 
 NORTH = (79, 324, 325)    # 1층의 이 셋은 리그 쪽에서도 걸어가 만난다. 나머지 열셋은 남쪽 길에만 있다

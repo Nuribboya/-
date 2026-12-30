@@ -726,6 +726,8 @@ def _train_line(st, stage) -> str:
         what = {"groudon": "this boss", "rayquaza": "Juan's Gym", "league": "the Elite Four"}.get(stage.key, "this Gym")
         need = f"train {entry_plan.low_text(st, stage.key)} before {what}"
         first = stage.key == "league" and not st.story.get("league_seen")          # 리그에 한 번 들러야 져도 거기서 깨어나고, 돈도 약으로 바꿔 둔다
+        if stage.key == "tate" and here != "Route123" and trainers_emerald.trip(st) and (road := way(st, {"Route123"})):
+            return f"{need} against the trainers on Route 123: {road}"
         if here == spot[0] and not first:         # 줄을 걷는 것은 agent_caves._drill_job
             return f"{need}: fight what appears. Use go_to {way(st, set(stage.at)).partition('go_to ')[2] or 'the next exit'}"
         # 산길의 풀숲은 턱 위라 아래쪽 (용암마을 쪽) 입구로 들어가면 못 닿는다: 케이블카로 올라가 위에서 내려온다
