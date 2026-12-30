@@ -17861,6 +17861,13 @@ assert a._cooltrainers(at("Route123", 30, 2)) == "" and entry_plan.HUNTS["traine
 assert T.trip(at("Route121", more={"Route124": 8, "Route125": 8})) == "Route124" and T.trip(at("Route124", more={"Route124": 2, "Route125": 8})) == "Route125"
 sea = s._train_line(at("LilycoveCity", more={"Route124": 8}), N(key="tate", at=("MossdeepCity_Gym",)))
 assert "trainers on Route 124: go_to Route124" in sea, sea
+# 피드백 02:55 (game2): 다쳤으면 풀숲으로 돌아가지 않고 가까운 센터부터
+hunts = dict(entry_plan.HUNTS); entry_plan.HUNTS.clear()
+tired = at("Route123", x=50, y=17)
+for m in tired.party[:2]: m.hp = m.max_hp * 45 // 100
+assert T.ahead(tired) == "Route123" and not T.trip(tired) and "heal" in s.now_line("tate", tired), s.now_line("tate", tired)
+assert "heal" not in s.now_line("tate", at("Route123", x=50, y=17))
+entry_plan.HUNTS.update(hunts)
 # 피드백 02:35 (game4): 돈이 있는데 약이 없으면 백화점부터
 def buys(where, money=42017, bag=(), **k):
     t = at(where, **k); t.money, t.bag = money, {"Items": [("POKE BALL", 30), *bag]}

@@ -53,10 +53,15 @@ def note(road: str) -> str:
 
 
 def trip(st) -> str:
-    """풍과 란 전 훈련 중에 트레이너들을 찾아갈 길. 한 번 끝까지 돌았거나 몇 명 안 남은 길은 뺀다. 없으면 ''"""
+    """풍과 란 전 훈련 중에 지금 트레이너들을 찾아갈 길. 없으면 ''"""
+    return ahead(st) if fit(st) else ""
+
+
+def ahead(st) -> str:
+    """아직 돌 길 (다친 것은 보지 않는다). 한 번 끝까지 돌았거나 몇 명 안 남은 길은 뺀다"""
     from . import entry_plan
     roads = (getattr(st, "story", None) or {}).get("roads_left") or {}
-    if not roads or not entry_plan.drill(st, "tate") or not fit(st):
+    if not roads or not entry_plan.drill(st, "tate"):
         return ""
     return next((r for r in TRIPS if roads.get(r, 0) >= WORTH and not entry_plan.HUNTS.get(note(r))), "")
 

@@ -783,6 +783,9 @@ def now_line(stage_key: str, st) -> str:
     here = st.map_name
     # 사천왕의 방에서는 뒤의 문이 닫혀 돌아갈 수 없다: 방 사이의 회복은 agent_items._field_patch_up
     hurt = not in_league(here) and (bool(_hurt(st)) or tired(st, stage) or scratched(st, stage) or stage.key == "flannery" and puzzles_emerald.burned(st))
+    # 피드백 02:55 (game2): 123번도로에서 다쳐 싸울 만하지 않자 121번도로의 풀숲으로 돌아가려고 118, 119, 120번도로를 빙 둘러 걸었다 (서쪽은 내리막
+    # 턱이라 되돌아가지 못한다). 나으면 또 123번도로로 돌아설 참이었다 -> 회복부터 하고 이어서 돈다
+    hurt = hurt or stage.key == "tate" and bool(trainers_emerald.ahead(st)) and not trainers_emerald.fit(st)
     if stage.key in ("norman", "flannery", "winona") and (line := puzzles_emerald.line(
             st, stage.key, hurt or stage.key == "flannery" and bool(entry_plan.drill(st, stage.key)))):       # 더 키워야 하면 미로에서도 나온다
         return line
