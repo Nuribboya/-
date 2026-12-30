@@ -10459,6 +10459,23 @@ def test_screen_camera_goes_where_the_action_is(tmp_path):
     assert stuck[third] < 0.25 * 1800                                    # 싸움 도중에 막힌 게임이 화면을 독차지하지 않는다
 
 
+def test_status_reports_are_rare_while_every_game_rests(tmp_path):
+    """12/30: 네 판이 다 끝난 뒤에도 똑같은 상황표가 30분마다 올라왔다 (사용자: 한도 절약)"""
+    from pokemon_ai import feedback
+    posts = []
+    poster = feedback.Poster(tmp_path, post=lambda root, body: posts.append(body))
+    for i in (1, 2):
+        feedback.write_status(tmp_path, f"game{i}", goal="done", location="PokemonLeague_HallOfFame", x=7, y=5)
+        feedback.write_beat(tmp_path, f"game{i}", cleared=True, version="abc", doing="paused")
+    t = time.time()
+    assert poster.tick(t) and not any(poster.tick(t + k * 1800) for k in range(1, 12))
+    assert poster.tick(t + 6 * 3600 + 60) and len(posts) == 2
+    feedback.record(tmp_path, "crash", "game1", error="boom", version="abc")
+    assert poster.tick(t + 6 * 3600 + 120) and "boom" in posts[-1]                 # 문제는 바로 올린다
+    feedback.write_beat(tmp_path, "game1", doing="new run")                       # 새 회차: 다시 30분마다
+    assert not poster.tick(t + 6 * 3600 + 900) and poster.tick(t + 6 * 3600 + 120 + 1800) and len(posts) == 4
+
+
 def test_new_run_puts_the_old_games_away(tmp_path):
     """NEW_RUN_EMERALD.bat: 켜져 있으면 기다리고, 세이브와 기록만 보관하고, 교훈은 남기고, 실패하면 되돌린다"""
     import textwrap

@@ -35,6 +35,7 @@ THREAD = 8               # 피드백을 올릴 PR 번호 (Nuribboya/-#8, 병합�
 API = "https://api.github.com"
 POST_EVERY = 600         # 초: 평소엔 10분마다 모아서 한 번
 STATUS_EVERY = 1800      # 초: 30분마다 전체 상황표 (사용자 요청: 한도 절약. 막힘/크래시 알림은 따로 빨리 옴)
+REST_STATUS = 6 * 3600.0 # 초: 네 판이 모두 클리어하고 쉬는 동안에는 바뀌는 것이 없으니 드물게
 MAX_COMMENT = 60000
 STUCK_REPEAT = 3600      # 같은 자리 막힘은 1시간에 한 번만
 
@@ -394,6 +395,16 @@ class Poster:
                     time.sleep(0.2)
         return out
 
+    def _all_rest(self) -> bool:
+        """모든 판이 클리어하고 쉬는지. 새 회차를 시작하면 AI 의 박동이 새로 적혀서 저절로 풀린다"""
+        rest = []
+        for p in fdir(self.root).glob("beat_game*.json"):
+            try:
+                rest.append(bool(json.loads(p.read_text(encoding="utf-8")).get("cleared")))
+            except (OSError, ValueError, AttributeError):
+                rest.append(False)
+        return bool(rest) and all(rest)
+
     def tick(self, now: float | None = None) -> bool:
         """올릴 게 있고 때가 됐으면 올린다. 올렸으면 True."""
         now = now or time.time()
@@ -415,7 +426,7 @@ class Poster:
                 seen[key] = now
             keep.append(x)
         urgent = any(x.get("kind") == "crash" for x in keep)
-        status_due = now - self.last_status >= self.status_every
+        status_due = now - self.last_status >= (max(REST_STATUS, self.status_every) if self._all_rest() else self.status_every)
         if not urgent and now - self.last_post < self.every:
             return False
         if not keep and not status_due:
