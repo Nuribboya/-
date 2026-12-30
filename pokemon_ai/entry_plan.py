@@ -42,6 +42,7 @@ FLOORS = {"surge": 20, "erika": 26, "koga": 33}
 EXP_SHARE = 182                                    # 도구 번호 (두 게임이 같다)
 AVOID: dict = {}
 BEHIND: dict = {}
+REAR: dict = {}
 SEATS: dict = {}                                   # 에메랄드의 2:2 관장
 LEAGUE_PLAN: dict = {}                             # (팀, 방) -> 사천왕전에서 앞에 설 포켓몬과 올릴 능력 (에메랄드)
 DRILL, DRILL_MAX = "Route7", 25       # 민화 전: 7번도로 풀숲 (Lv17~22) 을 이만큼까지만 돈다
@@ -75,7 +76,7 @@ ONE_BUMP: set = set()
 if R.name == "emerald":
     from .entry_emerald import AVOID, DRILLS, EVOLVES_AT, FLOORS, FLOORS_FOR, HELPERS, LEAGUE_PLAN, LINES, NAMES, NEW_GAME, PLANS, SEATS, SPOTS, SUPPORT  # noqa: F811
     from .entry_emerald import TM_FOR as _TM_HOENN
-    from .entry_emerald import BEHIND, LEAGUE_FLOORS, GYM_TMS, ONE_BUMP, RAISERS, TM_PLAN, TM_PLAN_FROM
+    from .entry_emerald import BEHIND, LEAGUE_FLOORS, GYM_TMS, ONE_BUMP, RAISERS, REAR, TM_PLAN, TM_PLAN_FROM
     SMALL, DRILL = PLANS, ""
 
 WANT: tuple = ()           # 이 판이 모을 계열 (비어 있으면 꺼짐)
@@ -164,6 +165,13 @@ def share_slot(st, stage: str) -> int | None:
     weak = BEHIND.get(DRILLS[stage][0], ()) if late else ()
     best = min(team, key=lambda m: (line_of(m.species_id) not in weak, m.level), default=None)
     return next((i for i, m in enumerate(st.party) if m is best), None)
+
+
+def rear(st, stage: str) -> list:
+    """이 훈련 자리에서 싸우지 않고 학습장치로 크는 포켓몬. 학습장치를 지닌 것이 없으면 [] (그때는 앞에 서야 경험치를 받는다)"""
+    team = low(st, stage) if stage in DRILLS else []
+    weak = [m for m in team if line_of(m.species_id) in REAR.get(DRILLS[stage][0], ())]
+    return weak if any(getattr(m, "item", 0) == EXP_SHARE for m in team) else []
 
 
 def low_text(st, stage: str) -> str:

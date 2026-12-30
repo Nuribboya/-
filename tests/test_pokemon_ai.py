@@ -16176,6 +16176,14 @@ def den(where="MagmaHideout_1F", hp=30, money=48458, n=7):
     a.do_use_item = lambda item, i: f"{item} {x.party[i].species}"
     got = a._dungeon_patch_up(x)[-21:], s.shop(x); p.WANT, p.SUPPORT_NOW = e.PLANS[1], helpers; return got
 got = [den(hp=20), den(hp=40), den("JaggedPass", 20), den("LavaridgeTown"), den("LavaridgeTown", n=15), den("LavaridgeTown", money=9000)]
+# 피드백 01:05 (game2): 거기서 톱치는 자폭에 쓰러진다 -> 학습장치를 지니면 번치코가 싸우고, 배틀 중에도 톱치로 바꾸지 않는다
+def lead(share):
+    p.WANT, sup, p.SUPPORT_NOW = e.PLANS[2], p.SUPPORT_NOW, set()
+    x = state("MagmaHideout_1F", 9, 12, nearby=[], badges=["Stone", "Knuckle", "Dynamo", "Heat", "Balance", "Feather"], story={**{k: 1 for k in s.STORY_FLAGS}, "petalburg_gym": 9, "groudon": 0},
+        party=[mon("TRAPINCH", 30, (91,)), mon("BLAZIKEN", 44, (315, 299)), mon("MANECTRIC", 31, (209,))])
+    x.party[0].item = p.EXP_SHARE if share else 0; x.battle_player = x.party[1]
+    out = a._trainee_slot(x), [m.species for m in a._trainees(x, None)]; p.WANT, p.SUPPORT_NOW = e.PLANS[1], sup; return out
+assert (lead(True), lead(False)) == ((1, []), (0, ["TRAPINCH"])), (lead(True), lead(False))
 assert [g[0] for g in got[:3]] == ["SUPER POTION TRAPINCH", "", ""] and [g[1] for g in got[3:]] == [("SUPER POTION", 13), None, None], got
 a.do_use_item = lambda item, i: f"{item} {team[i].species}"
 fight = lambda foe, me=0, where=up: N(map_name=where, party=team, battle_player=team[me], battle_enemy=foe, battle_kind="trainer", foe_trainer=0, in_battle=True)
@@ -16991,7 +16999,7 @@ print(lead("MagmaHideout_2F_1R"), lead("Route121"))
 """)
     assert out[0].startswith("expshare | go_to person at x=17, y=5") and out[1:3] == ["True", "groudon"], out
     assert out[3] == "gave the EXP. SHARE to SWABLU: it gets half of the EXP from every battle [2, 1] ['A', 'DOWN', 'DOWN', 'DOWN', 'A', 'A'] | ''", out
-    assert out[4:] == ["1", "hunts drill groudon 7/60, EXP. SHARE: SWABLU", "2", "1 2", "1", "0 2"], out
+    assert out[4:] == ["1", "hunts drill groudon 7/60, EXP. SHARE: SWABLU", "1", "1 2", "1", "0 2"], out
 
 
 def test_fight_says_what_the_foe_used_when_its_hp_did_not_move():

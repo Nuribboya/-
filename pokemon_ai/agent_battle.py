@@ -116,6 +116,7 @@ class BattleMixin:
             # 피드백 12/29 (game2): 번치코가 되려면 영치코가 레벨을 올려야 하는데, 야생마다 마릴리와 썬더볼트로 바꿔 경험치를 나눴다
             low = [(m.species_id, m.level) for m in entry_plan.low(st, stage)]
             out = [m for m in out if (m.species_id, m.level) in low] if not me or (me.species_id, me.level) not in low else []
+            out = [m for m in out if m not in entry_plan.rear(st, stage)]
         out = [m for m in out if entry_plan.line_of(m.species_id)] or out     # 추천 엔트리를 먼저 키운다
         # 피드백(game1): 사천왕 준비 중인데 배틀 안 훈련은 가장 낮은 VENONAT Lv29 를 내보냄 -> Lv50 4마리째가 될
         # 포켓몬 (Lv50 아래 가장 높은 쪽) 을 먼저
@@ -155,8 +156,13 @@ class BattleMixin:
             low = entry_plan.low(st, stage)
             # 학습장치를 지닌 쪽은 뒤에서도 절반을 받으니, 앞자리는 나머지 중 가장 낮은 포켓몬에게
             weak = entry_plan.BEHIND.get(entry_plan.DRILLS[stage][0], ())           # 이 자리의 야생에게 약한 계열은 맨 나중에
-            return min(((i, m) for i, m in enumerate(party) if m in low and m.hp > 0),
-                       key=lambda im: (entry_plan.line_of(im[1].species_id) in weak, getattr(im[1], "item", 0) == entry_plan.EXP_SHARE, im[1].level), default=(None,))[0]
+            best = min(((i, m) for i, m in enumerate(party) if m in low and m.hp > 0),
+                       key=lambda im: (entry_plan.line_of(im[1].species_id) in weak, getattr(im[1], "item", 0) == entry_plan.EXP_SHARE, im[1].level), default=(None, None))
+            # 피드백 01:05 (game2): 앞장선 톱치가 꼬마돌의 자폭에 쓰러질 때마다 마을까지 다녀와, 게임 시간 한 시간에 여덟 바퀴뿐이었다
+            # -> 앞에 설 만한 것이 없으면 가장 센 포켓몬이 싸우고, 톱치는 학습장치로 절반을 받는다
+            if best[1] in (behind := entry_plan.rear(st, stage)):
+                return max(((i, m) for i, m in enumerate(party) if m.hp > 0 and m not in behind and can_attack(m)), key=lambda im: im[1].level, default=best)[0]
+            return best[0]
         try:
             from .guide import LEAGUE_LEVEL, current, league_ready
             league = current(st)[1] is not None and current(st)[1].key == "league" and not league_ready(st)

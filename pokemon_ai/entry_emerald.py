@@ -134,7 +134,10 @@ ONE_BUMP = {("winona", 1)}
 AVOID = {"MagmaHideout": (F["MANECTRIC"], F["ALTARIA"], F["FLYGON"])}
 # 훈련 자리마다 앞에 서지 않고 학습장치로 뒤에서 크는 계열. 하리뭉은 골뱃에게 한 번에 HP 의 66% 를 잃는다 (모의전 150판. 나머지 여덟은 모든 야생에
 # 평균 0~10%)
-BEHIND = {"VictoryRoad_1F": (F["HARIYAMA"],)}
+# 마그마단 아지트의 야생 한 판 (모의전 600판): 톱치 34 는 42% (꼬마돌, 데구리의 자폭), 썬더볼트 31 은 75% 가 쓰러진다. 갱도라 36 은 3%, 번치코 45 는 0%
+# -> REAR: 학습장치만 있으면 혼자 남아도 앞에 서지 않는다 (하리뭉은 혼자 남으면 앞에 선다)
+REAR = {"MagmaHideout_1F": AVOID["MagmaHideout"]}
+BEHIND = {"VictoryRoad_1F": (F["HARIYAMA"],), **REAR}
 # 2:2 관장: 앞의 두 마리 (첫 계열이 맨 앞, 둘째 칸은 있는 쪽부터). 모의전: 대짱이 Lv46 뒤에 파비코리 87%, 보스로라 64% / 하리뭉을 맨 앞에 두면 0%
 SEATS = {"tate": ((F["SCEPTILE"], F["SWAMPERT"], F["BLAZIKEN"]), (F["HARIYAMA"], F["ALTARIA"], F["FLYGON"], F["MANECTRIC"], F["AGGRON"]))}
 # 사천왕과 챔피언: (팀, 방) -> (맨 앞에 설 계열, {계열: (올릴 것, 몇 번)}). X 도구는 한 턴에 한 단계, 용의춤은 공격과 스피드를 함께 올린다.
