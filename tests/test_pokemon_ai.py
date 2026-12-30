@@ -8279,10 +8279,10 @@ def test_moves_the_game_refuses_are_not_chosen(tmp_path, monkeypatch):
     struct.pack_into("<4H", raw, 0x0C, 36, 91, 45, 57)                       # TAKE DOWN, DIG, GROWL, SURF
     raw[0x24:0x28] = bytes([14, 10, 40, 11])
 
-    def barred(torment=False, last=36, disabled=0, encored=0, encore=0, taunt=0, battler=0):
+    def barred(torment=False, last=36, disabled=0, encored=0, encore=0, taunt=0, battler=0, fresh=0):
         d = bytearray(0x1C)
         struct.pack_into("<HH", d, 4, disabled, encored)
-        d[0x0E], d[0x13], raw[0x53] = encore, taunt, 0x80 if torment else 0
+        d[0x0E], d[0x13], d[0x16], raw[0x53] = encore, taunt, fresh, 0x80 if torment else 0
         at = {R.DISABLE_STRUCTS + 0x1C * battler: bytes(d), R.LAST_MOVES + 2 * battler: struct.pack("<H", last)}
         real = agent.mem.r
         agent.mem.r = N(read=lambda a, n: at[a] if a in at else real.read(a, n))
@@ -8295,6 +8295,9 @@ def test_moves_the_game_refuses_are_not_chosen(tmp_path, monkeypatch):
     assert barred(disabled=57)[0] == ["", "", "", "DISABLE"]
     assert barred(encored=91, encore=3)[0] == ["ENCORE", "", "ENCORE", "ENCORE"]
     assert barred(taunt=2)[1][2] == 0 and barred(encored=91)[0] == [""] * 4 and agent.mem._bar_moves(None, 0, bytes(raw)) is None
+    # 피드백 21:32 (game1, 2:2): 하리뭉이 둘째 턴에도 속여때리기를 골랐다. 나온 첫 턴에만 된다
+    struct.pack_into("<H", raw, 0x0C, 252)
+    assert barred(fresh=1) == ([""] * 4, [14, 10, 40, 11]) and barred() == (["FIRST TURN ONLY", "", "", ""], [0, 10, 40, 11])
 
     mon = _mon(9, 50, [36, 91, 57], hp=126, max_hp=179)
     mon.moves[0].barred, mon.moves[0].pp = "TORMENT", 0

@@ -170,6 +170,7 @@ SURF_GFX = R.SURF_GFX
 
 BATTLE_TYPE_DOUBLE = 1 << 0
 BATTLE_TYPE_TRAINER = 1 << 3
+FAKE_OUT = 252                          # 속여때리기
 BATTLE_TYPE_PARTNER = 1 << 22   # BATTLE_TYPE_INGAME_PARTNER: 옆자리는 우리 편 트레이너 (성호) 의 포켓몬
 BATTLE_TYPE_SAFARI = 1 << 7    # pret include/constants/battle.h
 
@@ -825,7 +826,9 @@ class FireRedMemory:
         torment, encore, taunt = raw[0x53] & 0x80, d[0x0E] & 15, d[0x13] & 15          # STATUS2_TORMENT = 1 << 31
         for mv in mon.moves if mon else ():
             mv.barred = ("DISABLE" if mv.id == disabled else "TORMENT" if torment and mv.id == last
-                         else "TAUNT" if taunt and not mv.power else "ENCORE" if encore and mv.id != encored else "")
+                         else "TAUNT" if taunt and not mv.power else "ENCORE" if encore and mv.id != encored
+                         # 피드백 21:32 (game1, 2:2): 하리뭉이 둘째 턴에도 속여때리기를 골랐다. 나온 첫 턴에만 된다 (isFirstTurn 이 0 이면 실패)
+                         else "FIRST TURN ONLY" if mv.id == FAKE_OUT and not d[0x16] else "")
             if mv.barred:
                 mv.pp = 0
         return mon
