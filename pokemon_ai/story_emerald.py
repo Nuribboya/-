@@ -219,8 +219,22 @@ def clearable(st) -> tuple:
 
 
 def current(st) -> tuple[int, Stage | None]:
-    """아직 안 끝난 첫 단계. 다 끝났으면 (len, None)"""
-    return next(((i, s) for i, s in enumerate(STAGES) if not s.done(st)), (len(STAGES), None))
+    """아직 안 끝난 첫 단계. 다 끝났으면 (len, None). 두 번 진 관장은 LATER 의 단계들 뒤로 미룬다"""
+    i, stage = next(((i, s) for i, s in enumerate(STAGES) if not s.done(st)), (len(STAGES), None))
+    if stage is not None and stage.key in LATER and _lost(stage) >= 2:
+        return next(((k, s) for k, s in enumerate(STAGES) if s.key in LATER[stage.key] and not s.done(st)), (i, stage))
+    return i, stage
+
+
+# 피드백 01:20 (game1): 은송에게 세 번 져 약도 돈도 떨어졌다 (약 없이 36/36/35 면 38%). 여섯째 배지는 항구까지의 이야기에 쓰지 않으니 (pret 의 스크립트에서
+# FLAG_BADGE06_GET 을 막는 데 쓰는 곳이 없다) 송화산과 아지트를 먼저 하며 레벨과 돈을 번다. 항구에서 바닷가 도시로 걸어가는 길이 검방울시티를 지난다
+LATER = {"winona": ("orb", "expshare", "groudon", "harbor")}
+
+
+def _lost(stage: Stage) -> int:
+    """이 관장에게 진 횟수 (제자에게 진 것은 빼고)"""
+    from .guide import GYM_LOSSES
+    return GYM_LOSSES.get(stage.at[0], 0) - GYM_LOSSES.get(stage.at[0] + entry_plan.PUPIL_LOSS, 0)
 
 
 _HAND = ("dive", "emerge", "ride", "hole")          # Nearby 목록의 출구가 아닌 것
