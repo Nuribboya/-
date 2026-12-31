@@ -1,0 +1,11 @@
+{
+  "manifest_version": 3,
+  "name": "내 유튜브 광고 차단",
+  "version": "1.0.0",
+  "description": "유튜브 영상 광고와 화면 광고를 차단합니다.",
+  "minimum_chrome_version": "111",
+  "permissions": ["scripting", "storage"],
+  "host_permissions": ["https://*.youtube.com/*", "https://www.youtube-nocookie.com/*"],
+  "background": { "service_worker": "background.js" },
+  "action": { "default_title": "유튜브 광고 차단", "default_popup": "popup.html" }
+}
