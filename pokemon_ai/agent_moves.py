@@ -469,6 +469,13 @@ class MovesMixin:
             weak = self._weak_normal(mon, 70 if idle else 80)
             if weak is not None:
                 return weak
+        if R.name == "emerald" and move_id == self.FLY_ID:
+            # 피드백 03:42 (game2): 플라이곤이 깨물어부수기와 속여때리기 (둘 다 악) 를 두고 하나뿐인 자속 드래곤 기술을 공중날기로 바꿨다
+            # -> 같은 타입의 더 센 기술이 있는 쪽부터
+            spare = [k for k, mv in enumerate(mon.moves) if mv.power and mv.id not in self.HM_MOVE_IDS
+                     and any(o.type == mv.type and o.power > mv.power for o in mon.moves)]
+            if spare:
+                return min(spare, key=lambda k: mon.moves[k].power)
         # 사용자 요청: 자속 공격기는 하나 남기고, 같은 자속 타입의 약한 기술이 있으면 그걸 지운다 (advisor 와 같은 규칙)
         from .advisor import _forget_choice, next_gym
         from .gamedata import MOVES

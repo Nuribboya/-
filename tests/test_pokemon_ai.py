@@ -17865,6 +17865,15 @@ sea = s._train_line(at("LilycoveCity", more={"Route124": 8}), N(key="tate", at=(
 assert "trainers on Route 124: go_to Route124" in sea, sea
 # 피드백 02:55 (game2): 다쳤으면 풀숲으로 돌아가지 않고 가까운 센터부터
 hunts = dict(entry_plan.HUNTS); entry_plan.HUNTS.clear()
+# 피드백 03:42 (game2): 남쪽 바닷길 네 곳. 트레이너에게 이어지는 칸으로만 들어간다
+south = lambda town, road, **k: s._train_line(at(town, left=0, more={road: 7}, **k), N(key="tate", at=("MossdeepCity_Gym",)))
+line = south("Route127", "Route128", x=18, y=70); assert "go_to Route128 at x=20, y=79" in line or "go_to Route128 at x=32, y=79" in line, line
+line = south("Route128", "Route129", x=40, y=20); assert "go_to Route129 at x=38, y=39" in line, line
+line = south("Route129", "Route131", x=10, y=22); assert "trainers on Route 131" in line and "go_to Route130 at x=0, y=21" in line, line
+line = south("Route130", "Route131", x=7, y=21); assert "go_to Route131 at x=0, y=24" in line, line
+gon = N(species="FLYGON", species_id=334, level=46, moves=[N(id=i, name=n, power=p, type=t, pp=9) for i, n, p, t in
+        ((225, "DRAGONBREATH", 60, "DRAGON"), (242, "CRUNCH", 80, "DARK"), (185, "FAINT ATTACK", 60, "DARK"), (91, "DIG", 60, "GROUND"))])
+assert a._teach_drop(at("Route124"), gon, 19, "BEST") == 2
 # 피드백 03:35 (game2/4): 125번수로는 도시 북쪽의 트인 바다 쪽으로만
 for town in ("MossdeepCity", "MossdeepCity_PokemonCenter_1F", "Route124"):
     north = s._train_line(at(town, x=28, y=18, left=0, more={"Route125": 8}), N(key="tate", at=("MossdeepCity_Gym",)))
