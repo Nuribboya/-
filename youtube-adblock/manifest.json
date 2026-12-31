@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "내 유튜브 광고 차단",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "유튜브 영상 광고와 화면 광고를 차단합니다.",
   "minimum_chrome_version": "111",
   "permissions": ["scripting", "storage"],

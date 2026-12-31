@@ -1,17 +1,19 @@
-/* 홈, 검색 결과, 영상 옆에 나오는 광고 칸 숨기기 */
-ytd-ad-slot-renderer,
-ytd-rich-item-renderer:has(ytd-ad-slot-renderer),
-ytd-in-feed-ad-layout-renderer,
-ytd-promoted-sparkles-web-renderer,
-ytd-promoted-video-renderer,
-ytd-display-ad-renderer,
-ytd-companion-slot-renderer,
-ytd-player-legacy-desktop-watch-ads-renderer,
-ytd-engagement-panel-section-list-renderer[target-id="engagement-panel-ads"],
-ytm-promoted-sparkles-web-renderer,
-ad-slot-renderer,
-#masthead-ad,
-#player-ads,
-.ytp-ad-overlay-container {
+/* 홈, 검색 결과, 영상 옆에 나오는 광고 칸 숨기기 (실제 유튜브 화면 안쪽에만 적용) */
+:is(ytd-app, ytm-app) :is(
+  ytd-ad-slot-renderer,
+  ytd-rich-item-renderer:has(ytd-ad-slot-renderer),
+  ytd-in-feed-ad-layout-renderer,
+  ytd-promoted-sparkles-web-renderer,
+  ytd-promoted-video-renderer,
+  ytd-display-ad-renderer,
+  ytd-companion-slot-renderer,
+  ytd-player-legacy-desktop-watch-ads-renderer,
+  ytd-engagement-panel-section-list-renderer[target-id="engagement-panel-ads"],
+  ytm-promoted-sparkles-web-renderer,
+  ad-slot-renderer,
+  #masthead-ad,
+  #player-ads
+),
+.html5-video-player .ytp-ad-overlay-container {
   display: none !important;
 }
