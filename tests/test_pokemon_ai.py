@@ -17762,6 +17762,24 @@ now = lambda *k, **kw: s.now_line("league", due(*k, **kw))
 """
 
 
+def test_the_league_clerk_is_not_read_like_a_scene():
+    """피드백 18:16 (game1): 리그 건물의 점원에게 A 만 눌러 하이퍼볼 45개를 샀다"""
+    out = _as_emerald(HOENN_TEAM + _FAVOR + _LEAGUE + """
+did = []
+def run(x, y, money):
+    did.clear()
+    t = due(hall, money=money, x=x, y=y)
+    a.mem, a.bridge = N(state=lambda: t, u8=lambda at: 0), N(press=lambda k, hold=0, wait=0: did.append(k), wait=lambda n: None)
+    a._locked = lambda: True
+    a._press_while_not = lambda done, keys, n, **k: did.append("closed" if keys == ("B",) else "mash") or True
+    a.do_buy = lambda n, item="": did.append(item) or "Bought"
+    return a._hear_scene(), list(did)
+print(run(16, 4, 54000)); print(run(16, 4, 50)); print(run(9, 3, 54000)[1])
+""")
+    assert out[0].startswith("(' Bought', ['closed', '") and "BALL" not in out[0] and "mash" not in out[0], out
+    assert out[1].endswith("['closed'])") and out[2] == "['mash']", out
+
+
 def test_strong_potions_are_bought_before_victory_road():
     """피드백 17:46 (game1, game3): 약이 모자란 채 챔피언로드에서 전멸해 돈의 절반을 잃었다"""
     out = _as_emerald(HOENN_TEAM + _FAVOR + _LEAGUE + """

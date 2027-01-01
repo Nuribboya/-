@@ -303,6 +303,8 @@ class TutorMixin(HoennHands):
 
     ASKS = ("origin",)          # 고를 답이 정해져 있는 장면은 (윤진: SKY PILLAR) A 만 눌러 넘기지 않는다
 
+    HALL_CLERK = (16, 4)        # 리그 건물의 점원 앞
+
     def _hear_scene(self) -> str:
         """이야기가 지금 벌어지는 맵에서 말을 걸었으면 배틀이 시작되거나 다시 걸을 수 있을 때까지 글을 넘긴다.
         피드백(game1, 해양박물관): 'go_to Captain Stern' 한 번에 글 한 장씩, 장면 하나에 30분"""
@@ -320,6 +322,11 @@ class TutorMixin(HoennHands):
             whole = all(m.hp == m.max_hp for m in self.mem.state().party)
             return " The Nurse healed your whole team." if whole else ""
         stage = current(st)[1]
+        if st.map_name == LEAGUE_HALL and (st.x, st.y) == self.HALL_CLERK and not st.in_battle:
+            # 피드백 18:16 (game1): 점원에게 말을 건 것을 장면으로 보고 A 만 눌러, 목록 맨 위의 하이퍼볼을 45개 ($54000) 샀다
+            self._press_while_not(lambda: not self._locked(), ("B",), 20, wait=40)
+            plan = self._planned_buy(self.mem.state())
+            return " " + self.do_buy(plan[1], plan[0]) if plan else " There is nothing more to buy, so the shop was closed."
         if st.map_name in self.STEVEN:
             return f" {done}." if (done := self._steven_scene(st)) else ""
         here = stage is not None and (st.map_name in stage.at or stage.key == "league" and st.map_name in (*LEAGUE_ROOMS, LEAGUE_HALL))
