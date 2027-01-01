@@ -293,6 +293,8 @@ def _open_exits(st) -> dict | None:
 RIDE_NEEDS = {"DEWFORD": "pokenav", "PETALBURG": "pokenav", "SLATEPORT": "letter", "CABLE CAR": "meteor"}
 
 
+# 불꽃샛길을 나와 113번도로로 가는 길 (111번도로 북쪽, 문 26,18) 의 할머니: YES 면 공짜로 모두 회복한다 (pret scripts.inc: 조건 없음)
+REST = "Route111_OldLadysRestStop"
 BED = "Route119_WeatherInstitute_1F"      # 침대 (0~1, 2~3) 를 조사하면 공짜로 모두 회복한다 (pret scripts.inc: 조건 없음)
 
 
@@ -367,7 +369,7 @@ def heading(st) -> set:
     if "Use go_to" in line:                       # entry_plan 의 사냥과 훈련: 이 풀숲을 도는 중
         return set()
     if line.startswith("your team is hurt"):
-        return set(_centers()) - {BED}
+        return set(_centers()) - {BED, REST}
     found = re.search(r"on the way to (\w+)\)", line) or re.search(r"go_to (\w+)", line)
     return {found[1]} if found and found[1] in world.world() else set()
 
@@ -657,7 +659,7 @@ def _center_steps(here: str, have: tuple) -> int:
 @lru_cache(maxsize=1)
 def _centers() -> frozenset:
     """공짜로 모두 회복하는 곳"""
-    return frozenset({BED, LEAGUE_HALL} | {m for m in world.world() if m.endswith("_PokemonCenter_1F")})
+    return frozenset({BED, REST, LEAGUE_HALL} | {m for m in world.world() if m.endswith("_PokemonCenter_1F")})
 
 
 NEAR_STEPS = 40
@@ -752,6 +754,8 @@ def _near_town(st, centers) -> str:
 def _heal_line(st) -> str:
     """다친 팀이 회복하러 갈 곳"""
     here = st.map_name
+    if here == REST:                     # 실제로 쉬는 것은 agent_tutor._rest_at_the_old_lady
+        return "your team is hurt: go_to the old lady (x=6, y=3), press A and answer YES once. She heals everyone for free."
     if here != BED and here in _centers():
         return "your team is hurt: go_to Nurse, press A and heal."
     if here == BED:                      # 실제로 눕는 것은 agent_tutor._rest_in_bed
@@ -766,6 +770,16 @@ def _heal_line(st) -> str:
     if back := way(st, centers, rides=False, skip=lambda e: top and e.to == "JaggedPass"):
         return "your team is hurt, heal first: " + back
     return ""
+
+
+def unrested(st) -> bool:
+    """할머니의 쉼터에서 쉴 만한지. 피드백 1/2 01:36 (game3): 쉼터를 지나쳐 113번도로의 트레이너들에게 가서 전멸했다 ($5305 의 절반과 게임 시간 20분)"""
+    from .gamedata import MOVES
+    if st.map_name != REST and not (st.map_name == "Route111" and st.y < 45):
+        return False
+    ours = [m for m in st.party if entry_plan.line_of(m.species_id) in entry_plan.WANT] or st.party
+    return any(m.hp < m.max_hp * 0.85 or m.status or sum(mv.pp for mv in hits) * 2 < sum(MOVES[mv.id][4] for mv in hits)
+               for m in ours for hits in [[mv for mv in m.moves if mv.power and mv.id in MOVES]])
 
 
 def _wake_line(st, stage) -> str:
@@ -843,6 +857,7 @@ def now_line(stage_key: str, st) -> str:
     if stage.key in ("norman", "flannery", "winona") and (line := puzzles_emerald.line(
             st, stage.key, hurt or stage.key == "flannery" and bool(entry_plan.drill(st, stage.key)))):       # 더 키워야 하면 미로에서도 나온다
         return line
+    hurt = hurt or unrested(st)
     if hurt and (line := _heal_line(st)):
         return line
     if line := _wake_line(st, stage):

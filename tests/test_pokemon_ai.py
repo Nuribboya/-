@@ -16403,6 +16403,37 @@ print(go(mon(LINES[F["AGGRON"]][0], 28, 33), mon(marill[0], 8, 57)) == "")
     assert out == [line, line, "True"], out
 
 
+def test_the_old_lady_on_route_111_heals_the_team_before_route_113():
+    """피드백 1/2 01:36 (game3): 공짜 쉼터를 지나쳐 113번도로에서 전멸했다"""
+    out = _as_emerald(HOENN_TEAM + """
+entry_plan.WANT = entry_plan.SMALL[3]
+def at(where, x=20, y=30, hp=74, status=""):
+    t = st(where, x=x, y=y, party=[mon("MARSHTOMP", 26, hp, 74, 57), mon("ARON", 19, 50, 50, 33)], story={**done, "petalburg_gym": 4, "route110": 1, "wally": 1, "hm_smash": 1})
+    t.party[0].status = status; t.badges, t.heal_map = ["Stone", "Dynamo"], "MauvilleCity"
+    t.bag = {"Items": [("SUPER POTION", 8)], "Poke Balls": [("POKE BALL", 20)]}; return t
+line = lambda *k, **kw: s.now_line("meteor", at(*k, **kw))
+print(line("Route111", hp=55)); print(line("Route111", status="PAR")); print(line(s.REST, 3, 6, hp=55))
+print(["heal" in x for x in (line("Route111"), line(s.REST, 3, 6), line("Route111", y=125, hp=60))])
+def rest(hp):
+    g = N(keys=[], talk=0, hp=hp, rests=0)
+    a.__dict__.pop("_step_tries", None)
+    a.mem = N(reach={(5, 3): ["UP"]}, state=lambda: at(s.REST, 5, 3, hp=g.hp))
+    a._walk_reach = lambda t: True; a._locked = lambda: g.talk > 0
+    def press(b, hold=6, wait=0):
+        g.keys.append(b)
+        if b == "A":
+            g.talk = g.talk % 3 + 1
+            if g.talk == 3: g.hp = 74; g.rests += 1
+        elif b == "B": g.talk = 0
+    a.bridge = N(press=press, wait=lambda n: None)
+    return a._rest_at_the_old_lady(a.mem.state()), g.rests, g.talk, "".join(k[0] for k in g.keys)
+print(rest(20)); print(rest(74))
+""")
+    assert all("heal first: go_to Route111_OldLadysRestStop at x=26, y=18" in x for x in out[:2]) and "the old lady" in out[2], out
+    assert out[3] == "[False, False, False]", out
+    assert out[4].startswith("(\"rested at the old lady's house") and ", 1, 0, 'RAAAB" in out[4] and out[5] == "('', 0, 0, '')", out
+
+
 def test_emerald_heals_in_the_weather_institute_and_visits_each_center():
     out = _as_emerald("""
 from types import SimpleNamespace as N
@@ -17216,6 +17247,7 @@ story = {k: True for k in ("starter", "rival103", "pokedex", "hm_cut", "goods_fo
 def line(where, hp, status=""):
     m = st(where, party=[mon("GROVYLE", 24, 59, 59, 100), mon("HARIYAMA", 25, hp, 111, 100), mon("ARON", 18, 48, 48, 60)], badges=["Stone", "Dynamo"], story={**story, "petalburg_gym": 2, "route110": 1})
     m.party[1].status = status
+    m.y = 120                                  # 111번도로의 남쪽 (북쪽에는 공짜 쉼터가 있다)
     return "hurt" in s.now_line("meteor", m)
 print(line("MauvilleCity", 111), line("MauvilleCity", 111, "PAR"), line("MauvilleCity", 83), line("MauvilleCity", 95), line("Route111", 83, "PAR"), line("MauvilleCity_PokemonCenter_1F", 83))
 """)

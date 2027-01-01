@@ -37,6 +37,7 @@ class TutorMixin(HoennHands):
                 self._tutor_fail(house)
         return ""
 
+    OLD_LADY = {(5, 3): "RIGHT", (6, 4): "UP", (7, 3): "LEFT"}       # 할머니 (6,3) 옆
     BEDSIDE = {(2, 2): "LEFT", (2, 3): "LEFT"}
 
     def _rest_in_bed(self, st) -> str:
@@ -56,6 +57,24 @@ class TutorMixin(HoennHands):
             return ""
         self._step_tries.pop("bed", None)
         return "slept in the bed of the Weather Institute: the whole team is healed"
+
+    def _rest_at_the_old_lady(self, st) -> str:
+        """111번도로 북쪽의 쉼터. 회복한 뒤 '더 쉬겠냐' 는 물음에 A 를 누르면 끝없이 다시 쉬므로 B 로 나온다"""
+        from .story_emerald import REST, unrested
+        if st.map_name != REST or not unrested(st) or self._spent("rest", 3):
+            return ""
+        reach = getattr(self.mem, "reach", None) or {}
+        spot = next((t for t in self.OLD_LADY if t in reach or t == (st.x, st.y)), None)
+        if spot is None or not self._walk_reach(spot):
+            return ""
+        self._count("rest")
+        self.bridge.press(self.OLD_LADY[spot], hold=6, wait=20)
+        healed = self._press_while_not(lambda: not unrested(self.mem.state()), ("A",), 30)
+        self._press_while_not(lambda: not self._locked(), ("B",), 30)
+        if not healed:
+            return ""
+        self._step_tries.pop("rest", None)
+        return "rested at the old lady's house: the whole team is healed for free"
 
     def _show_kecleon(self, st) -> str:
         """검방울시티 체육관 앞 다리 (25,8) 을 막은 투명한 켈리몬: 데봉스코프를 받은 뒤 위에서 말을 걸고 YES 면 달아난다
