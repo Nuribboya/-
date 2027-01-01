@@ -149,13 +149,25 @@ def _losses(stage: str) -> int:
     return min(max(GYM_LOSSES.get(where, 0) - GYM_LOSSES.get(where + PUPIL_LOSS, 0), 0), 2)
 
 
+# 종길 전에 키우는 사막 (111번도로) 과 걸어서 바로 이어지는 곳
+BY_DESERT = ("LavaridgeTown", "Route112", "Route111", "MauvilleCity")
+
+
 def low(st, stage: str) -> list:
     """3마리 팀에서 이 관장의 기준 레벨에 못 미친 포켓몬"""
     party = getattr(st, "party", None) or []
     # 피드백 12/29 (game3): 늪짱이 Lv34 인데 철구 (Lv19) 에게 예전에 한 번 졌다고 나머지를 Lv30 까지 (한 레벨에 한 시간) 키우고 있었다
     if stage in DRILLS and DRILLS and not DRILL and max((m.level for m in party), default=0) >= _boss_level(stage) + 12:
-        return []
-    return [m for m in party if small() and line_of(m.species_id) and m.level < _floor_now(st, m, stage)]
+        return _low_by_desert(st) if stage == "brawly" else []
+    # 피드백 1/2 02:39 (game4): 철구를 이긴 뒤 가보리 22 -> 24 때문에 무로마을에서 사막까지 되돌아가려 했다. 내다보기 모의전 (늪짱이 33 + 파비코 21,
+    # 약 12개): 가보리 22 는 48판 중 81%, 23 과 24 는 8판 모두. 사막 가까이에서는 기준까지 키우고, 멀리서는 두 레벨까지 봐준다 (체육관의 제자들에게도 큰다)
+    slack = 2 if stage == "norman" and "Knuckle" in getattr(st, "badges", ()) and not st.map_name.startswith(BY_DESERT) and not _losses(stage) else 0
+    return [m for m in party if small() and line_of(m.species_id) and m.level < _floor_now(st, m, stage) - slack]
+
+
+def _low_by_desert(st) -> list:
+    """철구에게 가려고 사막 옆을 지날 때, 종길에게 모자란 레벨을 미리 키운다: 철구를 이긴 뒤에는 배를 타고 되돌아와야 한다"""
+    return low(st, "norman") if "Heat" in getattr(st, "badges", ()) and st.map_name.startswith(BY_DESERT) else []
 
 
 def _boss_level(stage: str) -> int:

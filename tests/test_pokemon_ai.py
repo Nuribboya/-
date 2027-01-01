@@ -16411,6 +16411,22 @@ print(go(mon(LINES[F["AGGRON"]][0], 28, 33), mon(marill[0], 8, 57)) == "")
     assert out == [line, line, "True"], out
 
 
+def test_the_team_trains_for_norman_while_it_passes_the_desert():
+    """피드백 1/2 02:39 (game4): 철구를 이긴 뒤 가보리 두 레벨 때문에 무로마을에서 사막까지 되돌아가려 했다"""
+    out = _as_emerald(HOENN_TEAM + """
+entry_plan.WANT = entry_plan.SMALL[4]
+def who(where, stage, aron, *more):
+    t = st(where, party=[mon("MARSHTOMP", 33, 91, 91, 55), mon("SWABLU", 21, 51, 51, 64), mon("ARON", aron, 56, 56, 33)])
+    t.badges = ["Stone", "Dynamo", "Heat", *more]; return [m.species for m in entry_plan.low(t, stage)], bool(entry_plan.drill(t, stage))
+print(who("LavaridgeTown", "brawly", 22), who("Route111", "brawly", 24), who("SlateportCity", "brawly", 22))
+print(who("SlateportCity", "norman", 22, "Knuckle"), who("SlateportCity", "norman", 21, "Knuckle"), who("Route111", "norman", 22, "Knuckle"))
+from pokemon_ai import guide
+guide.GYM_LOSSES["PetalburgCity_Gym"] = 1; print(who("PetalburgCity", "norman", 24, "Knuckle"))
+""")
+    assert out[0] == "(['ARON'], True) ([], False) ([], False)", out
+    assert out[1] == "([], False) (['ARON'], True) (['ARON'], True)" and "ARON" in out[2], out
+
+
 def test_a_team_with_a_strong_ace_walks_down_the_pass_to_heal():
     """피드백 1/2 02:18 (game3): 마적을 이긴 뒤 케이블카로 내려가 먼 쉼터로 돌아가려 했다"""
     out = _as_emerald(HOENN_TEAM + """
