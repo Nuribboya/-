@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from . import thrift_emerald
 from .agent_common import *  # noqa: F401,F403
 from .rom import R
 from .agent_common import _where, _version  # noqa: F401
@@ -439,7 +440,7 @@ class ItemsMixin:
         """에메랄드: 기준 레벨 (entry_emerald.LEAGUE_FLOORS) 이 안 된 채로 이미 사천왕 방에 들어와 있다 -> 약과 조각을 쓰지 않고 싸운다.
         12/29 의 레벨로는 다 써도 한 번에 이길 확률이 0~10%. 져도 가방은 그대로라, 키운 뒤의 도전에 쓴다 (모의전, 클리어까지 게임3:
         지금 다 쓰면 6.4시간, 아끼면 4.4시간. 게임4: 15시간과 6시간)"""
-        return R.name == "emerald" and in_league(getattr(st, "map_name", "")) and bool(entry_plan.drill(st, "league"))
+        return R.name == "emerald" and in_league(getattr(st, "map_name", "")) and (bool(entry_plan.drill(st, "league")) or thrift_emerald.saving(st))
 
     @classmethod
     def _league_weak(cls, st, mon) -> bool:

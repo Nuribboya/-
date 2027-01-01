@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from . import entry_plan
 from . import lessons_emerald as L
+from . import thrift_emerald
 
 NAME = "raisers"                                # 못 사러 가면 L.GAVE_UP 에 적는 이름
 STORE = "LilycoveCity_DepartmentStore_3F"       # 둘 다 파는 곳
@@ -20,7 +21,7 @@ def wanted(st) -> dict[str, int]:
     from .story_emerald import current, flies
     need = entry_plan.RAISERS.get(entry_plan.team_no()) if entry_plan.tm_table(st) is not None else None
     stage = current(st)[1]
-    if not need or stage is None:
+    if not need or stage is None or thrift_emerald.raisers_wait(st):
         return {}
     # 약값도 있어야 한다: 아단 앞에서는 고급상처약을 먼저, 리그 앞에서는 가진 돈의 다섯에 둘까지만
     spare = int(st.money * 0.4) if stage.key == "league" else st.money - PRICES["HYPER POTION"] * max(0, JUAN_HEALS - bag_count(st, ("HYPER POTION",)))

@@ -12,7 +12,7 @@ TUTOR = "FallarborTown_MoveRelearnersHouse"
 TUTOR_AT = (4, 4)
 # 109번도로 해변에 묻힌 하트비늘: 자리 -> 플래그 (FLAG_HIDDEN_ITEMS_START 0x1F4 + 0x34 / 0x5A). 셋째 것은 파도타기로만 간다
 SCALES = {(33, 5): 0x228, (13, 16): 0x24E}
-STORY_FLAGS = {"tm_dig": 0x105, "tm_brick": 0x79, "tm_quake": 0x442, "tm_bolt": 0xD1, "plant_key": 0xD0}
+STORY_FLAGS = {"tm_dig": 0x105, "tm_brick": 0x79, "tm_quake": 0x442, "tm_bolt": 0xD1, "plant_key": 0xD0, "coin": 0x85}
 # 가는 길에 있는 집: 그 집 앞 맵 -> (집, 주는 사람 자리, 받은 플래그, 주는 것)
 GIFTS = {"Route114": ("Route114_FossilManiacsHouse", (3, 2), "tm_dig", "TM28 DIG"),
          "SootopolisCity": ("SootopolisCity_House1", (2, 4), "tm_brick", "TM31 BRICK BREAK")}

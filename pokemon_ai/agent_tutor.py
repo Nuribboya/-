@@ -6,6 +6,7 @@
 from __future__ import annotations
 
 from . import lessons_emerald as L
+from . import thrift_emerald as thrift
 from .agent_common import *  # noqa: F401,F403
 from .agent_hoenn_hands import HoennHands
 from .rom import R
@@ -120,22 +121,54 @@ class TutorMixin(HoennHands):
         slot = p.share_slot(st, self._stage_key(st))
         if slot is None:
             return ""
-        mon = st.party[slot]
         self._count("share")
+        ok = self._give_item(st, slot, items.index("EXP. SHARE"), p.EXP_SHARE)
+        return f"gave the EXP. SHARE to {st.party[slot].species}: it gets half of the EXP from every battle" if ok else ""
+
+    def _give_item(self, st, slot: int, place: int, item: int) -> bool:
+        """가방의 도구 칸 place 번째 것을 그 포켓몬에게 지니게 한다. item = 도구 번호 (지녔는지 확인)"""
         if self._item_menu(st, slot):
             self._tap("A", 60)                                  # GIVE
             for _ in range(10):
                 if self._bag_open():
                     break
                 self.bridge.wait(20)
-            if self._bag_open() and self._aim_bag(self.BAG_POCKET_INDEX["Items"], items.index("EXP. SHARE")):
+            if self._bag_open() and self._aim_bag(self.BAG_POCKET_INDEX["Items"], place):
                 self._tap("A", 180)                             # 파티 화면으로 돌아와 '... was given the EXP. SHARE to hold'
                 self._tap("A", 60)                              # 다른 것을 지니고 있었으면 '바꿀까?' 에 YES
         for _ in range(6):
             self._tap("B", 40)
         now = self.mem.state().party
-        ok = len(now) > slot and now[slot].item == p.EXP_SHARE
-        return f"gave the EXP. SHARE to {mon.species}: it gets half of the EXP from every battle" if ok else ""
+        return len(now) > slot and now[slot].item == item
+
+    def _visit_mom(self, st) -> str:
+        """엄마에게서 부적금화를 받는다. 첫 번째는 포켓내비에 번호를 적어 주고, 그다음에 준다 (pret players_house.inc)"""
+        house, spot = thrift.home(st)
+        if st.map_name != house or not thrift.coin_due(st) or self._locked():
+            return ""
+        for _ in range(3):
+            self._touch(spot, 60)
+            if self.mem.state().story.get("coin"):
+                return "Mom gave the AMULET COIN: it doubles the prize money of its holder's battles"
+        self._count("mom")
+        if self._spent("mom", 3):
+            L.GAVE_UP.add(thrift.COIN)
+        return ""
+
+    def _hold_coin(self, st) -> str:
+        """가방의 부적금화를 가장 자주 앞에 서는 주력에게"""
+        items = [n for n, q in (getattr(st, "bag", None) or {}).get("Items", []) if q]
+        if thrift.COIN not in items or not entry_plan.small() or self._spent("coin", 4) or self._locked() or (slot := thrift.coin_slot(st)) is None:
+            return ""
+        self._count("coin")
+        ok = self._give_item(st, slot, items.index(thrift.COIN), thrift.COIN_ID)
+        return f"gave the AMULET COIN to {st.party[slot].species}: prize money is doubled when it battles" if ok else ""
+
+    def _plan_challenge(self, st) -> str:
+        """리그 건물: 이번 도전에서 약을 쓸지 아낄지 적어 둔다. 하는 일은 없다"""
+        if st.map_name == "EverGrandeCity_PokemonLeague_1F":
+            thrift.decide(st, self.workdir)
+        return ""
 
     def _fly_ahead(self, st) -> str:
         """먼 목적지는 가까운 마을까지 난다 (story_emerald.fly_to). 같은 마을로는 10분에 한 번만"""

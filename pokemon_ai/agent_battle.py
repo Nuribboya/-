@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 
+from . import thrift_emerald
 from .agent_common import *  # noqa: F401,F403
 from .rom import R
 from .agent_common import _where, _version  # noqa: F401
@@ -479,7 +480,7 @@ class BattleMixin:
             helper = lambda m: 1.0 if entry_plan.line_of(m.species_id) in entry_plan.SUPPORT_NOW and super_eff(m) else 0.0
             seat = entry_plan.seat(st, self._stage_key(st), 0) if entry_plan.SEATS else None
             if room and entry_plan.LEAGUE_PLAN:             # 모의전에서 그 방의 맨 앞에 세운 포켓몬
-                first = (self._room_plan(room) or (0,))[0]
+                first = (self._room_plan(room) or (thrift_emerald.holder(st),))[0]
                 seat = next((i for i, m in alive if entry_plan.line_of(m.species_id) == first), seat)
             slot = seat if seat is not None else max(strong, key=lambda im: (self._matchup(im[1], gtypes) + learned(im[1]) + hpf(im[1]) + helper(im[1]),
                                                im[1].level, -im[0]))[0] if strong else None

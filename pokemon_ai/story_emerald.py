@@ -10,7 +10,7 @@ import re
 from functools import lru_cache
 from typing import Callable, NamedTuple
 
-from . import entry_plan, lessons_emerald, puzzles_emerald, raisers_emerald, spares_emerald, trainers_emerald, world
+from . import entry_plan, lessons_emerald, puzzles_emerald, raisers_emerald, spares_emerald, thrift_emerald, trainers_emerald, world
 from .pathing import STEP
 from .rom import R
 
@@ -469,7 +469,11 @@ def shop(st) -> tuple[str, int] | None:
         return None
     if mart == LEAGUE_HALL:                      # 가진 돈을 기력의조각과 고급상처약에 나눈다 (지면 돈의 절반을 잃으니 남기지 않는다)
         from .guide import league_shop
-        return None if raisers_emerald.line(st, way) else league_shop(st, mart)          # 다른 마을에서 살 것이 있으면 그 돈은 남긴다
+        return None if raisers_emerald.line(st, way) or thrift_emerald.herb_trip(st) else league_shop(st, mart)          # 다른 마을에서 살 것이 있으면 그 돈은 남긴다
+    if thrift_emerald.on(st):                    # 돈은 ENERGY ROOT 와 X 도구에만 쓴다 (나머지는 리그 건물에서)
+        if mart == thrift_emerald.HERBS:
+            return (thrift_emerald.ROOT, n) if (n := thrift_emerald.roots(st)) else None
+        return next(((item, n) for item, n in raisers_emerald.wanted(st).items() if item in MART_ITEMS[mart]), None)
     stock, money = [*MART_ITEMS[mart], *MART_SECOND.get(mart, ([], ""))[0]], st.money - 300
     if spares_emerald.gym_sale(st):              # 같은 점원에게 먼저 판다 (agent_items._sell_spare)
         money += spares_emerald.worth(st)
@@ -823,7 +827,7 @@ def now_line(stage_key: str, st) -> str:
         return line
     if line := _wake_line(st, stage):
         return line
-    if line := _shop_line(st) or _stock_line(st) or cave_line(st):
+    if line := thrift_emerald.line(st, way) or _shop_line(st) or _stock_line(st) or cave_line(st):
         return line
     if line := lessons_emerald.line(st, way) or raisers_emerald.line(st, way):
         return line

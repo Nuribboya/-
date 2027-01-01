@@ -17762,6 +17762,77 @@ now = lambda *k, **kw: s.now_line("league", due(*k, **kw))
 """
 
 
+def test_a_team_that_lost_the_league_saves_up_before_the_next_real_try():
+    """피드백 19:53 (game1): 다 키우고도 윤진에게 진 뒤 약 여섯 개로 다시 가려 했다 (모의전: 열두 판 모두 진다)"""
+    out = _as_emerald(HOENN_TEAM + _FAVOR + _LEAGUE + """
+from pokemon_ai import raisers_emerald, thrift_emerald as t, world
+import pathlib, tempfile
+towns = {"map_" + n: True for n in ("OldaleTown", "LavaridgeTown", "EverGrandeCity", "LilycoveCity", "MossdeepCity", "LittlerootTown")}
+kw = dict(game=1, lv=(54, 54, 52), fly=19, **towns)
+at = lambda where, **k: due(where, **{**kw, **k})
+# 진 적이 없으면 전과 같다
+print(t.on(at(hall)), t.herb_trip(at(hall, money=30000)), t.coin_due(at("Route124")))
+guide.GYM_LOSSES["EliteFour"] = 1
+print(t.coin_due(at("Route124")), t.coin_due(at("Route124", coin=True)), t.coin_due(at("VictoryRoad_1F")), t.coin_due(at("Route124", fly=33)))
+lg = lambda *k, **q: s.now_line("league", at(*k, **q))
+for where, q in (("Route124", {}), ("LittlerootTown", {}), ("LittlerootTown_BrendansHouse_1F", {}), ("LittlerootTown_MaysHouse_1F", dict(girl=True)),
+                 (hall, dict(coin=True, money=9000)), ("LavaridgeTown", dict(coin=True, money=9000)), (t.HERBS, dict(coin=True, money=9000)),
+                 (t.HERBS, dict(coin=True, money=1900, bag=[("ENERGY ROOT", 9)])), (hall, dict(coin=True, money=1900, bag=[("ENERGY ROOT", 9)]))):
+    print(lg(where, **q))
+print(s.fly_to(at("Route124")), s.fly_to(at("Route124", coin=True, money=9000)), s.fly_to(at("LavaridgeTown", coin=True, money=100)))
+# 레벨이 모자라도 챔피언로드로 돌아가지 않고 도전한다
+print(entry_plan.drill(at(hall), "league"), lg(hall, coin=True)[:27])
+# 리그 건물에서 정한 답이 방 안에서도 이어진다
+home = pathlib.Path(tempfile.mkdtemp()); a.workdir = home
+def plan(**q):
+    entry_plan.HUNTS.clear(); a._plan_challenge(at(hall, coin=True, **q)); return entry_plan.HUNTS.get(t.SAVING, 0)
+many = [("ENERGY ROOT", 20), ("HYPER POTION", 12)]
+print(plan(), plan(bag=many), plan(bag=many, lv=(56, 56, 56)), plan(bag=many[:1], lv=(56, 56, 56)), (home / "hunts.json").exists())
+room = lambda who, **q: a._saving(at("EverGrandeCity_" + who, lv=(56, 56, 56), **q))
+print(room("SidneysRoom", bag=many), room("ChampionsRoom", bag=many, e4_drake=True), room("ChampionsRoom", e4_drake=True))
+plan(bag=many, lv=(56, 56, 56)); print(room("DrakesRoom"))
+# X 도구는 이기러 갈 때만
+print(raisers_emerald.wanted(at(hall, money=9000)), bool(raisers_emerald.wanted(at(hall, money=9000, bag=many, lv=(56, 56, 56)))))
+# 부적금화는 학습장치를 지니지 않은, 가장 자주 앞에 서는 쪽에게
+x = at(hall); print(x.party[t.coin_slot(x)].species); x.party[0].item = entry_plan.EXP_SHARE; print(x.party[t.coin_slot(x)].species)
+x.party[1].item = t.COIN_ID; print(t.note(x), e._ID["MAKUHITA"] == t.holder(x))
+""")
+    assert out[0] == "False False False" and out.pop(1) == "True False False False", out
+    assert out[1].startswith("Mom has an AMULET COIN") and "LittlerootTown_BrendansHouse_1F" in out[1] + out[2], out[1:3]
+    assert out[3] == "go_to Mom at x=2, y=6 and press A: she has an AMULET COIN for you." and " x=8, y=6 " in out[4], out[3:5]
+    assert out[5].startswith("buy cheap strong medicine") and "LavaridgeTown_HerbShop" in out[6], out[5:7]
+    assert out[7].startswith("use buy with item ENERGY ROOT and quantity 7"), out[7]
+    assert "ENERGY ROOT" not in out[8] and out[9].startswith("use buy with item REVIVE and quantity 1"), out[8:10]
+    assert out[10] == "OldaleTown LavaridgeTown EverGrandeCity", out[10]
+    assert out[11] == "() go_to person at x=9, y=2 (t", out[11]
+    assert out[12:15] == ["1 1 0 1 True", "True False True", "False"], out[12:15]
+    assert out[15] == "{} True" and out[16:18] == ["SCEPTILE", "HARIYAMA"], out[15:]
+    assert out[18] == ", AMULET COIN: HARIYAMA, saving potions in the Elite Four True" or out[18] == ", AMULET COIN: HARIYAMA True", out[18]
+
+
+def test_mom_gives_the_amulet_coin_and_a_fighter_holds_it():
+    """엄마는 처음에는 포켓내비에 번호만 적어 주고, 두 번째에 부적금화를 준다 (pret players_house.inc)"""
+    out = _as_emerald(HOENN_TEAM + _FAVOR + _LEAGUE + """
+from pokemon_ai import thrift_emerald as t
+x = due("LittlerootTown_BrendansHouse_1F", 1, lv=(54, 54, 52), fly=19, bag=[("POTION", 1), ("AMULET COIN", 1)])
+a.mem, a._locked, a._step_tries = N(state=lambda: x), lambda: False, {}
+guide.GYM_LOSSES["EliteFour"] = 1
+talks = []
+def touch(spot, pages):
+    talks.append(spot); x.story["coin"] = len(talks) == 2; return True
+a._touch = touch
+print(a._visit_mom(x)[:24], talks, repr(a._visit_mom(x)))
+given = []
+def give(st, slot, place, item): given.append((slot, place, item)); return True
+a._give_item = give
+print(a._hold_coin(x)[:33], given, a._hold_coin(due(hall, 1)) == "")
+# 못 받으면 세 번 만에 그만둔다
+x.story["coin"] = False; a._touch = lambda *k: True
+print([a._visit_mom(x) for _ in range(3)], t.coin_due(x))
+""")
+    assert out == ["Mom gave the AMULET COIN [(2, 6), (2, 6)] ''", "gave the AMULET COIN to SCEPTILE: [(0, 1, 189)] True", "['', '', ''] False"], out
+
+
 def test_the_league_clerk_is_not_read_like_a_scene():
     """피드백 18:16 (game1): 리그 건물의 점원에게 A 만 눌러 하이퍼볼 45개를 샀다"""
     out = _as_emerald(HOENN_TEAM + _FAVOR + _LEAGUE + """
@@ -17845,7 +17916,7 @@ print([patch(room, l) for l in ((52, 50, 45), (58, 58, 58))], used)
 a.do_fight = lambda m: "fought"
 fight = due(room, bag=pack, in_battle=True); fight.in_battle, fight.battle_player, fight.battle_enemy, fight.battle_kind = True, fight.party[0], None, "trainer"
 print(a.do_heal("BEST"[:0]) if False else a._battle_heal(fight) == "", a._league_revive(fight) == "")
-# 다 키우고도 졌을 때만 두 레벨 더
+# 다 키우고도 진 것만 센다. 기준은 올리지 않는다 (thrift_emerald)
 def lost(lv):
     a.__dict__.pop("_loss_at", None); t = due(room, lv=lv); t.foe_trainer = 261; t.in_battle = True; a.workdir = __import__("pathlib").Path("/nonexistent"); a._record_gym_loss(t)
     return guide.GYM_LOSSES.get("EliteFour", 0), entry_plan.floor_of(t.party[0], "league")
@@ -17864,7 +17935,7 @@ print(pupil(191), pupil(269), pupil(191))
     assert out[4] == "[False, False] [True, True] True", out[4]
     assert out[5] == "[True, False] False [True, False]", out[5]
     assert out[6] == "['', 'Before the next battle:'] ['REVIVE']" and out[7] == "True True", out[6:8]
-    assert out[8] == "(0, 58) (1, 60) (1, 60) (2, 62) (3, 62)", out[8]
+    assert out[8] == "(0, 58) (1, 58) (2, 58) (3, 58) (4, 58)", out[8]
 
 
 def test_emerald_flies_out_of_sootopolis_before_it_dives():

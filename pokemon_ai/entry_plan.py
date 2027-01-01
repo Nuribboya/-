@@ -118,12 +118,13 @@ def floor_of(m, stage: str) -> int:
     # 피드백 12/29 (game2): 영치코 Lv37 로 민지에게 네 번 졌다. 레벨은 늘 지는 배틀에서 올라 번치코가 되지 못했다 -> 한 레벨만 더
     if base and _losses(stage) and m.level >= EVOLVES_AT.get(m.species_id, 100):
         return max(base, m.level + 1)
-    lost = min(_losses(stage), 1) if (stage, team_no()) in ONE_BUMP else _losses(stage)
+    # 사천왕은 졌다고 더 키우고 가지 않는다: 약을 아끼는 도전이 경험치와 상금을 함께 준다 (thrift_emerald)
+    lost = 0 if stage == "league" else min(_losses(stage), 1) if (stage, team_no()) in ONE_BUMP else _losses(stage)
     return base + (1 if stage == "rival110" else 2) * lost if base and line_of(m.species_id) in WANT else base
 
 
 PUPIL_LOSS = "_pupils"          # GYM_LOSSES 의 칸 (맵 이름 뒤에): 그 체육관에서 진 것 가운데 제자에게 진 횟수
-TRAINED_LOSS = "EliteFour"      # GYM_LOSSES 의 칸: 기준 레벨을 채우고 도전한 사천왕전에서 진 횟수. 모의전 (게임4): 질 때마다 +2 면 16판 모두 깬다 (아니면 14)
+TRAINED_LOSS = "EliteFour"      # GYM_LOSSES 의 칸: 기준 레벨을 채우고 도전한 사천왕전에서 진 횟수 (thrift_emerald)
 
 
 def _losses(stage: str) -> int:
@@ -309,6 +310,7 @@ def note(st) -> str:
     """피드백용: 무엇이 모였고 무엇이 남았는지"""
     if not WANT:
         return ""
+    from . import thrift_emerald
     from .guide import TEAM_LEVEL, to_train
     left, low = missing(st), len(to_train(st))
     tries = ", ".join([f"{k} {n}/{SPOTS[k][3]}" for k, n in HUNTS.items() if k in SPOTS and (left or not DRILLS)]
@@ -323,6 +325,7 @@ def note(st) -> str:
             + (f", missing {', '.join(NAMES[f] for f in left)}" if left else "")
             + (f", {low} below Lv{TEAM_LEVEL}" if low else "" if left else f", all Lv{TEAM_LEVEL}+")
             + (f", hunts {tries}" if tries else "") + (f", EXP. SHARE: {share}" if share else "")
+            + (thrift_emerald.note(st) if R.name == "emerald" else "")
             + (f", {n} trainers left in the south of Victory Road" if (n := getattr(st, "story", {}).get("vr_left")) and st.story.get("league_seen") else ""))
 
 
