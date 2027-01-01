@@ -16096,6 +16096,22 @@ def test_a_trapped_pokemon_fights_instead_of_switching(tmp_path, monkeypatch, pl
     assert trapped(weak, foe)
 
 
+def test_the_look_ahead_knows_who_can_not_switch_out():
+    """피드백 16:11 (game4, 민진): 자력 레어코일 앞의 보스로라를 대짱이로 바꾸려고 막힌 교체를 되풀이했다"""
+    import random
+    from pokemon_ai import duel
+    steel, water, foe = _mon(25, 46, [33], 139, 139), _mon(9, 47, [55], 168, 168), _mon(50, 41, [33], 99, 99)          # 타입만 바꿔 쓴다
+    steel.pstats = water.pstats = foe.pstats = steel.stats = water.stats = foe.stats = (100,) * 5
+    steel.types, water.types, foe.types = ("Steel", "Rock"), ("Water", "Ground"), ("Electric", "Steel")
+    def swaps(first, trait, hp=99):
+        foe.ability, foe.hp = trait, hp
+        b = duel.Duel([duel.Fighter(m, m.moves) for m in (steel, water)], [duel.Fighter(foe, foe.moves)], 0, 0, {}, 0, rng=random.Random(1))
+        b.iu = first
+        return ("switch", 1 - first) in b.choices()
+    assert swaps(0, 5) and not swaps(0, 42)               # 옹골참 / 자력 앞의 강철
+    assert swaps(1, 42) and not swaps(1, 71) and not swaps(0, 23)          # 자력은 강철만. 개미지옥, 그림자밟기
+
+
 def test_emerald_only_the_pokemon_that_needs_levels_trains_before_a_gym():
     """피드백 12/29 (game2): 영치코 Lv37 이 진화하려면 한 레벨이 필요한데 마릴리와 썬더볼트가 경험치를 나눠 가졌다"""
     out = _as_emerald("""

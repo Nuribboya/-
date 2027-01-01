@@ -448,7 +448,7 @@ class Duel:
                     if self.pots and u.hp < most and full > worst and avg < most * .75:
                         return ("potion",)
         strong = any(u.stages[k] > 6 for k in (1, 3, 4)) and f.hp / max(self.deal(u, f, True), .5) <= 3.2
-        if not strong and not v.get("trap") and (self.jf, self.iu) not in self.swapped:
+        if not strong and not pinned(u, f) and (self.jf, self.iu) not in self.swapped:
             now = self.cost(u, f, 0)
             if now >= .35:
                 got = min(((self.cost(m, f, 1), i) for i, m in enumerate(self.team) if m.hp > 0 and i != self.iu), default=None)
@@ -500,7 +500,7 @@ class Duel:
         """pret ShouldSwitch 중 자주 나오는 것: 우리 마지막 기술이 안 통하거나 (1/2) 별로인 (1/3) 벤치가 2배 기술을 가졌다"""
         f, u = self.f, self.u
         last = u.v.get("landed")
-        if last is None or f.v.get("trap") or u.c.trait in ("SHADOW_TAG", "ARENA_TRAP"):
+        if last is None or pinned(f, u):
             return None
         last, r = u.c.skills[last], self.rng.random
         if any(s.power and times(s, u.c) >= 2 for s in f.c.skills) and r() < .9:
@@ -946,9 +946,17 @@ class Duel:
         if self.revives:
             out += [("revive", i) for i, m in enumerate(self.team) if m.hp <= 0]
         out += [("boost", k) for k, n in self.boosts.items() if n > 0 and u.stages[4 if k == "X SPECIAL" else 1] < 10]
-        if not u.v.get("trap"):
+        if not pinned(u, f):
             out += [("switch", i) for i, m in enumerate(self.team) if m.hp > 0 and i != self.iu]
         return out
+
+
+def pinned(u, f) -> bool:
+    """u 가 f 앞에서 나갈 수 없는지 (advisor.trapped 와 같은 규칙). 피드백 16:11 (game4, 민진): 자력 레어코일 앞의 보스로라를 대짱이로 바꾸는 것이
+    가장 낫다며, 게임이 막는 교체를 세 번까지 되풀이했다"""
+    his, types = f.c.trait if f.hp > 0 else "", {str(t).upper() for t in u.c.types}
+    return bool(u.v.get("trap") or his == "SHADOW_TAG" or his == "MAGNET_PULL" and "STEEL" in types
+                or his == "ARENA_TRAP" and "FLYING" not in types and u.c.trait != "LEVITATE")
 
 
 _AIL = {"BURN_HIT": "BRN", "THAW_HIT": "BRN", "BLAZE_KICK": "BRN", "PARALYZE_HIT": "PAR", "THUNDER": "PAR", "FREEZE_HIT": "FRZ", "BLIZZARD": "FRZ",
