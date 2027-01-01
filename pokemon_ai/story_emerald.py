@@ -517,7 +517,10 @@ def shop(st) -> tuple[str, int] | None:
     if strong:
         goal = min(16 if entry_plan.team_no() == 1 else 10, st.money // 1500)
     heals = HEALS[:1] if strong or stage is not None and stage.key in ("juan", "league") and HEALS[0] in stock and st.money >= 12000 else HEALS
-    if (n := bag_count(st, heals)) < goal * (1 if boss_town else 0.6):
+    rival = stage is not None and stage.key == "rival110" and here.startswith("SlateportCity")      # 20 씩 차는 POTION 은 세지 않는다
+    if rival:
+        heals = tuple(h for h in HEALS if h != "POTION")
+    if (n := bag_count(st, heals)) < goal * (1 if boss_town or rival else 0.6):
         want.append((next((h for h in heals if h in stock and PRICES[h] * 2 <= money), ""), goal - n))
     want += [(item, n) for item, n in raisers_emerald.wanted(st).items() if item in stock]
     for item, n in want:

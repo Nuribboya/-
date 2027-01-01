@@ -60,7 +60,7 @@ FLOORS_FOR = {("roxanne", F["BLAZIKEN"]): 13, ("roxanne", F["SWAMPERT"]): 12, ("
               ("wattson", F["SCEPTILE"]): 24, ("wattson", F["HARIYAMA"]): 24, ("wattson", F["BLAZIKEN"]): 30,
               ("wattson", F["SWAMPERT"]): 18, ("wattson", F["MANECTRIC"]): 14, ("wattson", F["AGGRON"]): 14,
               # 110번도로 라이벌 모의전 (약 없이): 늪짱이 Lv22 + 가보리 Lv18 76%, Lv20 99% / 나무돌이 팀 Lv20 0%, Lv23 + Lv21 둘 80%
-              ("rival110", F["SWAMPERT"]): 21, ("rival110", F["AGGRON"]): 17, ("rival110", F["AGGRON"], 1): 14, ("rival110", F["SCEPTILE"]): 21,
+              ("rival110", F["SWAMPERT"]): 21, ("rival110", F["AGGRON"]): 19, ("rival110", F["AGGRON"], 1): 14, ("rival110", F["SCEPTILE"]): 21,
               ("rival110", F["HARIYAMA"]): 20, ("rival110", F["BLAZIKEN"]): 24,
               # 민지 모의전 (3000판). 피드백 16:54: 산길에서 한 시간에 1레벨씩 크고 있었는데, 늪짱이 Lv32 팀은 이미 98%, 영치코 Lv35 +
               # 마릴리 Lv21 은 98% (약 4개) 였다. 나무돌이 팀은 Lv30 에도 45% 지만 마릴리 Lv18 을 앞세우면 80%대
@@ -99,7 +99,8 @@ FLOORS_FOR = {("roxanne", F["BLAZIKEN"]): 13, ("roxanne", F["SWAMPERT"]): 12, ("
 # 약이 이만큼 있으면 낮춰도 되는 기준: (단계, 계열) -> (SUPER POTION 이상의 개수, 레벨). 한 번이라도 졌으면 쓰지 않는다.
 # 피드백 1/1 23:42 (game2): 고급상처약 4개를 들고 마릴을 14 까지 키우느라 게임 시간 한 시간에 3레벨. 내다보기 모의전 (아차모 13, 60판):
 # 마릴 12 는 약 없이 7%, 2개 80%, 4개 100% / 13 은 75%, 2개 100% / 14 는 92%
-FLOORS_WITH_POTIONS = {("roxanne", F["AZUMARILL"]): (3, 12)}
+# 1/2 00:33: 110번도로 라이벌, 늪짱이 팀 (60~100판, 늪짱이 20~21): 가보리 17 은 약 없이 23%, 4개 75~80% / 18 은 45~53%, 3개 77% / 19 는 52~72% / 20 은 81~93%
+FLOORS_WITH_POTIONS = {("roxanne", F["AZUMARILL"]): (3, 12), ("rival110", F["AGGRON"]): (3, 18)}
 # 진화할 레벨을 넘겼는데 그 배틀을 져서 진화하지 못한 스타팅 (3세대는 이긴 배틀에서 레벨이 올라야 진화한다)
 EVOLVES_AT = {_ID["COMBUSKEN"]: 36, _ID["MARSHTOMP"]: 36, _ID["GROVYLE"]: 36}
 # 스타팅이 불리한 관장 앞에서만 함께 키우는 도우미: (스타팅 계열, 배지) -> (계열, 이 이야기 뒤부터). 모의전 (원규, 4000판): 영치코 Lv20 혼자 9%,

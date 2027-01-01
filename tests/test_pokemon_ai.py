@@ -15307,11 +15307,11 @@ def st(where, *party, heal="SlateportCity", won=0, badges=("Stone",)):
     return N(map_name=where, x=8, y=80, party=list(party), badges=list(badges), story={**done, "petalburg_gym": 3, "route110": won}, in_battle=False, in_intro=False,
              bag={"Items": [("SUPER POTION", 8)], "Poke Balls": [("POKE BALL", 30)]}, money=0, nearby=[], puzzle={}, heal_map=heal)
 key = lambda x: s.current(x)[1].key
-p.WANT = e.PLANS[4]; weak, ready = (mon("MARSHTOMP", 22), mon("ARON", 16)), (mon("MARSHTOMP", 22), mon("ARON", 17))
+p.WANT = e.PLANS[4]; weak, ready = (mon("MARSHTOMP", 22), mon("ARON", 16)), (mon("MARSHTOMP", 22), mon("ARON", 18))
 print(key(st("Route110", *weak)), key(st("Route110", *weak, won=1)), key(st("Route110", *weak, badges=("Stone", "Dynamo"))))
 line = lambda x: s.now_line("rival110", x)
 print(line(st("Route110", *weak))); print(line(st("Route110", *ready))); print(line(st("SlateportCity", *ready, heal="DewfordTown"))); print(line(st("SlateportCity", *weak)))
-print("heal" in line(st("Route110", mon("MARSHTOMP", 22, 50), mon("ARON", 17, 45))))
+print("heal" in line(st("Route110", mon("MARSHTOMP", 22, 50), mon("ARON", 18, 45))))
 guide.GYM_LOSSES["Route110"] = 5; print(p.floor_of(ready[0], "rival110"), p.floor_of(mon("ZIGZAGOON", 9), "rival110"))
 p.WANT = e.PLANS[3]; guide.GYM_LOSSES.clear(); print([m.species for m in p.low(st("Route110", mon("ELECTRIKE", 14), *weak), "rival110")])
 p.WANT = e.PLANS[2]                                    # 피드백 18:50: PP 가 모자라면 도로에서도 도시에서도 센터로, 회복했으면 도로로
@@ -15320,14 +15320,14 @@ def chick(kick, ember):
     m.moves = [N(id=24, name="DOUBLE KICK", power=30, pp=kick, type="FIGHTING"), N(id=52, name="EMBER", power=40, pp=ember, type="FIRE")]; return m
 for where, pp in (("Route110", (3, 15)), ("SlateportCity", (3, 15)), ("SlateportCity", (30, 25))): print(line(st(where, chick(*pp))))
 p.WANT = e.PLANS[4]                                    # 피드백 19:02: 훈련을 마쳤는데 가보리의 PP 가 거의 0 이면 센터부터. 위로 올라간 뒤에는 그대로 간다
-spent = mon("ARON", 17); spent.moves = [N(id=33, name="TACKLE", power=35, pp=5, type="NORMAL")]
+spent = mon("ARON", 18); spent.moves = [N(id=33, name="TACKLE", power=35, pp=5, type="NORMAL")]
 for where, y in (("Route110", 95), ("SlateportCity", 0), ("Route110", 56)): x = st(where, mon("MARSHTOMP", 22), spent); x.y = y; print("heal first" in line(x))
 hurt = lambda y, won: st("Route110", mon("MARSHTOMP", 23, 20), won=won)     # 피드백 19:23: 가까운 쪽 마을의 센터로. 라이벌을 이기기 전에는 남쪽으로
 for y, won in ((80, 1), (41, 1), (10, 1), (41, 0)): x = hurt(y, won); x.y = y; print(s.now_line("wally" if won else "rival110", x))
 """)
     assert out[0] == "rival110 wally smash"
-    assert out[1].startswith("train ARON Lv17 before your rival on this road: fight what appears") and out[2].startswith("go_to MauvilleCity"), out
-    assert out[3].startswith("go_to SlateportCity_PokemonCenter_1F") and out[4].startswith("train ARON Lv17 before your rival on this road: go_to Route110"), out
+    assert out[1].startswith("train ARON Lv18 before your rival on this road: fight what appears") and out[2].startswith("go_to MauvilleCity"), out
+    assert out[3].startswith("go_to SlateportCity_PokemonCenter_1F") and out[4].startswith("train ARON Lv18 before your rival on this road: go_to Route110"), out
     assert out[5:8] == ["False", "23 0", "['ARON']"], out
     assert out[8].startswith("go_to SlateportCity") is False and "heal first" in out[8] and "heal first" in out[9] and "heal" not in out[10], out
     assert out[11:14] == ["True", "True", "False"], out
@@ -18200,6 +18200,21 @@ assert a._cooltrainers(at("Route109", 20, 11)) == "walk" and walked == [((19, 10
 """)
     assert "against the trainers on Route 109: go_to Route109" in out[0], out
     assert "in the Seashore House: go_to Route109_SeashoreHouse" in out[1] and "heal first" in out[2], out
+
+
+def test_strong_potions_and_aron_level_before_the_rival_on_route_110():
+    """모의전 1/2 00:33: 늪짱이 21 + 가보리 17 은 약 없이 23% -> 19 까지 키우거나, 고급상처약 3개를 들고 18. 상처약은 세지 않는다"""
+    out = _as_emerald(HOENN_TEAM + """
+entry_plan.WANT = entry_plan.SMALL[3]
+def at(lv, bag, money=950, where="SlateportCity"):
+    t = st(where, x=20, y=30, party=[mon("MARSHTOMP", 21, 60, 60, 57), mon("ARON", lv, 46, 46, 33)], story={**done, "petalburg_gym": 3, "route110": 0})
+    t.badges, t.bag, t.money, t.heal_map = ["Stone"], {"Items": [("POKE BALL", 20), *bag]}, money, "SlateportCity"
+    return t
+three = [("SUPER POTION", 3)]
+print([bool(entry_plan.drill(at(*k), "rival110")) for k in ((17, three), (18, three), (18, [("POTION", 3)]), (19, []))])
+print(s.shop(at(17, [("POTION", 3)], 2000, "SlateportCity_Mart")), s.shop(at(17, [("SUPER POTION", 5)], 2000, "SlateportCity_Mart")))
+""")
+    assert out[0] == "[True, False, True, False]" and out[1] == "('SUPER POTION', 2) None", out
 
 
 def test_emerald_flies_back_for_the_trainers_in_the_south_of_victory_road():
