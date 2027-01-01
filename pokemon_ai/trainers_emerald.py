@@ -42,12 +42,16 @@ ROADS = {
     # 바닷가 집의 셋 (Lv11~13) 이 2700 에 상금까지 준다. 물 위의 여섯은 Lv24~27 이고 아직 갈 수 없다
     "Route109": {(19, 10): 64, (22, 7): 57, (27, 7): 698, (17, 13): 697, (24, 13): 491, (15, 17): 490},
     "Route109_SeashoreHouse": {(10, 5): 647, (14, 9): 65, (2, 3): 493},
+    # 피드백 1/2 00:55 (game2): 암페어 앞에서 영치코를 25 -> 30 으로 키우려면 117번도로의 야생 75마리쯤이다 (모의전: 25 는 28%, 30 은 85%).
+    # 같은 길과 118번도로 서쪽의 트레이너 (Lv11~17) 가 7천쯤 준다. 움직이는 셋 (364, 369, 755) 과 물 건너의 셋은 뺐다
+    "Route117": {(43, 6): 287, (33, 11): 538, (21, 4): 757, (15, 4): 756, (17, 12): 227, (8, 10): 545},
+    "Route118": {(7, 7): 715, (7, 12): 37, (17, 11): 196, (14, 14): 344},
     "Route131": {(41, 32): 166, (18, 19): 167, (10, 22): 456, (31, 25): 457, (9, 16): 686, (52, 20): 171, (52, 27): 385},
 }
 TRIPS = ("Route123", "Route124", "Route125", "Route127", "Route126", "Route128", "Route129", "Route131")      # 이 차례로 들른다
-BY_STAGE = {"tate": TRIPS, "rival110": ("Route109", "Route109_SeashoreHouse")}
-WHO = {"tate": "Tate and Liza", "rival110": "your rival"}
-TRIP_FAR, WORTH = 160, {"tate": 4, "rival110": 2}
+BY_STAGE = {"tate": TRIPS, "rival110": ("Route109", "Route109_SeashoreHouse"), "wattson": ("Route117", "Route118")}
+WHO = {"tate": "Tate and Liza", "rival110": "your rival", "wattson": "Wattson"}
+TRIP_FAR, WORTH = 160, {"tate": 4, "rival110": 2, "wattson": 2}
 
 
 def unbeaten(here: str, flags: bytes) -> list:

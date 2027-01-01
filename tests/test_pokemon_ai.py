@@ -18202,6 +18202,30 @@ assert a._cooltrainers(at("Route109", 20, 11)) == "walk" and walked == [((19, 10
     assert "in the Seashore House: go_to Route109_SeashoreHouse" in out[1] and "heal first" in out[2], out
 
 
+def test_the_trainers_near_mauville_come_before_the_laps_for_wattson():
+    """피드백 1/2 00:55 (game2): 영치코 25 -> 30 은 야생 75마리쯤 -> 117번도로와 118번도로의 트레이너부터"""
+    out = _as_emerald(HOENN_TEAM + """
+import tempfile
+from pathlib import Path
+from pokemon_ai import trainers_emerald as T
+entry_plan.WANT = entry_plan.SMALL[2]
+def at(where, x=46, y=16, near=7, east=4, lv=25):
+    team = [mon("COMBUSKEN", lv, 69, 69, 24), mon("ELECTRIKE", 15, 38, 38, 33), mon("MARILL", 17, 53, 53, 55)]
+    for m in team: m.moves[0].power, m.moves[0].pp = 40, 30
+    t = st(where, x=x, y=y, party=team, story={**done, "petalburg_gym": 3, "route110": 1, "wally": 1, "roads_left": {"Route117": near, "Route118": east}})
+    t.badges, t.puzzle, t.heal_map = ["Stone"], {"trainers": T.unbeaten(where, bytes(300))}, "MauvilleCity"
+    t.bag = {"Items": [("SUPER POTION", 8)], "Poke Balls": [("POKE BALL", 20)]}; return t
+a.workdir = Path(tempfile.mkdtemp()); walked = []
+a._trainer_walk = lambda t, left, skip, what, beside=None: walked.append((left[0], what)) or "walk"
+a.mem = N(reach={(44, 6): ["UP"] * 9, (33, 12): ["LEFT"] * 20})
+assert a._cooltrainers(at("Route117")) == "walk" and walked == [((43, 6), "Training against trainers before Wattson")], walked
+print(s.now_line("wattson", at("MauvilleCity", 20, 10))); print(s.now_line("wattson", at("Route117", near=0))); print(s.now_line("wattson", at("Route117", near=0, east=1)))
+print(T.trip(at("Route117", lv=30), "wattson") == "")
+""")
+    assert "against the trainers on Route 117: go_to" in out[0] and "against the trainers on Route 118: go_to" in out[1], out
+    assert "fight what appears" in out[2] and out[3] == "True", out
+
+
 def test_strong_potions_and_aron_level_before_the_rival_on_route_110():
     """모의전 1/2 00:33: 늪짱이 21 + 가보리 17 은 약 없이 23% -> 19 까지 키우거나, 고급상처약 3개를 들고 18. 상처약은 세지 않는다"""
     out = _as_emerald(HOENN_TEAM + """
