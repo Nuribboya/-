@@ -163,9 +163,10 @@ class CavesMixin:
         """에메랄드 챔피언로드: 출구나 훈련 줄보다 아직 안 이긴 가까운 트레이너부터"""
         from . import trainers_emerald as T
         from .guide import _hurt
+        from .story_emerald import cave_line
         if st.map_name in T.ROADS and self._stage_key(st) == "tate":
             return self._road_trainers(st)
-        if not (st.puzzle or {}).get("trainers") or self._stage_key(st) != "league" or _hurt(st) or not T.fit(st):
+        if not (st.puzzle or {}).get("trainers") or self._stage_key(st) != "league" or _hurt(st) or not T.fit(st) or cave_line(st):
             return ""
         left = T.next_one(st, getattr(self.mem, "reach", None) or {})
         return self._trainer_walk(st, left, T.SKIP, "Earning money and EXP for the Elite Four", T.BESIDE)

@@ -493,6 +493,9 @@ def shop(st) -> tuple[str, int] | None:
     # 개수는 16개: 하늘기둥에서 다섯 레벨을 더 키우는 것보다 많이 이기고 (entry_emerald.FLOORS_FOR), 남는 것은 사천왕에게 쓴다
     if stage is not None and stage.key == "juan" and st.money >= 20000:
         goal = min(16, st.money // 2000)
+    # 챔피언로드: 리그 상점에서 살 약을 들어가기 전에 산다 (cave_line)
+    if before_cave(st) and st.money >= CAVE_MONEY:
+        goal = min(CAVE_HEALS, st.money // 1500)
     # 은송: 센 약을 세어 산다. 모의전: 게임1 고급상처약 12개 14%, HYPER 10개 62%. 게임3 고급상처약 8개 84%, HYPER 10개 93%
     strong = boss_town and stage.key == "winona" and st.money >= 12000
     if strong:
@@ -517,6 +520,33 @@ def _stock_line(st) -> str:
         return ""
     road = way(st, {store})
     return "" if not road or " needs " in road else f"buy potions for the training: {road}"
+
+
+CAVE_HEALS, CAVE_LOW, CAVE_MONEY = 30, 8, 15000
+
+
+def before_cave(st) -> bool:
+    """배지 여덟 개를 모았고 리그 건물에는 아직 못 가 본 팀인지"""
+    stage = current(st)[1]
+    return stage is not None and stage.key == "league" and not st.story.get("league_seen")
+
+
+def cave_line(st) -> str:
+    """챔피언로드를 지나기 전에 센 약을 채우러 가는 길. 피드백 17:46 (game1, game3): 돈 $87618 을 든 채 약이 떨어져 전멸해 절반을 잃었고, 약 11개로
+    민진에게 가서 졌다. game4 는 HP 7 로 빠져나왔다. 리그 상점에서 쓸 돈이니 먼저 사도 손해가 없다. 걸으면 멀어서 나는 팀만"""
+    from .advisor import bag_count
+    from .guide import MART_GAVE_UP
+    here = st.map_name
+    if (not before_cave(st) or not flies(st) or st.money < CAVE_MONEY or bag_count(st, HEALS[:1]) >= CAVE_LOW
+            or here.startswith("VictoryRoad_B")):
+        return ""
+    if here in ("VictoryRoad_1F", "EverGrandeCity"):           # 리그 쪽으로 이미 빠져나왔으면 리그 상점이 더 가깝다
+        road = world.trip(here, LEAGUE_HALL, caps(st), _open_exits(st), shut=shut_now(st))
+        if road and not any(e.to == "VictoryRoad_B1F" for e in road[1]):
+            return ""
+    marts = {m for m in ("SootopolisCity_Mart", "MossdeepCity_Mart", "LilycoveCity_DepartmentStore_2F")} - MART_GAVE_UP
+    road = way(st, marts) if marts else ""
+    return f"buy strong potions before Victory Road: {road}" if road and " needs " not in road else ""
 
 
 def _shop_line(st) -> str:
@@ -793,7 +823,7 @@ def now_line(stage_key: str, st) -> str:
         return line
     if line := _wake_line(st, stage):
         return line
-    if line := _shop_line(st) or _stock_line(st):
+    if line := _shop_line(st) or _stock_line(st) or cave_line(st):
         return line
     if line := lessons_emerald.line(st, way) or raisers_emerald.line(st, way):
         return line

@@ -17762,6 +17762,24 @@ now = lambda *k, **kw: s.now_line("league", due(*k, **kw))
 """
 
 
+def test_strong_potions_are_bought_before_victory_road():
+    """피드백 17:46 (game1, game3): 약이 모자란 채 챔피언로드에서 전멸해 돈의 절반을 잃었다"""
+    out = _as_emerald(HOENN_TEAM + _FAVOR + _LEAGUE + """
+south = dict(x=27, y=50)
+def city(**kw):
+    t = due("EverGrandeCity", seen=False, money=43000, fly=19, map_MossdeepCity=True, map_SootopolisCity=True, map_EverGrandeCity=True, **south, **kw)
+    t.nearby = ["EXIT (door/stairs/mat) at x=18, y=41 -> VictoryRoad_1F (9 UP; walk: UP 9)", "EXIT (door/stairs/mat) at x=18, y=27 -> VictoryRoad_1F (23 UP; no walkable path from here)", "EXIT (door/stairs/mat) at x=18, y=5 -> EverGrandeCity_PokemonLeague_1F (45 UP; no walkable path from here)"]
+    return t
+print(s.cave_line(city())[:38], s.fly_to(city()))
+print([bool(s.cave_line(x)) for x in (city(bag=[("HYPER POTION", 9)]), due("EverGrandeCity", seen=False, money=43000, fly=19, x=18, y=29),
+    due("EverGrandeCity", seen=True, money=43000, fly=19), due("VictoryRoad_B1F", seen=False, money=43000, fly=19), due("Route128", seen=False, money=9000, fly=19), due("Route128", seen=False, money=43000, fly=33))])
+print(s.shop(due("SootopolisCity_Mart", seen=False, money=43000, fly=19)), s.shop(due("SootopolisCity_Mart", seen=False, money=87000, fly=19, bag=[("HYPER POTION", 11)])), s.shop(due("SootopolisCity_Mart", seen=False, money=43000, fly=19, bag=[("HYPER POTION", 30)])))
+""")
+    assert out[0].startswith("buy strong potions before Victory Road") and out[0].split()[-1] in ("MossdeepCity", "SootopolisCity"), out
+    assert out[1] == "[False, False, False, False, False, False]", out
+    assert out[2].startswith("('HYPER POTION', 28) ('HYPER POTION', 19)") and "HYPER" not in out[2].split(") ")[-1], out
+
+
 def test_after_the_champion_the_scene_is_read_before_the_bag_is_opened():
     """피드백 22:56 (game2, 3): 윤진을 이긴 뒤 'go_to Wallace' 마다 가방을 열어 약을 쓰려다 실패했다. 글부터 넘기고, 전당에 들어서면
     A 를 멈춘다 (전당 화면의 A 는 엔딩으로 넘어가는 버튼)"""
