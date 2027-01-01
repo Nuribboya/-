@@ -16445,9 +16445,10 @@ print(who("LavaridgeTown", "brawly", 22), who("Route111", "brawly", 24), who("Sl
 print(who("SlateportCity", "norman", 22, "Knuckle"), who("SlateportCity", "norman", 21, "Knuckle"), who("Route111", "norman", 22, "Knuckle"))
 from pokemon_ai import guide
 guide.GYM_LOSSES["PetalburgCity_Gym"] = 2; print(who("PetalburgCity", "norman", 24, "Knuckle"))
+guide.GYM_LOSSES["PetalburgCity_Gym"] = 1; print(who("Route111", "norman", 24, "Knuckle"))      # 사막에 와 있어도 남은 제자들부터
 """)
     assert out[0] == "(['ARON'], True) ([], False) ([], False)", out
-    assert out[1] == "([], False) (['ARON'], True) (['ARON'], True)" and "ARON" in out[2], out
+    assert out[1] == "([], False) (['ARON'], True) (['ARON'], True)" and "ARON" in out[2] and out[3] == "([], False)", out
 
 
 def test_a_team_with_a_strong_ace_walks_down_the_pass_to_heal():
