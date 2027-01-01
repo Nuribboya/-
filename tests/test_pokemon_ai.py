@@ -14079,6 +14079,23 @@ print(gfx_name(58), "|", gfx_name(129), "|", gfx_name(240), "|", gfx_name(130), 
     assert out[7] == "Nurse (heals your Pokemon) | Norman | your rival | Winona | person"
 
 
+def test_petalburg_sells_the_better_potions_only_later():
+    """피드백 1/1 23:02 (game2): 아직 안 파는 SUPER POTION 을 두 번 사려 했다. pret PetalburgCity_Mart/scripts.inc"""
+    out = _as_emerald("""
+from types import SimpleNamespace as N
+from pokemon_ai import agent, entry_plan as e, story_emerald as s
+e.WANT = e.PLANS[2]
+mon = N(species_id=280, species="TORCHIC", nickname="", level=10, hp=30, max_hp=30, status="", stats=(), item=0, moves=[])
+def st(money=2028, potions=0, **story):
+    return N(map_name="PetalburgCity_Mart", x=1, y=5, party=[mon], badges=[], story=dict(starter=1, rival103=1, pokedex=1, petalburg_gym=2, **story), nearby=[],
+             in_battle=False, in_intro=False, money=money, game_clear=False, bag={"Poke Balls": [("POKE BALL", 15)], "Items": [("POTION", potions)]})
+print(s.shop(st()), s.shop(st(potions=2)), s.shop(st(petalburg_mart=True)))
+print(agent.Agent._planned_buy(st()), s.mart_items(st(), "PetalburgCity_Mart")[:3])      # buy 는 무엇을 적든 이 계획대로 산다
+""")
+    assert out[0] == "('POTION', 2) None ('SUPER POTION', 2)", out
+    assert out[1] == "('POTION', 2) ['POKE BALL', 'POTION', 'ANTIDOTE']", out
+
+
 def test_emerald_opening_scenes_are_played():
     """트럭, 시계 (커서가 NO 에서 시작), 스타팅 고르기, 연구소의 별명 질문을 가짜 게임으로 끝까지 넘긴다"""
     out = _as_emerald("""

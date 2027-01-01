@@ -19,7 +19,7 @@ STORY_FLAGS = {
     # 등화도시 체육관 방마다 있는 트레이너 (TRAINER_FLAGS_START 0x500 + opponents.h 번호)
     "gym_randall": 0x547, "gym_parker": 0x548, "gym_george": 0x549, "gym_berke": 0x54A, "gym_mary": 0x559, "gym_alexia": 0x55A,
     "gym_jody": 0x55B,
-    "starter": 0x860, "pokedex": 0x861, "rival103": 0x082, "goods_found": 0x08F, "goods_back": 0x090, "pokenav": 0x0BC, "letter": 0x0BD,
+    "starter": 0x860, "petalburg_mart": 0x128, "pokedex": 0x861, "rival103": 0x082, "goods_found": 0x08F, "goods_back": 0x090, "pokenav": 0x0BC, "letter": 0x0BD,
     "shipyard": 0x094, "goods_given": 0x095, "wally": 0x0BE, "hm_cut": 0x089, "hm_smash": 0x06B, "hm_strength": 0x06A, "hm_surf": 0x07A, "hm_fly": 0x06E,
     "hm_dive": 0x07B, "hm_waterfall": 0x138, "meteor": 0x0CF, "chimney": 0x08B, "goggles": 0x0DD, "castform": 0x097, "scope": 0x11D, "kecleon_fled": 0x127,
     "orb": 0x0D4, "exp_share": 0x110, "groudon": 0x06F, "harbor": 0x061, "submarine": 0x070, "space": 0x075, "kyogre": 0x081,
@@ -81,6 +81,16 @@ MART_ITEMS = {
     "VerdanturfTown_Mart": ["GREAT BALL", "NEST BALL", "SUPER POTION", "ANTIDOTE", "PARLYZ HEAL", "AWAKENING", "BURN HEAL",
         "ICE HEAL", "REPEL", "X SPECIAL", "FLUFFY TAIL"],
 }
+# 이야기가 나아가기 전에는 없는 물건 (상점 -> 플래그, 그 플래그가 서기 전에 없는 것). 피드백 1/1 23:02 (game2): 등화도시에서 아직 안 파는
+# SUPER POTION 을 두 번 사려다 못 사고, 약 없이 등화숲으로 들어갈 참이었다
+RESTOCKED = {"PetalburgCity_Mart": ("petalburg_mart", ("GREAT BALL", "SUPER POTION"))}
+
+
+def mart_items(st, mart: str) -> list[str]:
+    flag, later = RESTOCKED.get(mart, ("", ()))
+    return [n for n in MART_ITEMS.get(mart, []) if n not in later or st.story.get(flag)]
+
+
 # 점원이 'shop clerk' 그림이 아닌 상점: 자리로 부른다 (pret map.json)
 MART_CLERK = {"LilycoveCity_DepartmentStore_2F": "person at x=7, y=6", "LilycoveCity_DepartmentStore_4F": "person at x=7, y=6",
               "LilycoveCity_DepartmentStore_3F": "person at x=10, y=2",
@@ -474,7 +484,7 @@ def shop(st) -> tuple[str, int] | None:
         if mart == thrift_emerald.HERBS:
             return (thrift_emerald.ROOT, n) if (n := thrift_emerald.roots(st)) else None
         return next(((item, n) for item, n in raisers_emerald.wanted(st).items() if item in MART_ITEMS[mart]), None)
-    stock, money = [*MART_ITEMS[mart], *MART_SECOND.get(mart, ([], ""))[0]], st.money - 300
+    stock, money = [*mart_items(st, mart), *MART_SECOND.get(mart, ([], ""))[0]], st.money - 300
     if spares_emerald.gym_sale(st):              # 같은 점원에게 먼저 판다 (agent_items._sell_spare)
         money += spares_emerald.worth(st)
     left = len([f for f in (*entry_plan.missing(st), *entry_plan.helpers_missing(st))])
@@ -497,6 +507,8 @@ def shop(st) -> tuple[str, int] | None:
     # 개수는 16개: 하늘기둥에서 다섯 레벨을 더 키우는 것보다 많이 이기고 (entry_emerald.FLOORS_FOR), 남는 것은 사천왕에게 쓴다
     if stage is not None and stage.key == "juan" and st.money >= 20000:
         goal = min(16, st.money // 2000)
+    if mart in RESTOCKED and "SUPER POTION" not in stock:        # POTION 뿐이면 숲을 지날 만큼만: 나머지 돈은 금탄시티의 SUPER POTION 에 쓴다
+        goal = 2
     # 챔피언로드: 리그 상점에서 살 약을 들어가기 전에 산다 (cave_line)
     if before_cave(st) and st.money >= CAVE_MONEY:
         goal = min(CAVE_HEALS, st.money // 1500)

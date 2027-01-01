@@ -890,6 +890,9 @@ class ItemsMixin:
                 return ("(HYPER POTION is $1200 at Saffron, MAX POTION here is $2500, so you shop at Saffron) "
                         + self.do_go_to("IndigoPlateau_Exterior"))
         stock = MART_ITEMS.get(st.map_name, ["POKE BALL"])
+        if R.name == "emerald":
+            from .story_emerald import mart_items
+            stock = mart_items(st, st.map_name) or stock
         want = plain(item) if item else ""
         if not want:
             plan = self._planned_buy(st)
