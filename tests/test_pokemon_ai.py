@@ -16411,6 +16411,25 @@ print(go(mon(LINES[F["AGGRON"]][0], 28, 33), mon(marill[0], 8, 57)) == "")
     assert out == [line, line, "True"], out
 
 
+def test_the_mudkip_teams_walk_around_jackson_the_breloom_trainer():
+    """피드백 1/2 03:58 (game4): 119번도로의 버섯모 하나에게 전멸했다"""
+    rows = ("#######3333333######", "#######T33333#######", "#######333333#######", "######333333########", "#####3333333########", "#3##33333333########")
+    out = _as_emerald(HOENN_TEAM + f"""
+from pokemon_ai import puzzles_emerald as p
+from pokemon_ai.pathing import MapGrid, STEP
+rows = {rows!r}
+g = MapGrid(20, 78, [0x3000 | (0x400 if y < 73 or rows[y - 73][x] == "#" else 0) | 1 for y in range(78) for x in range(20)], {{}})
+for team in (2, 3, 4):
+    entry_plan.WANT = entry_plan.SMALL[team]
+    far, path = p.grim_sight("Route119"), None
+    path = g.routes(7, 77 if team == 2 else 78 - 2, {{(7, 74)}} | far).get((7, 73)); x, y, seen = 7, 77 if team == 2 else 76, 0
+    for d in path: x, y = x + STEP[d][0], y + STEP[d][1]; seen += (x, y) in p.GRIM["Route119"]
+    print(team, len(far), (x, y), seen > 0)
+print(len(p.grim_sight("Route118")))
+""")
+    assert out == ["2 0 (7, 73) True", "3 6 (7, 73) False", "4 6 (7, 73) False", "0"], out
+
+
 def test_after_a_loss_to_norman_the_other_pupils_come_first():
     """피드백 1/2 03:29 (game3): 종길에게 아깝게 지자 사막까지 가서 레벨을 올릴 참이었다"""
     out = _as_emerald(HOENN_TEAM + """

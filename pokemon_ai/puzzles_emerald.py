@@ -12,6 +12,7 @@ from __future__ import annotations
 
 from collections import deque
 
+from . import entry_plan
 from .pathing import MapGrid, STEPS
 from .rom import R
 
@@ -150,6 +151,16 @@ def routes(name: str, grid: MapGrid, sx: int, sy: int, blocked: set, start_z: in
         return fortree_routes(grid, sx, sy, blocked, start_z, gates)
     walk = mauville_routes if name == "MauvilleCity_Gym" else MapGrid.routes
     return walk(grid, sx, sy, blocked, start_z=start_z)
+
+
+# 피드백 1/2 03:58 (game4, 2회차의 game3 도): 119번도로 잭슨의 버섯모 27 (메가드레인, 씨뿌리기, 마하펀치, 회복약 1개) 에게 전멸해 $7850 을 잃었다. 물짱이
+# 팀은 오래 내다보고 싸워도 모의전 40판에 68~78%. 아래로 3칸, 오른쪽으로 3칸만 보니 오른쪽 벽을 따라 지나갈 수 있다 (pret Route119/map.json)
+GRIM = {"Route119": frozenset({(7, 75), (7, 76), (7, 77), (8, 74), (9, 74), (10, 74)})}
+
+
+def grim_sight(name: str) -> frozenset:
+    """이 팀이 피해 갈 트레이너가 보는 칸 (다른 길이 없으면 지나간다: nearby._find_paths 의 avoid)"""
+    return GRIM.get(name, frozenset()) if entry_plan.small() and entry_plan.team_no() in (3, 4) else frozenset()
 
 
 # pret metatile_behavior.c / field_tasks.c SootopolisGymIcePerStepCallback. 안 열린 계단은 미끄러져 내려오는 칸 (MB_SLIDE_SOUTH) 이다

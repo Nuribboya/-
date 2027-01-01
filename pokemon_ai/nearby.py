@@ -109,6 +109,8 @@ class Nearby:
         grid.can_climb = "waterfall" in getattr(mem, "caps", ())
         now = time.time()
         avoid = {t for t, until in getattr(mem, "bad_tiles", {}).get((self.group, self.num), {}).items() if until > now}
+        if R.name == "emerald":
+            avoid |= puzzles_emerald.grim_sight(map_name(self.group, self.num))
         people = {(o[0], o[1]) for o in self.people + self.far_people}
         # 에메랄드: 풀베기/바위깨기를 쓸 수 있으면 나무와 금 간 바위는 막힌 칸이 아니다 (go_to 가 치우고 지나간다)
         clear = getattr(mem, "can_clear", ())
