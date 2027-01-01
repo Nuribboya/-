@@ -955,8 +955,10 @@ class BattleMixin:
                             + (", to share the EXP." if why == "share" else "."))
             else:
                 self._count_switch(f"{why} failed", f"{mon.species.title()}{mon.level} vs {foe.species.title()}{foe.level}")
+        # 피드백 16:01 (game3): 성호와 함께 싸운 배틀이 끝나 빌린 포켓몬이 빠지자 'SWAMPERT evolved into AGGRON!' 따위가 다섯 줄 나왔다
+        # -> 같은 칸에 같은 포켓몬이 있을 때만
         grew = [f"{b.species} grew to Lv{b.level}." if b.species_id == a.species_id else f"{a.species} evolved into {b.species}!"
-                for a, b in zip(before, st.party) if (b.species_id, b.level) != (a.species_id, a.level)]
+                for a, b in zip(before, st.party) if (b.species_id, b.level) != (a.species_id, a.level) and a.uid == b.uid]
         if not end:         # 여섯 번 이어지면 막힘으로 신고된다: 어디서 멈췄는지 보이게
             end = f"The text after it did not end [screen {self._ctrl_screen(0)}, script {self._script_at():08X}]."
         return " ".join([f"{down} fainted.", *said, *grew, end])

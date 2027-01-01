@@ -13110,6 +13110,20 @@ def test_reading_on_never_cancels_an_evolution(tmp_path, monkeypatch):
     assert not game.done and out.endswith("fainted. WARTORTLE evolved into BLASTOISE! The battle is over."), out
 
 
+def test_a_partner_leaving_the_party_is_not_an_evolution(tmp_path, monkeypatch):
+    """피드백 16:01 (game3): 성호의 포켓몬이 파티에서 빠지자 대짱이가 보스로라로 진화했다고 했다"""
+    agent, game = _text_battle(tmp_path, monkeypatch, [_fighter(8, 36, (55, 44, 110, 33), 120)], [_weak(level=20, hp=50)], evolve=9)
+    real = agent.mem.state
+    def state(*a, **k):
+        st = real(*a, **k)
+        for m in st.party:
+            m.uid = m.species_id          # 다른 포켓몬이 그 자리에 왔다
+        return st
+    monkeypatch.setattr(agent.mem, "state", state)
+    out = agent.execute("fight", {"move": "BEST"})
+    assert "evolved" not in out and out.endswith("The battle is over."), out
+
+
 @pytest.mark.parametrize("later", (0, 60))
 def test_reading_on_stops_when_ours_fainted_too(tmp_path, monkeypatch, later):
     """야생 배틀에서 둘 다 쓰러짐: 'Use next POKeMON?' 에 B 는 도망이다. 남은 포켓몬이 없으면 진 배틀이라 센터까지 읽는다"""

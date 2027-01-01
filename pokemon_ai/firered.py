@@ -308,6 +308,7 @@ class Mon:
     attracted: bool = False  # 배틀 중에만: STATUS2_INFATUATION (16~19번 비트). 턴마다 절반은 움직이지 못한다
     held: bool = False       # 배틀 중에만: STATUS2_WRAPPED (13~15번) 나 STATUS2_ESCAPE_PREVENTION (26번): 교체도 도망도 못 한다
     confused: bool = False   # 배틀 중에만: pret STATUS2_CONFUSION (BattlePokemon +0x50, 아래 3비트)
+    uid: int = 0             # 파티에서만: personality. 진화해도 바뀌지 않아 같은 포켓몬인지 알 수 있다
 
     def line(self) -> str:
         st = f" [{self.status}]" if self.status else ""
@@ -529,7 +530,7 @@ class FireRedMemory:
             level=level, hp=hp, max_hp=max_hp, status=status_text(status),
             moves=_friend_power([self._move(m, p) for m, p in zip(moves_ids, pps) if m], growth[9]),
             types=list(_species_types(species)),
-            shiny=is_shiny(personality, ot_id),
+            shiny=is_shiny(personality, ot_id), uid=personality,
             pstats=struct.unpack_from("<5H", raw, 0x5A) if len(raw) >= 0x64 else (),
             ability=kinds[second] or kinds[0], item=struct.unpack_from("<H", growth, 2)[0],
         )
