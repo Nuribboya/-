@@ -12,7 +12,8 @@ from pathlib import Path
 from .rom import R
 
 # id: 한 번만 하도록 적어 두는 이름, until: 이 뒤에 켜면 하지 않는다 (UTC 초), 플레이 시간과 배지가 이 범위인 판만 (사용자가 먼저 새로 시작한 판은 두게)
-ORDER = {"id": "run2_torchic", "until": 1798639200, "hours": (1, 12), "badges": 2}      # 2026-12-30 14:00 UTC 까지
+# cleared: 전당에 오른 판만. 사용자 (1/1): '초기화 하고 재시작 ㄱㄱ' (2회차가 모두 끝난 뒤). 2027-01-02 12:00 UTC 까지
+ORDER = {"id": "run2_cleared", "until": 1798891200, "cleared": True}
 KEEP_SLOT = 7                  # 돌아갈 장면
 STALE_SLOTS = (1, 2, 8)        # 이어하기, 체크포인트, 전설: 옛 판이 남아 있으면 오프닝에서 되살리기 (agent.recover_from_intro) 가 불러온다
 
@@ -32,20 +33,70 @@ def _wanted(st, order: dict, now: float) -> str:
         return "the order is too old"
     if st.in_intro:
         return "a new game is starting already"
+    if order.get("cleared"):
+        return "" if st.game_clear else f"this game is not cleared ({st.play_time}, {len(st.badges)} badges)"
     hours = int((st.play_time or "0").split(":")[0])
     if not order["hours"][0] <= hours < order["hours"][1] or len(st.badges) > order["badges"] or st.game_clear:
         return f"this is another run ({st.play_time}, {len(st.badges)} badges)"
     return ""
 
 
-def _reset(bridge, tries: int = 40) -> bool:
-    """리셋을 누르고, 저장된 게임이 없는 처음 화면 (플레이 시간 0) 이 될 때까지 본다"""
+def _reset(bridge, tries: int = 60) -> bool:
+    """리셋을 누르고, 저장된 게임이 없는 처음 화면 (플레이 시간 0) 이 될 때까지 본다. 세이브는 켜진 뒤 잠깐 있다가 읽으므로 이어서 여러 번 0 이어야 한다"""
     bridge.press("A+B+SELECT+START", hold=6, wait=60)
+    return _fresh(bridge, tries)
+
+
+def _fresh(bridge, tries: int = 60, steady: int = 12) -> bool:
+    row = 0
     for _ in range(tries):
-        if _clock(bridge) == (0, 0, 0):
+        row = row + 1 if _clock(bridge) == (0, 0, 0) and bridge.u32(R.SAVE_STATUS) & 0xFFFF == 0 else 0
+        if row >= steady:
             return True
         bridge.wait(30)
     return False
+
+
+def _erase(bridge, tries: int = 120) -> bool:
+    """전당에 오르면 게임 안에 저장된다 (pret hall_of_fame.c) -> 그대로 리셋하면 CONTINUE 가 뜬다. 첫 화면에서 UP+SELECT+B 를 누르면 나오는
+    '저장된 것을 모두 지우겠습니까?' 에 YES (커서는 NO 에서 시작한다. pret title_screen.c, clear_save_data_screen.c). 지우면 게임이 스스로 리셋한다.
+    A 나 START 는 CONTINUE 화면으로 들어가므로 누르지 않는다: 오프닝도 이 세 단추로 넘어간다"""
+    asking = lambda: bridge.u32(R.MAIN + 4) & ~1 == R.CLEAR_SAVE_CB2
+    for _ in range(tries):
+        if asking():
+            break
+        bridge.press("UP+SELECT+B", hold=8, wait=70)   # 묻는 화면이 밝아질 때까지: 그 사이 B 가 또 들어가면 NO 다
+    else:
+        return False
+    for _ in range(40):
+        bridge.wait(20)
+        raw = bridge.read(R.MENU, 5)                                # struct Menu: +2 cursorPos (0 = YES), +4 maxCursorPos. 글이 다 찍혀야 생긴다
+        if not asking() or raw[4] != 1:
+            continue
+        if raw[2] == 0:
+            bridge.press("A", hold=6, wait=60)
+            return _fresh(bridge)
+        bridge.press("UP", hold=4, wait=12)
+    return False
+
+
+def _wake(bridge) -> None:
+    """클리어한 판은 에뮬레이터에서 일시정지해 두었다 (__main__._cleared): 멈춘 판에는 버튼이 들어가지 않는다"""
+    if bridge.frames_moving() is False:
+        bridge.unpause()
+        if bridge.frames_moving() is False:
+            raise RuntimeError(f"the game is still paused ({getattr(bridge, 'unpause_log', '')})")
+
+
+def _keep_saves(home: Path, box: Path) -> None:
+    """에뮬레이터 폴더의 세이브와 방금 남긴 장면을 보관 폴더에 복사한다 (게임 세이브는 곧 지운다). 못 하면 오류: 지우지 않는다"""
+    box.mkdir(parents=True, exist_ok=True)
+    found = [*(home / "emulator").glob("*.sav"), *(home / "emulator").glob(f"*.slot{KEEP_SLOT}.state")]
+    if not any(p.suffix == ".state" for p in found):
+        raise RuntimeError("the saved scene is not in the emulator folder")
+    for p in sorted(found):
+        if not (box / p.name).exists() or p.name.endswith(".state"):
+            shutil.copy2(p, box / p.name)
 
 
 def _put_away(workdir: Path, box: Path, nap, tries: int = 20) -> None:
@@ -78,14 +129,20 @@ def run(bridge, mem, workdir: Path, order: dict | None = None, now: float | None
     try:
         why = _wanted(mem.state(), order, now or time.time())
         if not why:
+            if order.get("cleared"):
+                _wake(bridge)
             bridge.save_state(KEEP_SLOT)
+            if order.get("cleared"):
+                _keep_saves(home, home / "old_runs" / order["id"] / "saves" / workdir.name)
     except Exception as e:
         return _tell(home, workdir.name, f"not restarted: {type(e).__name__}: {e}")
     if why:
         mark.write_text(json.dumps({"skipped": why}), encoding="utf-8")
         return ""
     try:
-        if not _reset(bridge):
+        if order.get("cleared"):
+            bridge.press("A+B+SELECT+START", hold=6, wait=60)
+        if not (_erase(bridge) if order.get("cleared") else _reset(bridge)):
             raise RuntimeError(f"no fresh title screen after the reset (clock {_clock(bridge)})")
         _put_away(workdir, home / "old_runs" / order["id"], nap)
     except Exception as e:

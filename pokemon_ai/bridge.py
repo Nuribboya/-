@@ -135,6 +135,15 @@ class MGBABridge:
         except Exception as e:
             return f"pause failed: {type(e).__name__}: {e}"
 
+    def frames_moving(self) -> bool | None:
+        """게임이 돌고 있는지. 일시정지면 False, 못 읽으면 None"""
+        return self._frames_moving()
+
+    def unpause(self) -> None:
+        """이 판이 멈춰 있으면 푼다 (방금 한 번 시도했어도)"""
+        self._unpause_at = 0.0
+        self._maybe_unpause()
+
     def _maybe_unpause(self) -> None:
         import os
         if os.name != "nt" or time.time() - getattr(self, "_unpause_at", 0.0) < self.UNPAUSE_EVERY:

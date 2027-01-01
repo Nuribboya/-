@@ -87,6 +87,8 @@ ADDRESSES = {
     "TASK_STARTER": (None, 0x0813425C),  # Task_HandleStarterChooseInput: 고르는 중. data[0] = 커서
     "CB2_POKENAV": (None, 0x081C7400),
     "POKENAV": (None, 0x0203CF40),  # gPokenavResources (포인터): +4 화면 번호, +8 mode, +0x10 substructPtrs
+    "CLEAR_SAVE_CB2": (None, 0x0817ADE4),  # clear_save_data_screen.c MainCB: 첫 화면의 세이브 지우기
+    "SAVE_STATUS": (None, 0x03006210),  # gSaveFileStatus: 0 = 저장된 게임이 없다
     "CB2_RELEARN": (None, 0x0816082C),  # CB2_MoveRelearnerMain: 기술 가르치기의 목록 화면
     "RELEARN": (None, 0x0203BC34),  # sMoveRelearnerStruct (포인터): +0 상태 번호
     "RELEARN_MENU": (None, 0x0203BC38),  # sMoveRelearnerMenuState: 스크롤, 줄 (u16 둘)

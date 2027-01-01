@@ -10558,7 +10558,7 @@ class Bridge:
         if self.boot:
             self.boot -= 1
             if not self.boot: self.clock = self.saved
-    def u32(self, at): return 0 if self.boot else SB2
+    def u32(self, at): return 0 if self.boot or at == R.SAVE_STATUS else SB2
     def read(self, at, n): return struct.pack("<HBB", *self.clock)
     def save_state(self, k): self.did.append(f"save {{k}} {{self.clock[0]}}h")
     def load_state(self, k): self.did.append(f"load {{k}}"); self.clock = (1, 38, 5)
@@ -10584,6 +10584,65 @@ go("late", Bridge(), now=2000); go("mine", Bridge(), N(in_intro=False, play_time
     for line in out[2:5]:
         assert line.startswith("not restarted, went back to the old run") and f"['save 7 1h', '{keys}', 'load 7'] True {kept}" in line, line
     assert all(x.startswith(" | [] True") and "restart_run2_torchic_game1.json" in x for x in out[5:]) and len(out) == 8, out[5:]
+
+
+def test_a_cleared_game_is_woken_erased_and_restarted_from_afar(tmp_path):
+    """사용자 (1/1): '초기화 하고 재시작'. 전당에 오르면 게임 안에 저장되고, 그 판은 일시정지해 두었다. pret title_screen.c, clear_save_data_screen.c"""
+    out = _as_emerald(f"""
+import struct
+from pathlib import Path
+from types import SimpleNamespace as N
+from pokemon_ai import restart_run as r
+from pokemon_ai.rom import R
+class Game:      # 첫 화면까지: 인트로 (아무 단추로나 넘긴다) -> 로고 -> 첫 화면. A 나 START 는 CONTINUE 로
+    def __init__(self, stuck=False, no_menu=False):
+        self.scene, self.saved, self.paused, self.stuck, self.no_menu, self.did, self.row, self.menu, self.t, self.kept = "hall", 1, True, stuck, no_menu, [], 1, 0, 0, None
+    def frames_moving(self): return not self.paused
+    def unpause(self): self.did.append("wake"); self.paused = self.stuck
+    def press(self, keys, hold=6, wait=20):
+        assert not self.paused
+        self.did.append(keys); k = set(keys.split("+")); s = self.scene
+        if {{"A", "B", "START", "SELECT"}} <= k: self.scene, self.t, self.menu = "boot", 3, 0
+        elif s in ("intro", "logo"): self.scene = {{"intro": "logo", "logo": "title"}}[s]
+        elif s == "title": self.scene = "continue" if k & {{"A", "START"}} else "ask" if k == {{"UP", "SELECT", "B"}} else "berry"; self.t = 3
+        elif s == "ask" and self.menu:
+            if k == {{"UP"}}: self.row = 0
+            elif k == {{"A"}}:
+                if self.row == 0: self.saved = 0
+                self.scene, self.t, self.menu = "boot", 3, 0
+        self.wait(wait)
+    def wait(self, n):
+        assert not self.paused
+        if self.t: self.t -= 1
+        elif self.scene == "boot": self.scene = "intro"
+        elif self.scene == "ask" and not self.no_menu: self.menu = 1
+    def u32(self, at):
+        if at == R.SAVE_STATUS: return self.saved if self.scene != "boot" else 0
+        if at == R.MAIN + 4: return R.CLEAR_SAVE_CB2 | 1 if self.scene == "ask" else 0x08000101
+        return 0x02024A54
+    def read(self, at, n):
+        if at == R.MENU: return bytes((0, 0, self.row if self.menu else 0, 0, self.menu))[:n]
+        return struct.pack("<HBB", *((56, 36, 23) if self.saved and self.scene != "boot" else (0, 0, 0)))
+    def save_state(self, k):
+        self.did.append(f"save {{k}} {{self.scene}}")
+        if k == 7: self.kept = (self.scene, self.saved); (Path({str(tmp_path)!r}) / self.name / "emulator" / "emerald.slot7.state").write_text("hall")
+    def load_state(self, k): self.did.append(f"load {{k}}"); self.scene, self.saved = self.kept
+def go(name, b, clear=True):
+    root = Path({str(tmp_path)!r}) / name; w = root / "game1"; b.name = name
+    for d in (w, root / "feedback", root / "emulator"): d.mkdir(parents=True)
+    (root / "emulator" / "emerald.sav").write_text("sav"); (root / "feedback" / "beat_game1.json").write_text("{{}}")
+    st = N(in_intro=False, play_time="56:36:23", badges=["x"] * 8, game_clear=clear)
+    said = r.run(b, N(state=lambda: st), w, now=500, nap=lambda s: None)
+    print(said[:60], "|", b.scene, b.saved, [x for x in b.did if x != "UP+SELECT+B"][:9], sorted(p.name for p in (root / "old_runs").rglob("*") if p.is_file()), (root / "feedback" / "beat_game1.json").exists())
+go("ok", Game()); go("paused", Game(stuck=True)); go("menu", Game(no_menu=True)); go("playing", Game(), clear=False)
+""")
+    out = [x for x in out if not x.startswith("[새 회차]")]
+    saves = "['beat_game1.json', 'emerald.sav', 'emerald.slot7.state']"
+    assert out[0].startswith("new game started, the old run is in old_runs/run2_cleared |") and " 0 ['wake', 'save 7 hall', 'A+B+SELECT+START', 'UP', 'A', 'save 1 " in out[0] \
+        and out[0].endswith(f"{saves} False"), out
+    assert out[1].startswith("not restarted: RuntimeError: the game is still paused") and out[1].endswith("| hall 1 ['wake'] [] True"), out
+    assert out[2].startswith("not restarted, went back to the old run") and "| hall 1 " in out[2] and "'load 7'" in out[2] and out[2].endswith("True"), out
+    assert out[3] == " | hall 1 [] [] True" and len(out) == 4, out
 
 
 def test_start_all_begins_a_new_run_once_every_game_is_cleared():
@@ -13778,7 +13837,8 @@ def test_rom_numbers_live_in_one_table():
     for name, (fr, em) in rom.ADDRESSES.items():
         if fr is None:                       # 에메랄드에만 필요한 자리
             assert name in ("SHOP_STOCK", "CB2_STARTER", "TASK_STARTER", "CB2_POKENAV", "POKENAV", "CB2_RELEARN", "RELEARN",
-                            "RELEARN_MENU", "CHOSEN_ORDER", "TASK_SHOP_MENU", "TASK_BAG_LIST", "TASK_SELL_COUNT", "START_MENU_LIST", "TASK_OPTIONS") and em >> 24 in (2, 8)
+                            "RELEARN_MENU", "CHOSEN_ORDER", "TASK_SHOP_MENU", "TASK_BAG_LIST", "TASK_SELL_COUNT", "START_MENU_LIST", "TASK_OPTIONS",
+                            "CLEAR_SAVE_CB2", "SAVE_STATUS") and em >> 24 in (2, 3, 8)
             continue
         assert fr >> 24 in (2, 3, 8), name
         assert em is None or (em >> 24 == fr >> 24 and em != fr), name
