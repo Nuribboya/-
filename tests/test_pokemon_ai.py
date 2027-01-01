@@ -14725,6 +14725,21 @@ p.WANT = e.PLANS[3]; state(mon(20, 25)); print(p.SUPPORT_NOW)
     assert "train COMBUSKEN Lv15" in out[3] and out[4] == "False" and out[5] == "17 0", out
 
 
+def test_a_ball_is_thrown_at_once_when_hits_barely_dent_the_target():
+    """피드백 1/1 23:52 (game3): 가보리를 몸통박치기로 1씩 깎고 참기까지 쓰다 늪짱이만 HP 를 반 넘게 잃었다"""
+    out = _as_emerald("""
+from types import SimpleNamespace as N
+from pokemon_ai import agent, gamedata as g
+a = object.__new__(agent.Agent); a._want_catch = lambda st: True; a.do_catch = lambda: "threw"
+mv = lambda i: N(id=i, name=g.MOVES[i][0], power=g.MOVES[i][2], type=g.MOVES[i][1], pp=9)
+foe = lambda: N(species="ARON", species_id=382, level=11, hp=32, max_hp=32)
+a._max_damage = lambda me, foe, m: {33: hit, 117: 10}[m.id]
+for hit in (2, 9):
+    print(a._wild_plan(N(battle_enemy=foe(), battle_player=N(hp=54, max_hp=54)), [(5, 0), (9, 1)], [mv(33), mv(117)]))
+""")
+    assert "threw" in out[0] and "None, (0, ' (weakening ARON" in out[1], out
+
+
 def test_marill_goes_to_roxanne_earlier_with_potions_in_the_bag():
     """피드백 1/1 23:42 (game2): 고급상처약 4개를 들고 마릴을 한 시간 넘게 키우고 있었다. 모의전: 마릴 12 + 아차모 13 이 약 4개로 100%"""
     out = _as_emerald("""

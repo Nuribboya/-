@@ -551,7 +551,7 @@ class BattleMixin:
         if self._want_catch(st) and fails.get(key, 0) < 2:
             # 체력이 절반 이하이거나, 쓰러뜨리지 않고 깎을 기술이 없으면 바로 던진다
             safe = [x for x in scores if moves[x[1]].pp > 0 and moves[x[1]].power and x[0] > 0
-                    and self._max_damage(me, foe, moves[x[1]]) < foe.hp]
+                    and foe.max_hp * self.DENT <= self._max_damage(me, foe, moves[x[1]]) < foe.hp and moves[x[1]].id != 117]
             if foe.hp <= foe.max_hp * 0.5 or not safe:
                 out = self.do_catch()
                 if "NOT thrown" in out:
@@ -596,6 +596,9 @@ class BattleMixin:
                 return f"{foe.species} Lv{foe.level} is not the Pokemon you are looking for and gives little EXP: " + ran, None
         return self._wild_escape(st, scores), None
 
+    # 피드백 1/1 23:52 (game3): 몸통박치기가 가보리 HP 32 를 한 번에 1 씩만 깎는데 계속 때리다 참기 (117) 까지 썼다. 그사이 늪짱이만 54 -> 26
+    # -> 한 번에 이만큼도 못 깎으면 깎지 않고 바로 던진다
+    DENT = 0.12
     WILD_RUN_AT = 0.35
 
     def _wild_escape(self, st, scores) -> str | None:
