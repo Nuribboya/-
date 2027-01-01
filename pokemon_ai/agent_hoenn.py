@@ -34,9 +34,10 @@ class HoennMixin(RoomsMixin, TutorMixin):
         return self._press_while_not(done, ("A", "START", "START"), 1200, 24)
 
     # 도감을 받은 뒤의 장면들. 위에서부터 물어보고, 처음으로 무언가 한 것에서 멈춘다: 나는 것과 배는 맨 뒤 (이 맵에서 할 일이 먼저)
+    # 다이빙은 나는 것 다음이다. 피드백 16:55 (game2): 루네시티에서 백화점까지 날면 63걸음인데 잠수해서 304걸음 길로 갔다
     SCENES = ("_petalburg_door", "_rest_in_bed", "_show_kecleon", "_meet_stern", "_take_share", "_hold_share", "_mossdeep_gym", "_ice_floor",
               "_steven_scene", "_tell_wallace", "_free_wallace", "_wattson_favor", "_tutor_stop", "_rope_out", "_step_on", "_push_boulders",
-              "_dive_through", "_drop_through", "_fly_ahead", "_ride")
+              "_fly_ahead", "_dive_through", "_drop_through", "_ride")
 
     def _hoenn_scene(self, st) -> str:
         """지금 장면이 정해진 순서로만 넘어가는 곳이면 끝까지 넘긴다. 한 일 (없으면 '')"""

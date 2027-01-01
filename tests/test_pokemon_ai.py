@@ -17831,6 +17831,20 @@ print(pupil(191), pupil(269), pupil(191))
     assert out[8] == "(0, 58) (1, 60) (1, 60) (2, 62) (3, 62)", out[8]
 
 
+def test_emerald_flies_out_of_sootopolis_before_it_dives():
+    out = _as_emerald(HOENN_TEAM + """
+a.__dict__["_spent"] = lambda *k: False
+order = agent.Agent.SCENES
+print(order.index("_fly_ahead") < order.index("_dive_through"))
+B = ["Stone", "Knuckle", "Dynamo", "Heat", "Balance", "Feather", "Mind", "Rain"]
+s.caps = lambda x: ["cut", "smash", "strength", "surf", "dive", "waterfall"]
+story = {**done, **{f"map_{t}": True for t in ("SootopolisCity", "MossdeepCity", "LilycoveCity", "EverGrandeCity")}}
+s.heading = lambda x: {"LilycoveCity_DepartmentStore_3F"}
+print(s.fly_to(st("SootopolisCity", badges=B, story=story)), repr(s.fly_to(st("Underwater_Route126", badges=B, story=story))))
+""")
+    assert out == ["True", "LilycoveCity ''"], out
+
+
 def test_emerald_goes_back_to_the_row_and_shops_again_at_the_league():
     out = _as_emerald(HOENN_TEAM + _FAVOR + _LEAGUE + """
 at = [due(hall)]
