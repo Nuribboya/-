@@ -66,7 +66,9 @@ FLOORS_FOR = {("roxanne", F["BLAZIKEN"]): 13, ("roxanne", F["SWAMPERT"]): 12, ("
               # 마릴리 Lv21 은 98% (약 4개) 였다. 나무돌이 팀은 Lv30 에도 45% 지만 마릴리 Lv18 을 앞세우면 80%대
               ("flannery", F["SWAMPERT"]): 30, ("flannery", F["BLAZIKEN"]): 34, ("flannery", F["AZUMARILL"]): 18,
               ("flannery", F["SWAMPERT"], 4): 28, ("flannery", F["AGGRON"], 4): 20,
-              ("flannery", F["MANECTRIC"]): 22, ("flannery", F["AGGRON"]): 22, ("flannery", F["ALTARIA"]): 18,
+              # 피드백 1/2 02:28 (game2): 땅 타입이 많은 산길에서 썬더라이 한 레벨 (21 -> 22) 에 게임 시간 30분을 넘게 썼다. 민지에게는 어차피 약하다.
+              # 내다보기 모의전 24판 (약 12개): 영치코 35 + 마릴리 22 + 썬더라이 19 96%, 늪짱이 30 + 가보리 22 + 썬더라이 18 92%
+              ("flannery", F["MANECTRIC"]): 19, ("flannery", F["AGGRON"]): 22, ("flannery", F["ALTARIA"]): 18,
               ("flannery", F["SCEPTILE"]): 25,
               # 종길 모의전 (1500판, 약 8개): 늪짱이 Lv34 + Lv25 둘 97%, 번치코 Lv38 + Lv26 97%, 하리뭉 Lv30 + Lv26 둘 100%
               # 약 6개면 늪짱이 Lv35 + Lv26 + 썬더라이 Lv25 98%, 3개면 79%, 없으면 29%: 레벨 하나보다 약이 중요하다 (story_emerald.shop)
