@@ -14725,6 +14725,20 @@ p.WANT = e.PLANS[3]; state(mon(20, 25)); print(p.SUPPORT_NOW)
     assert "train COMBUSKEN Lv15" in out[3] and out[4] == "False" and out[5] == "17 0", out
 
 
+def test_marill_goes_to_roxanne_earlier_with_potions_in_the_bag():
+    """피드백 1/1 23:42 (game2): 고급상처약 4개를 들고 마릴을 한 시간 넘게 키우고 있었다. 모의전: 마릴 12 + 아차모 13 이 약 4개로 100%"""
+    out = _as_emerald("""
+from types import SimpleNamespace as N
+from pokemon_ai import entry_plan as p, entry_emerald as e, guide
+p.WANT = e.PLANS[2]; p.supporting([], dict(pokedex=True))
+mon = lambda n, lv: N(species=n, species_id=e._ID[n], level=lv, hp=40, max_hp=40, status="", moves=[])
+def low(m, n): return p.low_text(N(party=[mon("MARILL", m), mon("TORCHIC", 13)], bag={"Items": [("SUPER POTION", n)]}, badges=[]), "roxanne")
+print([low(12, 4), low(12, 2), low(11, 4)])
+guide.GYM_LOSSES["RustboroCity_Gym"] = 1; print(low(12, 4))
+""")
+    assert out[0] == "[' Lv0', 'MARILL Lv14', 'MARILL Lv12']" and "MARILL" in out[1] and "Lv12" not in out[1], out
+
+
 def test_emerald_phones_mr_stone():
     """피드백 09:38 (game1/4): 데봉 앞에서 POKeNAV 를 고를 때까지 되돌아가는 메뉴에 갇혔다. pret RustboroCity/scripts.inc, pokenav*.c"""
     out = _as_emerald("""

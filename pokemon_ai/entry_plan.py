@@ -66,6 +66,7 @@ STONE_PRICE = 2100
 
 EVOLVES_AT: dict = {}
 FLOORS_FOR: dict = {}      # (단계, 계열) 이나 (단계, 계열, 팀 번호) -> 그 포켓몬만 다른 기준
+FLOORS_WITH_POTIONS: dict = {}
 DRILLS: dict = {}          # 단계 -> (맵, 걸을 줄, 횟수)
 SUPPORT: dict = {}         # (스타팅 계열, 배지) -> (그 배지를 딸 때까지만 함께 키울 도우미 계열, 이 이야기 뒤부터)
 SUPPORT_NOW: tuple = ()    # 지금 함께 키우는 도우미 (supporting 이 채운다)
@@ -77,7 +78,7 @@ ONE_BUMP: set = set()
 if R.name == "emerald":
     from .entry_emerald import AVOID, DRILLS, EVOLVES_AT, FLOORS, FLOORS_FOR, FLYER, HELPERS, LEAGUE_PLAN, LINES, NAMES, NEW_GAME, PLANS, SEATS, SPOTS, SUPPORT  # noqa: F811
     from .entry_emerald import TM_FOR as _TM_HOENN
-    from .entry_emerald import BEHIND, LEAGUE_FLOORS, GYM_TMS, ONE_BUMP, RAISERS, REAR, TM_PLAN, TM_PLAN_FROM
+    from .entry_emerald import BEHIND, FLOORS_WITH_POTIONS, LEAGUE_FLOORS, GYM_TMS, ONE_BUMP, RAISERS, REAR, TM_PLAN, TM_PLAN_FROM
     SMALL, DRILL = PLANS, ""
 
 WANT: tuple = ()           # 이 판이 모을 계열 (비어 있으면 꺼짐)
@@ -123,6 +124,14 @@ def floor_of(m, stage: str) -> int:
     return base + (1 if stage == "rival110" else 2) * lost if base and line_of(m.species_id) in WANT else base
 
 
+def _floor_now(st, m, stage: str) -> int:
+    """floor_of 에서, 가방에 약이 넉넉하면 낮춰도 되는 관장은 낮춘 것"""
+    from .advisor import bag_count
+    need, lv = FLOORS_WITH_POTIONS.get((stage, line_of(m.species_id)), (0, 0))
+    full = floor_of(m, stage)
+    return min(lv, full) if need and not _losses(stage) and bag_count(st, ("SUPER POTION", "HYPER POTION")) >= need else full
+
+
 PUPIL_LOSS = "_pupils"          # GYM_LOSSES 의 칸 (맵 이름 뒤에): 그 체육관에서 진 것 가운데 제자에게 진 횟수
 TRAINED_LOSS = "EliteFour"      # GYM_LOSSES 의 칸: 기준 레벨을 채우고 도전한 사천왕전에서 진 횟수 (thrift_emerald)
 
@@ -143,7 +152,7 @@ def low(st, stage: str) -> list:
     # 피드백 12/29 (game3): 늪짱이 Lv34 인데 철구 (Lv19) 에게 예전에 한 번 졌다고 나머지를 Lv30 까지 (한 레벨에 한 시간) 키우고 있었다
     if stage in DRILLS and DRILLS and not DRILL and max((m.level for m in party), default=0) >= _boss_level(stage) + 12:
         return []
-    return [m for m in party if small() and line_of(m.species_id) and m.level < floor_of(m, stage)]
+    return [m for m in party if small() and line_of(m.species_id) and m.level < _floor_now(st, m, stage)]
 
 
 def _boss_level(stage: str) -> int:
@@ -179,7 +188,7 @@ def rear(st, stage: str) -> list:
 
 
 def low_text(st, stage: str) -> str:
-    return f"{' and '.join(m.species for m in low(st, stage))} Lv{max((floor_of(m, stage) for m in low(st, stage)), default=0)}"
+    return f"{' and '.join(m.species for m in low(st, stage))} Lv{max((_floor_now(st, m, stage) for m in low(st, stage)), default=0)}"
 
 
 def drilling(st) -> bool:
