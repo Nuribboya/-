@@ -318,6 +318,7 @@ class ItemsMixin:
                 self.__dict__.setdefault("_bag_failed", set()).add(foe_key)
             return f"heal: {name} was NOT used (the bag menu did not go as expected){scr}. Pressed B to go back."
         who = me.species if me else "your Pokemon"
+        self._real_move = name                    # 피드백 1/2 02:06: 기술 대신 약을 마신 턴이 기록에는 기술로 적혀 왜 졌는지 알 수 없었다
         return f"Used {name} on {who} (HP {hp0} -> {hp1}). Press A to read the text."
 
     @staticmethod

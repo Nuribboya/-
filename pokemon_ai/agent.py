@@ -399,8 +399,8 @@ class Agent(WalkMixin, CavesMixin, FightMixin, BattleMixin, ItemsMixin, MovesMix
                 show = lambda *mons: " & ".join(f"{m.species.title()}{m.level} {m.hp}/{m.max_hp}" for m in mons if m is not None)
                 line = (f"{f'use {real}' if real else self._doing[0][:24]}: {show(me, getattr(st, 'battle_partner', None))} vs "
                         f"{show(foe, getattr(st, 'battle_enemy2', None))}")
-                if not log or log[-1] != line:
-                    log.append(line)
+                if not log or log[-1].split(" [")[0] != line:
+                    log.append(line + self._odds_note())
                 del log[:-90]        # 피드백(game4): 30줄이면 라이벌전 앞쪽 (가장 센 포켓몬이 쓰러진 때) 이 안 보임
         except Exception:
             pass

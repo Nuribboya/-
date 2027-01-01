@@ -185,6 +185,13 @@ class AheadMixin:
         note = f"Played the rest of this battle {t.games} times ahead: {self._ahead_name(st, t.move)} wins {t.wins:.0%}"
         return note + (f", {self._ahead_name(st, t.base)} {t.base_wins:.0%}. " if t.base != t.move else ". ")
 
+    def _odds_note(self) -> str:
+        """진 배틀의 기록용: 그 턴에 내다본 승률. 내다보기가 쉬는 동안에는 [rule]"""
+        t = self.__dict__.get("_ahead_thought")
+        if t is None or not t.games:
+            return ""
+        return " [rule]" if time.monotonic() < self.__dict__.get("_ahead_off", 0) else f" [{t.wins:.0%}]"
+
     def _ahead_report(self) -> str:
         """보고서용: 몇 번 내다봤고, 규칙과 다른 답이 몇 번이었는지, 실패한 까닭"""
         n = self.__dict__.get("_ahead_count")

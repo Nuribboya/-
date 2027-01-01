@@ -13706,6 +13706,12 @@ def test_the_loss_log_names_the_move_that_really_ran(tmp_path, monkeypatch):
     agent.execute("press_buttons", {"buttons": ["A"]})
     agent._note_gym_turn(st)
     assert "STRENGTH" not in agent._gym_turns[-1]
+    import time
+    agent._real_move, agent._ahead_thought = "SUPER POTION", type("T", (), {"games": 90, "wins": .31})()
+    agent._note_gym_turn(st); agent._note_gym_turn(st)
+    assert agent._gym_turns[-1].startswith("use SUPER POTION: ") and agent._gym_turns[-1].endswith(" [31%]") and len(agent._gym_turns) == 3
+    agent._ahead_off = time.monotonic() + 60
+    assert agent._odds_note() == " [rule]"
 
 
 def test_blastoise_swaps_earthquake_for_return_before_the_league(tmp_path, monkeypatch):
@@ -15045,6 +15051,8 @@ from pokemon_ai import guide
 rest = (("ELECTRIKE", 25), ("AZUMARILL", 22))
 print(low(2, 1, ("COMBUSKEN", 37), *rest)); guide.GYM_LOSSES["LavaridgeTown_Gym_1F"] = 1
 print(low(2, 1, ("COMBUSKEN", 37), *rest), low(2, 1, ("BLAZIKEN", 38), *rest))
+four = (("MARSHTOMP", 31), ("ARON", 22), ("SWABLU", 19))           # 피드백 1/2 02:06: 모의전 98% 인 팀은 한 번 졌다고 더 키우지 않는다
+first = low(4, 1, *four); guide.GYM_LOSSES["LavaridgeTown_Gym_1F"] = 2; print(first, low(4, 1, *four)); guide.GYM_LOSSES["LavaridgeTown_Gym_1F"] = 1
 guide.GYM_LOSSES["DewfordTown_Gym"] = 1
 now = lambda stage, lv: [m.species for m in p.low(N(party=[N(species=s, species_id=e._ID[s], level=l) for s, l in (("MARSHTOMP", lv), ("ARON", 26), ("ELECTRIKE", 25))]), stage)]
 p.WANT = e.PLANS[3]; print(now("brawly", 34), now("brawly", 28), now("norman", 34))
@@ -15055,7 +15063,7 @@ me = lambda **k: N(species="MARSHTOMP", species_id=e._ID["MARSHTOMP"], level=33,
 foe = N(species="TORKOAL", species_id=e._ID["TORKOAL"], level=29, hp=88, max_hp=88, status="", ability=0, item=0, stats=(63, 95, 25, 63, 55), stages=(6,) * 8, types=("FIRE", "FIRE"), moves=[])
 print([max(_move_scores(me(**k), ("FIRE",), foe))[2] for k in ({}, dict(attracted=True))])
 """)
-    assert out == ["[] []", "[] ['MARILL']", "[] [] []", "[]", "['COMBUSKEN'] []",
+    assert out == ["[] []", "[] ['MARILL']", "[] [] []", "[]", "['COMBUSKEN'] []", "[] ['SWABLU']",
                    "[] ['MARSHTOMP', 'ARON', 'ELECTRIKE'] []", "['DIG', 'WATER GUN']"], out
 
 

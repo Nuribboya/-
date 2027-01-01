@@ -75,10 +75,11 @@ HELPERS: dict = {}         # 계열 -> 맡을 비전기술. 잡기만 하고 키
 FLYER: dict = {}           # 팀 번호 -> 공중날기만 맡길 계열 (에메랄드)
 NEW_GAME = ("PalletTown",)
 ONE_BUMP: set = set()
+RETRY_ONCE: set = set()
 if R.name == "emerald":
     from .entry_emerald import AVOID, DRILLS, EVOLVES_AT, FLOORS, FLOORS_FOR, FLYER, HELPERS, LEAGUE_PLAN, LINES, NAMES, NEW_GAME, PLANS, SEATS, SPOTS, SUPPORT  # noqa: F811
     from .entry_emerald import TM_FOR as _TM_HOENN
-    from .entry_emerald import BEHIND, FLOORS_WITH_POTIONS, LEAGUE_FLOORS, GYM_TMS, ONE_BUMP, RAISERS, REAR, TM_PLAN, TM_PLAN_FROM
+    from .entry_emerald import BEHIND, FLOORS_WITH_POTIONS, LEAGUE_FLOORS, GYM_TMS, ONE_BUMP, RAISERS, REAR, RETRY_ONCE, TM_PLAN, TM_PLAN_FROM
     SMALL, DRILL = PLANS, ""
 
 WANT: tuple = ()           # 이 판이 모을 계열 (비어 있으면 꺼짐)
@@ -121,6 +122,8 @@ def floor_of(m, stage: str) -> int:
         return max(base, m.level + 1)
     # 사천왕은 졌다고 더 키우고 가지 않는다: 약을 아끼는 도전이 경험치와 상금을 함께 준다 (thrift_emerald)
     lost = 0 if stage == "league" else min(_losses(stage), 1) if (stage, team_no()) in ONE_BUMP else _losses(stage)
+    if (stage, team_no()) in RETRY_ONCE:
+        lost = max(lost - 1, 0)
     return base + (1 if stage == "rival110" else 2) * lost if base and line_of(m.species_id) in WANT else base
 
 
