@@ -17833,6 +17833,22 @@ print([a._visit_mom(x) for _ in range(3)], t.coin_due(x))
     assert out == ["Mom gave the AMULET COIN [(2, 6), (2, 6)] ''", "gave the AMULET COIN to SCEPTILE: [(0, 1, 189)] True", "['', '', ''] False"], out
 
 
+def test_x_items_wait_until_the_potions_are_paid_for_too():
+    """피드백 21:23 (game1): $7750 과 약 스물한 개로 X ATTACK 을 $3000 어치 사고, 약이 모자라 다시 아끼는 도전이 됐다"""
+    out = _as_emerald(HOENN_TEAM + _FAVOR + _LEAGUE + """
+from pokemon_ai import thrift_emerald as t, raisers_emerald as r, advisor
+guide.GYM_LOSSES["EliteFour"] = 1
+at = lambda money, n: due(hall, 1, lv=(63, 56, 57), fly=19, money=money, coin=True, bag=[("HYPER POTION", n), ("REVIVE", 8)])
+for money, n in ((7750, 21), (7750, 27), (24000, 10), (40000, 10), (40000, 0)):
+    x = at(money, n); print(t.raisers_wait(x), bool(r.wanted(x)), t.ready(x, t.roots(x)))
+ids = {v[0]: k for k, v in advisor.MOVES.items()}
+print(advisor.move_value(ids["FALSE SWIPE"], ("GRASS",)) < advisor.move_value(ids["PURSUIT"], ("GRASS",)) * 0.8)
+""")
+    # X 도구를 사고도 약이 서른 개가 될 때만 산다. 모자라면 약부터 (약만 사면 찰 수도 있다)
+    assert out[:5] == ["True False False", "True False True", "True False True", "False True True", "True False True"], out
+    assert out[5:] == ["True"], out
+
+
 def test_the_league_clerk_is_not_read_like_a_scene():
     """피드백 18:16 (game1): 리그 건물의 점원에게 A 만 눌러 하이퍼볼 45개를 샀다"""
     out = _as_emerald(HOENN_TEAM + _FAVOR + _LEAGUE + """

@@ -54,16 +54,21 @@ def decide(st, workdir) -> None:
 
 
 def raisers_wait(st) -> bool:
-    """X 도구는 다 쓰고 이기러 갈 때만 산다"""
-    from .advisor import PRICES
-    return on(st) and not ready(st, st.money // PRICES[ROOT])
+    """X 도구는 다 쓰고 이기러 갈 때만 산다. 피드백 21:23 (game1): 기력의조각과 X 도구 값을 빼지 않고 세어, $3000 어치를 먼저 사고 약이 모자라
+    다시 아끼는 도전이 됐다 -> X 도구에 쓸 몫 (raisers_emerald: 돈의 다섯에 둘까지) 을 빼고도 약이 찰 때만"""
+    return on(st) and not ready(st, _affords(st, int(st.money * 0.6) - 300))
 
 
 def roots(st) -> int:
     """한방약 가게에서 살 ENERGY ROOT 의 수. 약 셋에 기력의조각 하나 (guide_late.league_shop) 와 X 도구 값은 남긴다"""
     from . import raisers_emerald
+    from .advisor import PRICES
+    return _affords(st, st.money - 300 - sum(PRICES[k] * n for k, n in raisers_emerald.wanted(st).items()))
+
+
+def _affords(st, money: int) -> int:
+    """이 돈으로 약 셋에 기력의조각 하나씩 맞춰 살 때의 ENERGY ROOT 수"""
     from .advisor import PRICES, bag_count
-    money = st.money - 300 - sum(PRICES[k] * n for k, n in raisers_emerald.wanted(st).items())
     revs, pots, n = bag_count(st, ("REVIVE", "MAX REVIVE")), potions(st), 0
     while money >= PRICES[ROOT]:
         if revs * 3 <= pots + n and money >= PRICES["REVIVE"]:

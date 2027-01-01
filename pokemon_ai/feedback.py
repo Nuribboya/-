@@ -253,7 +253,7 @@ def render(items: list[dict], statuses: dict[str, dict], with_status: bool, root
         mv = [(g, s.get("moves")) for g, s in sorted(statuses.items()) if s.get("moves")]
         if mv:
             lines += ["", "<details><summary>party moves per game</summary>", ""]
-            lines += [f"- {g}: {scrub(str(m))[:1000]}" for g, m in mv]
+            lines += [f"- {g}: {scrub(str(m))[:1800]}" for g, m in mv]
             lines += ["", "</details>"]
         talk = [(g, s.get("talk")) for g, s in sorted(statuses.items()) if s.get("talk")]
         if talk:

@@ -842,6 +842,8 @@ def move_value(mid: int, user_types, gym=None, known: int = 0) -> float:
         power = known if known > 1 else 50
     acc = acc or 100
     v = power * MULTI_HIT.get(name, 1) * acc / 100 * (1.5 if mtype in user_types else 1.0)
+    if effect == "FALSE_SWIPE":  # 쓰러뜨리지 못한다. 피드백 20:53 (game1): 나무킹이 따라가때리기를 지우고 배웠다
+        v *= 0.3
     if effect in ("RECHARGE",):  # 파괴광선류: 다음 턴 쉼
         v *= 0.6
     if effect in ("SKULL_BASH", "SOLAR_BEAM", "RAZOR_WIND", "SKY_ATTACK"):  # 모으는 턴
