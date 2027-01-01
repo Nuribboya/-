@@ -625,6 +625,11 @@ def scratched(st, stage) -> bool:
         # 피드백 19:02 (game3): 훈련이 끝나자마자 가보리의 공격 기술 PP 가 거의 0 인 채로 라이벌에게 갔다 -> 훈련을 마치면 바로 아래의
         # 센터부터 (y 85 위로 올라간 뒤에는 돌아가지 않는다)
         near = st.map_name.startswith("SlateportCity") or st.map_name == "Route110" and st.y >= 85
+        # 피드백 1/2 01:05 (game1): 가는 길의 트레이너에게 나무돌이와 마크탕이 둘 다 마비된 채로 라이벌에게 가서 97% 가 24% 가 됐다
+        # -> 그 위에서도 라이벌 (y 56) 전이면 상태 이상이거나 HP 가 60% 아래일 때는 돌아가 낫는다 (이긴 트레이너는 다시 안 싸운다)
+        if st.map_name == "Route110" and 56 < st.y < 85:
+            return any(m.hp < m.max_hp * 0.6 or m.status for m in st.party
+                       if entry_plan.floor_of(m, "rival110") and entry_plan.line_of(m.species_id) in entry_plan.WANT)
         return near and not entry_plan.drill(st, "rival110") and any(
             m.hp < m.max_hp * 0.8 or m.status or sum(mv.pp for mv in hits) * 2 < sum(MOVES[mv.id][4] for mv in hits)
             for m in st.party if entry_plan.floor_of(m, "rival110") and entry_plan.line_of(m.species_id) in entry_plan.WANT

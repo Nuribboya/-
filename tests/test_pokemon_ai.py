@@ -18202,6 +18202,22 @@ assert a._cooltrainers(at("Route109", 20, 11)) == "walk" and walked == [((19, 10
     assert "in the Seashore House: go_to Route109_SeashoreHouse" in out[1] and "heal first" in out[2], out
 
 
+def test_paralyzed_team_heals_before_meeting_the_rival_on_route_110():
+    """피드백 1/2 01:05 (game1): 가는 길에 둘 다 마비된 채 라이벌에게 가서 승률이 24% 였다"""
+    out = _as_emerald(HOENN_TEAM + """
+entry_plan.WANT = entry_plan.SMALL[1]
+def at(y, par=0, hp=59, won=0):
+    team = [mon("GROVYLE", 22, hp, 59, 98), mon("ARON", 15, 41, 41, 33), mon("MAKUHITA", 20, 60, 60, 33)]
+    for m in team[:1]: m.status = "PAR" if par else ""
+    for m in team: m.moves[0].power, m.moves[0].pp = 40, 35
+    t = st("Route110", x=30, y=y, party=team, story={**done, "petalburg_gym": 3, "route110": won})
+    t.badges, t.heal_map, t.bag = ["Stone"], "SlateportCity", {"Items": [("SUPER POTION", 5)], "Poke Balls": [("POKE BALL", 20)]}
+    return s.now_line("wally" if won else "rival110", t)
+print(at(69, 1)); print(at(69, hp=30)); print([("heal" in x) for x in (at(69), at(69, hp=45), at(50, 1, won=1))])
+""")
+    assert all("heal first: go_to SlateportCity" in x for x in out[:2]) and out[2] == "[False, False, False]", out
+
+
 def test_the_trainers_near_mauville_come_before_the_laps_for_wattson():
     """피드백 1/2 00:55 (game2): 영치코 25 -> 30 은 야생 75마리쯤 -> 117번도로와 118번도로의 트레이너부터"""
     out = _as_emerald(HOENN_TEAM + """
