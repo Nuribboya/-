@@ -764,7 +764,10 @@ def _heal_line(st) -> str:
     # 피드백 08:22 (game2/3): 104번도로에서 다치자 아직 없는 배로 무로마을 센터에 가라고 해 빈 브리니 집을 드나들었다
     # 피드백 16:20 (game2): 마적을 이긴 뒤 영치코가 기절한 채 산길로 내려가다 트레이너에게 전멸했다 ($7300 의 절반을 잃음)
     # -> 많이 다쳤으면 굴뚝산에서는 트레이너가 없는 케이블카로 내려간다
-    top = here.startswith("MtChimney")
+    # 피드백 1/2 02:18 (game3): 늪짱이 69/85 인데 기절한 썬더라이 때문에 케이블카로 내려가 불꽃샛길 너머의 쉼터로 돌아가려 했다. 민지의 마을은
+    # 산길 바로 아래다 -> 가장 센 포켓몬이 절반 넘게 남았으면 산길로
+    ace = max(st.party, key=lambda m: m.level, default=None)
+    top = here.startswith("MtChimney") and (ace is None or ace.hp * 2 < ace.max_hp)
     if near := _near_town(st, centers):
         return "your team is hurt, heal first: " + near
     if back := way(st, centers, rides=False, skip=lambda e: top and e.to == "JaggedPass"):

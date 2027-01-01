@@ -16411,6 +16411,18 @@ print(go(mon(LINES[F["AGGRON"]][0], 28, 33), mon(marill[0], 8, 57)) == "")
     assert out == [line, line, "True"], out
 
 
+def test_a_team_with_a_strong_ace_walks_down_the_pass_to_heal():
+    """피드백 1/2 02:18 (game3): 마적을 이긴 뒤 케이블카로 내려가 먼 쉼터로 돌아가려 했다"""
+    out = _as_emerald(HOENN_TEAM + """
+entry_plan.WANT = entry_plan.SMALL[3]
+for hp in (69, 30):
+    t = st("MtChimney", x=13, y=7, party=[mon("MARSHTOMP", 30, hp, 85, 55), mon("ARON", 21, 54, 54, 33), mon("ELECTRIKE", 22, 0, 54, 33)], story={**done, "petalburg_gym": 4, "route110": 1, "wally": 1, "hm_smash": 1, "chimney": 2})
+    t.badges, t.heal_map, t.bag = ["Stone", "Dynamo"], "MauvilleCity", {"Items": [("SUPER POTION", 3)]}
+    print(s.now_line("flannery", t))
+""")
+    assert "hurt" in out[0] and "go_to JaggedPass" in out[0] and "go_to MtChimney_CableCarStation" in out[1], out
+
+
 def test_the_old_lady_on_route_111_heals_the_team_before_route_113():
     """피드백 1/2 01:36 (game3): 공짜 쉼터를 지나쳐 113번도로에서 전멸했다"""
     out = _as_emerald(HOENN_TEAM + """
