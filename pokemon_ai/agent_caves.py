@@ -110,8 +110,14 @@ class CavesMixin:
             return ""
         if stage == "league" and cross_again(st):
             return ""                                       # 남쪽 길의 트레이너들이 먼저다
-        if stage == "tate" and trip(st):
-            return ""                                       # 다른 길의 트레이너들이 먼저다
+        if to := trip(st, stage):
+            if stage != "rival110" or self.__dict__.get("_to_beach"):
+                return ""                                   # 다른 길의 트레이너들이 먼저다
+            self._to_beach = True                           # 북쪽으로 가라고 해도 라이벌이 아니라 해변으로 (다시 여기로 들어오지 않게 표시)
+            try:
+                return f"(train against the trainers on {to} first) " + self.do_go_to("SlateportCity")
+            finally:
+                self._to_beach = False
         out = self._grass_train(st, spot[1], spot[0], lambda s: not entry_plan.drill(s, stage),
                                 lambda s: f"until {entry_plan.low_text(s, stage)}" if entry_plan.low(s, stage) else "done")
         # 풀숲에 못 닿아도 센다: 끝없이 돌아오지 않게. 배틀이 없던 바퀴는 세 번에 한 번만
@@ -164,26 +170,26 @@ class CavesMixin:
         from . import trainers_emerald as T
         from .guide import _hurt
         from .story_emerald import cave_line
-        if st.map_name in T.ROADS and self._stage_key(st) == "tate":
-            return self._road_trainers(st)
+        if st.map_name in T.ROADS and (stage := self._stage_key(st)) in T.BY_STAGE:
+            return self._road_trainers(st, stage)
         if not (st.puzzle or {}).get("trainers") or self._stage_key(st) != "league" or _hurt(st) or not T.fit(st) or cave_line(st):
             return ""
         left = T.next_one(st, getattr(self.mem, "reach", None) or {})
         return self._trainer_walk(st, left, T.SKIP, "Earning money and EXP for the Elite Four", T.BESIDE)
 
-    def _road_trainers(self, st) -> str:
-        """풍과 란 전 훈련: 121번도로와 그 둘레 길 (T.TRIPS) 의 트레이너부터. 그 길에서 더 만날 사람이 없으면 다 돈 것으로 적는다"""
+    def _road_trainers(self, st, stage: str) -> str:
+        """풍과 란 전 훈련 (라이벌 전에는 109번도로): 121번도로와 그 둘레 길 (T.TRIPS) 의 트레이너부터. 그 길에서 더 만날 사람이 없으면 다 돈 것으로 적는다"""
         from . import trainers_emerald as T
         from .guide import _hurt
         reach = getattr(self.mem, "reach", None) or {}
-        if st.in_battle or _hurt(st) or not entry_plan.drill(st, "tate") or not T.fit(st) or not reach:
+        if st.in_battle or _hurt(st) or not entry_plan.drill(st, stage) or not T.fit(st) or not reach:
             return ""
         if left := T.nearest(st, reach):
-            return self._trainer_walk(st, left, T.SKIP, "Training against trainers before Tate and Liza")
+            return self._trainer_walk(st, left, T.SKIP, f"Training against trainers before {T.WHO[stage]}")
         # 피드백 03:18 (game2): 125번수로에 여덟 명이 있는데 거치지 않고 127번수로에 가 있었다 -> 맵에 막 들어와 길 정보가 옛것일 때 '다 돌았다' 고
         # 적지 않게, 그 자리에서 다시 보고 세 번째에도 없을 때만 적는다
         none = self.__dict__.setdefault("_road_none", {})
-        if st.map_name in T.TRIPS and not entry_plan.HUNTS.get(T.note(st.map_name)):
+        if st.map_name in T.BY_STAGE[stage] and not entry_plan.HUNTS.get(T.note(st.map_name)):
             none[st.map_name] = none.get(st.map_name, 0) + 1
             if none[st.map_name] < 3:
                 self.bridge.wait(30)

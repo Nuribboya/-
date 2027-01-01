@@ -38,10 +38,16 @@ ROADS = {
     "Route128": {(35, 33): 376, (78, 24): 386, (63, 28): 673, (47, 9): 671, (24, 8): 670, (101, 29): 464, (101, 22): 578},
     "Route129": {(28, 16): 378, (10, 14): 387, (13, 22): 676, (35, 9): 675, (13, 27): 580},
     "Route130": {(70, 21): 165, (7, 21): 455, (7, 30): 168},
+    # 피드백 1/2 00:23 (game1): 라이벌 전 훈련을 110번도로의 야생으로만 하니 게임 시간 33분에 경험치 1600 이었다. 바로 아래 해변의 트레이너 여섯과
+    # 바닷가 집의 셋 (Lv11~13) 이 2700 에 상금까지 준다. 물 위의 여섯은 Lv24~27 이고 아직 갈 수 없다
+    "Route109": {(19, 10): 64, (22, 7): 57, (27, 7): 698, (17, 13): 697, (24, 13): 491, (15, 17): 490},
+    "Route109_SeashoreHouse": {(10, 5): 647, (14, 9): 65, (2, 3): 493},
     "Route131": {(41, 32): 166, (18, 19): 167, (10, 22): 456, (31, 25): 457, (9, 16): 686, (52, 20): 171, (52, 27): 385},
 }
 TRIPS = ("Route123", "Route124", "Route125", "Route127", "Route126", "Route128", "Route129", "Route131")      # 이 차례로 들른다
-TRIP_FAR, WORTH = 160, 4
+BY_STAGE = {"tate": TRIPS, "rival110": ("Route109", "Route109_SeashoreHouse")}
+WHO = {"tate": "Tate and Liza", "rival110": "your rival"}
+TRIP_FAR, WORTH = 160, {"tate": 4, "rival110": 2}
 
 
 def unbeaten(here: str, flags: bytes) -> list:
@@ -52,7 +58,7 @@ def unbeaten(here: str, flags: bytes) -> list:
 
 def left(flags: bytes) -> dict:
     """길 -> 아직 안 이긴 트레이너 수"""
-    return {road: len(unbeaten(road, flags)) for road in TRIPS}
+    return {road: len(unbeaten(road, flags)) for roads in BY_STAGE.values() for road in roads}
 
 
 def note(road: str) -> str:
@@ -71,18 +77,18 @@ def pocket(e) -> bool:
     return e.how.startswith("edge") and e.to in OPEN_SEA and (e.land_x, e.land_y) not in OPEN_SEA[e.to]
 
 
-def trip(st) -> str:
-    """풍과 란 전 훈련 중에 지금 트레이너들을 찾아갈 길. 없으면 ''"""
-    return ahead(st) if fit(st) else ""
+def trip(st, stage: str = "tate") -> str:
+    """풍과 란 (또는 110번도로의 라이벌) 전 훈련 중에 지금 트레이너들을 찾아갈 길. 없으면 ''"""
+    return ahead(st, stage) if fit(st) else ""
 
 
-def ahead(st) -> str:
+def ahead(st, stage: str = "tate") -> str:
     """아직 돌 길 (다친 것은 보지 않는다). 한 번 끝까지 돌았거나 몇 명 안 남은 길은 뺀다"""
     from . import entry_plan
     roads = (getattr(st, "story", None) or {}).get("roads_left") or {}
-    if not roads or not entry_plan.drill(st, "tate"):
+    if not roads or stage not in BY_STAGE or not entry_plan.drill(st, stage):
         return ""
-    return next((r for r in TRIPS if roads.get(r, 0) >= WORTH and not entry_plan.HUNTS.get(note(r))), "")
+    return next((r for r in BY_STAGE[stage] if roads.get(r, 0) >= WORTH[stage] and not entry_plan.HUNTS.get(note(r))), "")
 
 
 def nearest(st, reach: dict) -> list:
@@ -118,4 +124,4 @@ def fit(st) -> bool:
     from . import entry_plan
     ours = [m for m in st.party if entry_plan.line_of(m.species_id) in entry_plan.WANT] or st.party
     well = [m for m in ours if m.hp * 2 > m.max_hp and any(mv.power and mv.pp > 0 for mv in m.moves)]
-    return len(well) >= 2 and max(ours, key=lambda m: m.level) in well
+    return len(well) >= min(2, len(ours)) and max(ours, key=lambda m: m.level) in well

@@ -15326,8 +15326,8 @@ hurt = lambda y, won: st("Route110", mon("MARSHTOMP", 23, 20), won=won)     # �
 for y, won in ((80, 1), (41, 1), (10, 1), (41, 0)): x = hurt(y, won); x.y = y; print(s.now_line("wally" if won else "rival110", x))
 """)
     assert out[0] == "rival110 wally smash"
-    assert out[1].startswith("train ARON Lv17 before this Gym: fight what appears") and out[2].startswith("go_to MauvilleCity"), out
-    assert out[3].startswith("go_to SlateportCity_PokemonCenter_1F") and out[4].startswith("train ARON Lv17 before this Gym: go_to Route110"), out
+    assert out[1].startswith("train ARON Lv17 before your rival on this road: fight what appears") and out[2].startswith("go_to MauvilleCity"), out
+    assert out[3].startswith("go_to SlateportCity_PokemonCenter_1F") and out[4].startswith("train ARON Lv17 before your rival on this road: go_to Route110"), out
     assert out[5:8] == ["False", "23 0", "['ARON']"], out
     assert out[8].startswith("go_to SlateportCity") is False and "heal first" in out[8] and "heal first" in out[9] and "heal" not in out[10], out
     assert out[11:14] == ["True", "True", "False"], out
@@ -18168,6 +18168,38 @@ entry_plan.HUNTS.clear()
 print([bool(T.trip(t)) for t in (at("Route121"), at("Route121", left=3), at("Route121", hp=0.4), at("Route121", lv=60))])
 """)
     assert out[0].startswith("[True, False, False, "), out
+
+
+def test_the_beach_trainers_come_before_the_laps_for_the_rival_on_route_110():
+    """피드백 1/2 00:23 (game1): 110번도로의 야생만으로는 게임 시간 33분에 경험치 1600 -> 바로 아래 해변의 트레이너부터"""
+    out = _as_emerald(HOENN_TEAM + """
+import tempfile
+from pathlib import Path
+from pokemon_ai import trainers_emerald as T
+entry_plan.WANT = entry_plan.SMALL[1]
+def at(where, x=12, y=95, left=5, house=3, hp=1.0, alone=False, lv=13, **kw):
+    team = [mon("MAKUHITA", lv, 42, 42, 33), mon("GROVYLE", lv + 7, 55, 55, 98), mon("ARON", lv, 36, 36, 33)][1 if alone else 0:][:1 if alone else 3]
+    for m in team: m.hp = int(m.max_hp * hp); m.moves[0].power, m.moves[0].pp = 40, 30
+    t = st(where, x=x, y=y, party=team, story={**done, "route110": 0, "roads_left": {"Route109": left, "Route109_SeashoreHouse": house}}, **kw)
+    t.badges = ["Stone"]; t.puzzle = {"trainers": T.unbeaten(where, bytes(300))}; t.heal_map = "SlateportCity"
+    return t
+a.workdir, a._stage_key = Path(tempfile.mkdtemp()), lambda t: "rival110"
+went, walked = [], []
+def go(to):
+    went.append(to); return a._drill_lap(at("Route110")) or "went"            # 안에서 또 불려도 끝없이 돌지 않는다
+a.do_go_to = go; a._grass_train = lambda *k, **kw: "laps"
+a._trainer_walk = lambda t, left, skip, what, beside=None: walked.append((left[0], what)) or "walk"
+assert a._drill_lap(at("Route110")).endswith("first) went") and went == ["SlateportCity"], went
+assert a._drill_lap(at("Route110", left=1, house=0)) == "laps" and len(went) == 1
+assert T.trip(at("Route109", left=1), "rival110") == "Route109_SeashoreHouse" and not T.trip(at("Route110", lv=40), "rival110") and not T.trip(at("Route110"), "roxanne")
+assert T.trip(at("Route110", alone=True), "rival110") == "Route109", "one raised Pokemon alone can go too"
+line = lambda *k, **kw: s.now_line("rival110", at(*k, **kw))
+print(line("SlateportCity", 20, 30)); print(line("Route109", 20, 5, left=0)); print(line("Route109", 20, 5, hp=0.3))
+a.mem = N(reach={(19, 11): ["LEFT"], (22, 8): ["LEFT"] * 6})
+assert a._cooltrainers(at("Route109", 20, 11)) == "walk" and walked == [((19, 10), "Training against trainers before your rival")], walked
+""")
+    assert "against the trainers on Route 109: go_to Route109" in out[0], out
+    assert "in the Seashore House: go_to Route109_SeashoreHouse" in out[1] and "heal first" in out[2], out
 
 
 def test_emerald_flies_back_for_the_trainers_in_the_south_of_victory_road():

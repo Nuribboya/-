@@ -783,11 +783,11 @@ def _train_line(st, stage) -> str:
         # 실제로 줄을 걷는 것은 agent_caves._hunt_job: go_to 를 부르면 먼저 풀숲을 돈다
         return f"{entry_plan.hunt_note(st)}. Use go_to {way(st, set(stage.at)).partition('go_to ')[2] or 'the next exit'}"
     if (spot := entry_plan.drill(st, stage.key)) and not in_league(here):          # 사천왕 방에서는 돌아갈 수 없다: 끝까지 싸운다
-        what = {"groudon": "this boss", "rayquaza": "Juan's Gym", "league": "the Elite Four"}.get(stage.key, "this Gym")
+        what = {"rival110": "your rival on this road", "groudon": "this boss", "rayquaza": "Juan's Gym", "league": "the Elite Four"}.get(stage.key, "this Gym")
         need = f"train {entry_plan.low_text(st, stage.key)} before {what}"
         first = stage.key == "league" and not st.story.get("league_seen")          # 리그에 한 번 들러야 져도 거기서 깨어나고, 돈도 약으로 바꿔 둔다
-        if stage.key == "tate" and (to := trainers_emerald.trip(st)) and here != to and (road := way(st, {to}, skip=trainers_emerald.pocket)):
-            return f"{need} against the trainers on Route {to[5:]}: {road}"
+        if (to := trainers_emerald.trip(st, stage.key)) and here != to and (road := way(st, {to}, skip=trainers_emerald.pocket)):
+            return f"{need} against the trainers {"in the Seashore House" if "House" in to else f"on Route {to[5:]}"}: {road}"
         if here == spot[0] and not first:         # 줄을 걷는 것은 agent_caves._drill_job
             return f"{need}: fight what appears. Use go_to {way(st, set(stage.at)).partition('go_to ')[2] or 'the next exit'}"
         # 산길의 풀숲은 턱 위라 아래쪽 (용암마을 쪽) 입구로 들어가면 못 닿는다: 케이블카로 올라가 위에서 내려온다
@@ -831,7 +831,7 @@ def now_line(stage_key: str, st) -> str:
     hurt = not in_league(here) and (bool(_hurt(st)) or tired(st, stage) or scratched(st, stage) or stage.key == "flannery" and puzzles_emerald.burned(st))
     # 피드백 02:55 (game2): 123번도로에서 다쳐 싸울 만하지 않자 121번도로의 풀숲으로 돌아가려고 118, 119, 120번도로를 빙 둘러 걸었다 (서쪽은 내리막
     # 턱이라 되돌아가지 못한다). 나으면 또 123번도로로 돌아설 참이었다 -> 회복부터 하고 이어서 돈다
-    hurt = hurt or stage.key == "tate" and bool(trainers_emerald.ahead(st)) and not trainers_emerald.fit(st)
+    hurt = hurt or bool(trainers_emerald.ahead(st, stage.key)) and not trainers_emerald.fit(st)
     if stage.key in ("norman", "flannery", "winona") and (line := puzzles_emerald.line(
             st, stage.key, hurt or stage.key == "flannery" and bool(entry_plan.drill(st, stage.key)))):       # 더 키워야 하면 미로에서도 나온다
         return line
