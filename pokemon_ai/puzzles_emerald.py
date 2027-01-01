@@ -278,10 +278,40 @@ def room(st) -> tuple:
     return next(r for r in reversed(ROOMS) if st.y >= r[0])
 
 
+# 방의 위쪽 끝 y -> {문: 들어가는 방} (pret map.json 의 warp). 어느 길이든 세 방을 지나 종길의 방 (0)
+DOORS = {104: {(1, 105): 78, (7, 105): 91}, 78: {(1, 79): 39, (7, 79): 52}, 91: {(1, 92): 52, (7, 92): 65}, 39: {(7, 40): 13},
+         52: {(1, 53): 13, (7, 53): 26}, 65: {(1, 66): 26}, 13: {(7, 14): 0}, 26: {(1, 27): 0}}
+
+
+def _lost_to_norman() -> bool:
+    from .entry_plan import _losses
+    return _losses("norman") > 0
+
+
+def pupils_ahead(st, top: int) -> int:
+    """이 방의 문들 너머에서 만날 수 있는, 아직 못 이긴 제자의 수 (가장 많은 길)"""
+    left = {r[0]: bool(r[2]) and not st.story.get(r[2]) for r in ROOMS}
+    return max((left[y] + pupils_ahead(st, y) for y in DOORS.get(top, {}).values()), default=0)
+
+
+def restock(st) -> bool:
+    """종길에게 진 뒤: 더 싸울 제자가 없고, 모은 상금으로 약을 채울 수 있으면 나갔다 온다"""
+    from .advisor import bag_count
+    from .guide import MART_GAVE_UP
+    return _lost_to_norman() and st.money >= 4000 and "PetalburgCity_Mart" not in MART_GAVE_UP \
+        and bag_count(st, ("SUPER POTION", "HYPER POTION")) <= 9 and room(st)[0] > 0 and not pupils_ahead(st, room(st)[0])
+
+
 def petalburg_door(st) -> tuple | None:
     """지금 열고 들어갈 문. 이 방 트레이너를 아직 못 이겼거나 종길의 방이면 None"""
-    _, _, beaten, door, _ = room(st)
-    return door if not beaten or st.story.get(beaten) else None
+    top, _, beaten, door, _ = room(st)
+    if beaten and not st.story.get(beaten) or restock(st):
+        return None
+    if _lost_to_norman() and DOORS.get(top):
+        # 피드백 1/2 03:29 (game3): 게을킹을 잡고 링곰에게 졌다. 레벨을 올리러 사막까지 가지 않고, 남은 제자 (Lv26, 상금 $1248 씩) 부터 만난다
+        gain = lambda d: (pupils_ahead(st, DOORS[top][d]) + any(r[0] == DOORS[top][d] and r[2] and not st.story.get(r[2]) for r in ROOMS), d == door)
+        return max(DOORS[top], key=gain)
+    return door
 
 
 def _petalburg(st) -> str:
@@ -298,6 +328,8 @@ def line(st, key: str, hurt: bool = False) -> str:
         back = room(st)[4]
         if hurt:
             return f"your team is hurt: leave with go_to PetalburgCity_Gym at x={back[0]}, y={back[1]}." if back else ""
+        if restock(st) and (not room(st)[2] or st.story.get(room(st)[2])):
+            return "buy potions with the prize money first: " + (f"leave with go_to PetalburgCity_Gym at x={back[0]}, y={back[1]}." if back else "go_to PetalburgCity.")
         return _petalburg(st)
     if here == "FortreeCity_Gym" and key == "winona" and not hurt and (st.puzzle or {}).get("gates_shut"):
         # 어떻게 밀어도 나가는 길은 남는다 (갈 수 있는 상태 47,745 개를 모두 확인). 다시 들어오면 문이 처음대로 돌아온다

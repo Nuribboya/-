@@ -16411,6 +16411,29 @@ print(go(mon(LINES[F["AGGRON"]][0], 28, 33), mon(marill[0], 8, 57)) == "")
     assert out == [line, line, "True"], out
 
 
+def test_after_a_loss_to_norman_the_other_pupils_come_first():
+    """피드백 1/2 03:29 (game3): 종길에게 아깝게 지자 사막까지 가서 레벨을 올릴 참이었다"""
+    out = _as_emerald(HOENN_TEAM + """
+from pokemon_ai import guide, puzzles_emerald as p
+entry_plan.WANT = entry_plan.SMALL[3]
+won = {"gym_randall", "gym_parker", "gym_jody"}
+def at(y, money=900, pots=7, x=4):
+    t = st("PetalburgCity_Gym", x=x, y=y, money=money, story={**done, "petalburg_gym": 6, **{k: True for k in won}})
+    t.badges = ["Stone", "Dynamo", "Heat", "Knuckle"]; t.bag = {"Items": [("SUPER POTION", pots)]}; return t
+print(p.petalburg_door(at(108)))
+guide.GYM_LOSSES["PetalburgCity_Gym"] = 1
+print(p.petalburg_door(at(108)), p.petalburg_door(at(96))); won.add("gym_mary")
+print(p.petalburg_door(at(96))); won |= {"gym_alexia", "gym_berke"}
+print(p.petalburg_door(at(30)), p.petalburg_door(at(30, 4500)), p.petalburg_door(at(30, 4500, 12)))
+print(p.line(at(30, 4500), "norman")); print(p.petalburg_door(at(96, 4500))); won.add("gym_george"); print(p.line(at(108, 4500), "norman"))
+rooms = {r[0] for r in p.ROOMS}
+print(set(p.DOORS) | {0} == rooms, {y for d in p.DOORS.values() for y in d.values()} | {104} == rooms, all(r[3] in p.DOORS[r[0]] for r in p.ROOMS if r[3]))
+""")
+    assert out[:4] == ["(1, 105)", "(7, 105) None", "(1, 92)", "(1, 27) None (1, 27)"], out
+    assert "prize money" in out[4] and "x=1, y=33" in out[4] and out[5] == "(7, 92)" and out[6].endswith("go_to PetalburgCity."), out
+    assert out[7] == "True True True", out
+
+
 def test_the_team_trains_for_norman_while_it_passes_the_desert():
     """피드백 1/2 02:39 (game4): 철구를 이긴 뒤 가보리 두 레벨 때문에 무로마을에서 사막까지 되돌아가려 했다"""
     out = _as_emerald(HOENN_TEAM + """
@@ -16421,7 +16444,7 @@ def who(where, stage, aron, *more):
 print(who("LavaridgeTown", "brawly", 22), who("Route111", "brawly", 24), who("SlateportCity", "brawly", 22))
 print(who("SlateportCity", "norman", 22, "Knuckle"), who("SlateportCity", "norman", 21, "Knuckle"), who("Route111", "norman", 22, "Knuckle"))
 from pokemon_ai import guide
-guide.GYM_LOSSES["PetalburgCity_Gym"] = 1; print(who("PetalburgCity", "norman", 24, "Knuckle"))
+guide.GYM_LOSSES["PetalburgCity_Gym"] = 2; print(who("PetalburgCity", "norman", 24, "Knuckle"))
 """)
     assert out[0] == "(['ARON'], True) ([], False) ([], False)", out
     assert out[1] == "([], False) (['ARON'], True) (['ARON'], True)" and "ARON" in out[2], out

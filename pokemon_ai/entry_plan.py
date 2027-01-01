@@ -160,8 +160,9 @@ def low(st, stage: str) -> list:
     if stage in DRILLS and DRILLS and not DRILL and max((m.level for m in party), default=0) >= _boss_level(stage) + 12:
         return _low_by_desert(st) if stage == "brawly" else []
     # 피드백 1/2 02:39 (game4): 철구를 이긴 뒤 가보리 22 -> 24 때문에 무로마을에서 사막까지 되돌아가려 했다. 내다보기 모의전 (늪짱이 33 + 파비코 21,
-    # 약 12개): 가보리 22 는 48판 중 81%, 23 과 24 는 8판 모두. 사막 가까이에서는 기준까지 키우고, 멀리서는 두 레벨까지 봐준다 (체육관의 제자들에게도 큰다)
-    slack = 2 if stage == "norman" and "Knuckle" in getattr(st, "badges", ()) and not st.map_name.startswith(BY_DESERT) and not _losses(stage) else 0
+    # 약 12개): 가보리 22 는 48판 중 81%, 23 과 24 는 8판 모두. 사막 가까이에서는 기준까지 키우고, 멀리서는 두 레벨까지 봐준다 (체육관의 제자들에게도 큰다).
+    # 한 번 진 뒤에도 그렇다: 남은 제자들을 이기고 약을 채우는 것이 먼저 (puzzles_emerald.petalburg_door). 늪짱이 33 + 가보리 25 + 썬더라이 24 는 약 12개로 16판 모두
+    slack = 2 if stage == "norman" and "Knuckle" in getattr(st, "badges", ()) and not st.map_name.startswith(BY_DESERT) and _losses(stage) < 2 else 0
     return [m for m in party if small() and line_of(m.species_id) and m.level < _floor_now(st, m, stage) - slack]
 
 
