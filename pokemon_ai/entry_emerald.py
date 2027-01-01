@@ -55,7 +55,9 @@ FLOORS = {"roxanne": 14, "rival110": 0, "wattson": 21, "flannery": 26, "brawly":
 # 91% 넘게 / 민지 늪짱이 30 + 22 둘 100%, 28 + 파비코 20 + 가보리 20 91% / 종길 늪짱이 32 + 24 둘 91% / 은송 번치코 38 + 28 둘 91%
 # 피드백 18:02 (game2): 마릴 12 뒤에 아차모를 16 까지 기다리며 게임 시간 70분에 2레벨. 다시 재 보니 (내다보기, 약 없이 60판) 마릴 14 + 아차모 13 이
 # 93% (고급상처약 하나면 100%), 마릴 12 + 아차모 13~15 는 8~12% -> 물대포를 배운 마릴을 14 까지
-FLOORS_FOR = {("roxanne", F["BLAZIKEN"]): 13, ("roxanne", F["SWAMPERT"]): 12, ("roxanne", F["AZUMARILL"]): 14, ("brawly", F["SCEPTILE"]): 29,      # 나무돌이는 Lv29 의 리프블레이드부터
+FLOORS_FOR = {("roxanne", F["BLAZIKEN"]): 13, ("roxanne", F["SWAMPERT"]): 12, ("roxanne", F["AZUMARILL"]): 14, ("brawly", F["SCEPTILE"]): 26,
+              # 피드백 1/2 03:09 (game1): 리프블레이드 (Lv29) 까지 사막에서 나무돌이를 키우며 HP 1, 4 로 버티고 있었다. 내다보기 모의전 (하리뭉 29 + 가보리 25):
+              # 나무돌이 27 로 철구 16판 모두, 종길 (약 12개) 81%, 29 여도 88%
               # 암페어 모의전 (고급상처약 4개): 나무돌이 팀 Lv20 28%, Lv24 57% / 영치코 Lv24 34%, Lv28 82% / 늪짱이는 Lv22 에 96%
               ("wattson", F["SCEPTILE"]): 24, ("wattson", F["HARIYAMA"]): 24, ("wattson", F["BLAZIKEN"]): 30,
               ("wattson", F["SWAMPERT"]): 18, ("wattson", F["MANECTRIC"]): 14, ("wattson", F["AGGRON"]): 14,
