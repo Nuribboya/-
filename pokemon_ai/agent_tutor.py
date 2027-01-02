@@ -111,13 +111,22 @@ class TutorMixin(HoennHands):
         self._tap("A", 40)
         return True
 
+    SHARE_GAP = 3
+
     def _take_share(self, st) -> str:
-        """훈련 중에 학습장치를 지닌 포켓몬이 먼저 다 컸으면 떼어 낸다 (ITEM -> TAKE). 이어서 _hold_share 가 아직 못 큰 쪽에게 준다"""
+        """훈련 중에 학습장치를 지닌 포켓몬이 먼저 다 컸으면 떼어 낸다 (ITEM -> TAKE). 이어서 _hold_share 가 아직 못 큰 쪽에게 준다.
+        훈련 중이 아니면 가장 낮은 포켓몬보다 SHARE_GAP 넘게 컸을 때. 피드백 1/2 18:20 (game1): 나무킹 39 가 계속 지녀 갱도라와 하리뭉은 36 에 머물렀다"""
         from . import entry_plan as p
         stage = self._stage_key(st)
         slot = next((i for i, m in enumerate(st.party) if getattr(m, "item", 0) == p.EXP_SHARE), None)
-        if slot is None or not p.small() or not p.drill(st, stage) or st.party[slot] in p.low(st, stage) or self._spent("unshare", 4) \
-                or self._locked():
+        if slot is None or not p.small() or self._spent("unshare", 4) or self._locked():
+            return ""
+        if p.drill(st, stage):
+            done = st.party[slot] not in p.low(st, stage)
+        else:
+            to = p.share_slot(st, stage)
+            done = to is not None and to != slot and st.party[slot].level - st.party[to].level >= self.SHARE_GAP
+        if not done:
             return ""
         self._count("unshare")
         if self._item_menu(st, slot):
@@ -129,6 +138,7 @@ class TutorMixin(HoennHands):
         if any(getattr(m, "item", 0) == p.EXP_SHARE for m in now.party):
             return ""
         self._step_tries.pop("share", None)
+        self._step_tries.pop("unshare", None)                   # 실패만 센다
         return f"took the EXP. SHARE from {st.party[slot].species} (it is trained enough)" + (f"; {gave}" if (gave := self._hold_share(now)) else "")
 
     def _hold_share(self, st) -> str:

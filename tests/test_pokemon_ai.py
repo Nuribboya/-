@@ -18514,10 +18514,17 @@ t.party[2].level = 58; print(a._trainee_slot(t))                             # �
 # 지닌 포켓몬이 아직 덜 컸으면 그대로
 t.party[0].item, t.party[1].item, t.party[0].level = 182, 0, 54
 print(repr(a._take_share(t)), entry_plan.share_slot(due(hall, 4), "league"))
+# 훈련이 없는 길에서도: 나무킹이 세 레벨 넘게 앞서면 가장 낮은 쪽에게 (피드백 1/2 18:20 game1)
+a._stage_key = lambda x: "harbor"; entry_plan.WANT = entry_plan.SMALL[1]
+for lv in ((38, 36, 36), (39, 36, 37)):
+    for m, l in zip(t.party, lv): m.level = l
+    print(a._take_share(t), [m.item for m in t.party])
+print(repr(a._take_share(t)))
 """)
     assert out[0] == ("took the EXP. SHARE from SCEPTILE (it is trained enough); gave the EXP. SHARE to HARIYAMA: it gets half of the EXP from "
                       "every battle | [0, 182, 0, 0] [3, 3] ''"), out[0]
-    assert out[1:] == ["2", "1", "'' 2"], out[1:]
+    assert out[1:4] == ["2", "1", "'' 2"], out[1:]
+    assert out[4] == " [182, 0, 0, 0]" and out[5].startswith("took the EXP. SHARE from SCEPTILE") and out[5].endswith("[0, 182, 0, 0]") and out[6] == "''", out[4:]
 
 
 def test_screen_counts_down_the_hoenn_elite_four():
