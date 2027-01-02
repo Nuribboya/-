@@ -17687,7 +17687,7 @@ story = {**done, "petalburg_gym": 9, "jagged": 2, "sootopolis": 4, "space_center
 def at(where, *lv, hp=150, items=5, **k):
     team = [mon(n, l, hp if i == 0 else 100, 150 if i == 0 else 100, 57, 89) for i, (n, l) in enumerate(zip(("SWAMPERT", "AGGRON", "ALTARIA"), lv))]
     return st(where, party=team, **{**dict(badges=B, story=story, money=82000, bag={"Items": [("SUPER POTION", items)]}), **k})
-low, up = (45, 43, 39), (48, 48, 42)
+low, up = (43, 40, 36), (45, 41, 37)
 print(s.current(at("SkyPillar_1F", *low))[1].key, "|", s.now_line("rayquaza", at("SkyPillar_1F", *low)))
 print(s.now_line("rayquaza", at("SkyPillar_Outside", *low)))
 print(s.now_line("rayquaza", at("SkyPillar_1F", *up)))
@@ -17700,8 +17700,8 @@ rain = {**story, "sootopolis": 6, "hm_waterfall": True, "teams_left": True}
 juan = lambda lv, **k: at("SootopolisCity", *lv, story=rain, **k)
 print(s.current(juan(up))[1].key, s.shop(juan(up)), s.shop(juan(up, bag={"Items": [("HYPER POTION", 16)]})), s.shop(juan(up, money=5000)), entry_plan.drill(juan(up), "juan") == ())
 """)
-    assert out == ["rayquaza | train SWAMPERT and AGGRON and ALTARIA Lv47 before Juan's Gym: fight what appears. Use go_to SkyPillar_2F at x=10, y=1. (on the way to SkyPillar_Top)",
-                   "train SWAMPERT and AGGRON and ALTARIA Lv47 before Juan's Gym: go_to SkyPillar_1F at x=14, y=5.",
+    assert out == ["rayquaza | train SWAMPERT and AGGRON and ALTARIA Lv45 before Juan's Gym: fight what appears. Use go_to SkyPillar_2F at x=10, y=1. (on the way to SkyPillar_Top)",
+                   "train SWAMPERT and AGGRON and ALTARIA Lv45 before Juan's Gym: go_to SkyPillar_1F at x=14, y=5.",
                    "go_to SkyPillar_2F at x=10, y=1. (on the way to SkyPillar_Top)",
                    "your team is hurt, heal first: go_to SkyPillar_Outside at x=6, y=13. (on the way to PacifidlogTown_PokemonCenter_1F)",
                    "go_to SkyPillar_4F at x=7, y=1. (on the way to SkyPillar_Top) | your team is hurt, heal first:",
