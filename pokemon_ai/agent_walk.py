@@ -870,10 +870,23 @@ class WalkMixin:
             return ""
         return f" That errand ({name}) is dropped for now: go on with the story." if name else ""
 
+    def _shop_instead(self) -> str:
+        """공략이 이 상점에서 살 것을 말하는데 없는 곳으로 가려 했다: 그것을 산다.
+        피드백 21:50 (game2 STUCK): 공략은 FULL HEAL 을 사라는데 리그 건물에서 'go_to Wallace' 만 여섯 번"""
+        try:
+            from .story_emerald import MART_ITEMS
+            st = self.mem.state()
+            plan = self._planned_buy(st) if R.name == "emerald" and st.map_name in MART_ITEMS else None
+            return f"(the plan is to shop here first: {plan[1]} {plan[0]}) " + self.do_buy(plan[1], plan[0]) if plan else ""
+        except Exception:
+            return ""
+
     def _no_route(self, target: str) -> str:
         """길이 없을 때의 답: 어떤 목표가 있는지, 먼저 어디로 나가야 하는지"""
         if talked := self._door_guard(target):
             return talked
+        if bought := self._shop_instead():
+            return bought
         self._dead_ends = self.__dict__.get("_dead_ends", 0) + 1
         dropped = self._drop_errand() if self._dead_ends % 5 == 0 else ""
         routes = getattr(self.mem, "routes", {}) or {}

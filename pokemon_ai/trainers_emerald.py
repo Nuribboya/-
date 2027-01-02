@@ -114,6 +114,17 @@ def south(flags: bytes) -> int:
     return sum(not flags[(FLAGS + n) // 8] >> (n % 8) & 1 for floor in TRAINERS.values() for n, _ in floor.values() if n not in NORTH)
 
 
+# 챔피언로드 1층의 두 사람은 마주 보고 서 있다. 남쪽에서 처음 지나면 그 사이 (30..31, 17) 에서 둘이 한꺼번에 걸어 온다: 가디안, 게을킹 둘, 미라몽
+# (Lv43) 과 쉬지 않고 더블배틀. 피드백 21:40 (game1): 보스로라 90/139, 나무킹 10/139 로 들어가 져서 $33559 를 잃었다 (2회차에도 여기서 졌다).
+PAIR, BETWEEN, PAIR_NEAR = ((29, 17), (32, 17)), ((30, 17), (31, 17)), 40
+
+
+def pair_ahead(st, reach: dict) -> bool:
+    """둘 다 안 이긴 채 그 사이로 곧 지나갈 자리인지"""
+    left = {tuple(t) for t in (getattr(st, "puzzle", None) or {}).get("trainers") or ()}
+    return st.map_name == "VictoryRoad_1F" and left >= set(PAIR) and any(c in reach and len(reach[c]) <= PAIR_NEAR for c in BETWEEN)
+
+
 def next_one(st, reach: dict) -> list:
     """지금 걸어서 갈 만한, 아직 안 이긴 트레이너 한 명 (들르는 순서대로). 없으면 빈 목록"""
     for spot in (getattr(st, "puzzle", None) or {}).get("trainers") or ():

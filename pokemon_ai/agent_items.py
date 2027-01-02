@@ -643,11 +643,35 @@ class ItemsMixin:
         reach = getattr(self.mem, "reach", None) or {}
         return (st.x, st.y) in spot[1] or any(t in reach for t in spot[1])
 
+    TWO_HEAL_AT = 0.8
+
+    def _ready_for_two(self, st) -> str:
+        """챔피언로드 1층의 두 트레이너 (trainers_emerald.PAIR) 앞: 키우는 셋을 모두 채운다. 간호사보다 이 둘을 먼저 만난다"""
+        from . import trainers_emerald as T
+        from .advisor import HEAL_HP
+        if R.name != "emerald" or st.map_name != "VictoryRoad_1F" or not entry_plan.small() or not T.pair_ahead(st, getattr(self.mem, "reach", None) or {}):
+            return ""
+        bag = {n: q for n, q in st.bag.get("Items", []) if q > 0}
+        fails = self.__dict__.setdefault("_use_fails", {})
+        pots = sorted((n for n in bag if n in HEAL_HP and n not in ("ORAN BERRY", "BERRY JUICE")), key=HEAL_HP.get)
+        for i, m in enumerate(st.party):
+            if entry_plan.line_of(m.species_id) not in entry_plan.WANT or m.hp >= m.max_hp * self.TWO_HEAL_AT:
+                continue
+            ok = [n for n in (pots if m.hp else ("REVIVE", "REVIVAL HERB", "MAX REVIVE")) if bag.get(n) and fails.get((n, i), 0) < 2]
+            if ok:
+                item = next((n for n in ok if HEAL_HP[n] >= m.max_hp - m.hp), ok[-1]) if m.hp else ok[0]
+                return f"Two trainers battle you at once just ahead: {m.species} HP {m.hp}/{m.max_hp}, so {item} was used: " + self.do_use_item(item, i)
+        return ""
+
     def _field_patch_up(self, st) -> str:
         """사천왕 방 사이 (센터 없음): 기절한 포켓몬은 REVIVE, HP 가 깎였으면 회복약. 하나 쓰고 돌아간다"""
         from .advisor import CURES, HEAL_HP
         here = str(getattr(st, "map_name", ""))
-        if getattr(st, "in_battle", False) or self._saving(st) or self._nurse_near_row(st):
+        if getattr(st, "in_battle", False) or self._saving(st):
+            return ""
+        if out := self._ready_for_two(st):
+            return out
+        if self._nurse_near_row(st):
             return ""
         if here.startswith(self.DUNGEONS) or R.name == "emerald" and self._no_center_near(st):
             return self._dungeon_patch_up(st)
