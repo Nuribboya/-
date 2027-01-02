@@ -229,7 +229,7 @@ static void read_memory(const ScreenState *st, const char *rest) {
     static const char hx[] = "0123456789abcdef";
     memcpy(out, "OK ", 3);
     for (unsigned i = 0; i < n; i++) {
-        uint8_t b = bus_read8(st->gba[g], addr + i);
+        uint8_t b = machine_read8(st->gba[g], addr + i);
         out[3 + i * 2] = hx[b >> 4];
         out[4 + i * 2] = hx[b & 15];
     }
@@ -309,7 +309,9 @@ static void handle(const ScreenState *st, char *line) {
         }
         View *v = &c->views[g];
         if (!w || !h) { v->on = false; reply("OK"); return; }
-        SDL_Rect all = {0, 0, SCREEN_W, SCREEN_H}, part = {sx, sy, sw, sh};
+        int gw = SCREEN_W, gh = SCREEN_H;
+        if (g < st->ngames) machine_screen(st->gba[g], &gw, &gh);
+        SDL_Rect all = {0, 0, gw, gh}, part = {sx, sy, sw, sh};
         v->src = all;
         if (got == 12) SDL_IntersectRect(&part, &all, &v->src);
         slide_to(&v->at, (Box){(float)x, (float)y, (float)w, (float)h}, ms, !v->on);
@@ -550,13 +552,14 @@ static void compose(Canvas *c, const ScreenState *st, bool focus_frame) {
             SDL_RenderCopy(r, im->tex, NULL, &to);
             continue;
         }
-        int g = items[i].game;
+        int g = items[i].game, gw, gh;
+        const uint32_t *fb = machine_screen(st->gba[g], &gw, &gh);
         if (!c->game[g]) {
-            c->game[g] = SDL_CreateTexture(r, SDL_PIXELFORMAT_RGB888, SDL_TEXTUREACCESS_STREAMING, SCREEN_W, SCREEN_H);
+            c->game[g] = SDL_CreateTexture(r, SDL_PIXELFORMAT_RGB888, SDL_TEXTUREACCESS_STREAMING, gw, gh);
             if (!c->game[g]) continue;
             SDL_SetTextureScaleMode(c->game[g], SDL_ScaleModeNearest);
         }
-        SDL_UpdateTexture(c->game[g], NULL, st->gba[g]->framebuffer, SCREEN_W * 4);
+        SDL_UpdateTexture(c->game[g], NULL, fb, gw * 4);
         SDL_Rect to = to_rect(slide_now(&items[i].v->at, now));
         SDL_RenderCopy(r, c->game[g], &items[i].v->src, &to);
         SDL_SetRenderDrawBlendMode(r, SDL_BLENDMODE_BLEND);

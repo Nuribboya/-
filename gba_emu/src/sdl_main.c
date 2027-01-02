@@ -39,7 +39,7 @@
 #define _DEFAULT_SOURCE /* realpath */
 #include "ai_link.h"
 #include "font7x13.h"
-#include "gba.h"
+#include "machine.h"
 #include "screen.h"
 #include "sound.h"
 
@@ -61,6 +61,7 @@ static const struct { SDL_Keycode sdl; int gba; } key_map[] = {
     {SDLK_RIGHT, KEY_RIGHT},  {SDLK_LEFT, KEY_LEFT},
     {SDLK_UP, KEY_UP},        {SDLK_DOWN, KEY_DOWN},
     {SDLK_a, KEY_L},          {SDLK_s, KEY_R},
+    {SDLK_d, KEY_X},          {SDLK_f, KEY_Y},         /* DS 만 */
 };
 
 static const struct { SDL_GameControllerButton btn; int gba; } pad_map[] = {
@@ -69,6 +70,7 @@ static const struct { SDL_GameControllerButton btn; int gba; } pad_map[] = {
     {SDL_CONTROLLER_BUTTON_DPAD_RIGHT, KEY_RIGHT}, {SDL_CONTROLLER_BUTTON_DPAD_LEFT, KEY_LEFT},
     {SDL_CONTROLLER_BUTTON_DPAD_UP, KEY_UP},    {SDL_CONTROLLER_BUTTON_DPAD_DOWN, KEY_DOWN},
     {SDL_CONTROLLER_BUTTON_LEFTSHOULDER, KEY_L}, {SDL_CONTROLLER_BUTTON_RIGHTSHOULDER, KEY_R},
+    {SDL_CONTROLLER_BUTTON_X, KEY_X},           {SDL_CONTROLLER_BUTTON_Y, KEY_Y},
 };
 #define STICK_DEADZONE 16000
 
@@ -86,7 +88,8 @@ static const struct { SDL_GameControllerButton btn; int gba; } pad_map[] = {
 typedef struct {
     GBA g;
     char rom_path[1024], real_path[4096], base_path[1024], sav_path[1100], state_path[1100], resume_path[1100], name[16];
-    uint8_t saved_copy[0x20000]; /* 마지막으로 파일에 쓴 세이브 (바뀐 경우에만 다시 쓰기 위해) */
+    uint32_t saved_size;
+    uint8_t *saved_copy; /* 마지막으로 파일에 쓴 세이브 (바뀐 경우에만 다시 쓰기 위해) */
     bool paused;
     int frames_to_run;
     bool quit;
@@ -100,6 +103,7 @@ typedef struct {
     uint32_t band_key;           /* 마지막으로 그린 상태 */
     SDL_Rect rect;               /* 창 안에서 이 게임 화면의 위치 */
     uint16_t human_keys;         /* 사람(키보드/패드) 입력 */
+    Touch human_touch;           /* 마우스로 누르고 있는 DS 아래 화면의 자리 */
     AiLink *ai;                  /* AI 연결 (--ai) */
     AiInput ai_in;               /* AI 가 지금 누르고 있는 키 */
     Clip *clip;                  /* 하이라이트용 최근 화면 (--ai 일 때만) */
@@ -147,7 +151,7 @@ static void session_path(char *out, size_t n) {
 
 /* 이어하기 상태 저장 (게임 스레드가 쉬고 있을 때만 호출) */
 static void save_resume(Game *gm) {
-    if (!gba_save_state_file(&gm->g, gm->resume_path))
+    if (!machine_save_state_file(&gm->g, gm->resume_path))
         fprintf(stderr, "이어하기 상태 저장 실패: %s\n", gm->resume_path);
 }
 
@@ -158,13 +162,6 @@ static bool write_file(const char *path, const void *data, size_t n) {
     bool ok = fwrite(data, 1, n, f) == n;
     fclose(f);
     return ok;
-}
-
-static bool has_gba_ext(const char *name) {
-    size_t n = strlen(name);
-    if (n <= 4) return false;
-    const char *e = name + n - 4;
-    return e[0] == '.' && (e[1] | 32) == 'g' && (e[2] | 32) == 'b' && (e[3] | 32) == 'a'; /* .gba (대소문자 무관) */
 }
 
 static char *copy_str(const char *s) {
@@ -195,7 +192,7 @@ static void collect_roms(const char *path, char **out, int *n) {
         do {
             char name[1024];
             WideCharToMultiByte(CP_UTF8, 0, fd.cFileName, -1, name, sizeof name, NULL, NULL);
-            if (!has_gba_ext(name) || nf >= 256) continue;
+            if (!machine_rom_name(name) || nf >= 256) continue;
             size_t len = strlen(path) + strlen(name) + 2;
             found[nf] = malloc(len);
             snprintf(found[nf++], len, "%s\\%s", path, name);
@@ -210,7 +207,7 @@ static void collect_roms(const char *path, char **out, int *n) {
     }
     struct dirent *e;
     while ((e = readdir(d)) && nf < 256) {
-        if (!has_gba_ext(e->d_name)) continue;
+        if (!machine_rom_name(e->d_name)) continue;
         size_t len = strlen(path) + strlen(e->d_name) + 2;
         found[nf] = malloc(len);
         snprintf(found[nf++], len, "%s/%s", path, e->d_name);
@@ -232,9 +229,10 @@ static int run_thread(void *arg) {
         if (gm->quit) break;
         for (int i = 0; i < gm->frames_to_run; i++) {
             /* 사람 입력 + AI 입력을 프레임마다 합쳐서 넣는다 (AI 의 '몇 프레임 누르기'가 정확하도록) */
-            uint16_t keys = gm->human_keys | ai_input_frame(&gm->ai_in);
-            for (int k = 0; k < 10; k++) gba_set_key(&gm->g, k, keys & (1u << k));
-            gba_run_frame(&gm->g);
+            Touch touch;
+            uint16_t keys = gm->human_keys | ai_input_frame(&gm->ai_in, &touch);
+            if (touch.x < 0) touch = gm->human_touch;
+            machine_run_frame(&gm->g, keys, touch);
         }
         SDL_SemPost(gm->done);
     }
@@ -244,9 +242,7 @@ static int run_thread(void *arg) {
 static Game *open_game(const char *rom, const char *bios, int index) {
     Game *gm = calloc(1, sizeof *gm);
     if (!gm) return NULL;
-    gba_init(&gm->g);
-    if (!gba_load_rom(&gm->g, rom)) { fprintf(stderr, "ROM 을 열 수 없습니다: %s\n", rom); free(gm); return NULL; }
-    if (bios && !gba_load_bios(&gm->g, bios)) fprintf(stderr, "BIOS 를 열 수 없어서 내장 BIOS 를 씁니다: %s\n", bios);
+    gm->human_touch = (Touch){-1, -1};
     snprintf(gm->rom_path, sizeof gm->rom_path, "%s", rom);
     full_path(rom, gm->real_path, sizeof gm->real_path);
 
@@ -267,16 +263,15 @@ static Game *open_game(const char *rom, const char *bios, int index) {
     snprintf(gm->state_path, sizeof gm->state_path, "%s.state", base);
     snprintf(gm->resume_path, sizeof gm->resume_path, "%s.resume.state", base);
 
-    for (int i = 0; i < 12 && 0xA0 + i < (int)gm->g.rom_size; i++) { /* ROM 헤더의 게임 제목 */
-        char ch = (char)gm->g.rom[0xA0 + i];
-        gm->name[i] = (ch >= 32 && ch < 127) ? ch : 0;
-    }
-
-    FILE *f = gba_fopen(gm->sav_path, "rb");
-    if (f) { size_t n = fread(gm->g.save, 1, sizeof gm->g.save, f); fclose(f); printf("[%d] 세이브 불러옴: %s (%zu바이트)\n", index + 1, gm->sav_path, n); }
-    memcpy(gm->saved_copy, gm->g.save, sizeof gm->saved_copy);
-    gba_reset(&gm->g);
-    if (!g_fresh && gba_load_state_file(&gm->g, gm->resume_path))
+    if (!machine_open(&gm->g, rom, bios, gm->sav_path)) { fprintf(stderr, "ROM 을 열 수 없습니다: %s\n", rom); free(gm); return NULL; }
+    machine_title(&gm->g, gm->name); /* ROM 헤더의 게임 제목 */
+    uint32_t save_size;
+    const uint8_t *save = machine_save_data(&gm->g, &save_size);
+    gm->saved_copy = calloc(1, save_size ? save_size : 1);
+    if (!gm->saved_copy) { machine_close(&gm->g); free(gm); return NULL; }
+    if (save_size) memcpy(gm->saved_copy, save, save_size);
+    gm->saved_size = save_size;
+    if (!g_fresh && machine_load_state_file(&gm->g, gm->resume_path))
         printf("[%d] 이어하기: 지난번 종료한 장면부터 시작합니다 (%s)\n", index + 1, gm->resume_path);
 
     gm->go = SDL_CreateSemaphore(0);
@@ -288,10 +283,17 @@ static Game *open_game(const char *rom, const char *bios, int index) {
 
 /* 세이브가 바뀌었으면 파일에 쓴다 (게임 스레드가 멈춰 있을 때만 호출) */
 static void flush_save(Game *gm, int index) {
-    int n = gba_save_size(&gm->g);
-    if (!n || !memcmp(gm->saved_copy, gm->g.save, (size_t)n)) return;
-    if (write_file(gm->sav_path, gm->g.save, (size_t)n)) {
-        memcpy(gm->saved_copy, gm->g.save, (size_t)n);
+    uint32_t n;
+    const uint8_t *save = machine_save_data(&gm->g, &n);
+    if (!n || (n == gm->saved_size && !memcmp(gm->saved_copy, save, n))) return;
+    if (n != gm->saved_size) { /* 상태를 불러와 세이브 크기가 달라졌다 */
+        uint8_t *d = realloc(gm->saved_copy, n);
+        if (!d) return;
+        gm->saved_copy = d;
+        gm->saved_size = n;
+    }
+    if (write_file(gm->sav_path, save, n)) {
+        memcpy(gm->saved_copy, save, n);
         printf("[%d] 세이브 저장: %s\n", index + 1, gm->sav_path);
     }
 }
@@ -301,18 +303,26 @@ static SDL_Renderer *g_ren;
 static int g_ai_port;
 static const char *g_bios;
 
+static SDL_Texture *game_texture(const Game *gm) {
+    int w, h;
+    machine_screen(&gm->g, &w, &h);
+    return SDL_CreateTexture(g_ren, SDL_PIXELFORMAT_RGB888, SDL_TEXTUREACCESS_STREAMING, w, h);
+}
+
 static void add_game(const char *rom) {
-    if (!has_gba_ext(rom)) { /* 같이 끌어다 놓은 .sav / .state 같은 파일은 무시 */
-        printf("ROM(.gba) 파일이 아니라서 건너뜁니다: %s\n", rom);
+    if (!machine_rom_name(rom)) { /* 같이 끌어다 놓은 .sav / .state 같은 파일은 무시 */
+        printf("ROM 파일이 아니라서 건너뜁니다: %s\n", rom);
         return;
     }
     if (ngames >= MAX_GAMES) { printf("게임은 최대 %d개까지입니다\n", MAX_GAMES); return; }
     Game *gm = open_game(rom, g_bios, ngames);
     if (!gm) return;
-    if (g_ren) gm->tex = SDL_CreateTexture(g_ren, SDL_PIXELFORMAT_RGB888, SDL_TEXTUREACCESS_STREAMING, SCREEN_W, SCREEN_H);
+    if (g_ren) gm->tex = game_texture(gm);
     if (g_ai_port) {
         gm->ai = ai_link_open(g_ai_port + ngames);
-        gm->clip = clip_new();
+        int w, h;
+        machine_screen(&gm->g, &w, &h);
+        gm->clip = clip_new(w, h);
         if (gm->ai) printf("[%d] AI 연결 대기: 127.0.0.1:%d\n", ngames + 1, g_ai_port + ngames);
         else fprintf(stderr, "[%d] 포트 %d 를 열 수 없습니다 (이미 사용 중?)\n", ngames + 1, g_ai_port + ngames);
     }
@@ -348,12 +358,12 @@ static int load_session(char **out) {
 
 /* ---- 상태 저장/불러오기 --------------------------------------------------- */
 static void save_state(Game *gm) {
-    bool ok = gba_save_state_file(&gm->g, gm->state_path);
+    bool ok = machine_save_state_file(&gm->g, gm->state_path);
     printf(ok ? "상태 저장: %s\n" : "상태 저장 실패: %s\n", gm->state_path);
 }
 
 static void load_state(Game *gm) {
-    if (gba_load_state_file(&gm->g, gm->state_path)) printf("상태 불러오기: %s\n", gm->state_path);
+    if (machine_load_state_file(&gm->g, gm->state_path)) printf("상태 불러오기: %s\n", gm->state_path);
     else printf("상태를 불러올 수 없습니다(없거나 버전이 다름): %s\n", gm->state_path);
 }
 
@@ -362,17 +372,24 @@ static void load_state(Game *gm) {
 static void layout(int w, int h, int gap, bool integer, int band) {
     double best = -1;
     int best_c = 1;
+    int sw = SCREEN_W, sh = SCREEN_H; /* 한 칸의 크기: 가장 큰 게임 화면에 맞춘다 (GBA 와 DS 를 섞어도) */
+    for (int i = 0; i < ngames; i++) {
+        int gw, gh;
+        machine_screen(&games[i]->g, &gw, &gh);
+        if (gw > sw) sw = gw;
+        if (gh > sh) sh = gh;
+    }
     for (int c = 1; c <= ngames; c++) {
         int r = (ngames + c - 1) / c;
-        double s = (double)(w - gap * (c + 1)) / (SCREEN_W * c);
-        double sy = (double)(h - gap * (r + 1)) / ((SCREEN_H + band) * r);
+        double s = (double)(w - gap * (c + 1)) / (sw * c);
+        double sy = (double)(h - gap * (r + 1)) / ((sh + band) * r);
         if (sy < s) s = sy;
         if (integer && s >= 1) s = (int)s;
         if (s > best + 1e-9) { best = s; best_c = c; }
     }
     if (best <= 0) best = 0.1;
     int c = best_c, r = (ngames + c - 1) / c;
-    int cw = (int)(SCREEN_W * best), gh = (int)(SCREEN_H * best), bh = (int)(band * best), ch = gh + bh;
+    int cw = (int)(sw * best), gh = (int)(sh * best), bh = (int)(band * best), ch = gh + bh;
     int total_w = c * cw + (c - 1) * gap, total_h = r * ch + (r - 1) * gap;
     int x0 = (w - total_w) / 2, y0 = (h - total_h) / 2;
     for (int i = 0; i < ngames; i++) {
@@ -608,7 +625,7 @@ static void pad_removed(SDL_JoystickID id) {
     }
 }
 
-static void pad_state(SDL_GameController *p, bool keys[10]) {
+static void pad_state(SDL_GameController *p, bool keys[MACHINE_KEYS]) {
     for (size_t i = 0; i < sizeof pad_map / sizeof pad_map[0]; i++)
         if (SDL_GameControllerGetButton(p, pad_map[i].btn)) keys[pad_map[i].gba] = true;
     int x = SDL_GameControllerGetAxis(p, SDL_CONTROLLER_AXIS_LEFTX), y = SDL_GameControllerGetAxis(p, SDL_CONTROLLER_AXIS_LEFTY);
@@ -709,7 +726,8 @@ int main(int argc, char **argv) {
         int c = 1;
         while (c * c < shown) c++;
         int r = (shown + c - 1) / c;
-        int lw = c * (SCREEN_W + gap) + gap, lh = r * (SCREEN_H + gap) + gap;
+        int lw = c * ((ngames && machine_is_ds(&games[0]->g) ? DS_W : SCREEN_W) + gap) + gap;
+        int lh = r * ((ngames && machine_is_ds(&games[0]->g) ? DS_H : SCREEN_H) + gap) + gap;
         if (scale < 1) {
             scale = 3;
             while (scale > 1 && (lw * scale > 1600 || lh * scale > 900)) scale--;
@@ -734,12 +752,12 @@ int main(int argc, char **argv) {
     sound_settings(sound_path);
     SDL_EventState(SDL_DROPFILE, SDL_ENABLE);
     for (int i = 0; i < ngames; i++)
-        games[i]->tex = SDL_CreateTexture(ren, SDL_PIXELFORMAT_RGB888, SDL_TEXTUREACCESS_STREAMING, SCREEN_W, SCREEN_H);
+        games[i]->tex = game_texture(games[i]);
     for (int i = 0; i < SDL_NumJoysticks(); i++)
         if (SDL_IsGameController(i)) pad_added(i);
 
     bool running = true, fast = false, broadcast = false, all_paused = false, fullscreen = false;
-    bool held[10] = {false};
+    bool held[MACHINE_KEYS] = {false};
     int focus = 0, shot_no = 0;
     uint64_t freq = SDL_GetPerformanceFrequency(), next = SDL_GetPerformanceCounter();
     uint64_t frame_ticks = (uint64_t)(freq / FRAME_RATE), next_clip = next;
@@ -818,7 +836,7 @@ int main(int argc, char **argv) {
             case SDLK_F5: if (fg) save_state(fg); break;
             case SDLK_F8: if (fg) load_state(fg); break;
             case SDLK_F9: /* 처음부터: 게임 세이브(.sav)는 남기고 전원을 껐다 켠 것처럼 */
-                if (fg) { gba_reset(&fg->g); fg->ai_in = (AiInput){0}; printf("%s 리셋 (처음부터)\n", fg->name); }
+                if (fg) { machine_reset(&fg->g); fg->ai_in = (AiInput){0}; printf("%s 리셋 (처음부터)\n", fg->name); }
                 break;
             case SDLK_F11:
                 fullscreen = !fullscreen;
@@ -829,7 +847,9 @@ int main(int argc, char **argv) {
                 if (!fg) break;
                 char path[64];
                 snprintf(path, sizeof path, "screenshot_%d_%03d.png", focus + 1, shot_no++);
-                if (png_write_rgb(path, fg->g.framebuffer, SCREEN_W, SCREEN_H)) printf("스크린샷: %s\n", path);
+                int w, h;
+                const uint32_t *fb = machine_screen(&fg->g, &w, &h);
+                if (png_write_rgb(path, fb, w, h)) printf("스크린샷: %s\n", path);
                 break;
             }
             default: break;
@@ -839,18 +859,27 @@ int main(int argc, char **argv) {
         if (stream && SDL_GetTicks() - last_mouse > CURSOR_HIDE_MS) SDL_ShowCursor(SDL_DISABLE);
 
         /* 입력 나눠주기: 키보드 + 패드. focus 모드면 선택한 게임(동시입력이면 전부), each 모드면 패드 i → 게임 i */
-        bool shared[10];
+        bool shared[MACHINE_KEYS];
         memcpy(shared, held, sizeof shared);
         if (!pad_each)
             for (int p = 0; p < MAX_PADS; p++)
                 if (pads[p]) pad_state(pads[p], shared);
         for (int i = 0; i < ngames; i++) {
-            bool keys[10] = {false};
+            bool keys[MACHINE_KEYS] = {false};
             if (broadcast || i == focus) memcpy(keys, shared, sizeof keys);
             if (pad_each && i < MAX_PADS && pads[i]) pad_state(pads[i], keys);
             uint16_t mask = 0;
-            for (int k = 0; k < 10; k++) if (keys[k]) mask |= (uint16_t)(1u << k);
+            for (int k = 0; k < MACHINE_KEYS; k++) if (keys[k]) mask |= (uint16_t)(1u << k);
             games[i]->human_keys = mask;
+            games[i]->human_touch = (Touch){-1, -1};
+            int mx, my;
+            SDL_Rect r = games[i]->rect;
+            if (i == focus && machine_is_ds(&games[i]->g) && !screen_ready(&ss) && SDL_GetMouseFocus() == win &&
+                (SDL_GetMouseState(&mx, &my) & SDL_BUTTON_LMASK) && r.w > 0 && r.h > 0) { /* 아래 화면을 마우스로 터치 */
+                int x = (mx * out_w / (win_cw ? win_cw : 1) - r.x) * DS_W / r.w;
+                int y = (my * out_h / (win_ch ? win_ch : 1) - r.y) * DS_H / r.h - DS_SCREEN_H;
+                if (x >= 0 && x < DS_W && y >= 0 && y < DS_SCREEN_H) games[i]->human_touch = (Touch){x, y};
+            }
         }
 
         /* 모든 게임을 각자 스레드에서 한 프레임(빨리감기면 여러 프레임)씩 진행 */
@@ -867,7 +896,7 @@ int main(int argc, char **argv) {
             if (t >= next_clip) { /* 하이라이트용 화면: 실제 시간으로 초당 30장 */
                 next_clip = (t - next_clip > freq ? t : next_clip) + freq / CLIP_FPS;
                 for (int i = 0; i < ngames; i++)
-                    if (!all_paused && !games[i]->paused) clip_add(games[i]->clip, games[i]->g.framebuffer);
+                    if (!all_paused && !games[i]->paused) { int w, h; clip_add(games[i]->clip, machine_screen(&games[i]->g, &w, &h)); }
             }
             int before = 0, after = 0;
             for (int i = 0; i < ngames; i++) before += ai_link_connected(games[i]->ai);
@@ -912,7 +941,9 @@ int main(int argc, char **argv) {
                     SDL_SetRenderDrawColor(ren, 255, 210, 0, 255);
                     SDL_RenderFillRect(ren, &b);
                 }
-                SDL_UpdateTexture(games[i]->tex, NULL, games[i]->g.framebuffer, SCREEN_W * 4);
+                int gw, gh;
+                const uint32_t *fb = machine_screen(&games[i]->g, &gw, &gh);
+                SDL_UpdateTexture(games[i]->tex, NULL, fb, gw * 4);
                 SDL_RenderCopy(ren, games[i]->tex, NULL, &r);
                 if (captions) draw_band(ren, games[i], i, ai_link_connected(games[i]->ai));
                 if (all_paused || games[i]->paused) { /* 정지한 화면은 어둡게 */
@@ -957,7 +988,8 @@ int main(int argc, char **argv) {
         clip_free(gm->clip);
         SDL_DestroyTexture(gm->tex);
         if (gm->band_tex) SDL_DestroyTexture(gm->band_tex);
-        free(gm->g.rom);
+        machine_close(&gm->g);
+        free(gm->saved_copy);
         free(gm);
     }
     for (int i = 0; i < MAX_PADS; i++)

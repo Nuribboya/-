@@ -1,0 +1,50 @@
+# DS 도 되는 에뮬레이터 (gbaemu-ds): 우리 창과 AI 연결 + melonDS 엔진.
+#   git clone https://github.com/melonDS-emu/melonDS        (따로 받는다. 이 저장소에는 넣지 않고, 소스를 고치지 않는다)
+#   cmake -S ds -B build-ds -DMELONDS=/경로/melonDS && cmake --build build-ds -j4
+# melonDS 는 GPLv3 이므로 이렇게 만든 실행 파일도 GPLv3 을 따른다 (나눠 줄 때는 이 저장소의 소스도 함께 밝힌다).
+cmake_minimum_required(VERSION 3.16)
+project(gbaemu_ds C CXX)
+set(MELONDS "" CACHE PATH "melonDS 소스 폴더")
+if(NOT EXISTS "${MELONDS}/src/NDS.h")
+  message(FATAL_ERROR "-DMELONDS=<melonDS 소스 폴더> 를 지정하세요")
+endif()
+if(NOT CMAKE_BUILD_TYPE)
+  set(CMAKE_BUILD_TYPE Release)
+endif()
+list(APPEND CMAKE_MODULE_PATH "${MELONDS}/cmake")
+set(CMAKE_POSITION_INDEPENDENT_CODE ON)
+set(ARCHITECTURE x86_64)
+set(ENABLE_JIT ON)
+add_definitions(-DARCHITECTURE_x86_64=1)
+if(WIN32)
+  add_definitions(-DWIN32_LEAN_AND_MEAN -DNOMINMAX -D__WIN32__)
+endif()
+if(MINGW)
+  # 엔진은 onecore (윈도우 함수 묶음) 를 링크하는데 우분투의 mingw 에는 그 이름이 없다. 새 윈도우 함수는 엔진이 실행 중에 찾고
+  # 나머지는 kernel32 에 있으므로 빈 묶음으로 채운다
+  file(WRITE "${CMAKE_BINARY_DIR}/empty/empty.c" "int gbaemu_onecore_stub;\n")
+  add_library(onecore STATIC "${CMAKE_BINARY_DIR}/empty/empty.c")
+endif()
+add_subdirectory("${MELONDS}/src" melonds)
+
+set(SRC "${CMAKE_CURRENT_SOURCE_DIR}/../src")
+set(CORE ${SRC}/cpu.c ${SRC}/bus.c ${SRC}/ppu.c ${SRC}/bios_hle.c ${SRC}/png.c ${SRC}/machine.c ${SRC}/ds_core.cpp)
+find_package(Threads REQUIRED)
+
+add_executable(dsbench ${SRC}/../tests/dsbench.c ${CORE})
+target_compile_definitions(dsbench PRIVATE WITH_DS)
+target_include_directories(dsbench PRIVATE ${SRC})
+target_link_libraries(dsbench PRIVATE core Threads::Threads m)
+if(WIN32)
+  target_link_libraries(dsbench PRIVATE winmm)
+endif()
+
+find_package(SDL2 REQUIRED)
+add_executable(gbaemu-ds ${SRC}/sdl_main.c ${SRC}/ai_link.c ${SRC}/clip.c ${SRC}/screen.c ${SRC}/feed.c ${SRC}/sound.c ${CORE})
+target_compile_definitions(gbaemu-ds PRIVATE WITH_DS)
+target_link_libraries(gbaemu-ds PRIVATE core Threads::Threads m)
+if(WIN32)
+  target_link_libraries(gbaemu-ds PRIVATE SDL2::SDL2main SDL2::SDL2-static ws2_32)   # exe 하나로 돌게
+elseif(TARGET SDL2::SDL2)
+  target_link_libraries(gbaemu-ds PRIVATE SDL2::SDL2)
+endif()

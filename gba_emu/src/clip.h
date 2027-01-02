@@ -13,7 +13,7 @@
 #define CLIP_MAX_BYTES (48u << 20)
 
 typedef struct Clip Clip;
-Clip *clip_new(void);
+Clip *clip_new(int w, int h);
 void clip_free(Clip *c);
 void clip_add(Clip *c, const uint32_t *framebuffer);
 /* 최근 seconds 초를 path 에 쓴다. 쓴 장수 (실패하면 -1) */

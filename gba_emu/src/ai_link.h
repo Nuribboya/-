@@ -2,10 +2,11 @@
  * 한 줄 명령 규칙으로 버튼 입력/메모리 읽기/스크린샷/상태 저장을 받는다.
  *
  *   PING                         -> PONG
- *   CODE                         -> OK AGB-XXXX   (ROM 헤더의 게임 코드)
+ *   CODE                         -> OK AGB-XXXX   (ROM 헤더의 게임 코드. DS 는 NTR-XXXX)
  *   READ <hex주소> <길이>         -> OK <hex데이터>
  *   SHOT <파일경로>               -> OK            (PNG 저장)
  *   PRESS <키+키> <누름> <대기>   -> OK            (프레임 단위, 끝난 뒤 응답)
+ *   TOUCH <x> <y> <누름> <대기>   -> OK            (DS 아래 화면 256 x 192, 끝난 뒤 응답)
  *   WAIT <프레임>                 -> OK
  *   SAVE <슬롯> / LOAD <슬롯>     -> OK
  *   CLIP <초> <파일경로>          -> OK <장수>     (지나간 N 초의 화면을 저장, clip.h)
@@ -19,13 +20,15 @@
 #ifndef AI_LINK_H
 #define AI_LINK_H
 
-#include "gba.h"
+#include "machine.h"
 #include "clip.h"
 
 /* 게임 스레드가 프레임마다 읽는 AI 입력 (PRESS/WAIT 진행 상태) */
 typedef struct {
     uint16_t mask;     /* 누르고 있을 키 비트 (KEY_A = bit0 ...) */
     int hold, wait;    /* 남은 누름/대기 프레임 */
+    bool touching;     /* 누르는 동안 (x, y) 를 터치 (DS 아래 화면) */
+    int x, y;
     bool active;       /* 진행 중 */
     bool finished;     /* 방금 끝남 -> 메인 스레드가 OK 응답 */
 } AiInput;
@@ -59,6 +62,6 @@ bool ai_link_connected(AiLink *l);
 void ai_link_poll(AiLink *l, GBA *g, AiInput *in, AiCaption *cap, const Clip *clip, const char *state_base);
 
 /* 게임 스레드에서 프레임마다: 이번 프레임에 AI 가 누를 키 마스크를 돌려주고 카운터를 진행 */
-uint16_t ai_input_frame(AiInput *in);
+uint16_t ai_input_frame(AiInput *in, Touch *touch);
 
 #endif

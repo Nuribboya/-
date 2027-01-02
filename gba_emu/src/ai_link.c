@@ -17,7 +17,7 @@ struct AiLink {
 static AiMeter g_meter;
 AiMeter *ai_meter(void) { return &g_meter; }
 
-static const char *key_names[] = {"A", "B", "SELECT", "START", "RIGHT", "LEFT", "UP", "DOWN", "R", "L"};
+static const char *key_names[] = {"A", "B", "SELECT", "START", "RIGHT", "LEFT", "UP", "DOWN", "R", "L", "X", "Y"};
 
 AiLink *ai_link_open(int port) {
     sock_t s = listen_local(port);
@@ -53,13 +53,13 @@ static void drop_client(AiLink *l, AiInput *in) {
     printf("[AI:%d] 연결 끊김\n", l->port);
 }
 
-static bool parse_keys(const char *spec, uint16_t *mask) {
+static bool parse_keys(const char *spec, int nkeys, uint16_t *mask) {
     *mask = 0;
     char tmp[64];
     snprintf(tmp, sizeof tmp, "%s", spec);
     for (char *tok = strtok(tmp, "+"); tok; tok = strtok(NULL, "+")) {
         int k = -1;
-        for (int i = 0; i < 10; i++)
+        for (int i = 0; i < nkeys; i++)
             if (!strcmp(tok, key_names[i])) k = i;
         if (k < 0) return false;
         *mask |= (uint16_t)(1u << k);
@@ -125,8 +125,8 @@ static void handle(AiLink *l, GBA *g, AiInput *in, AiCaption *cap, const Clip *c
         return;
     }
     if (!strcmp(cmd, "CODE")) {
-        char out[16] = "OK AGB-";
-        for (int i = 0; i < 4; i++) out[7 + i] = (0xAC + i < (int)g->rom_size) ? (char)g->rom[0xAC + i] : '?';
+        char out[24] = "OK ";
+        machine_code(g, out + 3);
         reply(l, out);
         return;
     }
@@ -137,7 +137,7 @@ static void handle(AiLink *l, GBA *g, AiInput *in, AiCaption *cap, const Clip *c
         strcpy(out, "OK ");
         static const char hx[] = "0123456789abcdef";
         for (unsigned i = 0; i < len; i++) {
-            uint8_t b = bus_read8(g, addr + i);
+            uint8_t b = machine_read8(g, addr + i);
             out[3 + i * 2] = hx[b >> 4];
             out[4 + i * 2] = hx[b & 15];
         }
@@ -148,7 +148,9 @@ static void handle(AiLink *l, GBA *g, AiInput *in, AiCaption *cap, const Clip *c
     }
     if (!strcmp(cmd, "SHOT")) {
         if (!*rest) { reply(l, "ERR usage: SHOT <path>"); return; }
-        reply(l, png_write_rgb(rest, g->framebuffer, SCREEN_W, SCREEN_H) ? "OK" : "ERR cannot write png");
+        int w, h;
+        const uint32_t *fb = machine_screen(g, &w, &h);
+        reply(l, png_write_rgb(rest, fb, w, h) ? "OK" : "ERR cannot write png");
         return;
     }
     if (!strcmp(cmd, "CLIP")) {
@@ -165,15 +167,26 @@ static void handle(AiLink *l, GBA *g, AiInput *in, AiCaption *cap, const Clip *c
         uint16_t mask;
         if (sscanf(rest, "%63s %d %d", a1, &hold, &wait) != 3) { reply(l, "ERR usage: PRESS <KEY+KEY> <hold> <wait>"); return; }
         for (char *p = a1; *p; p++) if (*p >= 'a' && *p <= 'z') *p -= 32;
-        if (!parse_keys(a1, &mask)) { reply(l, "ERR unknown key"); return; }
-        *in = (AiInput){mask, hold < 0 ? 0 : hold, wait < 0 ? 0 : wait, true, false};
+        if (!parse_keys(a1, machine_is_ds(g) ? MACHINE_KEYS : KEY_L + 1, &mask)) { reply(l, "ERR unknown key"); return; }
+        *in = (AiInput){.mask = mask, .hold = hold < 0 ? 0 : hold, .wait = wait < 0 ? 0 : wait, .active = true};
+        l->pending = true;
+        return;
+    }
+    if (!strcmp(cmd, "TOUCH")) {
+        int x, y, hold, wait;
+        if (!machine_is_ds(g)) { reply(l, "ERR no touch screen"); return; }
+        if (sscanf(rest, "%d %d %d %d", &x, &y, &hold, &wait) != 4 || x < 0 || x >= DS_W || y < 0 || y >= DS_SCREEN_H) {
+            reply(l, "ERR usage: TOUCH <x 0-255> <y 0-191> <hold> <wait>");
+            return;
+        }
+        *in = (AiInput){.hold = hold < 0 ? 0 : hold, .wait = wait < 0 ? 0 : wait, .touching = true, .x = x, .y = y, .active = true};
         l->pending = true;
         return;
     }
     if (!strcmp(cmd, "WAIT")) {
         int wait;
         if (sscanf(rest, "%d", &wait) != 1) { reply(l, "ERR usage: WAIT <frames>"); return; }
-        *in = (AiInput){0, 0, wait < 0 ? 0 : wait, true, false};
+        *in = (AiInput){.wait = wait < 0 ? 0 : wait, .active = true};
         l->pending = true;
         return;
     }
@@ -181,7 +194,7 @@ static void handle(AiLink *l, GBA *g, AiInput *in, AiCaption *cap, const Clip *c
         int slot = atoi(rest);
         char path[1200];
         snprintf(path, sizeof path, "%s.slot%d.state", state_base, slot);
-        bool ok = cmd[0] == 'S' ? gba_save_state_file(g, path) : gba_load_state_file(g, path);
+        bool ok = cmd[0] == 'S' ? machine_save_state_file(g, path) : machine_load_state_file(g, path);
         reply(l, ok ? "OK" : "ERR state file");
         return;
     }
@@ -225,10 +238,15 @@ void ai_link_poll(AiLink *l, GBA *g, AiInput *in, AiCaption *cap, const Clip *cl
     }
 }
 
-uint16_t ai_input_frame(AiInput *in) {
+uint16_t ai_input_frame(AiInput *in, Touch *touch) {
+    *touch = (Touch){-1, -1};
     if (!in->active) return 0;
     uint16_t keys = 0;
-    if (in->hold > 0) { keys = in->mask; in->hold--; }
+    if (in->hold > 0) {
+        keys = in->mask;
+        if (in->touching) *touch = (Touch){in->x, in->y};
+        in->hold--;
+    }
     else if (in->wait > 0) in->wait--;
     if (in->hold == 0 && in->wait == 0) { in->active = false; in->finished = true; }
     return keys;

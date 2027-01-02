@@ -1,5 +1,6 @@
 /* 게임 화면 나눠 주기 (feed.h 참고) */
 #include "feed.h"
+#include "machine.h"
 
 #include <ctype.h>
 #include <stdio.h>
@@ -99,7 +100,18 @@ static void put(uint8_t *p, uint32_t v, int bytes) {
 
 static void take_pictures(const ScreenState *st, int n) {
     for (int g = 0; g < n; g++) {
-        const uint32_t *fb = st->gba[g]->framebuffer;
+        int w, h;
+        const uint32_t *fb = machine_screen(st->gba[g], &w, &h);
+        if (w != SCREEN_W) { /* DS: 위 화면을 줄여 가운데에 (페이지는 240 x 160 만 안다) */
+            const int pw = SCREEN_H * DS_W / DS_SCREEN_H, left = (SCREEN_W - pw) / 2;
+            memset(pic[g], 0, PIC_BYTES);
+            for (int y = 0; y < SCREEN_H; y++)
+                for (int x = 0; x < pw; x++) {
+                    uint32_t c = fb[(y * DS_SCREEN_H / SCREEN_H) * w + x * DS_W / pw];
+                    pic[g][y * SCREEN_W + left + x] = (uint16_t)(((c >> 9) & 0x7C00) | ((c >> 6) & 0x03E0) | ((c >> 3) & 0x001F));
+                }
+            continue;
+        }
         for (int i = 0; i < POINTS; i++)
             pic[g][i] = (uint16_t)(((fb[i] >> 9) & 0x7C00) | ((fb[i] >> 6) & 0x03E0) | ((fb[i] >> 3) & 0x001F));
     }

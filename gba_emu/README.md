@@ -17,6 +17,17 @@ C로 처음부터 만든 게임보이 어드밴스(GBA) 에뮬레이터입니다
 
 **아직 없는 것:** 소리, EEPROM 세이브, 모자이크 효과, 정밀한 메모리 대기 시간.
 
+## DS 엔진 (시험 중)
+
+`.nds` 도 같은 창, 같은 AI 명령, 같은 방송 화면으로 돌리는 별도 프로그램 `gbaemu-ds` 를 만들 수 있다. 엔진은
+[melonDS](https://github.com/melonDS-emu/melonDS) (GPLv3) 를 **고치지 않고** 링크한다. 이 저장소에는 melonDS 소스가 없고, 만드는 법은
+`ds/CMakeLists.txt` 에 있다. 이렇게 만든 실행 파일은 GPLv3 을 따른다. `make` 로 만드는 `gbaemu` 에는 DS 부분이 들어가지 않는다.
+
+- 화면은 위아래를 붙인 256 x 384 한 장. X, Y 키는 D, F. 아래 화면은 마우스로 누른다 (예전 화면에서)
+- AI 명령은 그대로이고 `TOUCH x y 누름 대기` 와 X, Y 가 더 있다
+- 아직 없는 것: DS 게임 소리, 두 화면을 나눠 놓는 방송 화면 배치
+- 속도 재기: `dsbench 게임.nds 4 15`
+
 ## 정확도 검사
 
 공개 테스트 롬 모음 [jsmolka/gba-tests](https://github.com/jsmolka/gba-tests) 9개를 모두 통과합니다
