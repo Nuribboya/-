@@ -346,7 +346,7 @@ class Agent(WalkMixin, CavesMixin, FightMixin, BattleMixin, ItemsMixin, MovesMix
     def _speed_note(self) -> str:
         """피드백용: 글자 속도 (에메랄드는 2 = 빠름 으로 맞춘다: agent_hoenn._fast_text)"""
         try:
-            return f" | text speed {self._text_speed()}" if R.name == "emerald" else ""
+            return f" | text speed {self._text_speed()}, battle scene {'off' if self._scene_off() else 'on'}" if R.name == "emerald" else ""
         except Exception:
             return ""
 

@@ -52,6 +52,8 @@ class HoennMixin(RoomsMixin, TutorMixin):
             return ""
         if fast := self._fast_text(st):
             return fast
+        if scene := self._battle_scene(st):
+            return scene
         if st.map_name == "LittlerootTown_ProfessorBirchsLab" and st.story.get("lab") != 2 and self._held():
             # 피드백(game1/4): 도감과 몬스터볼을 받는 긴 대사를 한 번에 A 하나씩 (한 번 생각에 14초) 넘겼다
             ok = self._read_on(120)
@@ -97,17 +99,18 @@ class HoennMixin(RoomsMixin, TutorMixin):
         """글자 속도 0 느림, 1 보통, 2 빠름 (pret struct SaveBlock2 +0x14 의 아래 3비트)"""
         return self.mem.u8(self.mem.u32(R.SAVE_BLOCK2_PTR) + 0x14) & 7
 
-    def _option_speed(self) -> int | None:
-        """설정 화면에서 지금 골라 둔 글자 속도 (화면이 아니면 None). gTasks 의 data[1]"""
-        raw = self.mem.r.read(R.TASKS, 0x28 * 16)
-        return next((int.from_bytes(raw[k + 10:k + 12], "little") for k in range(0, len(raw), 0x28)
-                     if raw[k + 4] and int.from_bytes(raw[k:k + 4], "little") & ~1 == R.TASK_OPTIONS), None)
+    def _scene_off(self) -> bool:
+        """배틀 연출이 꺼져 있는지 (optionsBattleSceneOff: 글자 속도 3, 창 무늬 5, 소리 1, 배틀 방식 1 비트 다음)"""
+        return bool(self.mem.u8(self.mem.u32(R.SAVE_BLOCK2_PTR) + 0x15) & 4)
 
-    def _fast_text(self, st) -> str:
-        """새 게임이면 글자 속도를 '빠름' 으로 (START -> OPTION -> TEXT SPEED). 사용자: 2회차. 배틀 장면은 그대로 둔다 (방송)"""
-        if st.map_name == TRUCK or st.story.get("intro", 0) < 4 or self._locked() or self._text_speed() == 2 or self._spent("text speed", 3):
-            return ""
-        self._count("text speed")
+    def _option_data(self) -> tuple:
+        """설정 화면의 (고른 줄, 글자 속도, 배틀 연출 끔). 화면이 아니면 (). gTasks 의 data[0..2]"""
+        raw = self.mem.r.read(R.TASKS, 0x28 * 16)
+        return next((tuple(int.from_bytes(raw[k + n:k + n + 2], "little") for n in (8, 10, 12)) for k in range(0, len(raw), 0x28)
+                     if raw[k + 4] and int.from_bytes(raw[k:k + 4], "little") & ~1 == R.TASK_OPTIONS), ())
+
+    def _set_option(self, line: int, want: int) -> None:
+        """START -> OPTION 에서 line 번째 줄 (0 글자 속도, 1 배틀 연출) 을 want 로 맞추고 나온다"""
         self._tap("START", 40)
         menu = self.mem.r.read(R.START_MENU_LIST, 10)
         row = menu[1:1 + menu[0]].find(OPTION) if menu[0] <= 9 else -1
@@ -117,15 +120,43 @@ class HoennMixin(RoomsMixin, TutorMixin):
             self._tap("DOWN" if at < row else "UP", 10)
         if row >= 0:
             self._tap("A", 60)
-        for _ in range(10):
-            if (now := self._option_speed()) == 2:
-                break
-            if now is None:
+        for _ in range(12):
+            if not (now := self._option_data()):
                 self.bridge.wait(20)
+            elif now[line + 1] == want:
+                break
             else:
-                self._tap("RIGHT", 12)
-        self._press_while_not(lambda: not self._locked() and self._option_speed() is None, ("B",), 8, 60)      # B = 저장하고 나간다
+                self._tap("RIGHT" if now[0] == line else "DOWN" if now[0] < line else "UP", 12)
+        self._press_while_not(lambda: not self._locked() and not self._option_data(), ("B",), 8, 60)      # B = 저장하고 나간다
+
+    def _fast_text(self, st) -> str:
+        """새 게임이면 글자 속도를 '빠름' 으로 (START -> OPTION -> TEXT SPEED). 사용자: 2회차"""
+        if st.map_name == TRUCK or st.story.get("intro", 0) < 4 or self._locked() or self._text_speed() == 2 or self._spent("text speed", 3):
+            return ""
+        self._count("text speed")
+        self._set_option(0, 2)
         return "set the TEXT SPEED to FAST" if self._text_speed() == 2 else ""
+
+    def _battle_scene(self, st) -> str:
+        """사용자 (3회차): 레벨 노가다를 할 때만 배틀 연출을 끈다. 훈련 자리에 서면 끄고, 그 훈련이 끝나면 (보스에게 가기 전에) 다시 켠다.
+        사천왕 방처럼 되돌아갈 수 없는 곳에서는 늘 켠다"""
+        from . import entry_plan
+        from .bossbook import in_league
+        try:
+            if not entry_plan.small() or self._locked() or self._spent("battle scene", 3):
+                return ""
+            spot = entry_plan.drill(st, self._stage_key(st))
+            off, here = self._scene_off(), bool(spot) and st.map_name == spot[0]
+            want = off if spot and not here and not in_league(st.map_name) else here
+            if off == want:
+                return ""
+            self._set_option(1, int(want))
+            if self._scene_off() != want:
+                self._count("battle scene")
+                return ""
+            return f"turned the battle animations {'OFF for the training' if want else 'ON again'}"
+        except Exception:
+            return ""
 
     def _pokenav_key(self) -> str:
         """포켓내비 수업에서 지금 누를 키. 대사는 A"""

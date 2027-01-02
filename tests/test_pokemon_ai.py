@@ -10478,7 +10478,7 @@ from types import SimpleNamespace as N
 from pokemon_ai import agent
 from pokemon_ai.rom import R
 def game(menu, speed=1, cursor=0, dead=False):
-    g = dict(where="field", speed=speed, pick=speed, cur=cursor, keys=[])
+    g = dict(where="field", speed=speed, pick=[speed, 0], scene=0, line=0, cur=cursor, keys=[])
     def press(key, hold=6, wait=30):
         g["keys"].append(key)
         if dead: return
@@ -10486,15 +10486,16 @@ def game(menu, speed=1, cursor=0, dead=False):
         elif g["where"] == "menu":
             if key in ("UP", "DOWN"): g["cur"] = (g["cur"] + (1 if key == "DOWN" else -1)) % len(menu)
             elif key == "B": g["where"] = "field"
-            elif key == "A": g["where"], g["pick"] = {6: "options"}.get(menu[g["cur"]], "wrong"), g["speed"]
+            elif key == "A": g["where"], g["pick"] = {6: "options"}.get(menu[g["cur"]], "wrong"), [g["speed"], g["scene"]]; g["line"] = 0
         elif g["where"] == "options":
-            if key == "RIGHT": g["pick"] = (g["pick"] + 1) % 3
-            elif key == "B": g["where"], g["speed"] = "menu", g["pick"]
+            if key == "RIGHT": g["pick"][g["line"]] = (g["pick"][g["line"]] + 1) % (3, 2)[g["line"]]
+            elif key == "DOWN": g["line"] += 1
+            elif key == "B": g["where"], (g["speed"], g["scene"]) = "menu", g["pick"]
     def read(at, n):
         if at == R.START_MENU_LIST: return bytes([len(menu), *menu]).ljust(n, b"\\0")[:n]
-        task = bytes(0x28) + (R.TASK_OPTIONS | 1).to_bytes(4, "little") + bytes([g["where"] == "options", 0, 0, 0, 0, 0, g["pick"], 0])
+        task = bytes(0x28) + (R.TASK_OPTIONS | 1).to_bytes(4, "little") + bytes([g["where"] == "options", 0, 0, 0, g["line"], 0, g["pick"][0], 0, g["pick"][1], 0])
         return task.ljust(n, b"\\0")
-    u8 = lambda at: {R.FIELD_LOCKED: g["where"] != "field", R.START_MENU_CURSOR: g["cur"], 0x02000014: g["speed"] | 0xA8}[at]
+    u8 = lambda at: {R.FIELD_LOCKED: g["where"] != "field", R.START_MENU_CURSOR: g["cur"], 0x02000014: g["speed"] | 0xA8, 0x02000015: g["scene"] * 4 | 3}[at]
     a = object.__new__(agent.Agent)
     a.bridge, a.mem = N(press=press, wait=lambda n: None), N(u8=u8, u32=lambda at: 0x02000000, r=N(read=read))
     return a, g
@@ -10506,8 +10507,18 @@ a, g = game([2, 4, 5, 6, 7])
 print([a._fast_text(st("InsideOfTruck")), a._fast_text(st(intro=2))], g["keys"])
 a, g = game([2, 4, 5, 6, 7], dead=True)
 print([a._fast_text(st()) for _ in range(5)], g["keys"].count("START"))
+# 배틀 연출: 훈련 자리에서만 끄고, 회복하러 간 동안은 그대로, 훈련이 끝나거나 사천왕의 방이면 켠다
+from pokemon_ai import entry_plan
+entry_plan.small = lambda: True; spot = [("VictoryRoad_1F", ())]; entry_plan.drill = lambda s, k: spot[0]
+a, g = game([2, 4, 5, 6, 7], 2); a._stage_key = lambda s: "league"
+def at(where): return a._battle_scene(st(where)), g["scene"], g["speed"], g["where"]
+print(at("Route128")); print(at("VictoryRoad_1F")); print(at("VictoryRoad_1F")); print(at("EverGrandeCity_PokemonCenter_1F"))
+spot[0] = (); print(at("EverGrandeCity_PokemonLeague_1F")); print(at("EverGrandeCity_SidneysRoom"))
+g["scene"] = 1; spot[0] = ("VictoryRoad_1F", ()); print(at("EverGrandeCity_SidneysRoom"))
 """.replace("\\\\", "\\"))
-    assert out == ["set the TEXT SPEED to FAST 2 field True 1"] * 3 + ["['', ''] []", "['', '', '', '', ''] 3"], out
+    assert out[5:] == [str(x) for x in (('', 0, 2, 'field'), ('turned the battle animations OFF for the training', 1, 2, 'field'), ('', 1, 2, 'field'), ('', 1, 2, 'field'),
+                                        ('turned the battle animations ON again', 0, 2, 'field'), ('', 0, 2, 'field'), ('turned the battle animations ON again', 0, 2, 'field'))], out[5:]
+    assert out[:5] == ["set the TEXT SPEED to FAST 2 field True 1"] * 3 + ["['', ''] []", "['', '', '', '', ''] 3"], out
 
 
 def test_emerald_heals_before_the_first_rival():
@@ -10520,9 +10531,9 @@ def line(where, hp):
            story={**{k: 0 for k in s.STORY_FLAGS}, "starter": 1}, in_battle=False, in_intro=False, bag={}, money=3000, nearby=[], puzzle={}, heal_map="OldaleTown")
     return "hurt" in s.now_line("rival103", st)
 print(line("Route103", 16), line("Route103", 17), line("OldaleTown", 19), line("OldaleTown_PokemonCenter_1F", 19), line("OldaleTown", 20), line("Route101", 17))
-a = object.__new__(agent.Agent); a._text_speed = lambda: 2; print(a._speed_note()); del a._text_speed; print(repr(a._speed_note()))
+a = object.__new__(agent.Agent); a._text_speed = lambda: 2; a._scene_off = lambda: False; print(a._speed_note()); del a._text_speed; print(repr(a._speed_note()))
 """)
-    assert out == ["True False True True False False", " | text speed 2", "''"], out
+    assert out == ["True False True True False False", " | text speed 2, battle scene on", "''"], out
 
 
 def test_emerald_goes_to_the_person_nearest_the_written_place():
