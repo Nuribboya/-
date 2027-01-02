@@ -16411,6 +16411,19 @@ print(go(mon(LINES[F["AGGRON"]][0], 28, 33), mon(marill[0], 8, 57)) == "")
     assert out == [line, line, "True"], out
 
 
+def test_the_manectric_and_aron_team_goes_to_winona_at_36_and_29():
+    """피드백 1/2 17:21 (game3): 대짱이 36, 가보리 29, 썬더볼트 29 로 모의전 92% 인데 38 까지 더 키우려 했다. 게임4 (대짱이 + 파비코) 의 기준은 그대로"""
+    out = _as_emerald(HOENN_TEAM + """
+entry_plan.WANT = entry_plan.SMALL[3]
+def low(*lv):
+    return [m.species for m in entry_plan.low(st("Route120", x=29, y=7, party=[mon(n, l, 90, 90, 33) for n, l in zip(("ARON", "SWAMPERT", "MANECTRIC"), lv)]), "winona")]
+print(low(29, 36, 29), low(28, 36, 29), low(29, 35, 29))
+entry_plan.WANT = entry_plan.SMALL[4]
+print([m.species for m in entry_plan.low(st("Route120", x=29, y=7, party=[mon("ARON", 30, 90, 90, 33), mon("SWAMPERT", 36, 90, 90, 33), mon("SWABLU", 27, 90, 90, 33)]), "winona")])
+""")
+    assert out == ["[] ['ARON'] ['SWAMPERT']", "['SWAMPERT']"], out
+
+
 def test_the_potions_for_winona_are_not_used_in_the_training_beside_the_city():
     """피드백 1/2 16:41 (game4): 검방울시티 옆에서 훈련하며 HYPER POTION 다섯 개를 모두 썼다. 센터로 걸어가고, 돈이 $10781 이어도 센 약을 산다"""
     out = _as_emerald(HOENN_TEAM + """
