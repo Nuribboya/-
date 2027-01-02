@@ -94,6 +94,10 @@ FLOORS_FOR = {("roxanne", F["BLAZIKEN"]): 13, ("roxanne", F["SWAMPERT"]): 12, ("
               # 아지트의 셋 중 둘은 꼬마돌과 데구리라 전기가 안 통한다 (피드백 09:32: 썬더볼트가 두 판에서 기절): 121번도로에서 키운다
               # 파비코도 바위 기술에 약해 한 시간 반 동안 그대로였다 (피드백 10:02 game4)
               ("groudon", F["MANECTRIC"]): 0, ("groudon", F["ALTARIA"]): 0,
+              # 피드백 1/2 17:31 (game4): 가보리 혼자 31 에서 37 까지 키우려 했다. 마적 내다보기 모의전 (24판, 약 6~14개): 대짱이 40 + 가보리 31 과
+              # 대짱이 37 + 썬더볼트 30 + 가보리 30, 번치코 46 + 둘 32 모두 100%. 나무돌이 팀은 셋 다 35 81%, 나무킹 36 + 둘 36 100%
+              ("groudon", F["AGGRON"]): 30, ("groudon", F["FLYGON"]): 30,
+              ("groudon", F["SCEPTILE"], 1): 36, ("groudon", F["HARIYAMA"], 1): 36, ("groudon", F["AGGRON"], 1): 36,
               ("tate", F["SCEPTILE"]): 45, ("tate", F["ALTARIA"]): 37, ("tate", F["SWAMPERT"]): 46, ("tate", F["BLAZIKEN"]): 49, ("tate", F["FLYGON"]): 46, ("tate", F["MANECTRIC"]): 44,
               # 아단 모의전 (1:1, 200판, 상대의 기술 선택은 pret battle_ai_scripts.s 그대로). 킹드라가 잠자기로 오래 버텨서 레벨보다 약의 개수가 정한다.
               # 피드백 17:13: 하늘기둥에서 40분에 8~16번 싸우며 (센터가 멀다) 두 마리씩 더 키우고 있었는데, 그때 레벨로도 HYPER POTION 16개면

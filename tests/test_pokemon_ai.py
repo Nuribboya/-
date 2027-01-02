@@ -16278,6 +16278,7 @@ def test_emerald_the_helper_stays_in_against_flannery_and_burns_are_healed():
     out = _as_emerald("""
 from types import SimpleNamespace as N
 from pokemon_ai import story_emerald as s, entry_plan as p, entry_emerald as e, puzzles_emerald as z, agent
+e.FLOORS_FOR.update({k: 37 for k in e.FLOORS_FOR if k[0] == "groudon" and e.FLOORS_FOR[k]})      # 훈련의 움직임을 보는 시험: 기준은 37 로 고정
 from pokemon_ai.gamedata import MOVES
 def mon(sp, lv, ids, hp=60, status="", types=("NORMAL",)): return N(species=sp, species_id=e._ID[sp], level=lv, hp=hp, max_hp=60, status=status, ability=0, types=types, moves=[N(id=i, name=MOVES[i][0], type=MOVES[i][1], power=MOVES[i][2], pp=20) for i in ids])
 p.WANT, p.SUPPORT_NOW = e.PLANS[1], {e.F["AZUMARILL"]}
@@ -16409,6 +16410,18 @@ print(go(mon(LINES[F["AGGRON"]][0], 28, 33), mon(marill[0], 8, 57)) == "")
 """)
     line = "('SURF', 1, None) ('SURF', 0, 'WATER GUN') True True ('SURF', 0, 'WATER GUN')"
     assert out == [line, line, "True"], out
+
+
+def test_maxie_does_not_need_every_pokemon_at_37():
+    """피드백 1/2 17:31 (game4): 대짱이 40 + 가보리 31 로 모의전 100% 인데 가보리를 37 까지 키우려 했다. 나무킹 팀만 셋 다 36"""
+    out = _as_emerald(HOENN_TEAM + """
+def low(team, *who):
+    entry_plan.WANT = entry_plan.SMALL[team]
+    return [m.species for m in entry_plan.low(st("MagmaHideout_1F", x=10, y=32, party=[mon(n, l, 90, 90, 33) for n, l in who]), "groudon")]
+print(low(4, ("ARON", 31), ("SWAMPERT", 40), ("SWABLU", 30)), low(3, ("ARON", 30), ("SWAMPERT", 37), ("MANECTRIC", 30)), low(2, ("BLAZIKEN", 46), ("TRAPINCH", 32), ("MANECTRIC", 32)))
+print(low(1, ("LAIRON", 35), ("GROVYLE", 36), ("HARIYAMA", 35)))
+""")
+    assert out == ["[] [] []", "['LAIRON', 'HARIYAMA']"], out
 
 
 def test_the_manectric_and_aron_team_goes_to_winona_at_36_and_29():
@@ -17239,6 +17252,7 @@ print(s.way(swim, {"LilycoveCity"}))
 def test_emerald_trains_all_three_before_tate_and_liza():
     """피드백 09:02: 대짱이 Lv43 에 나머지는 Lv28~31. 2:2 인 풍과 란은 하나만 세서는 못 이긴다 -> 아지트에서, 그다음 121번도로에서 키운다"""
     out = _as_emerald(HOENN_TEAM + """
+e.FLOORS_FOR.update({k: 37 for k in e.FLOORS_FOR if k[0] == "groudon" and e.FLOORS_FOR[k]})      # 훈련의 움직임을 보는 시험: 기준은 37 로 고정
 entry_plan.HUNTS.clear()
 def team(where, lead=43, rest=30, **kw):
     t = st(where, **kw)
@@ -17275,6 +17289,7 @@ print(a.go_and_act("JaggedPass"))
 def test_emerald_gets_and_uses_the_exp_share():
     """피드백 10:02 (game4): 한 시간 반 훈련에 대짱이만 올랐다. 데봉 사장의 학습장치를 가장 낮은 포켓몬이 지니고, 앞자리는 다른 포켓몬이"""
     out = _as_emerald(HOENN_TEAM + """
+e.FLOORS_FOR.update({k: 37 for k in e.FLOORS_FOR if k[0] == "groudon" and e.FLOORS_FOR[k]})      # 훈련의 움직임을 보는 시험: 기준은 37 로 고정
 del done["exp_share"]
 print(s.current(st("LavaridgeTown"))[1].key, "|", s.now_line("expshare", st("RustboroCity_DevonCorp_3F")))
 print(all(s.now_line("expshare", st(w)).startswith("go_to ") for w in ("MagmaHideout_1F", "MagmaHideout_3F_1R", "LavaridgeTown", "RustboroCity", "Route116")))
@@ -17354,6 +17369,7 @@ for w in ("SlateportCity", "MauvilleCity", "Route119", "Route121", "LilycoveCity
 def test_one_fainted_teammate_does_not_send_emerald_out_of_the_hideout():
     """피드백 11:38 (game2/3): 비브라바나 썬더볼트가 쓰러질 때마다 아지트에서 마을로 되돌아갔다"""
     out = _as_emerald(HOENN_TEAM + """
+e.FLOORS_FOR.update({k: 37 for k in e.FLOORS_FOR if k[0] == "groudon" and e.FLOORS_FOR[k]})      # 훈련의 움직임을 보는 시험: 기준은 37 로 고정
 entry_plan.WANT = e.PLANS[2]
 def hurt(where, top, vib, man, lv=38):
     m = st(where, party=[mon("BLAZIKEN", 46, top, 140, 317), mon("VIBRAVA", lv, vib, 98, 225), mon("MANECTRIC", 38, man, 112, 209)], story={**done, "petalburg_gym": 9, "jagged": 2})
@@ -17416,6 +17432,7 @@ print(seen, where, spot, "Matt" in line)
 
 def test_emerald_saves_pp_on_the_way_to_maxie():
     out = _as_emerald(HOENN_TEAM + """
+e.FLOORS_FOR.update({k: 37 for k in e.FLOORS_FOR if k[0] == "groudon" and e.FLOORS_FOR[k]})      # 훈련의 움직임을 보는 시험: 기준은 37 로 고정
 entry_plan.WANT = e.PLANS[2]
 foe = N(species="GEODUDE", species_id=74, level=29, hp=60, max_hp=60)
 def meet(where, lead, lv=39):
