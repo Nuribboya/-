@@ -229,9 +229,9 @@ def clearable(st) -> tuple:
 
 
 def current(st) -> tuple[int, Stage | None]:
-    """아직 안 끝난 첫 단계. 다 끝났으면 (len, None). 두 번 진 관장은 LATER 의 단계들 뒤로 미룬다"""
+    """아직 안 끝난 첫 단계. 다 끝났으면 (len, None). 두 번 진 관장 (나무돌이 팀은 처음부터) 은 LATER 의 단계들 뒤로 미룬다"""
     i, stage = next(((i, s) for i, s in enumerate(STAGES) if not s.done(st)), (len(STAGES), None))
-    if stage is not None and stage.key in LATER and _lost(stage) >= 2:
+    if stage is not None and stage.key in LATER and (_lost(stage) >= 2 or _put_off()):
         return next(((k, s) for k, s in enumerate(STAGES) if s.key in LATER[stage.key] and not s.done(st)), (i, stage))
     return i, stage
 
@@ -239,6 +239,12 @@ def current(st) -> tuple[int, Stage | None]:
 # 피드백 01:20 (game1): 은송에게 세 번 져 약도 돈도 떨어졌다 (약 없이 36/36/35 면 38%). 여섯째 배지는 항구까지의 이야기에 쓰지 않으니 (pret 의 스크립트에서
 # FLAG_BADGE06_GET 을 막는 데 쓰는 곳이 없다) 송화산과 아지트를 먼저 하며 레벨과 돈을 번다. 항구에서 바닷가 도시로 걸어가는 길이 검방울시티를 지난다
 LATER = {"winona": ("orb", "expshare", "groudon", "harbor")}
+
+
+def _put_off() -> bool:
+    """처음부터 미루는 팀: 나무돌이 팀. 피드백 1/2 16:14 (game1): 2회차에는 비행 타입에게 약한 이 팀이 은송 앞에서 5시간 (20:21 ~ 25:35) 을 훈련하고 지다가
+    결국 미뤘다. 실제처럼 오래 내다본 모의전: 30 + 33 + 30 25%, 키우는 기준 (32 + 34 + 34) 50%, 아지트를 다녀온 36 + 37 + 37 88%"""
+    return entry_plan.small() and entry_plan.team_no() == 1
 
 
 def _lost(stage: Stage) -> int:

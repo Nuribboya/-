@@ -16306,13 +16306,13 @@ def broke(money, losses, *tms, where="FortreeCity_Mart"):
 got = [broke(1066, 2, "TM08", "TM31", "TM34", "TM47", "TM50", "HM04"), broke(1066, 0, "TM08"), broke(9000, 2, "TM08"), broke(1066, 2, "TM08", where="LavaridgeTown_Mart")]
 assert got[0][0][0] == "HYPER POTION" and got[0][1] == ["TM08", "TM34", "TM47", "TM50", "STARDUST"] and [g[1] for g in got[1:]] == [[], [], []] and got[1][0] is None, got
 guide.GYM_LOSSES["FortreeCity_Gym"] = 2; assert [p.floor_of(N(species_id=e._ID[n], level=35), "winona") for n in ("HARIYAMA", "GROVYLE", "LAIRON")] == [36, 36, 34]; guide.GYM_LOSSES.clear()
-# 피드백 01:20 (game1): 은송에게 두 번 지면 송화산부터 항구까지 먼저 하고 돌아온다
+# 피드백 01:20 (game1): 은송에게 두 번 지면 (1/2 부터 나무돌이 팀은 처음부터) 송화산부터 항구까지 먼저 하고 돌아온다
 def order(losses, *undone, badges=("Stone", "Knuckle", "Dynamo", "Heat", "Balance")):
     guide.GYM_LOSSES.clear(); guide.GYM_LOSSES["FortreeCity_Gym"] = losses
     x = state("FortreeCity", nearby=[], badges=list(badges), story={**{k: 1 for k in s.STORY_FLAGS}, "petalburg_gym": 9, **{k: 0 for k in undone}})
     out = s.current(x)[1].key, s.now_line(s.current(x)[1].key, x)[:14]; guide.GYM_LOSSES.clear(); return out
 got = [order(1, "orb", "groudon"), order(2, "orb", "groudon"), order(3, "groudon", "submarine"), order(3, "submarine"), order(3, "orb", badges=("Stone", "Knuckle", "Dynamo", "Heat"))]
-assert [g[0] for g in got] == ["winona", "orb", "groudon", "winona", "norman"] and all(g[1] for g in got), got
+assert [g[0] for g in got] == ["orb", "orb", "groudon", "winona", "norman"] and all(g[1] for g in got), got
 # 피드백 00:34 (game1): 은송에게 졌다. 하리뭉이 괴력을 배우고, 지우는 것은 속여때리기가 아니라 정신차리기
 x = state("FortreeCity", party=[mon("AZUMARILL", 12, (70, 57)), mon("HARIYAMA", 35, (91, 252, 265, 233))]); x.bag["TMs & HMs"] = [("HM03", 1), ("HM04", 1)]
 assert (a._hm_to_teach(x), a._teach_plan(x, "STRENGTH", "BEST")[2:]) == ("STRENGTH", (1, 2)), (a._hm_to_teach(x), a._teach_plan(x, "STRENGTH", "BEST"))
@@ -16409,6 +16409,25 @@ print(go(mon(LINES[F["AGGRON"]][0], 28, 33), mon(marill[0], 8, 57)) == "")
 """)
     line = "('SURF', 1, None) ('SURF', 0, 'WATER GUN') True True ('SURF', 0, 'WATER GUN')"
     assert out == [line, line, "True"], out
+
+
+def test_the_treecko_team_leaves_winona_for_after_the_magma_hideout():
+    """피드백 1/2 16:14 (game1): 2회차에는 은송 앞에서 5시간을 썼다"""
+    out = _as_emerald(HOENN_TEAM + """
+from pokemon_ai import story_emerald as s
+later = s.LATER["winona"]
+for team in (1, 2, 3, 4):
+    entry_plan.WANT, got = entry_plan.SMALL[team], []
+    t = st("FortreeCity", x=5, y=7, story={}, party=[mon("GROVYLE", 30, 70, 70, 33)])
+    stages = list(s.STAGES)
+    done_keys = {x.key for x in stages[:[x.key for x in stages].index("winona")]}
+    s.STAGES[:] = [x._replace(done=lambda _, k=x.key: k in done_keys) if hasattr(x, "_replace") else __import__("dataclasses").replace(x, done=lambda _, k=x.key: k in done_keys) for x in stages]
+    for _ in range(6): got.append(k := s.current(t)[1].key); done_keys.add(k)
+    s.STAGES[:] = stages
+    print(team, *got)
+""")
+    assert out[0] == "1 orb expshare groudon harbor winona submarine", out
+    assert out[1:] == [f"{n} winona orb expshare groudon harbor submarine" for n in (2, 3, 4)], out
 
 
 def test_the_mudkip_teams_walk_around_jackson_the_breloom_trainer():
