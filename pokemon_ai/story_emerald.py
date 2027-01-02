@@ -242,8 +242,8 @@ LATER = {"winona": ("orb", "expshare", "groudon", "harbor")}
 
 
 def _put_off() -> bool:
-    """처음부터 미루는 팀: 나무돌이 팀. 피드백 1/2 16:14 (game1): 2회차에는 비행 타입에게 약한 이 팀이 은송 앞에서 5시간 (20:21 ~ 25:35) 을 훈련하고 지다가
-    결국 미뤘다. 실제처럼 오래 내다본 모의전: 30 + 33 + 30 25%, 키우는 기준 (32 + 34 + 34) 50%, 아지트를 다녀온 36 + 37 + 37 88%"""
+    """처음부터 미루는 팀: 나무돌이 팀. 피드백 1/2 16:14 (game1): 2회차에는 비행 타입에게 약한 이 팀이 은송 앞에서 5시간 (20:21 ~ 25:35) 을 훈련하고 지기를
+    되풀이했다. 실제처럼 오래 내다본 모의전: 30 + 33 + 30 25%, 키우는 기준 (32 + 34 + 34) 50%, 아지트를 다녀온 36 + 37 + 37 88%"""
     return entry_plan.small() and entry_plan.team_no() == 1
 
 
@@ -521,7 +521,7 @@ def shop(st) -> tuple[str, int] | None:
     if before_cave(st) and st.money >= CAVE_MONEY:
         goal = min(CAVE_HEALS, st.money // 1500)
     # 은송: 센 약을 세어 산다. 모의전: 게임1 고급상처약 12개 14%, HYPER 10개 62%. 게임3 고급상처약 8개 84%, HYPER 10개 93%
-    strong = boss_town and stage.key == "winona" and st.money >= 12000
+    strong = boss_town and stage.key == "winona" and st.money >= 6000
     if strong:
         goal = min(16 if entry_plan.team_no() == 1 else 10, st.money // 1500)
     heals = HEALS[:1] if strong or stage is not None and stage.key in ("juan", "league") and HEALS[0] in stock and st.money >= 12000 else HEALS

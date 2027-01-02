@@ -634,6 +634,9 @@ class ItemsMixin:
 
     def _nurse_near_row(self, st) -> bool:
         """챔피언로드의 훈련 줄에 닿는 쪽: 리그 건물의 간호사가 가까우니 사천왕전에 쓸 약을 쓰지 않는다"""
+        # 피드백 1/2 16:41 (game4): 검방울시티 바로 옆 풀숲에서 은송전에 쓸 HYPER POTION 을 다섯 개 모두 썼다
+        if R.name == "emerald" and st.map_name == "Route120" and entry_plan.small() and self._far_drill(st) == "winona":
+            return True
         spot = entry_plan.drill(st, "league") if R.name == "emerald" and str(getattr(st, "map_name", "")).startswith("VictoryRoad") else ()
         if not spot or st.map_name != spot[0]:
             return False

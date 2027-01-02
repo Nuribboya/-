@@ -16411,6 +16411,26 @@ print(go(mon(LINES[F["AGGRON"]][0], 28, 33), mon(marill[0], 8, 57)) == "")
     assert out == [line, line, "True"], out
 
 
+def test_the_potions_for_winona_are_not_used_in_the_training_beside_the_city():
+    """피드백 1/2 16:41 (game4): 검방울시티 옆에서 훈련하며 HYPER POTION 다섯 개를 모두 썼다. 센터로 걸어가고, 돈이 $10781 이어도 센 약을 산다"""
+    out = _as_emerald(HOENN_TEAM + """
+from types import SimpleNamespace as N
+from pokemon_ai import agent, story_emerald as s
+entry_plan.WANT = entry_plan.SMALL[4]
+badges = ["Stone", "Dynamo", "Heat", "Knuckle", "Balance"]
+def at(where, x, y, aron=29, hp=17, pots=5, money=10781):
+    t = st(where, x=x, y=y, money=money, story={**{k: 1 for k in s.STORY_FLAGS}, "petalburg_gym": 9, "rayquaza": 0},
+           party=[mon("ARON", aron, hp, 72, 33), mon("SWABLU", 27, 64, 64, 33), mon("SWAMPERT", 38, 125, 125, 33)])
+    t.badges, t.bag = badges, {"Items": [("HYPER POTION", pots)] if pots else [], "Poke Balls": [("POKE BALL", 13)]}; return t
+a = object.__new__(agent.Agent); a.__dict__.update(_use_fails={}, mem=N(reach={})); a.do_use_item = lambda item, i: f"USED {item}"
+t = at("Route120", 29, 7)
+print(s.current(t)[1].key, repr(a._field_patch_up(t)), "|", s.now_line("winona", t))
+print(s.shop(at("FortreeCity", 9, 8, 30, 72, 0)), s.shop(at("FortreeCity", 9, 8, 30, 72, 0, 5000)))
+""")
+    assert out[0].startswith("winona '' |") and "FortreeCity" in out[0] and "heal" in out[0], out
+    assert out[1].startswith("('HYPER POTION', 7)"), out
+
+
 def test_the_treecko_team_leaves_winona_for_after_the_magma_hideout():
     """피드백 1/2 16:14 (game1): 2회차에는 은송 앞에서 5시간을 썼다"""
     out = _as_emerald(HOENN_TEAM + """
