@@ -454,6 +454,7 @@ class HybridAgent(Agent):
         if notices:
             parts.append("\n".join(f"*** {n}" for n in notices))
         self._ahead_tip(state)
+        self._pair_tip(state)
         parts.append(f"[Game state]\n{state.summary()}")
         if not state.in_battle and not state.in_intro:
             tried = self.learn.tile_notes(state)

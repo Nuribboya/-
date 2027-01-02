@@ -17281,9 +17281,25 @@ print(a.go_and_act("JaggedPass"))
 """)
     assert out[0].startswith("train ARON Lv37 before this boss: fight what appears"), out
     assert out[1].startswith("train ARON Lv37 before this boss: go_to MagmaHideout_"), out
-    assert "train" not in out[2] and out[3] == "SWAMPERT and ARON and SWABLU Lv46 True", out
+    assert "train" not in out[2] and out[3] == "SWAMPERT and ARON and SWABLU Lv45 True", out
     assert "go_to Route121" in out[4] and out[5:7] == ["0 3 None", "2"], out
-    assert out[7:] == ["ARON Lv37 | SWAMPERT and ARON and MANECTRIC Lv46", "Training ['MagmaHideout_1F']", "walked out"], out
+    assert out[7:] == ["ARON Lv37 | SWAMPERT and ARON and MANECTRIC Lv45", "Training ['MagmaHideout_1F']", "walked out"], out
+
+
+def test_tate_and_liza_need_fewer_levels_with_the_look_ahead():
+    """사용자 (1/2): 풍과 란 훈련 시간을 줄여라. 내다보고 싸우면 이만큼이면 이긴다. 한 번 진 것으로는 더 키우지 않는다"""
+    out = _as_emerald(HOENN_TEAM + """
+def low(n, *lv):
+    entry_plan.WANT = e.PLANS[n]
+    t = st("MossdeepCity"); t.party = [mon(k, v, 90, 120, 33) for k, v in lv]
+    return entry_plan.low_text(t, "tate").rsplit(" ", 1)[0] if entry_plan.drill(t, "tate") else "ready"
+print(low(1, ("SCEPTILE", 41), ("HARIYAMA", 37), ("LAIRON", 37)), "|", low(1, ("SCEPTILE", 40), ("HARIYAMA", 37), ("LAIRON", 37)))
+print(low(2, ("BLAZIKEN", 47), ("FLYGON", 45), ("MANECTRIC", 33)), "|", low(2, ("BLAZIKEN", 47), ("VIBRAVA", 42), ("MANECTRIC", 33)))
+print(low(3, ("SWAMPERT", 45), ("MANECTRIC", 40), ("AGGRON", 42)), "|", low(3, ("SWAMPERT", 45), ("MANECTRIC", 39), ("AGGRON", 42)))
+print(low(4, ("SWAMPERT", 45), ("ALTARIA", 35), ("AGGRON", 42)), "|", low(4, ("SWAMPERT", 45), ("SWABLU", 34), ("LAIRON", 41)))
+print(all(("tate", n) in e.RETRY_ONCE for n in (1, 2, 3, 4)))
+""")
+    assert out == ["ready | SCEPTILE", "ready | VIBRAVA", "ready | MANECTRIC", "ready | SWABLU and LAIRON", "True"], out
 
 
 def test_emerald_gets_and_uses_the_exp_share():
@@ -17470,7 +17486,7 @@ print(run((71, 9), {(70, 9), (72, 9)}), run((66, 9), {(70, 9)})[0], run((66, 9),
 
 
 def test_blocked_laps_hardly_count_as_training():
-    """피드백 12:49 (game1): 제자리에서 민 27바퀴가 모두 훈련으로 세어졌다. 파비코는 풍과 란 앞에서 Lv37 이면 된다"""
+    """피드백 12:49 (game1): 제자리에서 민 27바퀴가 모두 훈련으로 세어졌다. 파비코는 풍과 란 앞에서 Lv35 (진화) 면 된다"""
     out = _as_emerald(HOENN_TEAM + """
 entry_plan.WANT = e.PLANS[4]; entry_plan.HUNTS.clear(); counted = []
 entry_plan.hunted = lambda w, k: counted.append(k)
@@ -17483,7 +17499,7 @@ dry = len(counted)
 for _ in range(4): lap("A wild Pokemon appeared: fight it")
 print(dry, len(counted) - dry, [entry_plan.floor_of(mon(n, 33, 70, 70, 19), "tate") for n in ("SWABLU", "ARON")])
 """)
-    assert out == ["3 4 [37, 42]"], out
+    assert out == ["3 4 [35, 42]"], out
 
 
 def test_training_battles_are_fought_through_without_asking():
@@ -18780,6 +18796,88 @@ def enter(g):
     a._bag_open = lambda: False
     return a
 '''
+
+
+_TWINS = _ARENA + """
+import random
+from pokemon_ai import duel_pair as P
+SW = ("SWAMPERT", 46, 167, 167, ["TAKE DOWN", "DIG", "MUDDY WATER", "SURF"], (120, 102, 74, 97, 102))
+AL = ("ALTARIA", 38, 115, 115, ["FLY", "TAKE DOWN", "DRAGON DANCE", "DRAGON BREATH"], (68, 84, 76, 68, 95))
+AG = ("AGGRON", 42, 122, 122, ["IRON TAIL", "HEADBUTT", "TAKE DOWN", "ROCK TOMB"], (108, 168, 58, 66, 66))
+CL = ("CLAYDOL", 41, 112, 112, ["EARTHQUAKE", "ANCIENT POWER", "PSYCHIC", "LIGHT SCREEN"], (74, 103, 78, 74, 115))
+XA = ("XATU", 41, 116, 116, ["PSYCHIC", "SUNNY DAY", "CONFUSE RAY", "CALM MIND"], (78, 74, 95, 95, 74))
+LU = ("LUNATONE", 42, 123, 123, ["LIGHT SCREEN", "PSYCHIC", "HYPNOSIS", "CALM MIND"], (63, 72, 76, 97, 89))
+class Two(Arena):
+    def __init__(self, ours, foes, two=((), ()), bag=(("HYPER POTION", 9),), places=(0, 0, 1, 1)):
+        Arena.__init__(self, ours, foes, (places[0], places[1]), trainer=271, items=(21, 21, 21, 21), bag=bag)
+        self.im.put(R.BATTLER_PARTY, struct.pack("<4H", *places))
+        for k, mons in ((2, ours), (3, foes)):
+            self.im.put(fr.G_BATTLE_MONS + 0x58 * k, out(*mons[places[k]][:6], **dict(two[k - 2])))
+    def state(self):
+        s2 = Arena.state(self)
+        raw = [self.im.read(fr.G_BATTLE_MONS + 0x58 * k, 0x58) for k in (2, 3)]
+        s2.battle_partner, s2.battle_enemy2 = self.mem.decode_battle_mon(raw[0]), self.mem.decode_battle_mon(raw[1])
+        s2.battle_kind, s2.map_name = "trainer, double", "MossdeepCity_Gym"
+        return s2
+entry_plan.WANT = entry_plan.SMALL[4]
+"""
+
+
+def test_the_double_look_ahead_reads_four_pokemon():
+    """풍과 란: 네 자리의 포켓몬, 혼란과 잠, 날씨, 빛의장막, 남은 약이 그대로 옮겨진다"""
+    out = _as_emerald(_TWINS + """
+g = Two([now(AG, 50), now(SW, 90), ZIGZAGOON, now(AL, 0)], [CL, now(XA, 0), now(LU, 77)], (dict(two=3), dict(status=2)), places=(1, 0, 0, 2))
+im = g.im
+im.put(R.BATTLE_WEATHER, struct.pack("<H", 0x20)); im.put(R.SIDE_STATUSES, struct.pack("<2H", 0, 2)); im.put(R.SIDE_TIMERS + 12 + 2, bytes([4])); im.put(R.BATTLE_RESULTS + 0x13, bytes([6]))
+enter(g); a.BOSS_HEAL_AT = .5
+p = a._pair_scene(g.state())
+print(p.on, p.off, [m.hp for m in p.b.team], [m.hp for m in p.b.foes], p.pots, p.b.HEAL, p.items, p.b.foe_heal, p.light, p.b.sky, p.turn)
+print(p.b.team[0].v["conf"], p.b.foes[2].status, [s for s, _, _ in p.up(True) + p.up(False)], p.b.flags == ("AI_CheckBadMove", "AI_TryToFaint", "AI_CheckViability"))
+q = p.copy(random.Random(1)); q.finish(); print([m.hp for m in p.b.team], p.pots, q.turn > p.turn)
+print(a._looks_pair(g.state())); s2 = g.state(); s2.foe_trainer = 300; print(a._looks_pair(s2)); s2 = g.state(); s2.battle_kind = "trainer"; print(a._looks_pair(s2))
+""")
+    assert out == ["[1, 0] [0, 2] [50, 90, 33, 0] [112, 0, 77] 9 200 4 200 4 sun 6", "3 SLP [0, 2, 1, 3] True", "[50, 90, 33, 0] 9 True", "True", "False", "False"], out
+
+
+def test_the_double_look_ahead_presses_what_it_chose():
+    """고른 약은 고른 포켓몬에게 쓰고, 그 턴의 오른쪽은 함께 정해 둔 기술을 쓴다. 가방이 안 열리면 그냥 싸운다"""
+    out = _as_emerald(_TWINS + """
+g = Two([now(SW, 150), now(AL, 20), AG, ZIGZAGOON], [CL, XA, LU])
+enter(g)
+asked, used = [], []
+def think(p, seconds):
+    asked.append(seconds); t = P.Choice([(0, ("potion", 1)), (2, ("move", 1, 1))], [], .7, .3, 50); t.names = {0: (CLID, 41), 1: (XAID, 41)}; return t
+CLID, XAID = g.state().battle_enemy.species_id, g.state().battle_enemy2.species_id
+real, P.think = P.think, think
+pour = lambda s2, healer, seat, key: used.append((s2.battle_player.species, healer[1], seat)) or ("Used" if OPEN else "heal: NOT used")
+a._use_healer = pour
+OPEN = True
+print(a._pair_act(g.state())); print(used, a._pair_moves(g.state()), a._pair_act(g.state()) == "", len(asked))
+enter(g); a._use_healer, OPEN = pour, False; used.clear()
+print([a._pair_act(g.state())[-4:] for _ in range(3)], len(used), a._pair_moves(g.state()))
+P.think = lambda p, seconds: 1 / 0
+enter(g); print(a._pair_act(g.state()), a._looks_pair(g.state()), a._ahead_count["failed"][:17])
+P.think = real
+""")
+    assert out[0].startswith("Played the rest of this battle 50 times ahead: this turn wins 70%. Used"), out
+    assert out[1:] == ["[('ALTARIA', 'HYPER POTION', 1)] {2: (1, 3)} True 1", "['used', 'used', ''] 2 {2: (1, 3)}", "None False ZeroDivisionError"], out
+
+
+def test_the_double_look_ahead_wins_what_the_rule_loses():
+    """같은 레벨에서 내다보기가 규칙보다 많이 이긴다 (모의전: 규칙 50%, 내다보기 91%)"""
+    out = _as_emerald(_TWINS + """
+def play(seed, rounds):
+    g = Two([SW, AL, AG, ZIGZAGOON], [CL, XA, now(LU, 123, item=142), now(("SOLROCK", 42, 123, 123, ["SUNNY DAY", "SOLAR BEAM", "PSYCHIC", "FLAMETHROWER"], (97, 89, 76, 63, 72)), 123, item=142)])
+    enter(g); p = a._pair_scene(g.state()); p.b.rng = random.Random(seed)
+    while p.turn < 100:
+        p.fill()
+        if not p.up(True) or not p.up(False): break
+        p.step(P.think(p, rounds=rounds, seed=seed * 100 + p.turn).acts if rounds else None)
+    return not any(m.hp > 0 for m in p.b.foes)
+rule, ahead = sum(play(k, 0) for k in range(40)) / 40, sum(play(k, 2) for k in range(10)) / 10
+print(rule < .75 and ahead > rule, rule, ahead)
+""")
+    assert out[0].startswith("True"), out
 
 
 def test_look_ahead_reads_the_battle_as_it_is():

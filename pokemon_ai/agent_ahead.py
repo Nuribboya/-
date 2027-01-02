@@ -101,7 +101,7 @@ class AheadMixin:
         return b
 
     def _ahead_state(self, f, raw: bytes, k: int, history: int) -> None:
-        """나와 있는 포켓몬의 상태 (k = 0 우리, 1 상대): 잠든 턴, 맹독, 혼란, 앙코르, 트집, 마지막 기술 ..."""
+        """나와 있는 포켓몬의 상태 (k = 배틀 자리: 0 우리, 1 상대, 2:2 의 오른쪽은 2 와 3): 잠든 턴, 맹독, 혼란, 앙코르, 트집, 마지막 기술 ..."""
         one, two = struct.unpack_from("<II", raw, 0x4C)
         three = self.mem.u32(R.STATUSES3 + 4 * k)
         d = self.mem.r.read(R.DISABLE_STRUCTS + 0x1C * k, 0x1C)
@@ -121,7 +121,7 @@ class AheadMixin:
             f.v["last"] = last
             if three & 0x400C0:                       # 땅속, 하늘, 물속
                 f.v["under"] = last + 1
-        landed = slot.get(num(R.LAST_LANDED + 2 * (1 - k)))
+        landed = slot.get(num(R.LAST_LANDED + 2 * (k ^ 1)))
         if landed is not None:
             f.v["landed"] = landed
         if d[0x0B] & 15 and barred in slot:

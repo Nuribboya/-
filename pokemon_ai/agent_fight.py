@@ -129,10 +129,13 @@ class FightMixin:
             done = self._double_replace(st)
             if done:
                 return done
-            if partner is not None and partner.hp > 0 and me and me.hp == 0:
-                return self._fight_double(st)      # 2:2: 남은 한 마리로 싸운다
             if self._double_busy():
                 return self._fight_double(st)      # 글이 나오는 중: 가방을 열지 않고 넘긴다
+            done = self._pair_act(st)              # 풍과 란: 남은 배틀을 여러 번 쳐 보고 고른 약이나 기술
+            if done is not None:
+                return done or self._fight_double(st)
+            if partner is not None and partner.hp > 0 and me and me.hp == 0:
+                return self._fight_double(st)      # 2:2: 남은 한 마리로 싸운다
         if me and me.hp == 0 and any(m.hp > 0 for m in st.party):
             # 피드백(game4 STUCK): 싸우던 포켓몬이 기절(HP 0) -> 게임은 '다음 포켓몬 고르기' 화면인데 'fight LEECH LIFE'
             # 만 수십 번. 기술은 고를 수 없으니 살아 있는 포켓몬으로 바꾼다
@@ -426,16 +429,17 @@ class FightMixin:
         scr = {self._ctrl_screen(b) for b in (0, 2)}
         return scr != {None} and not scr & {"action", "move"}
 
-    def _patient(self, st) -> tuple:
+    def _patient(self, st, want: int | None = None) -> tuple:
         """약을 줄 쪽이 앞에 온 (상태, 파티 화면의 칸). 2:2 에서 오른쪽 포켓몬이 더 다쳤으면 둘을 바꿔 본다: 전에는 왼쪽만 고쳤다.
-        파티 화면의 앞 두 칸은 왼쪽, 오른쪽 차례 (pret party_menu.c BufferBattlePartyOrderBySide)"""
+        파티 화면의 앞 두 칸은 왼쪽, 오른쪽 차례 (pret party_menu.c BufferBattlePartyOrderBySide). want = 이미 고른 칸"""
         me, partner = st.battle_player, getattr(st, "battle_partner", None)
         foe, foe2 = st.battle_enemy, getattr(st, "battle_enemy2", None)
         if "double" in (getattr(st, "battle_kind", "") or "") and foe and foe2 and foe.hp <= foe.max_hp * 0.25 < foe2.hp:
             st = copy.copy(st)                  # 왼쪽 상대가 쓰러졌거나 거의 쓰러졌으면 남은 쪽을 보고 정한다
             st.battle_enemy, st.battle_enemy2 = foe2, foe
-        if "double" not in (getattr(st, "battle_kind", "") or "") or "partner" in st.battle_kind or not me or partner is None or partner.hp <= 0 \
-                or 0 < me.hp and me.hp * partner.max_hp <= partner.hp * me.max_hp:
+        if want == 0 or want is None and (
+                "double" not in (getattr(st, "battle_kind", "") or "") or "partner" in st.battle_kind or not me or partner is None or partner.hp <= 0
+                or 0 < me.hp and me.hp * partner.max_hp <= partner.hp * me.max_hp):
             return st, 0
         st = copy.copy(st)
         st.battle_player, st.battle_partner = partner, me
@@ -639,7 +643,7 @@ class FightMixin:
                 self._double_rep_try = 0
             if "target" in vals:
                 b = next(b for b, v in scr.items() if v == "target")
-                aim = next((x[3] for x in plan(st) or () if x[0] == b), None)
+                aim = self._pair_moves(st).get(b, (0, None))[1] or next((x[3] for x in plan(st) or () if x[0] == b), None)
                 self._aim(b, aim, False)
                 return "Double battle: the target screen was open, so the target was chosen. Press A to read the text."
             if "move" in vals:
@@ -674,6 +678,7 @@ class FightMixin:
         joint = first or self.__dict__.get("_dbl_left") == now
         self._dbl_left = now if first else None
         best = {b: (slot, aim) for b, _, slot, aim in plan(st, None if joint else {b for b, _ in pairs}) or ()}
+        best.update(self._pair_moves(st))                       # 풍과 란: 내다보고 고른 것
         for b, me in pairs + late:
             if (b, me) in late and not self._menu_opens(b):
                 break
@@ -696,12 +701,13 @@ class FightMixin:
         self._real_move = " + ".join(x.split(" -> ")[1] for x in used)
         shown = lambda *mons: " and ".join(f"{m.species} {m.hp}/{m.max_hp}" for m in mons if m is not None and m.hp > 0)       # 턴마다 달라지게
         return ("Double battle (two of your Pokemon fight at once): " + "; ".join(used or ["no move chosen"])
-                + f" [{shown(st.battle_player, mate)} against {shown(*foes)}]. Press A to read the battle text.")
+                + f" [{shown(st.battle_player, mate)} against {shown(*foes)}]. "
+                + (self._pair_note(self.__dict__.get("_pair_choice")) if self._looks_pair(st) else "") + "Press A to read the battle text.")
 
     def do_switch(self, pokemon: str, by_model: bool = False) -> str:
         st = self._settled()
         if by_model:
-            if self._looks_ahead(st) and st.battle_player and st.battle_player.hp > 0:
+            if (self._looks_ahead(st) or self._looks_pair(st)) and st.battle_player and st.battle_player.hp > 0:
                 return self.do_fight("BEST")     # 바꿀지 말지도 내다보고 고른다
             done, pokemon = self._second_guess_switch(st, pokemon)
             if done:

@@ -216,7 +216,7 @@ class ItemsMixin:
                         "so went on with the plan: " + self.go_and_act(guided))
             raise ValueError("heal works in battle. Outside battle, heal for free at a Pokemon Center (talk to the nurse).")
         drink = self.__dict__.pop("_drink_now", False)       # 약을 쓰기로 이미 정했다 (능력을 올리기 전, 앞을 내다본 답)
-        if not drink and self._looks_ahead(st) and st.battle_player and st.battle_player.hp > 0:
+        if not drink and (self._looks_ahead(st) and st.battle_player and st.battle_player.hp > 0 or self._looks_pair(st)):
             return self.do_fight("BEST")         # 약을 쓸지 말지도 내다보고 고른다
         if self._saving(st):
             return "The potions are saved until the team is trained, so you fight: " + self.do_fight("BEST")
@@ -226,7 +226,7 @@ class ItemsMixin:
         double = "double" in (getattr(st, "battle_kind", "") or "")
         if double and self._double_busy():
             return self._double_wait(st) or self._fight_double(st)
-        st, seat = self._patient(st)
+        st, seat = self._patient(st, self.__dict__.pop("_pair_seat", None))
         me = st.battle_player
         # 사천왕전의 약은 모의전처럼 반 아래로 떨어졌거나 다음 한 대에 쓰러질 때만 (방 다섯을 이 가방 하나로 이겨야 한다)
         if (not drink and self._league_three(st) and me is not None and me.hp >= me.max_hp * 0.6 and not me.status
