@@ -661,6 +661,12 @@ class ItemsMixin:
             if ok:
                 item = next((n for n in ok if HEAL_HP[n] >= m.max_hp - m.hp), ok[-1]) if m.hp else ok[0]
                 return f"Two trainers battle you at once just ahead: {m.species} HP {m.hp}/{m.max_hp}, so {item} was used: " + self.do_use_item(item, i)
+        # 피드백 21:53 (game4): 대짱이가 파도타기, 탁류, 구멍파기의 PP 가 모두 0 인 채 들어가 돌진만 하다 졌다 ($28953). PP 가 찬 다음 번에는 이겼다
+        for i, m in enumerate(st.party):
+            need = self._pp_need(m, low=True) if m.hp and entry_plan.line_of(m.species_id) in entry_plan.WANT else ()
+            item, k = self._pp_item(bag, need) if len(need) >= 2 else (None, None)
+            if item and fails.get((item, i), 0) < 2:
+                return f"Two trainers battle you at once just ahead: {m.species} is low on PP, so {item} was used: " + self.do_use_item(item, i, k)
         return ""
 
     def _field_patch_up(self, st) -> str:

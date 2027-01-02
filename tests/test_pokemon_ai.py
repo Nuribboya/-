@@ -18605,14 +18605,18 @@ def two(hp, left=T.PAIR, reach={(30, 17): way(12)}):
     for m, h in zip(t.party, hp): m.hp = m.max_hp * h // 100
     return a._ready_for_two(t)[:42], list(used)
 print(two((100, 50, 100))); print(two((100, 0, 100))); print(two((90, 85, 100))); print(two((100, 50, 100), T.PAIR[:1])); print(two((100, 50, 100), reach={(30, 17): way(70)}))
+used.clear(); t = there({(30, 17): way(12)}, left=T.PAIR); t.bag = {"Items": [("ELIXIR", 1)]}
+for m in t.party: m.hp = m.max_hp
+t.party[0].moves = [N(name=n, id=i, power=p, pp=0, type=y) for n, i, p, y in (("SURF", 57, 95, "WATER"), ("DIG", 91, 60, "GROUND"), ("TAKE DOWN", 36, 90, "NORMAL"))]
+print("low on PP" in a._ready_for_two(t), used)
 # 공략이 이 상점에서 살 것을 말할 때 없는 곳으로 가려 하면 그것을 산다 (피드백 21:50, game2)
 a.do_buy = lambda n, item="": f"bought {n} {item}"
 a._planned_buy = lambda st: ("FULL HEAL", 1)
 for where in ("EverGrandeCity_PokemonLeague_1F", "EverGrandeCity"):
     t = due(where); a.mem = N(reach={}, state=lambda: t); print(repr(a._shop_instead()))
 """)
-    assert "'Two trainers battle you at once just ahead'" in out[-7] and "[('HYPER POTION', 1)]" in out[-7] and "[('REVIVE', 1)]" in out[-6], out[-7:]
-    assert out[-5:-2] == ["('', [])"] * 3 and out[-2] == "'(the plan is to shop here first: 1 FULL HEAL) bought 1 FULL HEAL'" and out[-1] == "''", out[-5:]
+    assert "'Two trainers battle you at once just ahead'" in out[-8] and "[('HYPER POTION', 1)]" in out[-8] and "[('REVIVE', 1)]" in out[-7], out[-8:]
+    assert out[-3] == "True [('ELIXIR', 0)]" and out[-6:-3] == ["('', [])"] * 3 and out[-2] == "'(the plan is to shop here first: 1 FULL HEAL) bought 1 FULL HEAL'" and out[-1] == "''", out[-5:]
     assert out[0] == "16 True" and out[1] == "[(27, 34), (6, 15), (33, 22), (29, 17)] []", out[:2]
     assert out[2] == "[[(27, 34)], [(6, 15)], [], [(29, 17)]] [(27, 34)]", out[2]
     assert out[3] == "('Earning money and EXP for the Elite Four (trainer at x=6, y=', [3, 'person at x=6, y=15'])" and out[4] == "('', [])", out[3:5]
